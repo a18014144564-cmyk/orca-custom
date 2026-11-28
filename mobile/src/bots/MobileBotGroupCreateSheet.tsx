@@ -6,8 +6,7 @@ import { TextInputModal } from '../components/sheets/TextInputModal'
 import { LIST_LEADING_INSET, ListGroup, ListRow, SectionHeader } from '../components/list/ListGroup'
 import { SheetHeader } from '../components/nav-bar/SheetHeader'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { colors } from '../theme/mobile-theme'
-import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
+import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { randomV4Uuid } from '../platform/random-v4-uuid'
 import { normalizeBrowserUrl } from '../browser/pane-view/browser-url'
@@ -66,7 +65,7 @@ export function MobileBotGroupCreateSheet({
   onWorkspaceTabsChanged: () => void
   onError: (message: string) => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
   const t = useMobileTranslation()
   const afterCloseRef = useRef<(() => void) | null>(null)
   const [browserModalOpen, setBrowserModalOpen] = useState(false)

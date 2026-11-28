@@ -11,8 +11,8 @@ import {
 } from 'lucide-react-native'
 import { memo, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { colors } from '../../theme/mobile-theme'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { FoldableBrowserPane } from './FoldableBrowserPane'
 import { FoldableHostShellPane } from './FoldableHostShellPane'
 import { FoldableSecondaryPicker } from './FoldableSecondaryPicker'
@@ -24,7 +24,7 @@ import {
   type FoldableAuxMode,
   type FoldableStageTarget
 } from './foldable-stage-types'
-import { mobileFoldableStyles as styles } from './mobile-foldable-styles'
+import { mobileFoldableStyles } from './mobile-foldable-styles'
 
 const AUX_TABS: readonly {
   id: FoldableAuxMode
@@ -49,7 +49,8 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
   onToggleSplit: () => void
   onOpenFullScreen: (target: FoldableStageTarget) => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileFoldableStyles)
   const { target, splitActive, hingeGap } = props
   const [auxMode, setAuxMode] = useState<FoldableAuxMode>('browser')
   const [browserMounted, setBrowserMounted] = useState(true)

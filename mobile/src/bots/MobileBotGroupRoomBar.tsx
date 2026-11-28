@@ -16,16 +16,15 @@ import { ConfirmModal } from '../components/sheets/ConfirmModal'
 import { LIST_LEADING_INSET, ListGroup, ListRow, SectionHeader } from '../components/list/ListGroup'
 import { SheetHeader } from '../components/nav-bar/SheetHeader'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
-import { sessionTabBarStyles as styles } from '../session/tabs/MobileSessionTabBar'
 import { sessionTabsListRead } from '../session/tabs/mobile-session-tab-read-operations'
 import {
   sessionTabActivate,
   sessionTabClose
 } from '../session/tabs/mobile-session-tab-write-operations'
 import { useOpenMobileSession } from '../session/use-open-mobile-session'
-import { colors, radii } from '../theme/mobile-theme'
-import { themedStyleSheet } from '../theme/themed-styles'
-import { useMobileColorScheme } from '../theme/use-mobile-color-scheme'
+import { feedback, radii, spacing } from '../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
+import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import type { BotGroup } from '../../../src/shared/bots/bot-group'
 import { botHomeWorktreeId } from './host-bots-read'
@@ -62,7 +61,8 @@ export function MobileBotGroupRoomBar({
   onNewThread: () => void
   onError: (message: string) => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const openMobileSession = useOpenMobileSession()
   const [listing, setListing] = useState(false)
@@ -258,7 +258,7 @@ export function MobileBotGroupRoomBar({
                 title={room.label}
                 leading={<Icon size={16} color={colors.textSecondary} />}
                 accessory={
-                  <View style={barStyles.rowActions}>
+                  <View style={styles.rowActions}>
                     {selected ? <Check size={16} color={colors.accentBlue} strokeWidth={2.3} /> : null}
                     {deletable ? (
                       <Pressable
@@ -266,8 +266,8 @@ export function MobileBotGroupRoomBar({
                         accessibilityLabel={`删除话题 ${room.label}`}
                         hitSlop={8}
                         style={({ pressed }) => [
-                          barStyles.deleteBtn,
-                          pressed && barStyles.deleteBtnPressed
+                          styles.deleteBtn,
+                          pressed && styles.deleteBtnPressed
                         ]}
                         onPress={() => {
                           const target = { id: room.id!, label: room.label }
@@ -312,8 +312,8 @@ export function MobileBotGroupRoomBar({
                         accessibilityLabel={`关闭 ${tab.title}`}
                         hitSlop={8}
                         style={({ pressed }) => [
-                          barStyles.deleteBtn,
-                          pressed && barStyles.deleteBtnPressed
+                          styles.deleteBtn,
+                          pressed && styles.deleteBtnPressed
                         ]}
                         onPress={() => void closeWorkspaceTab(tab)}
                       >
@@ -356,20 +356,20 @@ export function MobileBotGroupRoomBar({
   )
 }
 
-const barStyles = themedStyleSheet(() => ({
-  rowActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10
-  },
-  deleteBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: radii.control,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  deleteBtnPressed: {
-    backgroundColor: colors.bgRaised
-  }
+// The session's former tab strip: the room you're in raised, the count and + as square cells.
+const stylesSheet = themedStyleSheet((colors) => ({
+  bar: { height: 44, flexDirection: 'row', alignItems: 'stretch', borderTopWidth: 1, borderTopColor: colors.borderSubtle },
+  tabCell: { flex: 1, minWidth: 0, backgroundColor: colors.bgRaised, borderBottomWidth: 2, borderBottomColor: colors.textSecondary, borderRightWidth: 1, borderRightColor: colors.borderSubtle, overflow: 'hidden' },
+  tabPress: { flex: 1, justifyContent: 'center', paddingLeft: spacing.lg, paddingRight: spacing.sm },
+  tabContent: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  title: { flexShrink: 1, minWidth: 0, fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  sideCell: { width: 46, alignItems: 'center', justifyContent: 'center', borderRightWidth: 1, borderRightColor: colors.borderSubtle },
+  lastCell: { borderRightWidth: 0 },
+  cellPressed: { backgroundColor: colors.translucentFill },
+  cellDisabled: { opacity: feedback.disabledOpacity },
+  countBox: { minWidth: 19, height: 19, paddingHorizontal: 3, borderRadius: 6, borderWidth: 1.8, borderColor: colors.textPrimary, alignItems: 'center', justifyContent: 'center' },
+  countText: { fontSize: 11, fontWeight: '700', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
+  rowActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  deleteBtn: { width: 30, height: 30, borderRadius: radii.control, alignItems: 'center', justifyContent: 'center' },
+  deleteBtnPressed: { backgroundColor: colors.bgRaised }
 }))

@@ -1,4 +1,4 @@
-import { structuredAgentSessionStatusPaneKey } from '../../../../src/shared/agent-session/view/structured-agent-session-tab'
+import { chatPaneKey as structuredAgentSessionStatusPaneKey } from '../../../../src/shared/agent-session/view/structured-agent-session-projection'
 import {
   botGroupSessionIds,
   isAnyBotGroupMemberSession,

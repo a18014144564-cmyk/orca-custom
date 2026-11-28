@@ -1,8 +1,8 @@
 import { Bot, Folder, Users } from 'lucide-react-native'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { colors, radii, spacing } from '../../theme/mobile-theme'
-import { themedStyleSheet } from '../../theme/themed-styles'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
+import { radii, spacing } from '../../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import {
   foldableStageBadge,
   foldableStageKey,
@@ -15,7 +15,8 @@ export function FoldableSecondaryPicker(props: {
   selected: FoldableStageTarget | null
   onPick: (target: FoldableStageTarget) => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(stylesSheet)
   const selectedKey = props.selected ? foldableStageKey(props.selected) : null
 
   return (
@@ -55,7 +56,7 @@ export function FoldableSecondaryPicker(props: {
   )
 }
 
-const styles = themedStyleSheet(() => ({
+const stylesSheet = themedStyleSheet((colors) => ({
   list: { padding: spacing.md, gap: spacing.xs + 2 },
   hint: { fontSize: 12, color: colors.textMuted, marginBottom: spacing.xs },
   empty: { fontSize: 13, color: colors.textMuted, paddingVertical: spacing.lg, textAlign: 'center' },

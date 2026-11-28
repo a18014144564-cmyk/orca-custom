@@ -21,7 +21,8 @@ import { MobileHomeUsageTab } from '../tabs/MobileHomeUsageTab'
 import { collectBotHomeWorktreeIds, type MobileProjectsPlatform } from '../tabs/mobile-four-zone'
 import { isExcludedMobileBotOrWorkerRow } from '../tabs/mobile-codex-projects'
 import { foldableStageHref, type FoldableStageTarget } from './foldable-stage-types'
-import { mobileFoldableStyles as styles } from './mobile-foldable-styles'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { mobileFoldableStyles } from './mobile-foldable-styles'
 import { MobileFoldableRail } from './MobileFoldableRail'
 import { MobileFoldableStage } from './MobileFoldableStage'
 import { MobileFoldableTabletopView } from './MobileFoldableTabletopView'
@@ -55,6 +56,7 @@ export function MobileFoldableWorkbench(props: {
   onOpenSettings: () => void
   onToggleClassicLayout: () => void
 }) {
+  const styles = useThemedStyles(mobileFoldableStyles)
   const { foldable, data, stageTarget, onChangeStageTarget } = props
   const [midCollapsed, setMidCollapsed] = useState(false)
   const [splitActive, setSplitActive] = useState(false)

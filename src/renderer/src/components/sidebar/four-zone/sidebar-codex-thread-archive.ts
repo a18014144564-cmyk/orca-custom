@@ -5,7 +5,7 @@ import {
   isStructuredAgentSessionHostTabId,
   structuredAgentSessionHostTabId
 } from '../../../../../shared/agent-session/view/structured-agent-session-host-tab-id'
-import { structuredAgentSessionPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
+import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { structuredAgentSessionIdOfTab } from '../../../../../shared/agent-session/view/structured-agent-session-tab'
 import type { CodexProjectRow, CodexRecentRow } from './sidebar-codex-types'
 
@@ -76,7 +76,7 @@ function resolveLiveRowSessionId(
       Boolean(tab.entityId) &&
       (tab.id === thread.tab.id ||
         extractStructuredSessionIdFromTabId(thread.tab.id) === tab.entityId ||
-        structuredAgentSessionPaneKey(tab.id, tab.entityId!) === thread.paneKey)
+        chatPaneKey(tab.entityId!) === thread.paneKey)
   )
   const tabWithEntity = thread.tab as { id?: string; entityId?: string }
   const sessionId =

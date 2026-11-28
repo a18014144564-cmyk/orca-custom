@@ -4,8 +4,8 @@ import { HostProtocolGate } from '../../components/host-connection/HostProtocolG
 import { MobileDictationHostProvider } from '../../dictation/mobile-dictation-host'
 import { MobileWebShellScreen } from '../../mobile-web-shell/MobileWebShellScreen'
 import type { BridgeInitRoute } from '../../mobile-web-shell/bridge/protocol/bridge-init-route'
-import { colors, radii, spacing } from '../../theme/mobile-theme'
-import { themedStyleSheet } from '../../theme/themed-styles'
+import { radii, spacing } from '../../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 
 type BoundaryProps = {
   onOpenFullScreen?: () => void
@@ -32,34 +32,45 @@ class FoldableStageErrorBoundary extends Component<BoundaryProps, BoundaryState>
       return this.props.children
     }
     return (
-      <View style={styles.errorBox}>
-        <Text style={styles.errorTitle}>该窗口加载遇到异常</Text>
-        {this.state.message ? (
-          <Text style={styles.errorDetail} numberOfLines={3}>
-            {this.state.message}
-          </Text>
-        ) : null}
-        <View style={styles.errorActions}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => this.setState({ failed: false, message: '' })}
-            style={styles.retryBtn}
-          >
-            <Text style={styles.retryText}>重试</Text>
-          </Pressable>
-          {this.props.onOpenFullScreen ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={this.props.onOpenFullScreen}
-              style={styles.fullBtn}
-            >
-              <Text style={styles.fullText}>独立窗口打开</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      </View>
+      <FoldableErrorFallback
+        message={this.state.message}
+        onRetry={() => this.setState({ failed: false, message: '' })}
+        onOpenFullScreen={this.props.onOpenFullScreen}
+      />
     )
   }
+}
+
+function FoldableErrorFallback(props: {
+  message: string
+  onRetry: () => void
+  onOpenFullScreen?: () => void
+}) {
+  const styles = useThemedStyles(stylesSheet)
+  return (
+    <View style={styles.errorBox}>
+      <Text style={styles.errorTitle}>该窗口加载遇到异常</Text>
+      {props.message ? (
+        <Text style={styles.errorDetail} numberOfLines={3}>
+          {props.message}
+        </Text>
+      ) : null}
+      <View style={styles.errorActions}>
+        <Pressable accessibilityRole="button" onPress={props.onRetry} style={styles.retryBtn}>
+          <Text style={styles.retryText}>重试</Text>
+        </Pressable>
+        {props.onOpenFullScreen ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={props.onOpenFullScreen}
+            style={styles.fullBtn}
+          >
+            <Text style={styles.fullText}>独立窗口打开</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  )
 }
 
 /**
@@ -90,7 +101,7 @@ export const FoldableHostShellPane = memo(function FoldableHostShellPane(props: 
   )
 })
 
-const styles = themedStyleSheet(() => ({
+const stylesSheet = themedStyleSheet((colors) => ({
   errorBox: {
     flex: 1,
     alignItems: 'center',

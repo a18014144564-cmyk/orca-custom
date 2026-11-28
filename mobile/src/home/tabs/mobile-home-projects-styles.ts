@@ -1,8 +1,8 @@
 import { StyleSheet } from 'react-native'
-import { colors, radii, spacing } from '../../theme/mobile-theme'
+import { radii, spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet } from '../../theme/themed-styles'
 
-export const mobileHomeProjectsStyles = themedStyleSheet(() => ({
+export const mobileHomeProjectsStyles = themedStyleSheet((colors) => ({
   screen: { flex: 1 },
   swipeArea: { flex: 1 },
   switcherWrap: {

@@ -2,10 +2,11 @@ import { ChevronDown, ChevronRight, Folder, FolderOpen, GitBranch } from 'lucide
 import { memo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
-import { colors } from '../../theme/mobile-theme'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
+import type { MobilePalette } from '../../theme/mobile-theme'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { Worktree } from '../../worktree/workspace-list/workspace-list-types'
-import { homeListStyles } from '../home-list-styles'
+import { homeListStylesSheet } from '../home-list-styles'
 import {
   formatMobileRelativeTime,
   type MobileCodexProjectRow,
@@ -14,7 +15,7 @@ import {
 } from './mobile-codex-projects'
 import { resolveMobileCodexProjectExpanded } from './mobile-codex-collapse-state'
 import type { PlatformConnectionHealth } from './mobile-four-zone'
-import { mobileHomeProjectsStyles as styles } from './mobile-home-projects-styles'
+import { mobileHomeProjectsStyles } from './mobile-home-projects-styles'
 
 const INITIAL_PROJECT_THREADS = 5
 
@@ -26,7 +27,7 @@ function cleanBranchName(branch: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
-function toneColor(tone: MobileCodexTone): string | null {
+function toneColor(tone: MobileCodexTone, colors: MobilePalette): string | null {
   if (tone === 'working' || tone === 'attention') {
     return colors.statusAmber
   }
@@ -50,7 +51,9 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
   onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
   onSelectThread: (item: MobileCodexRecentRow) => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileHomeProjectsStyles)
+  const homeListStyles = useThemedStyles(homeListStylesSheet)
   const [showAllThreads, setShowAllThreads] = useState(false)
   const { project } = props
   const label = props.multiHost ? `${project.repo} · ${project.host.name}` : project.repo
@@ -74,7 +77,7 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
     ? filteredThreads
     : filteredThreads.slice(0, INITIAL_PROJECT_THREADS)
   const hiddenThreadCount = filteredThreads.length - visibleThreads.length
-  const collapsedDot = !childrenVisible ? toneColor(project.statusTone) : null
+  const collapsedDot = !childrenVisible ? toneColor(project.statusTone, colors) : null
 
   return (
     <View>
@@ -117,7 +120,7 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
         <View style={styles.treeThreadList}>
           {visibleThreads.map((thread) => {
             const relTime = formatMobileRelativeTime(thread.timestamp)
-            const dot = toneColor(thread.statusTone)
+            const dot = toneColor(thread.statusTone, colors)
             return (
               <Pressable
                 key={thread.key}
@@ -191,10 +194,12 @@ export const MobileCodexRecentRowView = memo(function MobileCodexRecentRowView(p
   separated: boolean
   onPress: () => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileHomeProjectsStyles)
+  const homeListStyles = useThemedStyles(homeListStylesSheet)
   const { item } = props
   const relTime = formatMobileRelativeTime(item.timestamp)
-  const dot = toneColor(item.statusTone)
+  const dot = toneColor(item.statusTone, colors)
 
   return (
     <View>
@@ -238,7 +243,9 @@ export const MobileCodexHostGroupView = memo(function MobileCodexHostGroupView(p
   onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
   onSelectThread: (item: MobileCodexRecentRow) => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileHomeProjectsStyles)
+  const homeListStyles = useThemedStyles(homeListStylesSheet)
   return (
     <View style={homeListStyles.group}>
       <Pressable
@@ -295,7 +302,8 @@ export const PlatformSegmentButton = memo(function PlatformSegmentButton(props: 
   onPress: () => void
   onLongPress: () => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileHomeProjectsStyles)
   const dotColor = props.health === 'healthy' ? colors.statusGreen : colors.statusRed
   const attentionCount = props.attentionCount ?? 0
   return (

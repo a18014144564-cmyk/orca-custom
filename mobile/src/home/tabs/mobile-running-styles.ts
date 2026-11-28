@@ -1,8 +1,8 @@
 import { StyleSheet } from 'react-native'
-import { colors, radii, spacing } from '../../theme/mobile-theme'
+import { radii, spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet } from '../../theme/themed-styles'
 
-export const mobileRunningStyles = themedStyleSheet(() => ({
+export const mobileRunningStyles = themedStyleSheet((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bgBase },
   content: { paddingHorizontal: spacing.md, paddingTop: spacing.xs, gap: spacing.sm },
   statusBar: {

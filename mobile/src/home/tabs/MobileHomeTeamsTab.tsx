@@ -4,8 +4,9 @@ import { ActivityIndicator, ScrollView, View } from 'react-native'
 import { MobileBotsListEnd } from '../../bots/MobileBotsSectionHeader'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
-import { colors, spacing } from '../../theme/mobile-theme'
-import { themedStyleSheet } from '../../theme/themed-styles'
+import { spacing } from '../../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 import { homeBotRowsByComputer, MobileHomeBotRows } from '../bots/MobileHomeBotRow'
 import { MobileHomeSectionHeading } from '../MobileHomeSectionHeading'
@@ -24,6 +25,8 @@ export function MobileHomeTeamsTab(props: {
   onOpenSettings: () => void
   onToggleClassicLayout: () => void
 }) {
+  const colors = useMobileColors()
+  const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const { data } = props
@@ -32,13 +35,16 @@ export function MobileHomeTeamsTab(props: {
   const computers = useMemo(() => homeBotRowsByComputer(groupRows), [groupRows])
   const notice = useMemo(
     () =>
-      homeBotsNotice({
-        rows: groupRows,
-        unavailable: data.bots.unavailable,
-        listable: data.bots.listable,
-        awaiting: data.bots.awaiting
-      }),
-    [data.bots.awaiting, data.bots.listable, data.bots.unavailable, groupRows]
+      homeBotsNotice(
+        {
+          rows: groupRows,
+          unavailable: data.bots.unavailable,
+          listable: data.bots.listable,
+          awaiting: data.bots.awaiting
+        },
+        t
+      ),
+    [data.bots.awaiting, data.bots.listable, data.bots.unavailable, groupRows, t]
   )
 
   const header = (
@@ -128,7 +134,7 @@ export function MobileHomeTeamsTab(props: {
   )
 }
 
-const styles = themedStyleSheet(() => ({
+const stylesSheet = themedStyleSheet(() => ({
   computer: { paddingHorizontal: spacing.lg },
   connecting: { paddingVertical: spacing.xl, alignItems: 'center' }
 }))

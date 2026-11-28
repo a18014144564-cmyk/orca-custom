@@ -5,9 +5,8 @@ import { MobileAgentListRows, type AgentListRowHandlers } from '../../agents/Mob
 import type { HostCatalogEntry, HostProfile } from '../../host-catalog/host-profile'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
-import { colors, radii, spacing } from '../../theme/mobile-theme'
-import { themedStyleSheet } from '../../theme/themed-styles'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
+import { radii, spacing } from '../../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { MobileHomeHostList } from '../MobileHomeHostList'
 import { MobileHomeSectionHeading } from '../MobileHomeSectionHeading'
 import type { MobileHomeData } from '../use-mobile-home-data'
@@ -30,7 +29,7 @@ export function MobileHomePlatformHostsTab(props: {
   onToggleClassicLayout: () => void
 }) {
   const t = useMobileTranslation()
-  useMobileColorScheme()
+  const styles = useThemedStyles(stylesSheet)
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const { data, hosts, platform, profiles } = props
 
@@ -143,7 +142,7 @@ export function MobileHomePlatformHostsTab(props: {
   )
 }
 
-const styles = themedStyleSheet(() => ({
+const stylesSheet = themedStyleSheet((colors) => ({
   content: { paddingHorizontal: spacing.lg },
   emptyWrap: {
     flex: 1,

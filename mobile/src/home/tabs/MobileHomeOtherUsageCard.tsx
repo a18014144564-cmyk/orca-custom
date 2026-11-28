@@ -7,8 +7,8 @@ import { ProviderUsageWindows } from '../../accounts/ProviderUsageWindows'
 import { UsageStatusNote } from '../../accounts/usage/UsageStatusNote'
 import { MobileAgentIcon } from '../../components/icons/MobileAgentIcon'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
-import { mobileHomeUsageStyles as styles } from './mobile-home-usage-styles'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { mobileHomeUsageStylesSheet } from './mobile-home-usage-styles'
 
 function readOtherProviderSubtitle(
   snapshot: AccountsSnapshot,
@@ -53,7 +53,7 @@ export function MobileHomeOtherUsageCard(props: {
   onPress: () => void
 }) {
   const t = useMobileTranslation()
-  useMobileColorScheme()
+  const styles = useThemedStyles(mobileHomeUsageStylesSheet)
   const [pressed, setPressed] = useState(false)
   const title = getProviderDisplayName(props.limits.provider)
   const subtitle = readOtherProviderSubtitle(props.snapshot, props.limits)

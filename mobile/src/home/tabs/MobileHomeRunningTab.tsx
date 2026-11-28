@@ -17,13 +17,13 @@ import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
 import { triggerMediumImpact } from '../../platform/haptics/haptics'
-import { colors } from '../../theme/mobile-theme'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 import type { FoldableStageTarget } from '../foldable/foldable-stage-types'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { collectBotHomeWorktreeIds } from './mobile-four-zone'
-import { mobileRunningStyles as styles } from './mobile-running-styles'
+import { mobileRunningStyles } from './mobile-running-styles'
 import {
   buildMobileRunningWindows,
   dismissMobileRunningWindows,
@@ -77,7 +77,8 @@ const RunningWindowCard = memo(function RunningWindowCard(props: {
   onPress: (item: MobileRunningWindowItem) => void
   onLongPress: (item: MobileRunningWindowItem) => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileRunningStyles)
   const { item } = props
   const DeviceIcon =
     item.platform === 'win' ? Monitor : item.platform === 'mac' ? Laptop : Server
@@ -175,7 +176,8 @@ export function MobileHomeRunningTab(props: {
   onOpenSettings: () => void
 }) {
   const t = useMobileTranslation()
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileRunningStyles)
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const prefs = useMobileRunningWindowsPrefs()
   const [now, setNow] = useState(() => Date.now())

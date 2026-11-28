@@ -1,8 +1,8 @@
 import { StyleSheet } from 'react-native'
-import { colors, radii, spacing } from '../../theme/mobile-theme'
+import { radii, spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet } from '../../theme/themed-styles'
 
-export const mobileFoldableStyles = themedStyleSheet(() => ({
+export const mobileFoldableStyles = themedStyleSheet((colors) => ({
   workbenchRoot: {
     flex: 1,
     flexDirection: 'row',

@@ -2,15 +2,15 @@ import { Maximize2, Monitor, Plus, TabletSmartphone } from 'lucide-react-native'
 import { useMemo } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import type { AgentListRow } from '../../agents/agent-list-rows'
-import { colors } from '../../theme/mobile-theme'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { FoldableHostShellPane } from './FoldableHostShellPane'
 import {
   buildFoldableStageRoute,
   foldableStageKey,
   type FoldableStageTarget
 } from './foldable-stage-types'
-import { mobileFoldableStyles as styles } from './mobile-foldable-styles'
+import { mobileFoldableStyles } from './mobile-foldable-styles'
 
 /** Honor Magic V6 horizontal half-folded Tabletop Mode: live monitor on top half, ergonomic deck on bottom half. */
 export function MobileFoldableTabletopView(props: {
@@ -24,7 +24,8 @@ export function MobileFoldableTabletopView(props: {
   onNewWorkspace: () => void
   onExitTabletop: () => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileFoldableStyles)
   const { target, activeAgents, hingeCenter, screenHeight, hingeGap } = props
   const stageRoute = useMemo(
     () => (target ? buildFoldableStageRoute(target) : null),

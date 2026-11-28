@@ -11,15 +11,15 @@ import {
   type LucideIcon
 } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
-import { colors } from '../../theme/mobile-theme'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import {
   buildFiveSlotMobileTabs,
   type FiveSlotHomeTabId,
   type FourZoneHomeTabId,
   type HomeTabId
 } from '../tabs/home-tabs'
-import { mobileFoldableStyles as styles } from './mobile-foldable-styles'
+import { mobileFoldableStyles } from './mobile-foldable-styles'
 
 const RAIL_ICONS: Record<FiveSlotHomeTabId, LucideIcon> = {
   teams: Users,
@@ -53,7 +53,8 @@ export function MobileFoldableRail(props: {
   onToggleMidCollapsed: () => void
   onOpenSettings: () => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileFoldableStyles)
   const orderedSlots = buildFiveSlotMobileTabs(props.tabs)
   const badges: Record<FiveSlotHomeTabId, number> = {
     teams: props.teamsBadge,

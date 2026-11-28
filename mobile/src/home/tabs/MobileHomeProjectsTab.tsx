@@ -18,10 +18,10 @@ import type { AgentListRow } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
-import { colors } from '../../theme/mobile-theme'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { Worktree } from '../../worktree/workspace-list/workspace-list-types'
-import { homeListStyles } from '../home-list-styles'
+import { homeListStylesSheet } from '../home-list-styles'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import {
   resolveMobileCodexProjectExpanded,
@@ -34,7 +34,7 @@ import {
 } from './mobile-codex-collapse-state'
 import { buildMobileCodexProjectsModel, countMobilePlatformProjects, type MobileCodexProjectRow, type MobileCodexRecentRow } from './mobile-codex-projects'
 import { collectBotHomeWorktreeIds, resolvePlatformConnectionHealth, type MobileProjectsPlatform } from './mobile-four-zone'
-import { mobileHomeProjectsStyles as styles } from './mobile-home-projects-styles'
+import { mobileHomeProjectsStyles } from './mobile-home-projects-styles'
 import { MobileCodexHostGroupView, MobileCodexProjectRowView, MobileCodexRecentRowView, PlatformSegmentButton } from './MobileHomeProjectsRows'
 import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
 import { MobileHomeTabHeader, MobileHomeTabHeaderButton } from './MobileHomeTabHeader'
@@ -65,7 +65,9 @@ export function MobileHomeProjectsTab(props: {
   onToggleClassicLayout: () => void
 }) {
   const t = useMobileTranslation()
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileHomeProjectsStyles)
+  const homeListStyles = useThemedStyles(homeListStylesSheet)
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const { data, platform, winHosts, macHosts, onSelectPlatform } = props
 

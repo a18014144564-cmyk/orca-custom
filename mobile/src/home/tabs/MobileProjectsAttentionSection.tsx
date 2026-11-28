@@ -2,9 +2,9 @@ import { BellRing, ChevronRight } from 'lucide-react-native'
 import { memo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { AgentListRow } from '../../agents/agent-list-rows'
-import { colors, radii, spacing } from '../../theme/mobile-theme'
-import { themedStyleSheet } from '../../theme/themed-styles'
-import { useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
+import { radii, spacing } from '../../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { formatMobileRelativeTime } from './mobile-codex-projects'
 
 export const MobileProjectsAttentionSection = memo(function MobileProjectsAttentionSection(props: {
@@ -13,7 +13,8 @@ export const MobileProjectsAttentionSection = memo(function MobileProjectsAttent
   multiHost: boolean
   onOpenAgent: (row: AgentListRow) => void
 }) {
-  useMobileColorScheme()
+  const colors = useMobileColors()
+  const styles = useThemedStyles(stylesSheet)
   if (props.items.length === 0) {
     return null
   }
@@ -58,7 +59,7 @@ export const MobileProjectsAttentionSection = memo(function MobileProjectsAttent
   )
 })
 
-const styles = themedStyleSheet(() => ({
+const stylesSheet = themedStyleSheet((colors) => ({
   card: {
     marginTop: spacing.xs,
     marginBottom: spacing.xs,
