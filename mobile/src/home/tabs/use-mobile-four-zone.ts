@@ -24,6 +24,7 @@ import {
   type MobileProjectsPlatform
 } from './mobile-four-zone'
 import { syncAndroidLiveStatusCapsule } from '../../notifications/android-live-status-capsule'
+import { selectProjectAttentionRows } from './mobile-project-attention'
 import { summarizeActiveMobileRunningWindows } from './mobile-running-windows'
 import {
   loadMobileFourZoneTabOrder,
@@ -81,8 +82,25 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     }
   }, [])
 
+  const projectsSwitchStateRef = useRef({
+    platform: projectsPlatform,
+    winBadge: 0,
+    macBadge: 0
+  })
+
   const selectTab = useCallback((next: HomeTabId) => {
     userPickedTabRef.current = true
+    if (next === 'projects') {
+      const { platform: curPlatform, winBadge: curWin, macBadge: curMac } =
+        projectsSwitchStateRef.current
+      if (curPlatform === 'win' && curWin === 0 && curMac > 0) {
+        setProjectsPlatform('mac')
+        void saveMobileProjectsPlatform('mac')
+      } else if (curPlatform === 'mac' && curMac === 0 && curWin > 0) {
+        setProjectsPlatform('win')
+        void saveMobileProjectsPlatform('win')
+      }
+    }
     setTab(next)
     setVisitedTabs((visited) => (visited.has(next) ? visited : new Set([...visited, next])))
   }, [])
@@ -139,27 +157,40 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     () => countBotRowsNeedsYou(filterHomeBotRowsByKind(data.bots.rows, 'bot')),
     [data.bots.rows]
   )
-  const winBadge = useMemo(
-    () =>
-      countNeedsYouForHostIds(
-        data.needsYouByHost,
-        partitionedCatalog.winHosts.map((host) => host.id)
-      ),
-    [data.needsYouByHost, partitionedCatalog.winHosts]
-  )
-  const macBadge = useMemo(
-    () =>
-      countNeedsYouForHostIds(
-        data.needsYouByHost,
-        partitionedCatalog.macHosts.map((host) => host.id)
-      ),
-    [data.needsYouByHost, partitionedCatalog.macHosts]
-  )
-  const projectsBadge = winBadge + macBadge
   const botHomeWorktreeIds = useMemo(
     () => collectBotHomeWorktreeIds(data.bots.rows),
     [data.bots.rows]
   )
+  const projectNeedsYouByHost = useMemo(() => {
+    const projectAttention = selectProjectAttentionRows({
+      agentsNeedingYou: data.agentsNeedingYou,
+      worktreeInfo: data.worktreeInfo,
+      botHomeWorktreeIds
+    })
+    const counts: Record<string, number> = {}
+    for (const row of projectAttention) {
+      counts[row.hostId] = (counts[row.hostId] ?? 0) + 1
+    }
+    return counts
+  }, [botHomeWorktreeIds, data.agentsNeedingYou, data.worktreeInfo])
+  const winBadge = useMemo(
+    () =>
+      countNeedsYouForHostIds(
+        projectNeedsYouByHost,
+        partitionedCatalog.winHosts.map((host) => host.id)
+      ),
+    [partitionedCatalog.winHosts, projectNeedsYouByHost]
+  )
+  const macBadge = useMemo(
+    () =>
+      countNeedsYouForHostIds(
+        projectNeedsYouByHost,
+        partitionedCatalog.macHosts.map((host) => host.id)
+      ),
+    [partitionedCatalog.macHosts, projectNeedsYouByHost]
+  )
+  const projectsBadge = winBadge + macBadge
+  projectsSwitchStateRef.current = { platform: projectsPlatform, winBadge, macBadge }
   const runningSummary = useMemo(
     () =>
       summarizeActiveMobileRunningWindows({

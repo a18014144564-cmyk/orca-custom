@@ -38,6 +38,8 @@ import { mobileHomeProjectsStyles as styles } from './mobile-home-projects-style
 import { MobileCodexHostGroupView, MobileCodexProjectRowView, MobileCodexRecentRowView, PlatformSegmentButton } from './MobileHomeProjectsRows'
 import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
 import { MobileHomeTabHeader, MobileHomeTabHeaderButton } from './MobileHomeTabHeader'
+import { MobileProjectsAttentionSection } from './MobileProjectsAttentionSection'
+import { partitionProjectAttentionRows } from './mobile-project-attention'
 
 const SWIPE_THRESHOLD_PX = 42
 const INITIAL_RECENT_LIMIT = 24
@@ -95,6 +97,23 @@ export function MobileHomeProjectsTab(props: {
   const winHealth = useMemo(() => resolvePlatformConnectionHealth(winHosts, data.hostStates), [data.hostStates, winHosts])
   const macHealth = useMemo(() => resolvePlatformConnectionHealth(macHosts, data.hostStates), [data.hostStates, macHosts])
 
+  const attention = useMemo(
+    () =>
+      partitionProjectAttentionRows({
+        agentsNeedingYou: data.agentsNeedingYou,
+        worktreeInfo: data.worktreeInfo,
+        botHomeWorktreeIds,
+        winHosts,
+        macHosts
+      }),
+    [botHomeWorktreeIds, data.agentsNeedingYou, data.worktreeInfo, macHosts, winHosts]
+  )
+  const currentAttentionRows = isWin ? attention.win : attention.mac
+  const currentHostNamesById = useMemo(
+    () => new Map(currentHosts.map((host) => [host.id, host.name])),
+    [currentHosts]
+  )
+
   const multiHost = currentHosts.length > 1
   const currentConnecting = currentHosts.some((host) => data.hostStates[host.id] === 'connecting')
 
@@ -116,7 +135,13 @@ export function MobileHomeProjectsTab(props: {
     const byHost = new Map<string, { host: HostCatalogEntry; projects: MobileCodexProjectRow[] }>()
     for (const host of currentHosts) { byHost.set(host.id, { host, projects: [] }) }
     for (const project of visibleProjects) { byHost.get(project.host.id)?.projects.push(project) }
-    return [...byHost.values()].filter((group) => group.projects.length > 0)
+    return [...byHost.values()]
+      .filter((group) => group.projects.length > 0)
+      .sort((a, b) => {
+        const aAtt = a.projects.some((p) => p.statusTone === 'attention') ? 1 : 0
+        const bAtt = b.projects.some((p) => p.statusTone === 'attention') ? 1 : 0
+        return bAtt - aAtt
+      })
   }, [currentHosts, multiHost, visibleProjects])
 
   const handlePressRecent = useCallback(
@@ -162,45 +187,18 @@ export function MobileHomeProjectsTab(props: {
       title="项目"
       trailing={
         <>
-          <MobileHomeTabHeaderButton
-            icon={LayoutGrid}
-            accessibilityLabel="切换经典视图"
-            onPress={props.onToggleClassicLayout}
-          />
-          <MobileHomeTabHeaderButton
-            icon={Settings}
-            accessibilityLabel={t('common.settings', 'Settings')}
-            onPress={props.onOpenSettings}
-          />
+          <MobileHomeTabHeaderButton icon={LayoutGrid} accessibilityLabel="切换经典视图" onPress={props.onToggleClassicLayout} />
+          <MobileHomeTabHeaderButton icon={Settings} accessibilityLabel={t('common.settings', 'Settings')} onPress={props.onOpenSettings} />
         </>
       }
     />
   )
 
   const switcher = (
-    <View
-      style={[
-        styles.switcherWrap,
-        isWideLayout && { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' }
-      ]}
-    >
+    <View style={[styles.switcherWrap, isWideLayout && { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' }]}>
       <View style={styles.switcherTrack} accessibilityRole="tablist">
-        <PlatformSegmentButton
-          label="Win"
-          count={winCount}
-          health={winHealth}
-          selected={isWin}
-          onPress={() => onSelectPlatform('win')}
-          onLongPress={() => handleSegmentLongPress('win')}
-        />
-        <PlatformSegmentButton
-          label="Mac"
-          count={macCount}
-          health={macHealth}
-          selected={!isWin}
-          onPress={() => onSelectPlatform('mac')}
-          onLongPress={() => handleSegmentLongPress('mac')}
-        />
+        <PlatformSegmentButton label="Win" count={winCount} attentionCount={attention.win.length} health={winHealth} selected={isWin} onPress={() => onSelectPlatform('win')} onLongPress={() => handleSegmentLongPress('win')} />
+        <PlatformSegmentButton label="Mac" count={macCount} attentionCount={attention.mac.length} health={macHealth} selected={!isWin} onPress={() => onSelectPlatform('mac')} onLongPress={() => handleSegmentLongPress('mac')} />
       </View>
     </View>
   )
@@ -279,6 +277,12 @@ export function MobileHomeProjectsTab(props: {
           isWideLayout && { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' }
         ]}
       >
+        <MobileProjectsAttentionSection
+          items={currentAttentionRows}
+          hostNamesById={currentHostNamesById}
+          multiHost={multiHost}
+          onOpenAgent={props.onOpenAgent}
+        />
         <View style={[styles.sectionHeaderRow, styles.sectionHeaderFirst]}>
           <Text style={styles.sectionHeaderTitle}>{viewMode === 'tree' ? '线程' : '最近'}</Text>
           <View style={styles.headerActions}>

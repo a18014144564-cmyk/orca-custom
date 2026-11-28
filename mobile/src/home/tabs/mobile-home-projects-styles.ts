@@ -59,18 +59,13 @@ export const mobileHomeProjectsStyles = themedStyleSheet(() => ({
     justifyContent: 'center',
     backgroundColor: colors.bgRaised
   },
-  countPillSelected: {
-    backgroundColor: colors.bgPanel
-  },
-  countText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textMuted,
-    fontVariant: ['tabular-nums']
-  },
-  countTextSelected: {
-    color: colors.textSecondary
-  },
+  countPillSelected: { backgroundColor: colors.bgPanel },
+  countText: { fontSize: 11, fontWeight: '600', color: colors.textMuted, fontVariant: ['tabular-nums'] },
+  countTextSelected: { color: colors.textSecondary },
+  attentionBadge: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.statusAmber },
+  attentionBadgeText: { fontSize: 11, fontWeight: '700', color: '#111111', fontVariant: ['tabular-nums'] },
+  attentionTag: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: radii.pill, backgroundColor: 'rgba(245, 158, 11, 0.18)' },
+  attentionTagText: { fontSize: 10.5, fontWeight: '600', color: colors.statusAmber },
   content: { paddingHorizontal: spacing.lg },
   loadingWrap: {
     flex: 1,

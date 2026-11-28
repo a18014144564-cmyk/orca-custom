@@ -132,6 +132,11 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
                 <Text style={styles.treeThreadTitle} numberOfLines={1}>
                   {thread.title}
                 </Text>
+                {thread.statusTone === 'attention' ? (
+                  <View style={styles.attentionTag}>
+                    <Text style={styles.attentionTagText}>待处理</Text>
+                  </View>
+                ) : null}
                 {relTime ? (
                   <Text style={styles.treeThreadTime} numberOfLines={1}>
                     {relTime}
@@ -284,6 +289,7 @@ export const MobileCodexHostGroupView = memo(function MobileCodexHostGroupView(p
 export const PlatformSegmentButton = memo(function PlatformSegmentButton(props: {
   label: string
   count: number
+  attentionCount?: number
   health: PlatformConnectionHealth
   selected: boolean
   onPress: () => void
@@ -291,11 +297,12 @@ export const PlatformSegmentButton = memo(function PlatformSegmentButton(props: 
 }) {
   useMobileColorScheme()
   const dotColor = props.health === 'healthy' ? colors.statusGreen : colors.statusRed
+  const attentionCount = props.attentionCount ?? 0
   return (
     <Pressable
       accessibilityRole="tab"
       accessibilityState={{ selected: props.selected }}
-      accessibilityLabel={`${props.label}，${props.health === 'healthy' ? '已连接' : '连接异常'}${props.count > 0 ? `，${props.count} 个项目` : ''}`}
+      accessibilityLabel={`${props.label}，${props.health === 'healthy' ? '已连接' : '连接异常'}${props.count > 0 ? `，${props.count} 个项目` : ''}${attentionCount > 0 ? `，${attentionCount} 项待处理` : ''}`}
       onPress={props.onPress}
       onLongPress={props.onLongPress}
       style={({ pressed }) => [
@@ -308,6 +315,11 @@ export const PlatformSegmentButton = memo(function PlatformSegmentButton(props: 
       <Text style={[styles.segmentLabel, props.selected && styles.segmentLabelSelected]} numberOfLines={1}>
         {props.label}
       </Text>
+      {attentionCount > 0 ? (
+        <View style={styles.attentionBadge}>
+          <Text style={styles.attentionBadgeText}>{attentionCount > 99 ? '99+' : attentionCount}</Text>
+        </View>
+      ) : null}
       {props.count > 0 ? (
         <View style={[styles.countPill, props.selected && styles.countPillSelected]}>
           <Text style={[styles.countText, props.selected && styles.countTextSelected]}>{props.count}</Text>

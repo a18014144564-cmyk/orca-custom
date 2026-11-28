@@ -60,10 +60,10 @@ export type MobileCodexProjectsModel = Readonly<{
   totalRecentCount: number
 }>
 
-const TONE_PRIORITY: Record<MobileCodexTone, number> = { working: 3, attention: 2, active: 1, idle: 0 }
+const TONE_PRIORITY: Record<MobileCodexTone, number> = { attention: 3, working: 2, active: 1, idle: 0 }
 
 function mobileTaskPriority(tone: MobileCodexTone): number {
-  return tone === 'working' ? 2 : tone === 'attention' ? 1 : 0
+  return tone === 'attention' ? 3 : tone === 'working' ? 2 : 0
 }
 
 function mobileProjectTaskPriority(project: MobileCodexProjectRow): number {
@@ -282,12 +282,16 @@ export function buildMobileCodexProjectsModel(args: {
   }
 
   const projectsWithThreads: MobileCodexProjectRow[] = projects
-    .map((project) => ({
-      ...project,
-      threads: project.items
+    .map((project) => {
+      const threads = project.items
         .flatMap((item) => threadsByWorktreeKey.get(item.key) ?? [])
         .sort((a, b) => mobileTaskPriority(b.statusTone) - mobileTaskPriority(a.statusTone) || b.timestamp - a.timestamp || a.title.localeCompare(b.title))
-    }))
+      let statusTone = project.statusTone
+      for (const thread of threads) {
+        statusTone = higherTone(statusTone, thread.statusTone)
+      }
+      return { ...project, threads, statusTone }
+    })
     .sort((a, b) => mobileProjectTaskPriority(b) - mobileProjectTaskPriority(a) || b.lastActivityAt - a.lastActivityAt || a.repo.localeCompare(b.repo))
 
   for (const project of projects) {
