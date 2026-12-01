@@ -28,7 +28,8 @@ import { useBotGroupDelete } from './use-bot-group-delete'
 import { findBotGroupRoom, type BotGroup } from '../../../../shared/bots/bot-group'
 import { BotSidebarNewMenu } from './BotSidebarNewMenu'
 import { BotSidebarOptionsMenu } from './BotSidebarOptionsMenu'
-import { useBotSidebarArrangement } from './use-bot-sidebar-arrangement'
+import { getFolderWorkspaceHostIdentity } from '../../../../shared/folder-workspaces/folder-workspace-worktree'
+import { useBotHomeWorkers, useBotSidebarArrangement } from './use-bot-sidebar-arrangement'
 import { botErrorMessage } from './bot-presentation'
 
 import {
@@ -106,7 +107,20 @@ export function SidebarBotsSection({
           ),
     [allSavedEntries, entryFilter]
   )
-  const entries = useBotSidebarArrangement(savedEntries)
+  // Compute home & worker statuses once and share across sorting and folded preview.
+  const savedHomes = useMemo(() => savedEntries.map((entry) => entry.home), [savedEntries])
+  const savedHomeWorkers = useBotHomeWorkers(savedHomes)
+  const homeWorkersByHostIdentity = useMemo(
+    () =>
+      new Map(
+        savedHomes.map((home, index) => [
+          getFolderWorkspaceHostIdentity(home),
+          savedHomeWorkers[index]!
+        ])
+      ),
+    [savedHomes, savedHomeWorkers]
+  )
+  const entries = useBotSidebarArrangement(savedEntries, savedHomeWorkers)
   const listRef = useRef<HTMLDivElement>(null)
   // Search shows the list in place and nothing drags while it is open. Its toggle lives only in the
   // unfolded header, so a search always starts unfolded.
@@ -119,6 +133,7 @@ export function SidebarBotsSection({
     [entries]
   )
   const hasEntries = savedEntries.length > 0
+  const cardHidden = useAppStore((s) => s.settings?.botsOnboardingCardHidden === true)
   // Folds even while empty, so the onboarding card can be put away. A fold landing mid-search
   // (another writer) still leaves the results showing until the search ends.
   const collapsed = !standalone && savedCollapsed && !searchOpen
@@ -127,7 +142,7 @@ export function SidebarBotsSection({
     setNewMenuOpen(false)
   }
   const collapseAll = useBotCollapseAll(entries, savedEntries)
-  const facts = useBotPreviewFacts(rows)
+  const facts = useBotPreviewFacts(rows, homeWorkersByHostIdentity)
   const preview = summarizeBotPreview(facts)
   // Bots reorder through the project-group header drag: one root bucket, each bot's order saved on its host.
   const botIdsByBucket = useMemo(
@@ -300,7 +315,7 @@ export function SidebarBotsSection({
                 </div>
               )
             ) : entries.length === 0 ? (
-              collapsed ? null : entryFilter === 'groups' ? (
+              collapsed || cardHidden ? null : entryFilter === 'groups' ? (
                 <div className="mx-2 rounded-[10px] bg-foreground/[0.03] p-3 text-xs text-muted-foreground ring-1 ring-foreground/[0.06] ring-inset">
                   <div className="font-medium text-foreground">暂无 Bot 团队</div>
                   <p className="mt-1 leading-relaxed">

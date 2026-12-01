@@ -1,4 +1,5 @@
 import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'react'
+import { MobileNativeChatUnsentNoticeUpdate } from './MobileNativeChatUnsentNoticeUpdate'
 import { Text, View } from 'react-native'
 import { INLINE_TEXT_SELECTION } from '../../../../platform/text-selection/inline-text-selection'
 import { MobileNativeChatLongPressContent as Content } from '../message-content/MobileNativeChatLongPressContent'
@@ -78,6 +79,7 @@ function MobileNativeChatMessageImpl({
   reasoningExpanded,
   onToggleReasoning,
   unsentNotice,
+  unsentHostUpdate = false,
   receipt,
   awaiting,
   userMessageOpen,
@@ -114,6 +116,8 @@ function MobileNativeChatMessageImpl({
   reasoningExpanded?: boolean
   onToggleReasoning?: (key: string) => void
   unsentNotice?: string
+  /** The unsent notice is one only a newer Orca on the chat's computer fixes: its Update shows. */
+  unsentHostUpdate?: boolean
   receipt?: NativeChatResolvedPrompt
   awaiting?: boolean
   userMessageOpen?: boolean
@@ -392,6 +396,7 @@ function MobileNativeChatMessageImpl({
         </Content>
         {isUser ? <Marks.MobileNativeChatUserMessageNotes message={message} /> : null}
         {unsentNotice ? <Text style={styles.unsentNotice}>{unsentNotice}</Text> : null}
+        {unsentNotice && unsentHostUpdate ? <MobileNativeChatUnsentNoticeUpdate /> : null}
         {isChatTurn && !agentFrom && !withoutMeta ? (
           <MobileNativeChatMessageMeta message={message} rewindable={rewindable} />
         ) : null}

@@ -5,11 +5,14 @@ import { useTranslate } from '@/i18n/use-translate'
 import { useHelpMenuController } from '@/components/sidebar/chrome/help-menu-controller'
 import { useSetupGuideProgressSnapshot } from '@/components/setup-guide/setup-guide-progress-snapshot'
 import { nextAppRailFocusIndex } from './app-rail-roving-focus'
+import { WORKSPACE_LIST_REGION_ID } from './app-rail-layout'
 import {
+  activateListRailItem,
   ensureWorkspacesRailListOpen,
-  isWorkspacesRailItemActive,
   navigateFromRail
 } from './app-rail-navigation'
+import { decodeRailListState, selectRailListState } from './app-rail-list-state'
+import { ActivityRailButton } from './ActivityRailButton'
 import {
   APP_RAIL_ICON_SIZE,
   APP_RAIL_ICON_STROKE_WIDTH,
@@ -55,11 +58,11 @@ export function AppRail({
   style?: React.CSSProperties
 }): React.JSX.Element {
   const t = useTranslate()
-  const workspacesActive = useAppStore(isWorkspacesRailItemActive)
+  const { workspacesActive, activityActive, listShowsWorkspaces, activityInbox } =
+    decodeRailListState(useAppStore(selectRailListState))
   const settingsActive = useAppStore((s) => s.activeView === 'settings')
   const shownDestinationsKey = useAppStore(selectShownRailDestinationsKey)
   const currentDestination = useAppStore(selectCurrentRailDestination)
-  const listShowsWorkspaces = useAppStore((s) => (s.sidebarBody ?? 'workspaces') === 'workspaces')
   const listRegionPresent = useWorkspaceListRegionPresent()
   const setupProgress = useSetupGuideProgressSnapshot()
   // The account menu's Milestones row and ring read the app-wide setup reading; the rail runs no setup checks itself.
@@ -120,7 +123,11 @@ export function AppRail({
         !botsEnabled && (getSidebarZoneMode() === 'teams' || getSidebarZoneMode() === 'bots')
           ? 'all'
           : getSidebarZoneMode()
-      if (isWorkspacesRailItemActive(state) && state.sidebarOpen && liveZone === targetZone) {
+      if (
+        decodeRailListState(selectRailListState(state)).workspacesActive &&
+        state.sidebarOpen &&
+        liveZone === targetZone
+      ) {
         state.toggleSidebar()
         return
       }
@@ -130,13 +137,18 @@ export function AppRail({
   }
   // Hidden destinations are left out before partitioning; hidden is never folded.
   const shownDestinations = shownRailDestinationsFromKey(shownDestinationsKey)
-  const partition = partitionAppRail(shownDestinations.length, capacity, zoneItemIds.length)
+  const partition = partitionAppRail(
+    shownDestinations.length,
+    activityInbox ? Math.max(0, capacity - 1) : capacity,
+    zoneItemIds.length
+  )
   const railDestinations = shownDestinations.slice(0, partition.shownDestinations)
   const foldedDestinations = shownDestinations.slice(partition.shownDestinations)
   const destinationActive = (id: AppRailDestinationId): boolean => id === currentDestination
 
   const renderedItems: AppRailItemId[] = [
     ...zoneItemIds,
+    ...(activityInbox ? (['activity'] as const) : []),
     ...railDestinations,
     partition.more ? 'more' : 'customize',
     'account'
@@ -147,13 +159,15 @@ export function AppRail({
     zoneMode === 'all' ? 'workspaces' : (`zone-${zoneMode}` as AppRailItemId)
   const activeItem: AppRailItemId | null = workspacesActive
     ? activeZoneItemId
-    : shownCurrentDestination
-      ? railDestinations.includes(shownCurrentDestination)
-        ? shownCurrentDestination
-        : 'more'
-      : settingsActive
-        ? 'account'
-        : null
+    : activityActive
+      ? 'activity'
+      : shownCurrentDestination
+        ? railDestinations.includes(shownCurrentDestination)
+          ? shownCurrentDestination
+          : 'more'
+        : settingsActive
+          ? 'account'
+          : null
   const [lastFocusedItem, setLastFocusedItem] = useState<AppRailItemId | null>(null)
   const tabStopItem =
     lastFocusedItem && renderedItems.includes(lastFocusedItem)
@@ -339,6 +353,17 @@ export function AppRail({
             tabStopItem={tabStopItem}
             onSelectZone={activateZoneRailItem}
           />
+          {activityInbox ? (
+            <ActivityRailButton
+              active={activityActive}
+              expanded={listShowsWorkspaces ? undefined : listVisible}
+              controls={
+                !listShowsWorkspaces && listRegionPresent ? WORKSPACE_LIST_REGION_ID : undefined
+              }
+              tabStop={tabStopItem === 'activity'}
+              onClick={() => navigateFromRail(() => activateListRailItem(useAppStore, 'activity'))}
+            />
+          ) : null}
           <div className="my-0.5 h-px w-4 shrink-0 bg-worktree-sidebar-border/80" aria-hidden />
           {railDestinations.map((id) => (
             <RailItem key={id} tooltip={destinationLabel(id)}>

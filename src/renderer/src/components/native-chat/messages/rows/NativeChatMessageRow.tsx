@@ -331,6 +331,7 @@ function MessageRowContent(props: MessageRowProps): React.JSX.Element | null {
             messageId={message.id}
             timestamp={message.timestamp}
             agentName={agentName}
+            suppressUsageLimitRow={blocks.length === 1}
           />
         )}
       </div>

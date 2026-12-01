@@ -13,6 +13,7 @@ const APP_RAIL_ITEM_IDS = [
   'zone-win',
   'zone-mac',
   'workspaces',
+  'activity',
   'tasks',
   'automations',
   'artifacts',

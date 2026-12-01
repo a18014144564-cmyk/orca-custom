@@ -289,7 +289,10 @@ export function BotGroupChat({
               tabId={tabId}
               isVisible={isVisible}
             >
-              <NativeChatTranscriptColumn ref={follow.contentRef} className="space-y-6 py-6">
+              <NativeChatTranscriptColumn
+                ref={follow.contentRef}
+                className="space-y-6 overflow-x-clip py-6"
+              >
                 <div className="flex justify-end">
                   <ChatDisplayToggleBar />
                 </div>

@@ -1,5 +1,7 @@
-import WebSocket, { type RawData } from 'ws'
+import type WebSocket from 'ws'
+import type { RawData } from 'ws'
 import { forEachWithConcurrency } from '../../../../shared/concurrency/map-with-concurrency'
+import { createEnvProxiedWebSocket } from '../../../../shared/network/websocket/env-proxy-websocket-agent'
 import type { RpcTransport } from '../transport'
 import { relayWebSocketOrigin } from './relay-websocket-origin'
 import type {
@@ -65,7 +67,10 @@ export class CloudRelayTransport implements RpcTransport, MobileSocketTransport 
     this.createSocket =
       options.createSocket ??
       ((url) => {
-        const ws = new WebSocket(url, { perMessageDeflate: false, maxPayload: MAX_RELAY_MESSAGE_BYTES })
+        const ws = createEnvProxiedWebSocket(url, {
+          perMessageDeflate: false,
+          maxPayload: MAX_RELAY_MESSAGE_BYTES
+        })
         ws.once('open', () => {
           const rawSocket = (ws as unknown as { _socket?: { setNoDelay?: (noDelay?: boolean) => void } })._socket
           rawSocket?.setNoDelay?.(true)
