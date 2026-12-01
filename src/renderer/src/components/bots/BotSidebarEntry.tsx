@@ -211,9 +211,11 @@ function BotSidebarList({
   const entryKey = botSidebarEntryKey(bot)
   useEffect(() => {
     if (chatTree.state === 'ready') {
-      setBotSidebarChildren(entryKey, { chats: chatTree.chats.length > 0 })
+      setBotSidebarChildren(entryKey, {
+        chats: chatTree.chats.some((chat) => !chat.closed && chat.tab !== false && chat.origin !== 'home')
+      })
     }
-  }, [entryKey, chatTree.state, chatTree.chats.length])
+  }, [entryKey, chatTree.state, chatTree.chats])
   const {
     showAllWorkspaces,
     toggleWorkspaces,

@@ -321,6 +321,18 @@ export function openBotHome(bot: Bot): boolean {
   return opened !== false
 }
 
+/** Switches to the bot's Home Chat tab immediately when already open, else opens it via the host. */
+export function focusBotHomeChat(bot: Bot): void {
+  cancelPendingBotThreadOpen()
+  if (bot.chatSessionId) {
+    const worktreeId = folderWorkspaceKey(bot.folderWorkspaceId)
+    if (activateStructuredAgentSessionById({ worktreeId, sessionId: bot.chatSessionId })) {
+      return
+    }
+  }
+  void openBotHomeTab(bot)
+}
+
 /**
  * The bot's page on its Home tab, whatever tab was last open there. False when its home can't open yet.
  * `draft` is added to Home's unsent message, never sent, and its composer takes focus.

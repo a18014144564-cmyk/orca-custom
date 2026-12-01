@@ -14,11 +14,10 @@ import type { MobileBotChatLineFacts } from './host-bot-row-facts'
 import type { HostBotWorkerBranch } from './host-bot-worker-lines'
 import type { HostBotChatTree } from './bot-chat-tree-reads'
 
-/** A chat the list shows under its bot: one that needs a look now, or Home Chat holding workers,
- *  which fold under it as any chat's do. Home alone is the bot's own row. */
-function listsUnderBot(chat: BotChatTreeChat, hasWorkers: boolean): boolean {
+/** A chat the list shows under its bot: only non-home chats that need a look now; Home is opened by tapping the bot row itself. */
+function listsUnderBot(chat: BotChatTreeChat): boolean {
   if (chat.origin === 'home') {
-    return hasWorkers && !chat.closed
+    return false
   }
   return chatIsGoing(chat) || chat.unread || chat.unseen === true
 }
@@ -73,7 +72,7 @@ export function hostBotChatItems(args: {
   const liveIds = botLiveWorkspaceIds(tree.chats)
   for (const chatView of view.chats) {
     const { chat } = chatView
-    if (!listsUnderBot(chat, chatView.lines.length > 0)) {
+    if (!listsUnderBot(chat)) {
       // A chat left out (a quiet one) still lists its live and open workers, flat under the bot,
       // so one waiting on you can be reached.
       for (const branch of chatView.lines) {

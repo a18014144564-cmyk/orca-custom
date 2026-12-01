@@ -2,7 +2,7 @@ import React, { useEffect, useId } from 'react'
 import { ChevronDown, Server } from 'lucide-react'
 import StatusIndicator from '@/components/sidebar/workspace-card/surface/StatusIndicator'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
-import { openBotHome, updateBot } from '@/lib/bot-catalog'
+import { focusBotHomeChat, openBotHome, updateBot } from '@/lib/bot-catalog'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useBotUpNextUnseen } from '@/lib/bot-up-next-unseen'
 import { cn } from '@/lib/class-names'
@@ -158,6 +158,7 @@ export function openBotFromSidebar(bot: Bot, onOpened: () => void): boolean {
     return false
   }
   onOpened()
+  focusBotHomeChat(bot)
   return true
 }
 

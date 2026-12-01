@@ -3,6 +3,7 @@ import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
 } from '../../../src/shared/execution-host/execution-host'
+import { chatPaneKey } from '../../../src/shared/agent-session/view/chat-pane-address'
 import { useOpenMobileSession } from '../session/use-open-mobile-session'
 import { useRpcClientContext } from '../transport/connection/client-context'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -25,7 +26,7 @@ export function botPlaceClient(paired: RpcClient, place: BotHomePlace): RpcClien
  *  whose bot lists span computers. */
 export function useOpenBotHome({ standalone = false } = {}): (
   place: BotHomePlace,
-  bot: HostBot,
+  bot: HostBot & { chatSessionId?: string | null },
   options?: { homeDraft?: string; current?: () => boolean }
 ) => void {
   const openMobileSession = useOpenMobileSession()
@@ -33,7 +34,7 @@ export function useOpenBotHome({ standalone = false } = {}): (
   return useCallback(
     (
       place: BotHomePlace,
-      bot: HostBot,
+      bot: HostBot & { chatSessionId?: string | null },
       { homeDraft, current }: { homeDraft?: string; current?: () => boolean } = {}
     ) => {
       const openHome = () =>
@@ -42,6 +43,7 @@ export function useOpenBotHome({ standalone = false } = {}): (
           worktreeId: botHomeWorktreeId(bot),
           name: bot.name,
           standalone,
+          ...(bot.chatSessionId ? { paneKey: chatPaneKey(bot.chatSessionId) } : {}),
           ...(homeDraft ? { homeDraft } : {}),
           ...(place.executionHost === LOCAL_EXECUTION_HOST_ID
             ? {}

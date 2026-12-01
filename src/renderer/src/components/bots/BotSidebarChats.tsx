@@ -2,16 +2,11 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 
 import { useShallow } from 'zustand/react/shallow'
 import { AttachedWorktreeCards } from '@/components/sidebar/AttachedWorktreeCards'
 import { useTranslate, type Translate } from '@/i18n/use-translate'
-import { openBotHomeTab } from '@/lib/bot-catalog'
 import { formatShortTimeAgo } from '../../../../shared/time-format/short-time-ago'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
 import type { Bot } from '../../../../shared/bot-types'
-import {
-  botChatFoldKey,
-  chatFoldSummary,
-  type BotChatTreeChat
-} from '../../../../shared/bots/bot-chat-tree'
+import { botChatFoldKey, chatFoldSummary } from '../../../../shared/bots/bot-chat-tree'
 import {
   botLiveWorkspaceIds,
   botSidebarListedChats
@@ -68,7 +63,7 @@ export function BotSidebarChats({
   showOlder: boolean
   onToggleOlder: () => void
   onOpen: () => void
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const t = useTranslate()
   const { chats, workspaceChats } = tree
   // Only this bot's chats' folds, so a fold anywhere else re-renders nothing here.
@@ -119,6 +114,21 @@ export function BotSidebarChats({
     focusedOlderChat.current = chatId
   }, [])
   const liveLineIds = useMemo(() => botLiveWorkspaceIds(chats), [chats])
+  const nonHomeViews = useMemo(
+    () => view.chats.filter((chatView) => chatView.chat.origin !== 'home'),
+    [view.chats]
+  )
+  const strayLines = useMemo(() => {
+    const homeView = view.chats.find((chatView) => chatView.chat.origin === 'home')
+    if (!homeView || homeView.lines.length === 0) {
+      return view.stray
+    }
+    const seen = new Set(view.stray.map((line) => line.id))
+    const homeLive = homeView.lines.filter(
+      (line) => !seen.has(line.id) && (liveLineIds.has(line.id) || line.id === (activeLine?.id ?? null))
+    )
+    return homeLive.length > 0 ? [...homeLive, ...view.stray] : view.stray
+  }, [view.chats, view.stray, liveLineIds, activeLine])
   const revealHeld = useMemo(
     () =>
       reveal && !reveal.target.hostDown
@@ -134,7 +144,7 @@ export function BotSidebarChats({
   const { recent, older } = useBotSidebarOlderChats({
     bot,
     entryKey: botSidebarEntryKey(bot),
-    views: view.chats,
+    views: nonHomeViews,
     readChats: chats,
     workspaces: allWorkspaces,
     workspaceChats,
@@ -232,13 +242,15 @@ export function BotSidebarChats({
     ...(older.length > 0 && showOlder ? older.map((chatView) => chatRow(chatView, true)) : [])
   ]
 
+  if (rows.length === 0 && strayLines.length === 0) {
+    return null
+  }
   return (
-    // `contents`, so the rows stay the parent's flex children; it only watches the pointer and focus.
     <div ref={holdRef} className="contents" {...holdHandlers}>
       {rows}
-      {view.stray.length > 0 ? (
+      {strayLines.length > 0 ? (
         <AttachedWorktreeCards
-          roots={view.stray}
+          roots={strayLines}
           lineageChildrenByParentIdentity={lineageChildrenByParentIdentity}
           compactLine
           lineOwnerHostId={bot.hostId}
@@ -261,10 +273,6 @@ function olderRowView(chatView: BotSidebarChatView<Worktree>): BotSidebarChatVie
     paging: null,
     trailing: at > 0 ? { kind: 'time', at } : null
   }
-}
-
-function chatTitle(t: ReturnType<typeof useTranslate>, chat: BotChatTreeChat): string {
-  return chat.origin === 'home' ? t('bots.chats.home', 'Home Chat') : chat.title
 }
 
 function trailingText(t: Translate, trailing: BotSidebarChatTrailing | null): string | null {
@@ -300,11 +308,9 @@ function BotSidebarChat({
   const t = useTranslate()
   const { chat, foldable, open, lines, paging, steps } = view
   const { active, toggle, highlight } = useBotChatPress(bot, chat.chatId)
-  const title = chatTitle(t, chat)
+  const title = chat.title
   const label = useBotChatLabel(chat, title)
   const trailing = trailingText(t, view.trailing)
-  // A press only switches to the chat; only the chevron shows or hides its workers. Pressed while
-  // its chat is already in front, it flashes that chat's pane so the press visibly lands.
   const pressRow = (event: { detail: number; repeat?: boolean }): void => {
     if (event.detail > 1 || event.repeat) {
       return
@@ -312,11 +318,7 @@ function BotSidebarChat({
     if (active) {
       highlight()
     }
-    if (chat.origin === 'home') {
-      void openBotHomeTab(bot)
-    } else {
-      openBotSession(bot, chat.chatId)
-    }
+    openBotSession(bot, chat.chatId)
   }
 
   return (
