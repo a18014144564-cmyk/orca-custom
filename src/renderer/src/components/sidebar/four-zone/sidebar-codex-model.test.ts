@@ -111,6 +111,7 @@ describe('sidebar zone custom ordering', () => {
       'win',
       'teams',
       'bots',
+      'running',
       'all'
     ])
     expect(normalizeSidebarZoneOrder(null)).toEqual([...DEFAULT_SIDEBAR_ZONE_ORDER])
@@ -118,17 +119,26 @@ describe('sidebar zone custom ordering', () => {
 
   it('supports drag reorder, move-to-first, and single-step moves', () => {
     const start = [...DEFAULT_SIDEBAR_ZONE_ORDER]
-    expect(moveSidebarZoneToFirst(start, 'mac')).toEqual(['mac', 'teams', 'bots', 'win', 'all'])
+    expect(moveSidebarZoneToFirst(start, 'mac')).toEqual([
+      'mac',
+      'teams',
+      'bots',
+      'running',
+      'win',
+      'all'
+    ])
     expect(moveSidebarZoneInOrder(start, 'win', 'teams')).toEqual([
       'win',
       'teams',
       'bots',
+      'running',
       'mac',
       'all'
     ])
     expect(moveSidebarZoneByOffset(start, 'bots', -1)).toEqual([
       'bots',
       'teams',
+      'running',
       'win',
       'mac',
       'all'

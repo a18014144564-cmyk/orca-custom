@@ -9,6 +9,7 @@ import {
   nativeChatWorkRunEntries
 } from '../../../../../../shared/native-chat/transcript/folding/native-chat-work-run'
 import { NativeChatReasoningRow } from '../../messages/reasoning/NativeChatReasoningRow'
+import { useDesktopChatDisplayPrefs } from '../../chat-display-prefs'
 import { stageBesideStreamedText } from '../../../../../../shared/agent-session/view/structured-agent-session-streamed-text-rows'
 import { positionsRevisedFrom } from '../../../../../../shared/agent-session/view/revised-in-place-lists'
 import type { NativeChatToolRunAsides } from './NativeChatToolRun'
@@ -37,7 +38,11 @@ function NativeChatWorkRunThought({
   message: NativeChatMessage
   turnIsWorking: boolean | undefined
 }): React.JSX.Element | null {
+  const { showReasoning } = useDesktopChatDisplayPrefs()
   const current = useContext(NativeChatWorkRunStreamedContext)?.get(message.id) ?? message
+  if (!showReasoning) {
+    return null
+  }
   return (
     <NativeChatReasoningRow
       message={current}

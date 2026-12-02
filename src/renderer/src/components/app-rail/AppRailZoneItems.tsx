@@ -1,5 +1,6 @@
 import React from 'react'
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   ArrowUpToLine,
@@ -37,8 +38,36 @@ import {
   resetSidebarZoneOrder,
   setSidebarZoneOrder
 } from '@/components/sidebar/four-zone/sidebar-zone-store'
+import { useDesktopRunningWindows } from '@/components/sidebar/four-zone/use-desktop-running-windows'
 
-export type ZoneRailItemId = 'zone-teams' | 'zone-bots' | 'zone-win' | 'zone-mac' | 'workspaces'
+export type ZoneRailItemId =
+  | 'zone-teams'
+  | 'zone-bots'
+  | 'zone-running'
+  | 'zone-win'
+  | 'zone-mac'
+  | 'workspaces'
+
+/** Isolated badge leaf so live running-count updates never re-render the rest of the App Rail. */
+const RunningZoneRailBadge = React.memo(function RunningZoneRailBadge(): React.JSX.Element | null {
+  const { model } = useDesktopRunningWindows()
+  if (model.activeCount <= 0) {
+    return null
+  }
+  const badgeText = model.activeCount > 9 ? '9+' : String(model.activeCount)
+  return (
+    <span
+      aria-hidden
+      className={
+        model.attentionCount > 0
+          ? 'pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-0.5 text-[9px] font-bold leading-none text-white ring-1 ring-worktree-sidebar'
+          : 'pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold leading-none text-white ring-1 ring-worktree-sidebar'
+      }
+    >
+      {badgeText}
+    </span>
+  )
+})
 
 type ZoneRailItemSpec = {
   itemId: ZoneRailItemId
@@ -62,6 +91,17 @@ const ZONE_RAIL_SPEC_BY_MODE: Record<SidebarZoneMode, ZoneRailItemSpec> = {
     label: '单独 Bot',
     renderIcon: () => (
       <Bot size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
+    )
+  },
+  running: {
+    itemId: 'zone-running',
+    zone: 'running',
+    label: '运行中',
+    renderIcon: () => (
+      <>
+        <Activity size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
+        <RunningZoneRailBadge />
+      </>
     )
   },
   win: {
@@ -151,6 +191,7 @@ export function AppRailZoneButtons({
                 <RailItem tooltip={`${label}（右键可调整顺序）`}>
                   <AppRailButton
                     itemId={item.itemId}
+                    className={item.zone === 'running' ? 'relative' : undefined}
                     icon={item.renderIcon()}
                     label={item.zone === 'all' ? workspacesLabel : item.label}
                     active={active}

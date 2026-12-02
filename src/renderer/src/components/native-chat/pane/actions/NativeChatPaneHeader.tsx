@@ -17,6 +17,7 @@ import { isHostedBotChatTab } from '../../../../../../shared/bots/bot-home-tab'
 import { hostlessChatsAreLocal } from '@/lib/workspace/ownership/recorded-workspace-owner'
 import { useBotHomeRuleApplies } from '@/lib/bot-host-status'
 import { NativeChatSettingsButton } from '../../appearance/NativeChatSettingsButton'
+import { ChatDisplayToggleBar } from '../../ChatDisplayToggleBar'
 import type { NativeChatStructuredViewProps } from '../../native-chat-view-types'
 import type { NativeChatHandOff } from './use-native-chat-hand-off'
 
@@ -80,7 +81,8 @@ export function NativeChatPaneHeader({
       style={HEADER_STYLE}
     >
       {homeBot ? <BotHomeBanner bot={homeBot} /> : null}
-      <div className="pane-title-actions ml-auto flex shrink-0 items-center gap-0">
+      <div className="pane-title-actions ml-auto flex shrink-0 items-center gap-1">
+        <ChatDisplayToggleBar />
         {handOff && focused ? (
           <Tooltip>
             <TooltipTrigger asChild>

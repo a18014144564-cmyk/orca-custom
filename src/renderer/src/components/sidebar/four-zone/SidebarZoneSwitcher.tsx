@@ -1,5 +1,5 @@
 import React from 'react'
-import { Bot, Laptop, LayoutGrid, Monitor, Users } from 'lucide-react'
+import { Activity, Bot, Laptop, LayoutGrid, Monitor, Users } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/class-names'
 import { useSidebarZoneOrder, type SidebarZoneMode } from './sidebar-four-zone'
@@ -50,6 +50,12 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
       count: botCount,
       disabled: !botsEnabled
     },
+    running: {
+      id: 'running',
+      label: '进行中',
+      tooltip: '跨设备运行中的项目与 Bot 窗口',
+      icon: Activity
+    },
     win: {
       id: 'win',
       label: 'Win',
@@ -78,7 +84,7 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
       aria-label="侧边栏四区切换"
       className="mx-2 mt-1.5 mb-0.5 flex shrink-0 items-center gap-1 rounded-md bg-foreground/[0.045] p-0.5 dark:bg-foreground/[0.06]"
     >
-      <div className="grid min-w-0 flex-1 grid-cols-4 gap-0.5">
+      <div className="grid min-w-0 flex-1 grid-cols-5 gap-0.5">
         {zones.map((zone) => {
           const Icon = zone.icon
           const active = mode === zone.id

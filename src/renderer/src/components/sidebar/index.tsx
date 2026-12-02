@@ -54,6 +54,7 @@ import { WorktreeCardsUpdateNotice } from './workspace-card/template/WorktreeCar
 import { useSidebarFourZone } from './four-zone/sidebar-four-zone'
 import { SidebarZoneSwitcher } from './four-zone/SidebarZoneSwitcher'
 import { SidebarPlatformCodexPane } from './four-zone/SidebarPlatformCodexPane'
+import { SidebarRunningPane } from './four-zone/SidebarRunningPane'
 
 const SidebarBotsSection = lazyWithRetry(() =>
   import('@/components/bots/SidebarBotsSection').then((module) => ({
@@ -270,6 +271,8 @@ function Sidebar({
       standalone
       titleOverride={zoneMode === 'teams' ? 'Bot 团队' : '单独 Bot'}
     />
+  ) : !classicMode && zoneMode === 'running' ? (
+    <SidebarRunningPane key="zone-running" onOpen={closeWorkspaceBoard} />
   ) : null
   const projectsSection = showProjectsZone ? (
     <React.Fragment key="projects">

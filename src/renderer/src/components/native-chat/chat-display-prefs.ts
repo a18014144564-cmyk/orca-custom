@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-const STORAGE_KEY = 'orca.custom.desktopChatDisplayPrefs.v1'
+const STORAGE_KEY = 'orca.custom.desktopChatDisplayPrefs.v2'
 
 export type DesktopChatDisplayPrefs = Readonly<{
   showToolDetails: boolean
@@ -9,7 +9,7 @@ export type DesktopChatDisplayPrefs = Readonly<{
 
 const DEFAULT_PREFS: DesktopChatDisplayPrefs = {
   showToolDetails: false,
-  showReasoning: true
+  showReasoning: false
 }
 
 const listeners = new Set<() => void>()
@@ -32,7 +32,7 @@ function loadOnce(): void {
     }
     currentPrefs = {
       showToolDetails: parsed.showToolDetails === true,
-      showReasoning: parsed.showReasoning !== false
+      showReasoning: parsed.showReasoning === true
     }
   } catch {
     // Ignore storage failures in test or restricted contexts.
