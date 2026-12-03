@@ -133,4 +133,95 @@ describe('sidebar-four-zone', () => {
     expect(partitionAppRail(5, 10, 5)).toEqual({ shownDestinations: 3, more: true })
     expect(partitionAppRail(5, 7, 5)).toEqual({ shownDestinations: 0, more: true })
   })
+
+  it('includes active Bot side chats under the Bot section even when the Bot Home Chat is idle', async () => {
+    const { buildDesktopRunningWindows } = await import('./sidebar-running-windows')
+    const now = 50_000_000
+    const bot = {
+      id: 'bot-dmb',
+      name: '大明白',
+      folderWorkspaceId: 'ws-dmb',
+      chatSessionId: 'session-home',
+      hostId: 'local' as ExecutionHostId,
+      paused: false
+    }
+    const homeFolder = {
+      id: 'ws-dmb',
+      name: '大明白',
+      path: 'C:/bots/dmb',
+      executionHostId: 'local' as ExecutionHostId,
+      lastActivityAt: 0
+    }
+    const model = buildDesktopRunningWindows({
+      allThreads: [
+        {
+          paneKey: 'structured-agent-session-session-home:session-home',
+          paneTitle: '主聊天',
+          currentAgentState: 'idle',
+          latestTimestamp: now - 6 * 60_000,
+          unread: false,
+          events: [],
+          tab: { id: 'structured-agent-session-session-home' },
+          worktree: {
+            id: 'folder:ws-dmb',
+            repoId: '',
+            displayName: '大明白',
+            hostId: 'local',
+            lastActivityAt: now - 60_000
+          }
+        },
+        {
+          paneKey: 'structured-agent-session-side-1:side-1',
+          paneTitle: '首次打开 进去加载好慢',
+          currentAgentState: 'working',
+          latestTimestamp: now - 5_000,
+          unread: false,
+          events: [],
+          tab: { id: 'structured-agent-session-side-1' },
+          worktree: {
+            id: 'folder:ws-dmb',
+            repoId: '',
+            displayName: '大明白',
+            hostId: 'local',
+            lastActivityAt: now - 60_000
+          }
+        },
+        {
+          paneKey: 'structured-agent-session-side-old:side-old',
+          paneTitle: '三天前的旧子窗口',
+          currentAgentState: 'idle',
+          latestTimestamp: now - 72 * 60 * 60_000,
+          unread: false,
+          events: [],
+          tab: { id: 'structured-agent-session-side-old' },
+          worktree: {
+            id: 'folder:ws-dmb',
+            repoId: '',
+            displayName: '大明白',
+            hostId: 'local',
+            lastActivityAt: now - 60_000
+          }
+        }
+      ] as unknown as Parameters<typeof buildDesktopRunningWindows>[0]['allThreads'],
+      repos: [],
+      folderWorkspaces: [homeFolder] as unknown as Parameters<typeof buildDesktopRunningWindows>[0]['folderWorkspaces'],
+      bots: [bot] as unknown as Parameters<typeof buildDesktopRunningWindows>[0]['bots'],
+      botGroups: [],
+      botOwnedWorktreeIdentities: new Set(),
+      excludedBotSessionIds: new Set(['session-home']),
+      agentStatusByPaneKey: new Map(),
+      folderActivityStamps: { table: { byKey: new Map(), keysById: new Map() } },
+      hostPlatformById: new Map([['local' as ExecutionHostId, 'win']]),
+      hostLabelById: new Map([['local' as ExecutionHostId, 'Win主机']]),
+      defaultHostId: 'local',
+      prefs: { idleHideMs: 15 * 60_000, groupByDevice: true, dismissedAtByKey: {} },
+      now
+    })
+
+    expect(model.activeCount).toBe(1)
+    expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['bot'])
+    expect(model.items.map((i) => `${i.kind}:${i.status}:${i.title}:${i.subtitle}`)).toEqual([
+      'bot:working:首次打开 进去加载好慢:大明白 · 子窗口'
+    ])
+  })
 })

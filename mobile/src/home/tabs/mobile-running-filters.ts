@@ -12,6 +12,7 @@ import {
 } from '../../agents/agent-list-rows'
 import { agentDotState, agentRowTimeAt } from '../../worktree/agent-lineage/agent-row-display'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
+import { botHomeWorktreeId } from '../../bots/host-bots-read'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 
 export type TeamBotFilterContext = Readonly<{
@@ -71,6 +72,43 @@ export function collectTeamBotFilterContext(botRows: readonly HomeBotRow[]): Tea
     }
   }
   return { botSessionIds, teamMemberKeys, owningTeamKeyByBot }
+}
+
+export function indexBotHomeRows(botRows: readonly HomeBotRow[]): ReadonlyMap<string, HomeBotRow> {
+  const byHome = new Map<string, HomeBotRow>()
+  for (const row of botRows) {
+    if (row.kind === 'bot' && row.bot) {
+      byHome.set(`${row.pairedHostId}::${botHomeWorktreeId(row.bot)}`, row)
+    }
+  }
+  return byHome
+}
+
+export function resolveBotSideChatRow(
+  agentRow: AgentListRow,
+  hostId: string,
+  botRowByHome: ReadonlyMap<string, HomeBotRow>,
+  botSessionIds: ReadonlySet<string>
+): HomeBotRow | null {
+  const { agent, worktreeId } = agentRow.entry
+  const owner = botRowByHome.get(`${hostId}::${worktreeId}`)
+  if (!owner || agentRow.depth > 0 || agent.parentPaneKey != null || listedAgentVerdict(agent)?.childOf != null || listedAgentVerdict(agent)?.foldedChild === true) {
+    return null
+  }
+  if (
+    agent.paneKey.includes('bot-group-member-') ||
+    agent.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX) ||
+    isAnyBotGroupMemberSession(agent.orcaSessionId) ||
+    isOrchestrationDispatchedPrompt(agent.prompt)
+  ) {
+    return null
+  }
+  const colonIdx = agent.paneKey.indexOf(':')
+  const paneSession = colonIdx !== -1 ? agent.paneKey.slice(colonIdx + 1) : ''
+  if ((agent.orcaSessionId && botSessionIds.has(agent.orcaSessionId)) || (paneSession && botSessionIds.has(paneSession))) {
+    return null
+  }
+  return owner
 }
 
 export function isDispatchedOrTeamWorkerRow(

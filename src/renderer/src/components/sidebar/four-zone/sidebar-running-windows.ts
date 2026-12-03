@@ -28,6 +28,7 @@ import {
   buildDesktopTeamContext,
   entryStatusForRunning,
   groupDesktopRunningItemsBySection,
+  isDesktopBotSideChatExcluded,
   isDesktopOrchestrationDispatchedPrompt,
   shouldKeepDesktopRunningWindow,
   threadStatusForRunning,
@@ -122,6 +123,13 @@ export function buildDesktopRunningWindows(args: {
   const labelOf = (hostId: ExecutionHostId): string =>
     args.hostLabelById.get(canonicalOf(hostId)) ?? args.hostLabelById.get(hostId) ?? '本机'
 
+  const botByHomeKey = new Map<string, Bot>()
+  for (const bot of args.bots) {
+    const wsKey = folderWorkspaceKey(bot.folderWorkspaceId)
+    botByHomeKey.set(`${bot.hostId}::${wsKey}`, bot)
+    botByHomeKey.set(`${canonicalOf(bot.hostId)}::${wsKey}`, bot)
+  }
+
   const rawItems: DesktopRunningWindowItem[] = []
 
   for (const thread of args.allThreads) {
@@ -133,6 +141,33 @@ export function buildDesktopRunningWindows(args: {
       continue
     }
     const hostId = getWorktreeExecutionHostId(thread.worktree, repo ?? undefined, args.defaultHostId)
+    const canonicalHost = canonicalOf(hostId)
+    const ownerBot =
+      botByHomeKey.get(`${hostId}::${thread.worktree.id}`) ??
+      botByHomeKey.get(`${canonicalHost}::${thread.worktree.id}`)
+    if (ownerBot) {
+      if (isDesktopBotSideChatExcluded(thread, ownerBot, args.excludedBotSessionIds)) {
+        continue
+      }
+      const sideItem: DesktopRunningWindowItem = {
+        key: `bot-chat:${thread.paneKey}`,
+        kind: 'bot',
+        status: threadStatusForRunning(thread),
+        title: thread.paneTitle.trim() || ownerBot.name,
+        subtitle: `${ownerBot.name} · 子窗口`,
+        hostId: canonicalHost,
+        deviceName: labelOf(canonicalHost),
+        platform: platformOf(canonicalHost),
+        lastActivityAt: thread.latestTimestamp || 0,
+        unread: thread.unread,
+        thread,
+        bot: ownerBot
+      }
+      if (shouldKeepDesktopRunningWindow(sideItem, args.prefs, now)) {
+        rawItems.push(sideItem)
+      }
+      continue
+    }
     if (
       hasThreadOrchestrationContext(thread) ||
       isExcludedBotOrTeamThread(thread, hostId, {
@@ -145,7 +180,6 @@ export function buildDesktopRunningWindows(args: {
       continue
     }
     const projectName = repo?.displayName || thread.worktree.displayName || '项目'
-    const canonicalHost = canonicalOf(hostId)
     const item: DesktopRunningWindowItem = {
       key: `proj:${thread.paneKey}`,
       kind: 'project',

@@ -50,14 +50,7 @@ function isRunningItemSelected(
   if (item.kind === 'team' && item.botRow?.kind === 'group') {
     return target.kind === 'group' && target.groupId === item.botRow.group.id
   }
-  if (item.kind === 'bot' && item.botRow?.kind === 'bot') {
-    return (
-      target.kind === 'session' &&
-      target.source === 'bot' &&
-      target.worktreeId === botHomeWorktreeId(item.botRow.bot)
-    )
-  }
-  if (item.kind === 'project' && item.agentRow) {
+  if (item.agentRow) {
     if (target.kind !== 'session') {
       return false
     }
@@ -65,6 +58,13 @@ function isRunningItemSelected(
       return target.paneKey === item.agentRow.entry.agent.paneKey
     }
     return target.worktreeId === item.agentRow.entry.worktreeId
+  }
+  if (item.kind === 'bot' && item.botRow?.kind === 'bot') {
+    return (
+      target.kind === 'session' &&
+      target.source === 'bot' &&
+      target.worktreeId === botHomeWorktreeId(item.botRow.bot)
+    )
   }
   return false
 }

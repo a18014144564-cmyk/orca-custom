@@ -7,8 +7,10 @@ import { formatMobileRelativeTime } from './mobile-codex-projects'
 import {
   collectTeamBotFilterContext,
   collectTeamDelegatedActivity,
+  indexBotHomeRows,
   isDispatchedOrTeamWorkerRow,
-  resolveBotRowForRunning
+  resolveBotRowForRunning,
+  resolveBotSideChatRow
 } from './mobile-running-filters'
 import type { MobileRunningWindowsPrefs } from './mobile-running-prefs'
 
@@ -117,6 +119,7 @@ export function summarizeActiveMobileRunningWindows(args: {
   }
   const teamCtx = collectTeamBotFilterContext(args.botRows)
   const { botSessionIds, teamMemberKeys } = teamCtx
+  const botRowByHome = indexBotHomeRows(args.botRows)
   const delegatedByTeam = collectTeamDelegatedActivity(args.botRows, args.worktreeInfo, teamCtx, now)
   const safeWorktreeInfo: Record<string, HostWorktreeInfo> = {}
   for (const host of args.hosts) {
@@ -130,7 +133,9 @@ export function summarizeActiveMobileRunningWindows(args: {
       host.id
     ).roots
     for (const agentRow of agentRows) {
-      if (agentRow.stale || isDispatchedOrTeamWorkerRow(agentRow, info, args.botHomeWorktreeIds, botSessionIds)) {
+      if (agentRow.stale) { continue }
+      const ownerBot = resolveBotSideChatRow(agentRow, host.id, botRowByHome, botSessionIds)
+      if (!ownerBot && isDispatchedOrTeamWorkerRow(agentRow, info, args.botHomeWorktreeIds, botSessionIds)) {
         continue
       }
       const group = agentStatusGroup(agentRow.dotState)
@@ -172,6 +177,7 @@ export function buildMobileRunningWindows(args: {
   const now = args.now ?? Date.now()
   const teamCtx = collectTeamBotFilterContext(args.botRows)
   const { botSessionIds, teamMemberKeys } = teamCtx
+  const botRowByHome = indexBotHomeRows(args.botRows)
   const delegatedByTeam = collectTeamDelegatedActivity(args.botRows, args.worktreeInfo, teamCtx, now)
   const platformOf = (hostId: string): MobileRunningDevicePlatform =>
     args.winHostIds.has(hostId) ? 'win' : args.macHostIds.has(hostId) ? 'mac' : 'other'
@@ -191,18 +197,21 @@ export function buildMobileRunningWindows(args: {
       host.id
     ).roots
     for (const agentRow of agentRows) {
-      if (isDispatchedOrTeamWorkerRow(agentRow, info, args.botHomeWorktreeIds, botSessionIds)) {
+      const ownerBot = resolveBotSideChatRow(agentRow, host.id, botRowByHome, botSessionIds)
+      if (!ownerBot && isDispatchedOrTeamWorkerRow(agentRow, info, args.botHomeWorktreeIds, botSessionIds)) {
         continue
       }
       const group = agentRow.stale ? 'done' : agentStatusGroup(agentRow.dotState)
       const status: MobileRunningWindowStatus =
         group === 'needs-you' ? 'attention' : group === 'working' ? 'working' : 'idle'
       const item: MobileRunningWindowItem = {
-        key: `proj:${agentRow.key}`,
-        kind: 'project',
+        key: ownerBot ? `bot-chat:${agentRow.key}` : `proj:${agentRow.key}`,
+        kind: ownerBot ? 'bot' : 'project',
         status,
         title: agentRow.title,
-        subtitle: agentRow.entry.repo || agentRow.entry.workspaceName || '项目',
+        subtitle: ownerBot
+          ? `${ownerBot.title} · 子窗口`
+          : agentRow.entry.repo || agentRow.entry.workspaceName || '项目',
         hostId: host.id,
         deviceName: host.name,
         platform: platformOf(host.id),

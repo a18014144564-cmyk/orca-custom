@@ -173,16 +173,16 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     if (item.kind === 'team' && item.group) {
       return activeGroupId === item.group.id
     }
-    if (item.kind === 'bot' && item.bot) {
-      return activeGroupId === null && activeWorktreeId === folderWorkspaceKey(item.bot.folderWorkspaceId)
-    }
-    if (item.kind === 'project' && item.thread) {
+    if (item.thread) {
       return (
         activeGroupId === null &&
         (selectedPaneKey
           ? selectedPaneKey === item.thread.paneKey
-          : activeWorktreeId === item.thread.worktree.id)
+          : activeWorktreeId === item.thread.worktree.id && item.kind === 'project')
       )
+    }
+    if (item.kind === 'bot' && item.bot) {
+      return activeGroupId === null && activeWorktreeId === folderWorkspaceKey(item.bot.folderWorkspaceId)
     }
     return false
   }

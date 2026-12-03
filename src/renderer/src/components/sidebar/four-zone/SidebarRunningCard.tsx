@@ -81,7 +81,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
     }
   }, [renameMode])
 
-  const windowRenamable = item.kind === 'project' && item.thread !== undefined
+  const windowRenamable = item.thread !== undefined
   const projectRenamable = canRenameProject(item)
   const hasContextMenu = windowRenamable || projectRenamable || item.status === 'idle'
 

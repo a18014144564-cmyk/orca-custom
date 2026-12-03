@@ -3,7 +3,15 @@ import { isAgentStatusFresh } from '../../../../../shared/agent-status/contracts
 import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import type { Bot } from '../../../../../shared/bot-types'
-import { botGroupRoomMembers, type BotGroup } from '../../../../../shared/bots/bot-group'
+import {
+  botGroupRoomMembers,
+  REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX,
+  type BotGroup
+} from '../../../../../shared/bots/bot-group'
+import {
+  hasThreadOrchestrationContext,
+  isExcludedBotSessionTabId
+} from './sidebar-codex-bot-filter'
 import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
 
@@ -28,6 +36,22 @@ export function isDesktopOrchestrationDispatchedPrompt(prompt: string | null | u
     ORCHESTRATION_MAIL_PROMPT_RE.test(prompt) ||
     prompt.includes('[Reply: orca orchestration reply') ||
     prompt.includes('orca bot item show ')
+  )
+}
+
+export function isDesktopBotSideChatExcluded(
+  thread: AgentPaneThread,
+  ownerBot: Bot,
+  excludedBotSessionIds: ReadonlySet<string>
+): boolean {
+  const prompt = thread.currentAgentEntry?.prompt ?? thread.paneEntry?.prompt
+  return (
+    hasThreadOrchestrationContext(thread) ||
+    isExcludedBotSessionTabId(thread.tab.id, excludedBotSessionIds) ||
+    (ownerBot.chatSessionId !== null && thread.paneKey === chatPaneKey(ownerBot.chatSessionId)) ||
+    thread.paneKey.includes('bot-group-member-') ||
+    thread.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX) ||
+    isDesktopOrchestrationDispatchedPrompt(prompt)
   )
 }
 

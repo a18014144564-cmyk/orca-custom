@@ -773,4 +773,47 @@ describe('mobile-four-zone', () => {
       'team:风神开发团队:working:风神开发手 正在执行团队任务'
     ])
   })
+
+  it('includes running Bot side chats under the Bot section even when the Bot Home Chat is idle', () => {
+    const now = 50_000_000
+    const winHost = { id: 'win-1', name: 'DESKTOP-WIN', credentialStatus: 'paired' } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
+    const botRows = [
+      {
+        key: 'place-1\nbot:bot-dmb', placeKey: 'place-1', kind: 'bot' as const,
+        pairedHostId: 'win-1', hostLabel: 'DESKTOP-WIN', title: '大明白', preview: '主聊天已空闲',
+        needsYou: 0, dot: null, activityAt: now - 6 * 60_000, unread: false,
+        bot: { id: 'bot-dmb', name: '大明白', folderWorkspaceId: 'ws-dmb', chatSessionId: 'session-home' }
+      }
+    ] as unknown as HomeBotRow[]
+    const worktreeInfo: Record<string, HostWorktreeInfo> = {
+      'win-1': {
+        hostId: 'win-1', totalWorktrees: 1, activeCount: 1, rows: [],
+        agents: [
+          {
+            worktreeId: 'folder:ws-dmb', workspaceName: '大明白', repo: 'Bots', branch: '',
+            agent: {
+              paneKey: 'structured-agent-session-side-1:side-1', orcaSessionId: 'side-1',
+              parentPaneKey: null, state: 'working', prompt: '首次打开 进去加载好慢，你看看派谁去看看',
+              taskTitle: '首次打开 进去加载好慢', displayName: null,
+              stateStartedAt: now - 5_000, updatedAt: now - 2_000
+            }
+          }
+        ] as unknown as HostWorktreeInfo['agents']
+      }
+    }
+    const common = {
+      hosts: [winHost], hostStates: { 'win-1': 'connected' as const }, worktreeInfo, botRows,
+      botHomeWorktreeIds: new Set(['folder:ws-dmb']), now
+    }
+    expect(countActiveMobileRunningWindows(common)).toBe(1)
+    const model = buildMobileRunningWindows({
+      ...common, winHostIds: new Set(['win-1']), macHostIds: new Set(),
+      prefs: { idleHideMs: 15 * 60_000, groupByDevice: true, dismissedAtByKey: {} }
+    })
+    expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['bot'])
+    expect(model.items.map((i) => `${i.kind}:${i.status}:${i.title}:${i.subtitle}`)).toEqual([
+      'bot:working:首次打开 进去加载好慢:大明白 · 子窗口',
+      'bot:idle:大明白:主聊天已空闲'
+    ])
+  })
 })
