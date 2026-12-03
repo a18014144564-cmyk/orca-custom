@@ -48,6 +48,7 @@ import {
   MobileBotGroupDictationScope,
   useMobileBotGroupDictation
 } from './use-mobile-bot-group-dictation'
+import { useMobileChatDisplayPrefs } from '../session/native-chat/chat-display-prefs'
 import { useThemedStyles } from '../theme/themed-styles'
 
 /** The group's picture before its name, a chat avatar's 24pt slot. */
@@ -77,6 +78,7 @@ export function MobileBotGroupRoom({
   const styles = useThemedStyles(groupStylesSheet)
   const colors = useMobileColors()
   const t = useMobileTranslation()
+  const displayPrefs = useMobileChatDisplayPrefs()
   const router = useRouteHandoff()
   const insets = useSafeAreaInsets()
   // The page draws under the keyboard, so the composer rises by what it covers, as a chat's does.
@@ -346,6 +348,7 @@ export function MobileBotGroupRoom({
         actions={botGroupMenuActions({
           t,
           includeDisplayToggles: true,
+          displayPrefs,
           newThread: {
             renderIcon: () => (
               <MobileBotFaceStack faces={faces} slot={20} ringColor={colors.sheetSurface} />
@@ -371,38 +374,23 @@ export function MobileBotGroupRoom({
         />
       ) : null}
       <MobileBotGroupDeleteConfirm
-        client={client}
-        hostId={hostId}
+        client={client} hostId={hostId}
         group={menu === 'delete' ? (anyRoomGroup ?? null) : null}
-        onClose={() => setMenu(null)}
-        onDeleted={() => router.back()}
-        onError={setError}
+        onClose={() => setMenu(null)} onDeleted={() => router.back()} onError={setError}
       />
       {itemsOnPhone ? (
         <MobileBotGroupItems
-          visible={itemsOpen}
-          onClose={() => setItemsOpen(false)}
-          client={client}
-          groupId={groupId}
-          hostId={hostId}
-          bots={bots}
-          reads={itemReads}
-          memberIds={itemMemberIds}
-          online={connected}
-          hostName={hostName}
-          onOpenRoom={setThreadId}
+          visible={itemsOpen} onClose={() => setItemsOpen(false)}
+          client={client} groupId={groupId} hostId={hostId} bots={bots}
+          reads={itemReads} memberIds={itemMemberIds} online={connected}
+          hostName={hostName} onOpenRoom={setThreadId}
         />
       ) : null}
       {menu === 'members' && group ? (
         <MobileBotGroupMembers
-          key={`${group.id}:${group.revision}`}
-          group={group}
-          bots={bots}
-          client={client}
-          hostName={hostName}
-          onClose={() => setMenu(null)}
-          // The host's change refresh brings the new members with the rows their change rewrote.
-          onSaved={() => setMenu(null)}
+          key={`${group.id}:${group.revision}`} group={group} bots={bots}
+          client={client} hostName={hostName}
+          onClose={() => setMenu(null)} onSaved={() => setMenu(null)}
         />
       ) : null}
     </View>

@@ -5,7 +5,8 @@ import type { useMobileTranslation } from '../i18n/use-mobile-translation'
 import {
   getMobileChatDisplayPrefs,
   toggleMobileChatReasoning,
-  toggleMobileChatToolDetails
+  toggleMobileChatToolDetails,
+  type MobileChatDisplayPrefs
 } from '../session/native-chat/chat-display-prefs'
 
 type Translate = ReturnType<typeof useMobileTranslation>
@@ -62,9 +63,10 @@ export function botGroupMenuActions(input: {
   onManageMembers: () => void
   onDelete: (() => void) | null
   includeDisplayToggles?: boolean
+  displayPrefs?: MobileChatDisplayPrefs
 }): ActionSheetAction[] {
-  const { t, newThread, onDelete, includeDisplayToggles } = input
-  const display = includeDisplayToggles ? getMobileChatDisplayPrefs() : null
+  const { t, newThread, onDelete, includeDisplayToggles, displayPrefs } = input
+  const display = includeDisplayToggles ? (displayPrefs ?? getMobileChatDisplayPrefs()) : null
   return [
     ...(display
       ? [

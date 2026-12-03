@@ -4,6 +4,7 @@ import type * as Chat from '../../../../../src/shared/native-chat/native-chat-ty
 import type { nativeChatWorkRunEntries } from '../../../../../src/shared/native-chat/transcript/folding/native-chat-work-run'
 import { nativeChatReasoningDisclosureKey } from '../../../../../src/shared/native-chat/transcript/row-content/native-chat-reasoning-row'
 import { MobileNativeChatGroupedThought } from './message-content/MobileNativeChatReasoningRow'
+import { useMobileChatDisplayPrefs } from '../chat-display-prefs'
 
 /** A work run's thoughts, drawn beside the tool calls they came before or after. */
 export function useMobileNativeChatRunAsides(
@@ -16,9 +17,10 @@ export function useMobileNativeChatRunAsides(
     openSheet: (message: Chat.NativeChatMessage) => void
   }
 ) {
+  const { showReasoning } = useMobileChatDisplayPrefs()
   const { fontScale, live, openReasoning, onToggleReasoning, openSheet } = options
   return useMemo(() => {
-    if (!run) {
+    if (!run || !showReasoning) {
       return undefined
     }
     const thought = (thoughtMessage: Chat.NativeChatMessage): React.JSX.Element => (
@@ -38,5 +40,5 @@ export function useMobileNativeChatRunAsides(
       before.set(block, thoughts.map(thought))
     }
     return { before, after: run.thoughtsAfter.map(thought) }
-  }, [run, fontScale, live, openReasoning, onToggleReasoning, openSheet])
+  }, [run, showReasoning, fontScale, live, openReasoning, onToggleReasoning, openSheet])
 }
