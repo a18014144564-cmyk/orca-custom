@@ -5,6 +5,7 @@ import {
 } from '@/runtime/workspace-layout/intents/layout-owner-pending-tabs'
 import { editorPlacementIndex } from '@/store/slices/editor/tabs/workspace-editor-files'
 import { runtimeEnvironmentIdForWorkspaceOwner } from '@/lib/workspace/ownership/resolve-owner'
+import { LOCAL_STRUCTURED_SESSION_OWNER } from '../native-chat/local-sessions/local-structured-session-owner'
 import { hostSessionTabIdsByLocalTabForWorktree } from '../web-session-tabs-sync/identity/tracking-mappings'
 import { readLiveRuntimePaneTitlesRecord } from '@/store/keyed-subscriptions/live-tab-title-store'
 import type { AppState } from '@/store/types'
@@ -163,7 +164,10 @@ export function buildMobileSessionWorktreeInputs(
     worktreeId,
     hostTabIds:
       owner.kind === 'resolved'
-        ? hostSessionTabIdsByLocalTabForWorktree(owner.environmentId ?? 'local', worktreeId)
+        ? hostSessionTabIdsByLocalTabForWorktree(
+            owner.environmentId ?? LOCAL_STRUCTURED_SESSION_OWNER,
+            worktreeId
+          )
         : EMPTY_NARROWED_BY_KEY,
     worktreeInstanceId: resolveWorktreeInstanceId(state, worktreeId),
     terminalTabs,

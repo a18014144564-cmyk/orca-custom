@@ -6,7 +6,16 @@ import {
   collectDirtyMobileSessionWorkspaces,
   type MobileSessionPublicationSources
 } from './mobile-session-dirty-workspaces'
-import { excludeCrossPlacedEditorFiles, getOpenFileIndexes } from './mobile-session-inputs'
+import {
+  buildMobileSessionWorktreeInputs,
+  excludeCrossPlacedEditorFiles,
+  getOpenFileIndexes
+} from './mobile-session-inputs'
+import { LOCAL_STRUCTURED_SESSION_OWNER } from '../native-chat/local-sessions/local-structured-session-owner'
+import {
+  clearHostSessionTabIdMappings,
+  replaceHostSessionTabIdMappings
+} from '../web-session-tabs-sync/identity/tracking-mappings'
 import type { AppState } from '@/store/types'
 
 const SHARED_THEME = { mode: 'dark' as const, theme: { background: '#000', foreground: '#fff' } }
@@ -93,5 +102,32 @@ describe('collectDirtyMobileSessionWorkspaces repo ownership checks', () => {
     expect(
       collectDirtyMobileSessionWorkspaces(afterExecutionHostChange, afterConnectionChange)
     ).toBe('all')
+  })
+
+  it('reads local reopened chat host tab mappings from LOCAL_STRUCTURED_SESSION_OWNER', () => {
+    const store = createTestStore()
+    const wt1 = makeWorktree({ id: `${TEST_REPO.id}::/wt-1`, repoId: TEST_REPO.id, path: '/wt-1' })
+    seedStore(store, {
+      repos: [TEST_REPO],
+      worktreesByRepo: { [TEST_REPO.id]: [wt1] }
+    })
+    const localTabId = 'structured-agent-session-sess-1'
+    const reopenedHostTabId = 'agent-chat-tab-v1-reopened-1'
+    replaceHostSessionTabIdMappings(LOCAL_STRUCTURED_SESSION_OWNER, wt1.id, [
+      { tabId: localTabId, hostTabId: reopenedHostTabId }
+    ])
+    try {
+      const state = store.getState()
+      const sources = makePublicationSources(state)
+      const inputs = buildMobileSessionWorktreeInputs(
+        state,
+        wt1.id,
+        sources.publication,
+        EMPTY_AMBIGUOUS
+      )
+      expect(inputs.hostTabIds.get(localTabId)).toBe(reopenedHostTabId)
+    } finally {
+      clearHostSessionTabIdMappings(LOCAL_STRUCTURED_SESSION_OWNER, wt1.id)
+    }
   })
 })

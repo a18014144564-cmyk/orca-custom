@@ -87,10 +87,11 @@ export function recordHostSessionTabIdMapping(
   markHostSessionTabMappingsChanged(args.worktreeId)
 }
 
-export function resolveHostSessionTabIdForWebSessionTab(
-  _state: WebSessionTabsSyncState,
-  args: { environmentId: string; worktreeId: string; tabId: string }
-): string | null {
+export function resolveHostSessionTabIdForLocalTab(args: {
+  environmentId: string
+  worktreeId: string
+  tabId: string
+}): string | null {
   return (
     hostSessionTabIdByLocalKey.get(hostSessionTabMappingKey(args)) ??
     // Why: structured create returns canonical identity before its confirming snapshot; an immediate user close must already target that host tab.
@@ -100,6 +101,13 @@ export function resolveHostSessionTabIdForWebSessionTab(
       provisionalTabId: args.tabId
     })
   )
+}
+
+export function resolveHostSessionTabIdForWebSessionTab(
+  _state: WebSessionTabsSyncState,
+  args: { environmentId: string; worktreeId: string; tabId: string }
+): string | null {
+  return resolveHostSessionTabIdForLocalTab(args)
 }
 
 /** The host group holding the host tab a local tab mirrors, as of the last applied snapshot. */
