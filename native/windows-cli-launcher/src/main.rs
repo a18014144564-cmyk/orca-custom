@@ -51,13 +51,16 @@ fn main() {
         ))
     };
 
-    let electron_path = app_directory.join("Orca.exe");
-    if !electron_path.is_file() {
-        fail(&format!(
-            "Unable to locate Orca.exe next to \"{}\"",
-            resources_directory.display()
-        ));
-    }
+    let electron_path = ["OrcaReset.exe", "Orca.exe"]
+        .into_iter()
+        .map(|name| app_directory.join(name))
+        .find(|candidate| candidate.is_file())
+        .unwrap_or_else(|| {
+            fail(&format!(
+                "Unable to locate OrcaReset.exe or Orca.exe next to \"{}\"",
+                resources_directory.display()
+            ))
+        });
 
     let cli_path: PathBuf = resources_directory
         .join("app.asar.unpacked")

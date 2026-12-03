@@ -1,3 +1,4 @@
+import { win32 } from 'node:path'
 import { runProcess } from '@orca/process-host'
 import { windowsPowerShellPath } from '@orca/process-host/windows-system-binary'
 import { POWERSHELL_UTF8_OUTPUT_PREAMBLE } from '../../../shared/shell/launch/powershell-command-encoding'
@@ -21,11 +22,46 @@ function quoteAppleScript(value: string): string {
 }
 
 export async function writeWindowsUserPath(value: string): Promise<void> {
-  await runWindowsPathCommand([
-    '-NoProfile',
-    '-Command',
-    `${POWERSHELL_UTF8_OUTPUT_PREAMBLE}[Environment]::SetEnvironmentVariable('Path', ${quotePowerShellLiteral(value)}, 'User')`
-  ])
+  try {
+    await runWindowsPathCommand([
+      '-NoProfile',
+      '-Command',
+      `${POWERSHELL_UTF8_OUTPUT_PREAMBLE}[Environment]::SetEnvironmentVariable('Path', ${quotePowerShellLiteral(value)}, 'User')`
+    ])
+  } catch (error) {
+    if (!isPowerShellConstrainedLanguageError(error)) {
+      throw error
+    }
+    await writeWindowsUserPathViaRegExe(value)
+  }
+}
+
+function isPowerShellConstrainedLanguageError(error: unknown): boolean {
+  const text =
+    error instanceof Error
+      ? `${error.message}\n${String((error as { stderr?: unknown }).stderr ?? '')}`
+      : String(error ?? '')
+  return (
+    text.includes('MethodInvocationNotSupportedInConstrainedLanguage') ||
+    text.includes('ConstrainedLanguage')
+  )
+}
+
+async function writeWindowsUserPathViaRegExe(value: string): Promise<void> {
+  const regExe = win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'reg.exe')
+  // Avoid a trailing backslash being parsed by Windows argv rules as an escaped quote.
+  const safeValue = value.endsWith('\\') ? `${value};` : value
+  const result = await runProcess({
+    program: regExe,
+    args: ['add', 'HKCU\\Environment', '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', safeValue, '/f'],
+    timeoutMs: WINDOWS_PATH_WRITE_TIMEOUT_MS
+  })
+  if (result.timedOut) {
+    throw new Error(`Windows PATH reg.exe timed out after ${WINDOWS_PATH_WRITE_TIMEOUT_MS}ms.`)
+  }
+  if (result.code !== 0) {
+    throw processFailure('reg.exe', result)
+  }
 }
 
 // Private on purpose: its timeout retry is only safe for the idempotent PATH write above.
