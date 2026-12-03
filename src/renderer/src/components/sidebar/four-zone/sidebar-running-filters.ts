@@ -5,9 +5,11 @@ import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-
 import type { Bot } from '../../../../../shared/bot-types'
 import { botGroupRoomMembers, type BotGroup } from '../../../../../shared/bots/bot-group'
 import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
+import type { HostPlatformBucket } from './sidebar-four-zone-model'
 
 export type DesktopRunningWindowKind = 'project' | 'bot' | 'team'
 export type DesktopRunningWindowStatus = 'attention' | 'working' | 'idle'
+export type DesktopRunningSectionBucket = 'bot' | 'win' | 'mac' | 'other'
 
 export type TeamDelegatedActivity = Readonly<{
   status: 'attention' | 'working'
@@ -174,4 +176,81 @@ export function formatDesktopRunningAge(
     return `空闲 ${hours}h`
   }
   return `空闲 ${Math.floor(hours / 24)}d`
+}
+
+const RUNNING_SECTION_ORDER: readonly { bucket: DesktopRunningSectionBucket; label: string }[] = [
+  { bucket: 'bot', label: 'Bot' },
+  { bucket: 'win', label: 'Win' },
+  { bucket: 'mac', label: 'Mac' },
+  { bucket: 'other', label: '其他' }
+]
+
+export function groupDesktopRunningItemsBySection<
+  T extends { kind: DesktopRunningWindowKind; status: DesktopRunningWindowStatus; platform: HostPlatformBucket; hostId: string }
+>(items: readonly T[]): {
+  groupedByDevice: readonly {
+    readonly bucket: DesktopRunningSectionBucket
+    readonly label: string
+    readonly items: readonly T[]
+    readonly activeCount: number
+    readonly distinctDeviceCount: number
+  }[]
+  activeCount: number
+  attentionCount: number
+  idleCount: number
+} {
+  let activeCount = 0
+  let attentionCount = 0
+  let idleCount = 0
+  const byBucket = new Map<
+    DesktopRunningSectionBucket,
+    { items: T[]; activeCount: number; hostIds: Set<string> }
+  >()
+  for (const item of items) {
+    const isRunning = item.status === 'attention' || item.status === 'working'
+    if (isRunning) {
+      activeCount += 1
+      if (item.status === 'attention') {
+        attentionCount += 1
+      }
+    } else {
+      idleCount += 1
+    }
+    const bucketKey: DesktopRunningSectionBucket =
+      item.kind === 'bot' || item.kind === 'team' ? 'bot' : item.platform
+    const existing = byBucket.get(bucketKey)
+    if (existing) {
+      existing.items.push(item)
+      existing.hostIds.add(item.hostId)
+      if (isRunning) {
+        existing.activeCount += 1
+      }
+    } else {
+      byBucket.set(bucketKey, {
+        items: [item],
+        activeCount: isRunning ? 1 : 0,
+        hostIds: new Set([item.hostId])
+      })
+    }
+  }
+  const groupedByDevice: {
+    readonly bucket: DesktopRunningSectionBucket
+    readonly label: string
+    readonly items: readonly T[]
+    readonly activeCount: number
+    readonly distinctDeviceCount: number
+  }[] = []
+  for (const { bucket, label } of RUNNING_SECTION_ORDER) {
+    const entry = byBucket.get(bucket)
+    if (entry && entry.items.length > 0) {
+      groupedByDevice.push({
+        bucket,
+        label,
+        items: entry.items,
+        activeCount: entry.activeCount,
+        distinctDeviceCount: entry.hostIds.size
+      })
+    }
+  }
+  return { groupedByDevice, activeCount, attentionCount, idleCount }
 }

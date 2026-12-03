@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
-const STORAGE_KEY = 'orca.custom.desktopRunningWindowsPrefs.v1'
+const STORAGE_KEY = 'orca.custom.desktopRunningWindowsPrefs.v2'
+const LEGACY_STORAGE_KEY = 'orca.custom.desktopRunningWindowsPrefs.v1'
 
 /** Preset auto-hide durations (ms) for idle windows; `null` keeps idle windows until manually cleared. */
 export const DESKTOP_IDLE_HIDE_PRESETS: readonly {
@@ -28,7 +29,7 @@ export type DesktopRunningWindowsPrefs = Readonly<{
 
 const DEFAULT_PREFS: DesktopRunningWindowsPrefs = {
   idleHideMs: DEFAULT_DESKTOP_IDLE_HIDE_MS,
-  groupByDevice: false,
+  groupByDevice: true,
   dismissedAtByKey: {}
 }
 
@@ -73,17 +74,19 @@ function loadOnce(): void {
   }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) {
+    const legacyRaw = raw ? null : window.localStorage.getItem(LEGACY_STORAGE_KEY)
+    const source = raw ?? legacyRaw
+    if (!source) {
       return
     }
-    const parsed = JSON.parse(raw) as Record<string, unknown> | null
+    const parsed = JSON.parse(source) as Record<string, unknown> | null
     if (!parsed || typeof parsed !== 'object') {
       return
     }
     currentPrefs = {
       idleHideMs:
         'idleHideMs' in parsed ? normalizeIdleHideMs(parsed.idleHideMs) : DEFAULT_DESKTOP_IDLE_HIDE_MS,
-      groupByDevice: parsed.groupByDevice === true,
+      groupByDevice: raw ? parsed.groupByDevice !== false : true,
       dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey)
     }
   } catch {

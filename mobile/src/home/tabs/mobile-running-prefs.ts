@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useSyncExternalStore } from 'react'
 
-const STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v1'
+const STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v2'
+const LEGACY_STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v1'
 
 /** Preset auto-hide durations (ms) for idle windows; `null` keeps idle windows until manually cleared. */
 export const IDLE_HIDE_PRESETS: readonly { readonly ms: number | null; readonly label: string; readonly shortLabel: string }[] = [
@@ -27,7 +28,7 @@ const listeners = new Set<() => void>()
 let hydrated = false
 let currentPrefs: MobileRunningWindowsPrefs = {
   idleHideMs: DEFAULT_IDLE_HIDE_MS,
-  groupByDevice: false,
+  groupByDevice: true,
   dismissedAtByKey: {}
 }
 
@@ -67,18 +68,22 @@ function hydrateOnce(): void {
     return
   }
   hydrated = true
-  void AsyncStorage.getItem(STORAGE_KEY)
-    .then((raw) => {
-      if (!raw) {
+  void Promise.all([
+    AsyncStorage.getItem(STORAGE_KEY),
+    AsyncStorage.getItem(LEGACY_STORAGE_KEY)
+  ])
+    .then(([raw, legacyRaw]) => {
+      const source = raw ?? legacyRaw
+      if (!source) {
         return
       }
-      const parsed = JSON.parse(raw) as Record<string, unknown> | null
+      const parsed = JSON.parse(source) as Record<string, unknown> | null
       if (!parsed || typeof parsed !== 'object') {
         return
       }
       currentPrefs = {
         idleHideMs: 'idleHideMs' in parsed ? normalizeIdleHideMs(parsed.idleHideMs) : DEFAULT_IDLE_HIDE_MS,
-        groupByDevice: parsed.groupByDevice === true,
+        groupByDevice: raw ? parsed.groupByDevice !== false : true,
         dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey)
       }
       notify()

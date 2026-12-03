@@ -281,7 +281,7 @@ export function MobileHomeRunningTab(props: {
             </Pressable>
             <MobileHomeTabHeaderButton
               icon={Layers}
-              accessibilityLabel={prefs.groupByDevice ? '切换为按活跃排序' : '切换为按设备分组'}
+              accessibilityLabel={prefs.groupByDevice ? '切换为按活跃混排' : '切换为按 Bot / Win / Mac 分组'}
               onPress={toggleMobileRunningGroupByDevice}
             />
             <MobileHomeTabHeaderButton
@@ -335,23 +335,19 @@ export function MobileHomeRunningTab(props: {
         >
           {prefs.groupByDevice
             ? model.groupedByDevice.map((group) => (
-                <View key={group.hostId} style={styles.deviceSection}>
+                <View key={group.bucket} style={styles.deviceSection}>
                   <View style={styles.deviceSectionHeader}>
-                    <Text style={styles.deviceSectionTitle}>
-                      {group.platform === 'win'
-                        ? `Win · ${group.deviceName}`
-                        : group.platform === 'mac'
-                          ? `Mac · ${group.deviceName}`
-                          : group.deviceName}
+                    <Text style={styles.deviceSectionTitle}>{group.label}</Text>
+                    <Text style={styles.deviceSectionCount}>
+                      {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
                     </Text>
-                    <Text style={styles.deviceSectionCount}>{group.items.length}</Text>
                   </View>
                   {group.items.map((item) => (
                     <RunningWindowCard
                       key={item.key}
                       item={item}
                       now={now}
-                      showDeviceBadge={false}
+                      showDeviceBadge={group.bucket === 'bot' || group.distinctDeviceCount > 1}
                       selected={isRunningItemSelected(item, props.selectedTarget)}
                       onPress={handleOpenItem}
                       onLongPress={handleLongPressItem}

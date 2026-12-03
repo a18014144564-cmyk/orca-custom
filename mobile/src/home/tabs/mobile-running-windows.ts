@@ -33,12 +33,14 @@ export type MobileRunningWindowItem = Readonly<{
   botRow?: HomeBotRow
 }>
 
+export type MobileRunningSectionBucket = 'bot' | 'win' | 'mac' | 'other'
+
 export type MobileRunningDeviceGroup = Readonly<{
-  hostId: string
-  deviceName: string
-  platform: MobileRunningDevicePlatform
+  bucket: MobileRunningSectionBucket
+  label: string
   items: readonly MobileRunningWindowItem[]
   activeCount: number
+  distinctDeviceCount: number
 }>
 
 export type MobileRunningWindowsModel = Readonly<{
@@ -235,27 +237,48 @@ export function buildMobileRunningWindows(args: {
 
   let activeCount = 0
   let idleCount = 0
-  const byHost = new Map<string, { deviceName: string; platform: MobileRunningDevicePlatform; items: MobileRunningWindowItem[]; activeCount: number }>()
+  const bucketOrder: readonly { bucket: MobileRunningSectionBucket; label: string }[] = [
+    { bucket: 'bot', label: 'Bot' },
+    { bucket: 'win', label: 'Win' },
+    { bucket: 'mac', label: 'Mac' },
+    { bucket: 'other', label: '其他' }
+  ]
+  const byBucket = new Map<
+    MobileRunningSectionBucket,
+    { items: MobileRunningWindowItem[]; activeCount: number; hostIds: Set<string> }
+  >()
   for (const item of rawItems) {
     const isRunning = item.status === 'attention' || item.status === 'working'
     if (isRunning) { activeCount += 1 } else { idleCount += 1 }
-    const bucket = byHost.get(item.hostId)
-    if (bucket) {
-      bucket.items.push(item)
-      if (isRunning) { bucket.activeCount += 1 }
+    const bucketKey: MobileRunningSectionBucket =
+      item.kind === 'bot' || item.kind === 'team' ? 'bot' : item.platform
+    const existing = byBucket.get(bucketKey)
+    if (existing) {
+      existing.items.push(item)
+      existing.hostIds.add(item.hostId)
+      if (isRunning) { existing.activeCount += 1 }
     } else {
-      byHost.set(item.hostId, {
-        deviceName: item.deviceName,
-        platform: item.platform,
+      byBucket.set(bucketKey, {
         items: [item],
-        activeCount: isRunning ? 1 : 0
+        activeCount: isRunning ? 1 : 0,
+        hostIds: new Set([item.hostId])
       })
     }
   }
 
-  const groupedByDevice: MobileRunningDeviceGroup[] = [...byHost.entries()]
-    .map(([hostId, g]) => ({ hostId, ...g }))
-    .sort((a, b) => b.activeCount - a.activeCount || (b.items[0]?.lastActivityAt ?? 0) - (a.items[0]?.lastActivityAt ?? 0))
+  const groupedByDevice: MobileRunningDeviceGroup[] = []
+  for (const { bucket, label } of bucketOrder) {
+    const entry = byBucket.get(bucket)
+    if (entry && entry.items.length > 0) {
+      groupedByDevice.push({
+        bucket,
+        label,
+        items: entry.items,
+        activeCount: entry.activeCount,
+        distinctDeviceCount: entry.hostIds.size
+      })
+    }
+  }
 
   return { items: rawItems, groupedByDevice, activeCount, idleCount }
 }

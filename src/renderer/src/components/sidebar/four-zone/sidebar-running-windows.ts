@@ -27,9 +27,11 @@ import type { HostPlatformBucket } from './sidebar-four-zone-model'
 import {
   buildDesktopTeamContext,
   entryStatusForRunning,
+  groupDesktopRunningItemsBySection,
   isDesktopOrchestrationDispatchedPrompt,
   shouldKeepDesktopRunningWindow,
   threadStatusForRunning,
+  type DesktopRunningSectionBucket,
   type DesktopRunningWindowKind,
   type DesktopRunningWindowStatus
 } from './sidebar-running-filters'
@@ -37,6 +39,7 @@ import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
 
 export {
   formatDesktopRunningAge,
+  type DesktopRunningSectionBucket,
   type DesktopRunningWindowKind,
   type DesktopRunningWindowStatus
 } from './sidebar-running-filters'
@@ -58,11 +61,11 @@ export type DesktopRunningWindowItem = Readonly<{
 }>
 
 export type DesktopRunningDeviceGroup = Readonly<{
-  hostId: ExecutionHostId
-  deviceName: string
-  platform: HostPlatformBucket
+  bucket: DesktopRunningSectionBucket
+  label: string
   items: readonly DesktopRunningWindowItem[]
   activeCount: number
+  distinctDeviceCount: number
 }>
 
 export type DesktopRunningWindowsModel = Readonly<{
@@ -263,47 +266,5 @@ export function buildDesktopRunningWindows(args: {
   }
 
   rawItems.sort(compareItems)
-
-  let activeCount = 0
-  let attentionCount = 0
-  let idleCount = 0
-  const byHost = new Map<
-    ExecutionHostId,
-    { deviceName: string; platform: HostPlatformBucket; items: DesktopRunningWindowItem[]; activeCount: number }
-  >()
-  for (const item of rawItems) {
-    const isRunning = item.status === 'attention' || item.status === 'working'
-    if (isRunning) {
-      activeCount += 1
-      if (item.status === 'attention') {
-        attentionCount += 1
-      }
-    } else {
-      idleCount += 1
-    }
-    const bucket = byHost.get(item.hostId)
-    if (bucket) {
-      bucket.items.push(item)
-      if (isRunning) {
-        bucket.activeCount += 1
-      }
-    } else {
-      byHost.set(item.hostId, {
-        deviceName: item.deviceName,
-        platform: item.platform,
-        items: [item],
-        activeCount: isRunning ? 1 : 0
-      })
-    }
-  }
-
-  const groupedByDevice: DesktopRunningDeviceGroup[] = [...byHost.entries()]
-    .map(([hostId, g]) => ({ hostId, ...g }))
-    .sort(
-      (a, b) =>
-        b.activeCount - a.activeCount ||
-        (b.items[0]?.lastActivityAt ?? 0) - (a.items[0]?.lastActivityAt ?? 0)
-    )
-
-  return { items: rawItems, groupedByDevice, activeCount, attentionCount, idleCount }
+  return { items: rawItems, ...groupDesktopRunningItemsBySection(rawItems) }
 }

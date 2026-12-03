@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { Activity, Check, Clock, Laptop, Layers, Monitor, Server, Trash2, X } from 'lucide-react'
+import { Activity, Bot, Check, Clock, Laptop, Layers, Monitor, Server, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openBotFromSidebar } from '@/components/bots/BotRow'
@@ -26,11 +26,30 @@ import {
 } from './sidebar-running-prefs'
 import {
   formatDesktopRunningAge,
+  type DesktopRunningSectionBucket,
   type DesktopRunningWindowItem
 } from './sidebar-running-windows'
 import { useDesktopRunningWindows } from './use-desktop-running-windows'
 
 const KIND_LABELS = { project: '项目', bot: 'Bot', team: '团队' } as const
+
+function SectionBadge({ bucket, label }: { bucket: DesktopRunningSectionBucket; label: string }): React.JSX.Element {
+  const Icon = bucket === 'bot' ? Bot : bucket === 'win' ? Monitor : bucket === 'mac' ? Laptop : Server
+  const tone =
+    bucket === 'bot'
+      ? 'text-amber-600 dark:text-amber-400'
+      : bucket === 'win'
+        ? 'text-blue-600 dark:text-blue-400'
+        : bucket === 'mac'
+          ? 'text-purple-600 dark:text-purple-400'
+          : 'text-emerald-600 dark:text-emerald-400'
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 text-[11px] font-semibold', tone)}>
+      <Icon className="size-3 shrink-0" />
+      <span>{label}</span>
+    </span>
+  )
+}
 
 function DeviceBadge({ item }: { item: DesktopRunningWindowItem }): React.JSX.Element {
   const Icon = item.platform === 'win' ? Monitor : item.platform === 'mac' ? Laptop : Server
@@ -261,7 +280,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={prefs.groupByDevice ? '切换为按活跃排序' : '切换为按设备分组'}
+                aria-label={prefs.groupByDevice ? '切换为按活跃混排' : '切换为按 Bot / Win / Mac 分组'}
                 onClick={toggleDesktopRunningGroupByDevice}
                 className={cn(
                   'inline-flex size-6 items-center justify-center rounded-md transition-colors',
@@ -274,7 +293,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={4}>
-              {prefs.groupByDevice ? '当前：按设备分组（点击切回按活跃排序）' : '按 Win / Mac 设备分组'}
+              {prefs.groupByDevice ? '当前：按 Bot / Win / Mac 分组（点击切回混排）' : '按 Bot / Win / Mac 分组'}
             </TooltipContent>
           </Tooltip>
         </div>
@@ -306,23 +325,19 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
         ) : prefs.groupByDevice ? (
           <div className="flex flex-col gap-3">
             {model.groupedByDevice.map((group) => (
-              <div key={group.hostId} className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between px-1 text-[11px] font-medium text-muted-foreground">
-                  <span className="truncate">
-                    {group.platform === 'win'
-                      ? `Win · ${group.deviceName}`
-                      : group.platform === 'mac'
-                        ? `Mac · ${group.deviceName}`
-                        : group.deviceName}
+              <div key={group.bucket} className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between px-1">
+                  <SectionBadge bucket={group.bucket} label={group.label} />
+                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                    {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
                   </span>
-                  <span className="tabular-nums">{group.items.length}</span>
                 </div>
                 {group.items.map((item) => (
                   <RunningCard
                     key={item.key}
                     item={item}
                     now={now}
-                    showDeviceBadge={false}
+                    showDeviceBadge={group.bucket === 'bot' || group.distinctDeviceCount > 1}
                     selected={isSelected(item)}
                     onSelect={handleSelect}
                     onDismiss={handleDismissOne}
