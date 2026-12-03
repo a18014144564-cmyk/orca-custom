@@ -1,0 +1,268 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { FolderPen, Laptop, Monitor, Pencil, Server, X } from 'lucide-react'
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger
+} from '@/components/ui/context-menu'
+import { cn } from '@/lib/class-names'
+import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
+import {
+  formatDesktopRunningAge,
+  type DesktopRunningWindowItem
+} from './sidebar-running-windows'
+
+const KIND_LABELS = { project: '项目', bot: 'Bot', team: '团队' } as const
+
+type RenameMode = 'window' | 'project' | null
+
+function canRenameProject(item: DesktopRunningWindowItem): boolean {
+  if (item.kind !== 'project' || !item.thread) {
+    return false
+  }
+  if (item.thread.repo) {
+    return true
+  }
+  return parseWorkspaceKey(item.thread.worktree.id)?.type === 'folder'
+}
+
+function DeviceBadge({ item }: { item: DesktopRunningWindowItem }): React.JSX.Element {
+  const Icon = item.platform === 'win' ? Monitor : item.platform === 'mac' ? Laptop : Server
+  const badgeClass =
+    item.platform === 'win'
+      ? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
+      : item.platform === 'mac'
+        ? 'bg-purple-500/12 text-purple-600 dark:text-purple-400'
+        : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+  const label =
+    item.platform === 'win'
+      ? `Win · ${item.deviceName}`
+      : item.platform === 'mac'
+        ? `Mac · ${item.deviceName}`
+        : item.deviceName
+  return (
+    <span className={cn('inline-flex max-w-[130px] items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium', badgeClass)}>
+      <Icon className="size-2.5 shrink-0" />
+      <span className="truncate">{label}</span>
+    </span>
+  )
+}
+
+export const SidebarRunningCard = React.memo(function SidebarRunningCard({
+  item,
+  now,
+  showDeviceBadge,
+  selected,
+  onSelect,
+  onDismiss,
+  onRenameWindow,
+  onRenameProject
+}: {
+  item: DesktopRunningWindowItem
+  now: number
+  showDeviceBadge: boolean
+  selected: boolean
+  onSelect: (item: DesktopRunningWindowItem) => void
+  onDismiss: (item: DesktopRunningWindowItem) => void
+  onRenameWindow: (item: DesktopRunningWindowItem, nextName: string) => void
+  onRenameProject: (item: DesktopRunningWindowItem, nextName: string) => void | Promise<void>
+}): React.JSX.Element {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [renameMode, setRenameMode] = useState<RenameMode>(null)
+  const [draftName, setDraftName] = useState('')
+  const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    if (renameMode) {
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }
+  }, [renameMode])
+
+  const windowRenamable = item.kind === 'project' && item.thread !== undefined
+  const projectRenamable = canRenameProject(item)
+  const hasContextMenu = windowRenamable || projectRenamable || item.status === 'idle'
+
+  const beginRename = (mode: Exclude<RenameMode, null>) => {
+    setDraftName(mode === 'window' ? item.title : item.subtitle)
+    setRenameMode(mode)
+  }
+
+  const commitRename = () => {
+    const mode = renameMode
+    setRenameMode(null)
+    if (!mode) {
+      return
+    }
+    const trimmed = draftName.trim()
+    const current = mode === 'window' ? item.title : item.subtitle
+    if (!trimmed || trimmed === current) {
+      return
+    }
+    if (mode === 'window') {
+      onRenameWindow(item, trimmed)
+    } else {
+      void onRenameProject(item, trimmed)
+    }
+  }
+
+  const cancelRename = () => {
+    setRenameMode(null)
+  }
+
+  const statusChipClass =
+    item.status === 'attention'
+      ? 'bg-red-500/12 text-red-600 dark:text-red-400'
+      : item.status === 'working'
+        ? 'bg-amber-500/14 text-amber-700 dark:text-amber-400'
+        : 'bg-foreground/[0.06] text-muted-foreground'
+  const dotClass =
+    item.status === 'attention'
+      ? 'bg-red-500'
+      : item.status === 'working'
+        ? 'bg-amber-500 animate-pulse'
+        : 'bg-muted-foreground/60'
+
+  const cardBody = (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={() => {
+        if (!renameMode) {
+          onSelect(item)
+        }
+      }}
+      onKeyDown={(e) => {
+        if (renameMode) {
+          return
+        }
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onSelect(item)
+        }
+      }}
+      className={cn(
+        'group relative flex cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        selected
+          ? 'border-ring/50 bg-worktree-sidebar-accent shadow-2xs'
+          : 'border-foreground/[0.07] bg-foreground/[0.025] hover:bg-foreground/[0.055]'
+      )}
+    >
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex min-w-0 items-center gap-1">
+          {showDeviceBadge ? <DeviceBadge item={item} /> : null}
+          <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            {KIND_LABELS[item.kind]}
+          </span>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <span className={cn('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums', statusChipClass)}>
+            <span className={cn('size-1.5 rounded-full', dotClass)} />
+            {formatDesktopRunningAge(item, now)}
+          </span>
+          {item.status === 'idle' ? (
+            <button
+              type="button"
+              title="从列表中隐藏"
+              aria-label={`隐藏 ${item.title}`}
+              onClick={(e) => {
+                e.stopPropagation()
+                onDismiss(item)
+              }}
+              className="hidden size-4 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground group-hover:inline-flex"
+            >
+              <X className="size-3" />
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {renameMode === 'window' ? (
+        <input
+          ref={inputRef}
+          type="text"
+          value={draftName}
+          onChange={(e) => setDraftName(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+          onBlur={commitRename}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commitRename()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              cancelRename()
+            }
+          }}
+          aria-label="修改窗口名称"
+          className="h-5 w-full rounded bg-background px-1.5 text-xs font-medium text-foreground ring-1 ring-ring outline-none"
+        />
+      ) : (
+        <div className={cn('truncate text-xs text-foreground', (item.unread || item.status !== 'idle') && 'font-medium')}>
+          {item.title}
+        </div>
+      )}
+      {renameMode === 'project' ? (
+        <input
+          ref={inputRef}
+          type="text"
+          value={draftName}
+          onChange={(e) => setDraftName(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+          onBlur={commitRename}
+          onKeyDown={(e) => {
+            e.stopPropagation()
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commitRename()
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              cancelRename()
+            }
+          }}
+          aria-label="修改项目名称"
+          className="h-5 w-full rounded bg-background px-1.5 text-[11px] text-foreground ring-1 ring-ring outline-none"
+        />
+      ) : item.subtitle && item.subtitle !== item.title ? (
+        <div className="truncate text-[11px] text-muted-foreground">{item.subtitle}</div>
+      ) : null}
+    </div>
+  )
+
+  if (!hasContextMenu) {
+    return cardBody
+  }
+
+  return (
+    <ContextMenu onOpenChange={setMenuOpen}>
+      <ContextMenuTrigger asChild>{cardBody}</ContextMenuTrigger>
+      {menuOpen ? (
+        <ContextMenuContent className="w-40">
+          {windowRenamable ? (
+            <ContextMenuItem onSelect={() => setTimeout(() => beginRename('window'), 0)}>
+              <Pencil className="mr-2 size-3.5" />
+              重命名窗口
+            </ContextMenuItem>
+          ) : null}
+          {projectRenamable ? (
+            <ContextMenuItem onSelect={() => setTimeout(() => beginRename('project'), 0)}>
+              <FolderPen className="mr-2 size-3.5" />
+              重命名项目
+            </ContextMenuItem>
+          ) : null}
+          {(windowRenamable || projectRenamable) && item.status === 'idle' ? (
+            <ContextMenuSeparator />
+          ) : null}
+          {item.status === 'idle' ? (
+            <ContextMenuItem onSelect={() => onDismiss(item)}>
+              <X className="mr-2 size-3.5" />
+              从列表中隐藏
+            </ContextMenuItem>
+          ) : null}
+        </ContextMenuContent>
+      ) : null}
+    </ContextMenu>
+  )
+})

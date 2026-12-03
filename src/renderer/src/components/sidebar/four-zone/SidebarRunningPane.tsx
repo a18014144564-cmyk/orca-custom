@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { Activity, Bot, Check, Clock, Laptop, Layers, Monitor, Server, Trash2, X } from 'lucide-react'
+import { Activity, Bot, Check, Clock, Laptop, Layers, Monitor, Server, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openBotFromSidebar } from '@/components/bots/BotRow'
@@ -13,9 +13,19 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { openBotGroup, selectActiveBotGroupRoomId } from '@/lib/bot-group-catalog'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
+import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import { findBotGroupRoom } from '../../../../../shared/bots/bot-group'
-import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
+import {
+  getRepoExecutionHostId,
+  getWorktreeExecutionHostId,
+  LOCAL_EXECUTION_HOST_ID
+} from '../../../../../shared/execution-host/execution-host'
+import {
+  folderWorkspaceKey,
+  parseWorkspaceKey
+} from '../../../../../shared/workspace/identity/workspace-scope'
 import { useBotGroups } from '@/lib/bot-group-list'
+import { SidebarRunningCard } from './SidebarRunningCard'
 import {
   DESKTOP_IDLE_HIDE_PRESETS,
   dismissDesktopRunningWindows,
@@ -24,16 +34,19 @@ import {
   toggleDesktopRunningGroupByDevice,
   useDesktopRunningWindowsPrefs
 } from './sidebar-running-prefs'
-import {
-  formatDesktopRunningAge,
-  type DesktopRunningSectionBucket,
-  type DesktopRunningWindowItem
+import type {
+  DesktopRunningSectionBucket,
+  DesktopRunningWindowItem
 } from './sidebar-running-windows'
 import { useDesktopRunningWindows } from './use-desktop-running-windows'
 
-const KIND_LABELS = { project: '项目', bot: 'Bot', team: '团队' } as const
-
-function SectionBadge({ bucket, label }: { bucket: DesktopRunningSectionBucket; label: string }): React.JSX.Element {
+function SectionBadge({
+  bucket,
+  label
+}: {
+  bucket: DesktopRunningSectionBucket
+  label: string
+}): React.JSX.Element {
   const Icon = bucket === 'bot' ? Bot : bucket === 'win' ? Monitor : bucket === 'mac' ? Laptop : Server
   const tone =
     bucket === 'bot'
@@ -51,112 +64,6 @@ function SectionBadge({ bucket, label }: { bucket: DesktopRunningSectionBucket; 
   )
 }
 
-function DeviceBadge({ item }: { item: DesktopRunningWindowItem }): React.JSX.Element {
-  const Icon = item.platform === 'win' ? Monitor : item.platform === 'mac' ? Laptop : Server
-  const badgeClass =
-    item.platform === 'win'
-      ? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
-      : item.platform === 'mac'
-        ? 'bg-purple-500/12 text-purple-600 dark:text-purple-400'
-        : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-  const label =
-    item.platform === 'win'
-      ? `Win · ${item.deviceName}`
-      : item.platform === 'mac'
-        ? `Mac · ${item.deviceName}`
-        : item.deviceName
-  return (
-    <span className={cn('inline-flex max-w-[130px] items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium', badgeClass)}>
-      <Icon className="size-2.5 shrink-0" />
-      <span className="truncate">{label}</span>
-    </span>
-  )
-}
-
-const RunningCard = React.memo(function RunningCard({
-  item,
-  now,
-  showDeviceBadge,
-  selected,
-  onSelect,
-  onDismiss
-}: {
-  item: DesktopRunningWindowItem
-  now: number
-  showDeviceBadge: boolean
-  selected: boolean
-  onSelect: (item: DesktopRunningWindowItem) => void
-  onDismiss: (item: DesktopRunningWindowItem) => void
-}): React.JSX.Element {
-  const statusChipClass =
-    item.status === 'attention'
-      ? 'bg-red-500/12 text-red-600 dark:text-red-400'
-      : item.status === 'working'
-        ? 'bg-amber-500/14 text-amber-700 dark:text-amber-400'
-        : 'bg-foreground/[0.06] text-muted-foreground'
-  const dotClass =
-    item.status === 'attention'
-      ? 'bg-red-500'
-      : item.status === 'working'
-        ? 'bg-amber-500 animate-pulse'
-        : 'bg-muted-foreground/60'
-
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelect(item)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onSelect(item)
-        }
-      }}
-      className={cn(
-        'group relative flex cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        selected
-          ? 'border-ring/50 bg-worktree-sidebar-accent shadow-2xs'
-          : 'border-foreground/[0.07] bg-foreground/[0.025] hover:bg-foreground/[0.055]'
-      )}
-    >
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1">
-          {showDeviceBadge ? <DeviceBadge item={item} /> : null}
-          <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            {KIND_LABELS[item.kind]}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <span className={cn('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums', statusChipClass)}>
-            <span className={cn('size-1.5 rounded-full', dotClass)} />
-            {formatDesktopRunningAge(item, now)}
-          </span>
-          {item.status === 'idle' ? (
-            <button
-              type="button"
-              title="从列表中隐藏"
-              aria-label={`隐藏 ${item.title}`}
-              onClick={(e) => {
-                e.stopPropagation()
-                onDismiss(item)
-              }}
-              className="hidden size-4 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground group-hover:inline-flex"
-            >
-              <X className="size-3" />
-            </button>
-          ) : null}
-        </div>
-      </div>
-      <div className={cn('truncate text-xs text-foreground', (item.unread || item.status !== 'idle') && 'font-medium')}>
-        {item.title}
-      </div>
-      {item.subtitle && item.subtitle !== item.title ? (
-        <div className="truncate text-[11px] text-muted-foreground">{item.subtitle}</div>
-      ) : null}
-    </div>
-  )
-})
-
 export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   onOpen
 }: {
@@ -166,6 +73,9 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   const prefs = useDesktopRunningWindowsPrefs()
   const acknowledgeAgents = useAppStore((s) => s.acknowledgeAgents)
   const unacknowledgeAgents = useAppStore((s) => s.unacknowledgeAgents)
+  const setTabCustomTitle = useAppStore((s) => s.setTabCustomTitle)
+  const updateRepo = useAppStore((s) => s.updateRepo)
+  const updateFolderWorkspace = useAppStore((s) => s.updateFolderWorkspace)
   const activeWorktreeId = useAppStore((s) => s.activeWorktreeId)
   const activeRoomId = useAppStore(selectActiveBotGroupRoomId)
   const groups = useBotGroups()
@@ -210,6 +120,48 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     dismissDesktopRunningWindows([item])
   }, [])
 
+  const handleRenameWindow = useCallback(
+    (item: DesktopRunningWindowItem, nextName: string) => {
+      const thread = item.thread
+      if (!thread) {
+        return
+      }
+      const tabs = useAppStore.getState().unifiedTabsByWorktree[thread.worktree.id] ?? []
+      const chatTab = tabs.find(
+        (tab) =>
+          tab.contentType === 'agent-session' &&
+          (tab.id === thread.tab.id ||
+            tab.entityId === thread.tab.id ||
+            chatPaneKey(tab.entityId) === thread.paneKey)
+      )
+      setTabCustomTitle(chatTab?.id ?? thread.tab.id, nextName)
+    },
+    [setTabCustomTitle]
+  )
+
+  const handleRenameProject = useCallback(
+    async (item: DesktopRunningWindowItem, nextName: string) => {
+      const thread = item.thread
+      if (!thread) {
+        return
+      }
+      if (thread.repo) {
+        await updateRepo(
+          thread.repo.id,
+          { displayName: nextName },
+          { hostId: getRepoExecutionHostId(thread.repo) }
+        )
+        return
+      }
+      const parsed = parseWorkspaceKey(thread.worktree.id)
+      if (parsed?.type === 'folder') {
+        const hostId = getWorktreeExecutionHostId(thread.worktree, undefined, LOCAL_EXECUTION_HOST_ID)
+        await updateFolderWorkspace(parsed.folderWorkspaceId, { name: nextName }, { executionHostId: hostId })
+      }
+    },
+    [updateFolderWorkspace, updateRepo]
+  )
+
   const handleClearIdle = useCallback(() => {
     const idleItems = model.items.filter((i) => i.status === 'idle')
     if (idleItems.length > 0) {
@@ -225,7 +177,12 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
       return activeGroupId === null && activeWorktreeId === folderWorkspaceKey(item.bot.folderWorkspaceId)
     }
     if (item.kind === 'project' && item.thread) {
-      return activeGroupId === null && (selectedPaneKey ? selectedPaneKey === item.thread.paneKey : activeWorktreeId === item.thread.worktree.id)
+      return (
+        activeGroupId === null &&
+        (selectedPaneKey
+          ? selectedPaneKey === item.thread.paneKey
+          : activeWorktreeId === item.thread.worktree.id)
+      )
     }
     return false
   }
@@ -333,7 +290,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                   </span>
                 </div>
                 {group.items.map((item) => (
-                  <RunningCard
+                  <SidebarRunningCard
                     key={item.key}
                     item={item}
                     now={now}
@@ -341,6 +298,8 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                     selected={isSelected(item)}
                     onSelect={handleSelect}
                     onDismiss={handleDismissOne}
+                    onRenameWindow={handleRenameWindow}
+                    onRenameProject={handleRenameProject}
                   />
                 ))}
               </div>
@@ -349,7 +308,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
         ) : (
           <div className="flex flex-col gap-1.5">
             {model.items.map((item) => (
-              <RunningCard
+              <SidebarRunningCard
                 key={item.key}
                 item={item}
                 now={now}
@@ -357,6 +316,8 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                 selected={isSelected(item)}
                 onSelect={handleSelect}
                 onDismiss={handleDismissOne}
+                onRenameWindow={handleRenameWindow}
+                onRenameProject={handleRenameProject}
               />
             ))}
           </div>
