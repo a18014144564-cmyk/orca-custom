@@ -50,7 +50,6 @@ import {
 import { useRailPageListFocusRelease } from '@/components/app-rail/rail-page-list-focus-loss'
 import { setWorkspaceListRegionPresent } from '@/components/app-rail/workspace-list-region-presence'
 import { SidebarModalHost } from './SidebarModalHost'
-import { WorktreeCardsUpdateNotice } from './workspace-card/template/WorktreeCardsUpdateNotice'
 import { useSidebarFourZone } from './four-zone/sidebar-four-zone'
 import { SidebarZoneSwitcher } from './four-zone/SidebarZoneSwitcher'
 import { SidebarPlatformCodexPane } from './four-zone/SidebarPlatformCodexPane'
@@ -315,7 +314,6 @@ function Sidebar({
             <>
               <LocalGitToolchainScanBanner />
               <StartupWorktreeRefreshStatus />
-              <WorktreeCardsUpdateNotice />
               <WorktreeCardsIntroNotice />
             </>
           )}

@@ -46,6 +46,8 @@ import { useDesktopChatDisplayPrefs } from '../../chat-display-prefs'
 export type NativeChatDeliveryNotice =
   | {
       sending: true
+      /** The agent that confirmed it holds the message, while its echo is still on the way. */
+      receivedBy?: string
       text?: never
       onDismiss?: never
       onEdit?: never
@@ -56,6 +58,7 @@ export type NativeChatDeliveryNotice =
     }
   | {
       sending?: never
+      receivedBy?: never
       text: string
       detail?: string
       failureKind?: string

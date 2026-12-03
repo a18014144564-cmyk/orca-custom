@@ -3,6 +3,8 @@ import type { PeerMailDeliverParams } from '../../../../../../shared/rpc-contrac
 import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import { routeBotMail } from '../messaging/bot-chat-address'
+import { botChatTakingMail } from '../../bots-chats'
+import { botOfAddress, parseBotAddress } from '../../../../../../shared/bot-roster'
 import { botAddressReach } from '../messaging/bot-recipient'
 import { pairedLabelComputer } from '../../../../../../shared/orchestration/mailbox/paired-sender-name'
 import { readPeerMailAskers } from './peer-mail-askers'
@@ -11,6 +13,20 @@ import { resolveRemoteBotGroupChat } from './peer-mail-remote-group-session'
 
 // Deliveries being admitted on this Orca, by message id.
 const admitting = new Set<string>()
+
+/** The chat a room named, or none (Home Chat) once that chat of the bot takes no mail: a room keeps
+ *  the chat its member joined with, and mail for a closed one would never be read. */
+async function chatStillTakingMail(
+  runtime: OrcaRuntimeService,
+  to: string,
+  chat: string | undefined
+): Promise<string | undefined> {
+  const name = parseBotAddress(to)
+  const bot = name === null ? undefined : botOfAddress(runtime.bots.list(), name)
+  return chat === undefined || !bot || (await botChatTakingMail(runtime, bot, chat))
+    ? chat
+    : undefined
+}
 
 /** Peer mail that reaches a bot is admitted as this Orca's own bot mail is, for the owner and whoever
  *  else the sending turn acts for: a paired computer has full access here. `{ to }` is mail for an
@@ -68,7 +84,14 @@ export async function deliverPeerMailToBot(
   db.releaseBotRequest(params.messageId)
   admitting.add(params.messageId)
   try {
-    const targetChat = await resolveRemoteBotGroupChat(runtime, params, peerFingerprint)
+    const resolvedGroupChat = await resolveRemoteBotGroupChat(runtime, params, peerFingerprint)
+    // Any other named chat is the sender's own pick, so a closed one is handled as a local `--chat` is.
+    const chat =
+      resolvedGroupChat !== params.chat
+        ? resolvedGroupChat
+        : params.homeOnceClosed
+          ? await chatStillTakingMail(runtime, params.to, params.chat)
+          : params.chat
     const routed = await routeBotMail(
       { runtime, orchestrationCaller: undefined, recordMutationReceipt: undefined },
       {
@@ -78,7 +101,7 @@ export async function deliverPeerMailToBot(
           type: params.type,
           priority: params.priority,
           threadId: params.threadId,
-          chat: targetChat,
+          chat,
           item: params.item
         },
         attachments: params.attachments,
