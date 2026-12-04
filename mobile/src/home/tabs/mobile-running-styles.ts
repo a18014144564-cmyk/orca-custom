@@ -105,8 +105,10 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.xs
+    paddingHorizontal: spacing.xs,
+    paddingVertical: 4
   },
+  deviceSectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   deviceSectionTitle: { fontSize: 12.5, fontWeight: '600', color: colors.textSecondary },
   deviceSectionCount: { fontSize: 11.5, color: colors.textMuted },
   treeWrap: { gap: 4 },

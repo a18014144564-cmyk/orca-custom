@@ -1,6 +1,8 @@
 import {
   Activity,
   BrushCleaning,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Layers,
   Settings
@@ -29,6 +31,7 @@ import {
   setMobileRunningIdleHideMs,
   toggleMobileRunningGroupByDevice,
   useMobileRunningWindowsPrefs,
+  type MobileRunningSectionBucket,
   type MobileRunningWindowItem
 } from './mobile-running-windows'
 import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
@@ -84,6 +87,9 @@ export function MobileHomeRunningTab(props: {
   const [timeoutSheetOpen, setTimeoutSheetOpen] = useState(false)
   const [dismissTarget, setDismissTarget] = useState<MobileRunningWindowItem | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<MobileRunningSectionBucket>>(
+    () => new Set()
+  )
 
   const toggleGroupCollapsed = useCallback((groupKey: string) => {
     setCollapsedGroups((prev) => {
@@ -92,6 +98,18 @@ export function MobileHomeRunningTab(props: {
         next.delete(groupKey)
       } else {
         next.add(groupKey)
+      }
+      return next
+    })
+  }, [])
+
+  const toggleSectionCollapsed = useCallback((bucket: MobileRunningSectionBucket) => {
+    setCollapsedSections((prev) => {
+      const next = new Set(prev)
+      if (next.has(bucket)) {
+        next.delete(bucket)
+      } else {
+        next.add(bucket)
       }
       return next
     })
@@ -252,29 +270,47 @@ export function MobileHomeRunningTab(props: {
           ]}
         >
           {prefs.groupByDevice
-            ? model.groupedByDevice.map((group) => (
-                <View key={group.bucket} style={styles.deviceSection}>
-                  <View style={styles.deviceSectionHeader}>
-                    <Text style={styles.deviceSectionTitle}>{group.label}</Text>
-                    <Text style={styles.deviceSectionCount}>
-                      {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
-                    </Text>
+            ? model.groupedByDevice.map((group) => {
+                const sectionCollapsed = collapsedSections.has(group.bucket)
+                const SectionChevron = sectionCollapsed ? ChevronRight : ChevronDown
+                return (
+                  <View key={group.bucket} style={styles.deviceSection}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: !sectionCollapsed }}
+                      accessibilityLabel={`${group.label}，${sectionCollapsed ? '展开' : '收起'}`}
+                      onPress={() => toggleSectionCollapsed(group.bucket)}
+                      style={({ pressed }) => [
+                        styles.deviceSectionHeader,
+                        pressed && styles.clearBtnPressed
+                      ]}
+                    >
+                      <View style={styles.deviceSectionTitleRow}>
+                        <SectionChevron size={14} color={colors.textMuted} />
+                        <Text style={styles.deviceSectionTitle}>{group.label}</Text>
+                      </View>
+                      <Text style={styles.deviceSectionCount}>
+                        {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
+                      </Text>
+                    </Pressable>
+                    {!sectionCollapsed
+                      ? group.trees.map((tree) => (
+                          <MobileRunningTreeGroup
+                            key={tree.groupKey}
+                            tree={tree}
+                            now={now}
+                            showDeviceBadge={group.bucket === 'bot' || group.distinctDeviceCount > 1}
+                            collapsed={collapsedGroups.has(tree.groupKey)}
+                            isSelected={isSelected}
+                            onToggleCollapse={toggleGroupCollapsed}
+                            onPress={handleOpenItem}
+                            onLongPress={handleLongPressItem}
+                          />
+                        ))
+                      : null}
                   </View>
-                  {group.trees.map((tree) => (
-                    <MobileRunningTreeGroup
-                      key={tree.groupKey}
-                      tree={tree}
-                      now={now}
-                      showDeviceBadge={group.bucket === 'bot' || group.distinctDeviceCount > 1}
-                      collapsed={collapsedGroups.has(tree.groupKey)}
-                      isSelected={isSelected}
-                      onToggleCollapse={toggleGroupCollapsed}
-                      onPress={handleOpenItem}
-                      onLongPress={handleLongPressItem}
-                    />
-                  ))}
-                </View>
-              ))
+                )
+              })
             : model.trees.map((tree) => (
                 <MobileRunningTreeGroup
                   key={tree.groupKey}

@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { Activity, Bot, Check, Clock, Laptop, Layers, Monitor, Server, Trash2 } from 'lucide-react'
+import { Activity, Bot, Check, ChevronDown, Clock, Laptop, Layers, Monitor, Server, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openBotFromSidebar } from '@/components/bots/BotRow'
@@ -84,6 +84,9 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   const activeGroupId = activeRoomId ? findBotGroupRoom(groups, activeRoomId)?.group.id ?? null : null
   const [selectedPaneKey, setSelectedPaneKey] = useState<string | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
+  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<DesktopRunningSectionBucket>>(
+    () => new Set()
+  )
 
   const toggleGroupCollapsed = useCallback((groupKey: string) => {
     setCollapsedGroups((prev) => {
@@ -92,6 +95,18 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
         next.delete(groupKey)
       } else {
         next.add(groupKey)
+      }
+      return next
+    })
+  }, [])
+
+  const toggleSectionCollapsed = useCallback((bucket: DesktopRunningSectionBucket) => {
+    setCollapsedSections((prev) => {
+      const next = new Set(prev)
+      if (next.has(bucket)) {
+        next.delete(bucket)
+      } else {
+        next.add(bucket)
       }
       return next
     })
@@ -335,19 +350,37 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           </div>
         ) : prefs.groupByDevice ? (
           <div className="flex flex-col gap-3">
-            {model.groupedByDevice.map((group) => (
-              <div key={group.bucket} className="flex flex-col gap-1.5">
-                <div className="flex items-center justify-between px-1">
-                  <SectionBadge bucket={group.bucket} label={group.label} />
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
-                    {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
-                  </span>
+            {model.groupedByDevice.map((group) => {
+              const sectionCollapsed = collapsedSections.has(group.bucket)
+              return (
+                <div key={group.bucket} className="flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    aria-expanded={!sectionCollapsed}
+                    onClick={() => toggleSectionCollapsed(group.bucket)}
+                    className="flex w-full cursor-pointer items-center justify-between rounded-md px-1 py-0.5 text-left transition-colors hover:bg-foreground/[0.06]"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <ChevronDown
+                        className={cn(
+                          'size-3 shrink-0 text-muted-foreground transition-transform',
+                          sectionCollapsed && '-rotate-90'
+                        )}
+                      />
+                      <SectionBadge bucket={group.bucket} label={group.label} />
+                    </span>
+                    <span className="text-[11px] tabular-nums text-muted-foreground">
+                      {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
+                    </span>
+                  </button>
+                  {!sectionCollapsed
+                    ? group.trees.map((tree) =>
+                        renderTree(tree, group.bucket === 'bot' || group.distinctDeviceCount > 1)
+                      )
+                    : null}
                 </div>
-                {group.trees.map((tree) =>
-                  renderTree(tree, group.bucket === 'bot' || group.distinctDeviceCount > 1)
-                )}
-              </div>
-            ))}
+              )
+            })}
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
