@@ -50,7 +50,14 @@ export function NativeChatTurnActivityLine({
   const t = useTranslate()
   const { showReasoning } = useDesktopChatDisplayPrefs()
   const resolved = describeNativeChatActiveTurnLabel(line)
-  const label = resolved.source === 'activity' ? resolved.text : statusLabel(resolved.key, t)
+  const label =
+    resolved.source === 'activity'
+      ? resolved.text
+      : resolved.source === 'waiting'
+        ? t('components.native-chat.status.waitingFor', 'Waiting for {{agent}}…', {
+            agent: resolved.agentName
+          })
+        : statusLabel(resolved.key, t)
   const reasoning = showReasoning ? line.reasoning : null
   // The finished row reads this key too, so a block opened here lands open once it ends.
   const disclosureKey = reasoning
