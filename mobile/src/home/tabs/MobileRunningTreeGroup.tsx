@@ -56,8 +56,7 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileRunningStyles)
   const { item } = props
-  const DeviceIcon =
-    item.platform === 'win' ? Monitor : item.platform === 'mac' ? Laptop : Server
+  const DeviceIcon = item.platform === 'win' ? Monitor : item.platform === 'mac' ? Laptop : Server
   const deviceBadgeStyle =
     item.platform === 'win'
       ? styles.deviceBadgeWin
@@ -105,26 +104,6 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
           <View style={styles.kindBadge}>
             <Text style={styles.kindBadgeText}>{KIND_LABELS[item.kind]}</Text>
           </View>
-          {props.branchCount > 0 && props.onToggleCollapse ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={props.collapsed ? '展开子分支' : '折叠子分支'}
-              hitSlop={6}
-              onPress={(e) => {
-                e.stopPropagation()
-                props.onToggleCollapse?.()
-              }}
-              style={[styles.branchCountPill, branchActive && styles.branchCountPillActive]}
-            >
-              <Chevron
-                size={11}
-                color={branchActive ? colors.statusAmber : colors.textMuted}
-              />
-              <Text style={branchActive ? styles.branchCountTextActive : styles.branchCountText}>
-                {props.branchCount} 子标签{branchActive ? ` · ${props.activeBranchCount} 运行` : ''}
-              </Text>
-            </Pressable>
-          ) : null}
         </View>
         <StatusChip item={item} now={props.now} />
       </View>
@@ -136,6 +115,25 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
         <Text style={styles.cardSubtitle} numberOfLines={1}>
           {item.subtitle}
         </Text>
+      ) : null}
+      {props.branchCount > 0 && props.onToggleCollapse ? (
+        <View style={styles.branchFooterRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={props.collapsed ? '展开子分支' : '折叠子分支'}
+            hitSlop={6}
+            onPress={(e) => {
+              e.stopPropagation()
+              props.onToggleCollapse?.()
+            }}
+            style={[styles.branchCountPill, branchActive && styles.branchCountPillActive]}
+          >
+            <Chevron size={11} color={branchActive ? colors.statusAmber : colors.textMuted} />
+            <Text style={branchActive ? styles.branchCountTextActive : styles.branchCountText}>
+              {props.branchCount} 子标签{branchActive ? ` · ${props.activeBranchCount} 运行` : ''}
+            </Text>
+          </Pressable>
+        </View>
       ) : null}
     </Pressable>
   )

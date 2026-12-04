@@ -9,10 +9,7 @@ import {
 } from '@/components/ui/context-menu'
 import { cn } from '@/lib/class-names'
 import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
-import {
-  formatDesktopRunningAge,
-  type DesktopRunningWindowItem
-} from './sidebar-running-windows'
+import { formatDesktopRunningAge, type DesktopRunningWindowItem } from './sidebar-running-windows'
 
 const KIND_LABELS = { project: '项目', bot: 'Bot', team: '团队' } as const
 
@@ -43,7 +40,12 @@ function DeviceBadge({ item }: { item: DesktopRunningWindowItem }): React.JSX.El
         ? `Mac · ${item.deviceName}`
         : item.deviceName
   return (
-    <span className={cn('inline-flex max-w-[130px] items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium', badgeClass)}>
+    <span
+      className={cn(
+        'inline-flex min-w-0 shrink items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium',
+        badgeClass
+      )}
+    >
       <Icon className="size-2.5 shrink-0" />
       <span className="truncate">{label}</span>
     </span>
@@ -158,36 +160,20 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
           : 'border-foreground/[0.07] bg-foreground/[0.025] hover:bg-foreground/[0.055]'
       )}
     >
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1">
+      <div className="flex min-w-0 items-center justify-between gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
           {showDeviceBadge ? <DeviceBadge item={item} /> : null}
           <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             {KIND_LABELS[item.kind]}
           </span>
-          {branchCount > 0 && onToggleCollapse ? (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onToggleCollapse()
-              }}
-              title={collapsed ? '展开子分支' : '折叠子分支'}
-              className={cn(
-                'inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
-                activeBranchCount > 0
-                  ? 'bg-amber-500/14 text-amber-700 hover:bg-amber-500/22 dark:text-amber-400'
-                  : 'bg-foreground/[0.06] text-muted-foreground hover:bg-foreground/[0.11] hover:text-foreground'
-              )}
-            >
-              <ChevronDown className={cn('size-2.5 transition-transform', collapsed && '-rotate-90')} />
-              <span className="tabular-nums">
-                {branchCount} 子标签{activeBranchCount > 0 ? ` · ${activeBranchCount} 运行` : ''}
-              </span>
-            </button>
-          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <span className={cn('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums', statusChipClass)}>
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums',
+              statusChipClass
+            )}
+          >
             <span className={cn('size-1.5 rounded-full', dotClass)} />
             {formatDesktopRunningAge(item, now)}
           </span>
@@ -229,7 +215,12 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
           className="h-5 w-full rounded bg-background px-1.5 text-xs font-medium text-foreground ring-1 ring-ring outline-none"
         />
       ) : (
-        <div className={cn('truncate text-xs text-foreground', (item.unread || item.status !== 'idle') && 'font-medium')}>
+        <div
+          className={cn(
+            'truncate text-xs text-foreground',
+            (item.unread || item.status !== 'idle') && 'font-medium'
+          )}
+        >
           {item.title}
         </div>
       )}
@@ -256,6 +247,31 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
         />
       ) : item.subtitle && item.subtitle !== item.title ? (
         <div className="truncate text-[11px] text-muted-foreground">{item.subtitle}</div>
+      ) : null}
+      {branchCount > 0 && onToggleCollapse ? (
+        <div className="mt-0.5 flex items-center">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onToggleCollapse()
+            }}
+            title={collapsed ? '展开子分支' : '折叠子分支'}
+            className={cn(
+              'inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+              activeBranchCount > 0
+                ? 'bg-amber-500/14 text-amber-700 hover:bg-amber-500/22 dark:text-amber-400'
+                : 'bg-foreground/[0.06] text-muted-foreground hover:bg-foreground/[0.11] hover:text-foreground'
+            )}
+          >
+            <ChevronDown
+              className={cn('size-2.5 shrink-0 transition-transform', collapsed && '-rotate-90')}
+            />
+            <span className="truncate tabular-nums">
+              {branchCount} 子标签{activeBranchCount > 0 ? ` · ${activeBranchCount} 运行` : ''}
+            </span>
+          </button>
+        </div>
       ) : null}
     </div>
   )

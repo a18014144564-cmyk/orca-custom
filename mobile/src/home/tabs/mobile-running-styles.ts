@@ -60,7 +60,14 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
     justifyContent: 'space-between',
     gap: spacing.xs
   },
-  metaLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 },
+  metaLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+    overflow: 'hidden'
+  },
   deviceBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -68,7 +75,8 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: radii.pill,
-    maxWidth: 165
+    flexShrink: 1,
+    minWidth: 0
   },
   deviceBadgeWin: { backgroundColor: 'rgba(59, 130, 246, 0.16)' },
   deviceBadgeMac: { backgroundColor: 'rgba(168, 85, 247, 0.16)' },
@@ -112,6 +120,7 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
   deviceSectionTitle: { fontSize: 12.5, fontWeight: '600', color: colors.textSecondary },
   deviceSectionCount: { fontSize: 11.5, color: colors.textMuted },
   treeWrap: { gap: 4 },
+  branchFooterRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
   branchCountPill: {
     flexDirection: 'row',
     alignItems: 'center',
