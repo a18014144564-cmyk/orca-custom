@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { FolderPen, Laptop, Monitor, Pencil, Server, X } from 'lucide-react'
+import { ChevronDown, FolderPen, Laptop, Monitor, Pencil, Server, X } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -55,6 +55,10 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   now,
   showDeviceBadge,
   selected,
+  branchCount = 0,
+  activeBranchCount = 0,
+  collapsed = false,
+  onToggleCollapse,
   onSelect,
   onDismiss,
   onRenameWindow,
@@ -64,6 +68,10 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   now: number
   showDeviceBadge: boolean
   selected: boolean
+  branchCount?: number
+  activeBranchCount?: number
+  collapsed?: boolean
+  onToggleCollapse?: () => void
   onSelect: (item: DesktopRunningWindowItem) => void
   onDismiss: (item: DesktopRunningWindowItem) => void
   onRenameWindow: (item: DesktopRunningWindowItem, nextName: string) => void
@@ -156,6 +164,27 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
           <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             {KIND_LABELS[item.kind]}
           </span>
+          {branchCount > 0 && onToggleCollapse ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggleCollapse()
+              }}
+              title={collapsed ? '展开子分支' : '折叠子分支'}
+              className={cn(
+                'inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
+                activeBranchCount > 0
+                  ? 'bg-amber-500/14 text-amber-700 hover:bg-amber-500/22 dark:text-amber-400'
+                  : 'bg-foreground/[0.06] text-muted-foreground hover:bg-foreground/[0.11] hover:text-foreground'
+              )}
+            >
+              <ChevronDown className={cn('size-2.5 transition-transform', collapsed && '-rotate-90')} />
+              <span className="tabular-nums">
+                {branchCount} 子标签{activeBranchCount > 0 ? ` · ${activeBranchCount} 运行` : ''}
+              </span>
+            </button>
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <span className={cn('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums', statusChipClass)}>

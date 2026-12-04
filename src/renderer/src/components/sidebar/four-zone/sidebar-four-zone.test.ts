@@ -174,10 +174,30 @@ describe('sidebar-four-zone', () => {
           paneKey: 'structured-agent-session-side-1:side-1',
           paneTitle: '首次打开 进去加载好慢',
           currentAgentState: 'working',
+          currentAgentEntry: {
+            prompt: '──── From: 大明白 (handoff) ────\n排查首屏加载',
+            orchestration: { runId: 'run-1', taskId: 'task-1' }
+          },
           latestTimestamp: now - 5_000,
           unread: false,
           events: [],
           tab: { id: 'structured-agent-session-side-1' },
+          worktree: {
+            id: 'folder:ws-dmb',
+            repoId: '',
+            displayName: '大明白',
+            hostId: 'local',
+            lastActivityAt: now - 60_000
+          }
+        },
+        {
+          paneKey: 'structured-agent-session-side-2:side-2',
+          paneTitle: '全国标准考核方案挂入数据更新菜单',
+          currentAgentState: 'working',
+          latestTimestamp: now - 3_000,
+          unread: false,
+          events: [],
+          tab: { id: 'structured-agent-session-side-2' },
           worktree: {
             id: 'folder:ws-dmb',
             repoId: '',
@@ -201,9 +221,43 @@ describe('sidebar-four-zone', () => {
             hostId: 'local',
             lastActivityAt: now - 60_000
           }
+        },
+        {
+          paneKey: 'proj-tab-1:leaf-1',
+          paneTitle: 'Orca自用版',
+          currentAgentState: 'working',
+          latestTimestamp: now - 2_000,
+          unread: false,
+          events: [],
+          tab: { id: 'proj-tab-1' },
+          worktree: {
+            id: 'wt-self',
+            repoId: 'repo-self',
+            displayName: '自用版本',
+            hostId: 'local',
+            lastActivityAt: now - 2_000
+          }
+        },
+        {
+          paneKey: 'proj-tab-2:leaf-2',
+          paneTitle: '排查手机端思考回弹',
+          currentAgentState: 'idle',
+          latestTimestamp: now - 4_000,
+          unread: false,
+          events: [],
+          tab: { id: 'proj-tab-2' },
+          worktree: {
+            id: 'wt-self',
+            repoId: 'repo-self',
+            displayName: '自用版本',
+            hostId: 'local',
+            lastActivityAt: now - 2_000
+          }
         }
       ] as unknown as Parameters<typeof buildDesktopRunningWindows>[0]['allThreads'],
-      repos: [],
+      repos: [
+        { id: 'repo-self', displayName: '自用版本', hostId: 'local' }
+      ] as unknown as Parameters<typeof buildDesktopRunningWindows>[0]['repos'],
       folderWorkspaces: [homeFolder] as unknown as Parameters<typeof buildDesktopRunningWindows>[0]['folderWorkspaces'],
       bots: [bot] as unknown as Parameters<typeof buildDesktopRunningWindows>[0]['bots'],
       botGroups: [],
@@ -218,10 +272,17 @@ describe('sidebar-four-zone', () => {
       now
     })
 
-    expect(model.activeCount).toBe(1)
-    expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['bot'])
-    expect(model.items.map((i) => `${i.kind}:${i.status}:${i.title}:${i.subtitle}`)).toEqual([
-      'bot:working:首次打开 进去加载好慢:大明白 · 子窗口'
+    expect(model.activeCount).toBe(3)
+    expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['bot', 'win'])
+    const botTree = model.groupedByDevice[0]?.trees[0]
+    expect(botTree?.parent.title).toBe('大明白')
+    expect(botTree?.activeChildCount).toBe(2)
+    expect(botTree?.children.map((c) => c.title)).toEqual([
+      '全国标准考核方案挂入数据更新菜单',
+      '首次打开 进去加载好慢'
     ])
+    const winTree = model.groupedByDevice[1]?.trees[0]
+    expect(winTree?.parent.title).toBe('Orca自用版')
+    expect(winTree?.children.map((c) => c.title)).toEqual(['排查手机端思考回弹'])
   })
 })

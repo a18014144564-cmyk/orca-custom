@@ -109,5 +109,57 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
   },
   deviceSectionTitle: { fontSize: 12.5, fontWeight: '600', color: colors.textSecondary },
   deviceSectionCount: { fontSize: 11.5, color: colors.textMuted },
+  treeWrap: { gap: 4 },
+  branchCountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.bgBase
+  },
+  branchCountPillActive: { backgroundColor: 'rgba(245, 158, 11, 0.16)' },
+  branchCountText: { fontSize: 10.5, fontWeight: '600', color: colors.textMuted },
+  branchCountTextActive: { fontSize: 10.5, fontWeight: '600', color: colors.statusAmber },
+  childrenList: { position: 'relative', marginLeft: 14, paddingLeft: 14, gap: 5 },
+  trunkLine: {
+    position: 'absolute',
+    left: 0,
+    top: -4,
+    bottom: 18,
+    width: 1.5,
+    borderRadius: 1,
+    backgroundColor: colors.borderSubtle
+  },
+  branchRowWrap: { position: 'relative', justifyContent: 'center' },
+  branchElbow: {
+    position: 'absolute',
+    left: -14,
+    top: '50%',
+    width: 12,
+    height: 1.5,
+    backgroundColor: colors.borderSubtle
+  },
+  branchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: spacing.xs + 3,
+    borderRadius: radii.surface - 2,
+    backgroundColor: colors.bgPanel,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle
+  },
+  branchRowSelected: {
+    borderColor: '#3b82f6',
+    borderWidth: 1.5,
+    backgroundColor: 'rgba(59, 130, 246, 0.12)'
+  },
+  branchMain: { flex: 1, minWidth: 0, gap: 1 },
+  branchTitle: { fontSize: 13, fontWeight: '500', color: colors.textPrimary },
+  branchMeta: { fontSize: 11, color: colors.textMuted },
   emptyWrap: { flex: 1, paddingHorizontal: spacing.lg, justifyContent: 'center' }
 }))

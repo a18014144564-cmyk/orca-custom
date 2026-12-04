@@ -32,11 +32,14 @@ import {
   isDesktopOrchestrationDispatchedPrompt,
   shouldKeepDesktopRunningWindow,
   threadStatusForRunning,
-  type DesktopRunningSectionBucket,
-  type DesktopRunningWindowKind,
   type DesktopRunningWindowStatus
 } from './sidebar-running-filters'
 import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
+import {
+  compareRunningTreeItems,
+  type DesktopRunningWindowItem,
+  type DesktopRunningWindowsModel
+} from './sidebar-running-tree'
 
 export {
   formatDesktopRunningAge,
@@ -44,48 +47,13 @@ export {
   type DesktopRunningWindowKind,
   type DesktopRunningWindowStatus
 } from './sidebar-running-filters'
-
-export type DesktopRunningWindowItem = Readonly<{
-  key: string
-  kind: DesktopRunningWindowKind
-  status: DesktopRunningWindowStatus
-  title: string
-  subtitle: string
-  hostId: ExecutionHostId
-  deviceName: string
-  platform: HostPlatformBucket
-  lastActivityAt: number
-  unread: boolean
-  thread?: AgentPaneThread
-  bot?: Bot
-  group?: BotGroup
-}>
-
-export type DesktopRunningDeviceGroup = Readonly<{
-  bucket: DesktopRunningSectionBucket
-  label: string
-  items: readonly DesktopRunningWindowItem[]
-  activeCount: number
-  distinctDeviceCount: number
-}>
-
-export type DesktopRunningWindowsModel = Readonly<{
-  items: readonly DesktopRunningWindowItem[]
-  groupedByDevice: readonly DesktopRunningDeviceGroup[]
-  activeCount: number
-  attentionCount: number
-  idleCount: number
-}>
-
-const STATUS_RANK: Record<DesktopRunningWindowStatus, number> = { attention: 2, working: 1, idle: 0 }
-
-function compareItems(a: DesktopRunningWindowItem, b: DesktopRunningWindowItem): number {
-  return (
-    STATUS_RANK[b.status] - STATUS_RANK[a.status] ||
-    b.lastActivityAt - a.lastActivityAt ||
-    a.title.localeCompare(b.title)
-  )
-}
+export type {
+  DesktopRunningDeviceGroup,
+  DesktopRunningWindowItem,
+  DesktopRunningWindowsModel,
+  DesktopRunningWindowTree,
+  RunningWindowTreeNode
+} from './sidebar-running-tree'
 
 export function buildDesktopRunningWindows(args: {
   allThreads: readonly AgentPaneThread[]
@@ -131,6 +99,7 @@ export function buildDesktopRunningWindows(args: {
   }
 
   const rawItems: DesktopRunningWindowItem[] = []
+  const botsWithKeptSideChats = new Map<string, { total: number; active: number }>()
 
   for (const thread of args.allThreads) {
     if (thread.worktree.id === FLOATING_TERMINAL_WORKTREE_ID) {
@@ -149,6 +118,7 @@ export function buildDesktopRunningWindows(args: {
       if (isDesktopBotSideChatExcluded(thread, ownerBot, args.excludedBotSessionIds)) {
         continue
       }
+      const botGroupKey = `bot-home:${canonicalOf(ownerBot.hostId)}::${ownerBot.id}`
       const sideItem: DesktopRunningWindowItem = {
         key: `bot-chat:${thread.paneKey}`,
         kind: 'bot',
@@ -160,11 +130,18 @@ export function buildDesktopRunningWindows(args: {
         platform: platformOf(canonicalHost),
         lastActivityAt: thread.latestTimestamp || 0,
         unread: thread.unread,
+        parentGroupKey: botGroupKey,
+        isPrimaryInGroup: false,
         thread,
         bot: ownerBot
       }
       if (shouldKeepDesktopRunningWindow(sideItem, args.prefs, now)) {
         rawItems.push(sideItem)
+        const prev = botsWithKeptSideChats.get(botGroupKey) ?? { total: 0, active: 0 }
+        botsWithKeptSideChats.set(botGroupKey, {
+          total: prev.total + 1,
+          active: prev.active + (sideItem.status === 'idle' ? 0 : 1)
+        })
       }
       continue
     }
@@ -191,6 +168,8 @@ export function buildDesktopRunningWindows(args: {
       platform: platformOf(canonicalHost),
       lastActivityAt: Math.max(thread.latestTimestamp || 0, thread.worktree.lastActivityAt ?? 0),
       unread: thread.unread,
+      parentGroupKey: `workspace:${canonicalHost}::${thread.worktree.id}`,
+      isPrimaryInGroup: false,
       thread
     }
     if (shouldKeepDesktopRunningWindow(item, args.prefs, now)) {
@@ -257,13 +236,20 @@ export function buildDesktopRunningWindows(args: {
   }
 
   for (const bot of args.bots) {
+    const canonicalHost = canonicalOf(bot.hostId)
+    const botGroupKey = `bot-home:${canonicalHost}::${bot.id}`
+    const sideSummary = botsWithKeptSideChats.get(botGroupKey)
     const isTeamMember =
       teamMemberKeys.has(`${bot.hostId}::${bot.id}`) || teamMemberKeys.has(`remote::${bot.id}`)
     const home = folderById.get(bot.folderWorkspaceId)
     const directEntry = bot.chatSessionId
       ? args.agentStatusByPaneKey.get(chatPaneKey(bot.chatSessionId))
       : undefined
-    if (isTeamMember && (!directEntry || isDesktopOrchestrationDispatchedPrompt(directEntry.prompt))) {
+    if (
+      !sideSummary &&
+      isTeamMember &&
+      (!directEntry || isDesktopOrchestrationDispatchedPrompt(directEntry.prompt))
+    ) {
       continue
     }
     const status: DesktopRunningWindowStatus = bot.paused
@@ -277,7 +263,6 @@ export function buildDesktopRunningWindows(args: {
         )
       : 0
     const directAt = directEntry ? directEntry.updatedAt || directEntry.stateStartedAt || 0 : 0
-    const canonicalHost = canonicalOf(bot.hostId)
     const item: DesktopRunningWindowItem = {
       key: `bot:${bot.hostId}::${bot.id}`,
       kind: 'bot',
@@ -286,19 +271,23 @@ export function buildDesktopRunningWindows(args: {
       subtitle:
         directEntry?.lastAssistantMessage?.trim() ||
         directEntry?.lastCompletedAssistantMessage?.trim() ||
-        '单独 Bot',
+        (sideSummary && sideSummary.active > 0
+          ? `${sideSummary.active} 个子标签正在运行`
+          : '单独 Bot'),
       hostId: canonicalHost,
       deviceName: labelOf(canonicalHost),
       platform: platformOf(canonicalHost),
       lastActivityAt: isTeamMember ? directAt : Math.max(directAt, homeStamp),
       unread: home?.isUnread === true,
+      parentGroupKey: botGroupKey,
+      isPrimaryInGroup: true,
       bot
     }
-    if (shouldKeepDesktopRunningWindow(item, args.prefs, now)) {
+    if (sideSummary || shouldKeepDesktopRunningWindow(item, args.prefs, now)) {
       rawItems.push(item)
     }
   }
 
-  rawItems.sort(compareItems)
+  rawItems.sort(compareRunningTreeItems)
   return { items: rawItems, ...groupDesktopRunningItemsBySection(rawItems) }
 }

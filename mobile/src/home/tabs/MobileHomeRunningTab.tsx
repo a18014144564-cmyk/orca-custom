@@ -2,13 +2,10 @@ import {
   Activity,
   BrushCleaning,
   Clock,
-  Laptop,
   Layers,
-  Monitor,
-  Server,
   Settings
 } from 'lucide-react-native'
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import type { AgentListRow } from '../../agents/agent-list-rows'
 import { botHomeWorktreeId } from '../../bots/host-bots-read'
@@ -28,7 +25,6 @@ import {
   buildMobileRunningWindows,
   dismissMobileRunningWindows,
   formatIdleHideShortLabel,
-  formatRunningWindowAge,
   IDLE_HIDE_PRESETS,
   setMobileRunningIdleHideMs,
   toggleMobileRunningGroupByDevice,
@@ -37,8 +33,7 @@ import {
 } from './mobile-running-windows'
 import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
 import { MobileHomeTabHeader, MobileHomeTabHeaderButton } from './MobileHomeTabHeader'
-
-const KIND_LABELS = { project: '项目', bot: 'Bot', team: '团队' } as const
+import { MobileRunningTreeGroup } from './MobileRunningTreeGroup'
 
 function isRunningItemSelected(
   item: MobileRunningWindowItem,
@@ -69,101 +64,6 @@ function isRunningItemSelected(
   return false
 }
 
-const RunningWindowCard = memo(function RunningWindowCard(props: {
-  item: MobileRunningWindowItem
-  now: number
-  showDeviceBadge: boolean
-  selected?: boolean
-  onPress: (item: MobileRunningWindowItem) => void
-  onLongPress: (item: MobileRunningWindowItem) => void
-}) {
-  const colors = useMobileColors()
-  const styles = useThemedStyles(mobileRunningStyles)
-  const { item } = props
-  const DeviceIcon =
-    item.platform === 'win' ? Monitor : item.platform === 'mac' ? Laptop : Server
-  const deviceBadgeStyle =
-    item.platform === 'win'
-      ? styles.deviceBadgeWin
-      : item.platform === 'mac'
-        ? styles.deviceBadgeMac
-        : styles.deviceBadgeOther
-  const deviceTextStyle =
-    item.platform === 'win'
-      ? styles.deviceBadgeTextWin
-      : item.platform === 'mac'
-        ? styles.deviceBadgeTextMac
-        : styles.deviceBadgeTextOther
-  const deviceIconColor =
-    item.platform === 'win' ? '#60a5fa' : item.platform === 'mac' ? '#c084fc' : '#34d399'
-  const statusChipStyle =
-    item.status === 'attention'
-      ? styles.statusChipAttention
-      : item.status === 'working'
-        ? styles.statusChipWorking
-        : styles.statusChipIdle
-  const statusTextStyle =
-    item.status === 'attention'
-      ? styles.statusTextAttention
-      : item.status === 'working'
-        ? styles.statusTextWorking
-        : styles.statusTextIdle
-  const statusDotColor =
-    item.status === 'attention'
-      ? colors.statusRed
-      : item.status === 'working'
-        ? colors.statusAmber
-        : colors.textMuted
-
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: props.selected === true }}
-      accessibilityLabel={`${item.deviceName}，${item.title}`}
-      onPress={() => props.onPress(item)}
-      onLongPress={() => props.onLongPress(item)}
-      style={({ pressed }) => [
-        styles.card,
-        props.selected && styles.cardSelected,
-        pressed && styles.cardPressed
-      ]}
-    >
-      <View style={styles.cardMetaRow}>
-        <View style={styles.metaLeft}>
-          {props.showDeviceBadge ? (
-            <View style={[styles.deviceBadge, deviceBadgeStyle]}>
-              <DeviceIcon size={11} color={deviceIconColor} />
-              <Text style={deviceTextStyle} numberOfLines={1}>
-                {item.platform === 'win'
-                  ? `Win · ${item.deviceName}`
-                  : item.platform === 'mac'
-                    ? `Mac · ${item.deviceName}`
-                    : item.deviceName}
-              </Text>
-            </View>
-          ) : null}
-          <View style={styles.kindBadge}>
-            <Text style={styles.kindBadgeText}>{KIND_LABELS[item.kind]}</Text>
-          </View>
-        </View>
-        <View style={[styles.statusChip, statusChipStyle]}>
-          <View style={[styles.statusDot, { backgroundColor: statusDotColor }]} />
-          <Text style={statusTextStyle}>{formatRunningWindowAge(item, props.now)}</Text>
-        </View>
-      </View>
-
-      <Text style={styles.cardTitle} numberOfLines={1}>
-        {item.title}
-      </Text>
-      {item.subtitle && item.subtitle !== item.title ? (
-        <Text style={styles.cardSubtitle} numberOfLines={1}>
-          {item.subtitle}
-        </Text>
-      ) : null}
-    </Pressable>
-  )
-})
-
 /** Center "运行中" live windows hub across all Win / Mac / remote devices with auto-hide and 1-tap clear. */
 export function MobileHomeRunningTab(props: {
   data: MobileHomeData
@@ -183,6 +83,24 @@ export function MobileHomeRunningTab(props: {
   const [now, setNow] = useState(() => Date.now())
   const [timeoutSheetOpen, setTimeoutSheetOpen] = useState(false)
   const [dismissTarget, setDismissTarget] = useState<MobileRunningWindowItem | null>(null)
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
+
+  const toggleGroupCollapsed = useCallback((groupKey: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(groupKey)) {
+        next.delete(groupKey)
+      } else {
+        next.add(groupKey)
+      }
+      return next
+    })
+  }, [])
+
+  const isSelected = useCallback(
+    (item: MobileRunningWindowItem) => isRunningItemSelected(item, props.selectedTarget),
+    [props.selectedTarget]
+  )
 
   const winHostIds = useMemo(() => new Set(props.winHosts.map((h) => h.id)), [props.winHosts])
   const macHostIds = useMemo(() => new Set(props.macHosts.map((h) => h.id)), [props.macHosts])
@@ -342,26 +260,30 @@ export function MobileHomeRunningTab(props: {
                       {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
                     </Text>
                   </View>
-                  {group.items.map((item) => (
-                    <RunningWindowCard
-                      key={item.key}
-                      item={item}
+                  {group.trees.map((tree) => (
+                    <MobileRunningTreeGroup
+                      key={tree.groupKey}
+                      tree={tree}
                       now={now}
                       showDeviceBadge={group.bucket === 'bot' || group.distinctDeviceCount > 1}
-                      selected={isRunningItemSelected(item, props.selectedTarget)}
+                      collapsed={collapsedGroups.has(tree.groupKey)}
+                      isSelected={isSelected}
+                      onToggleCollapse={toggleGroupCollapsed}
                       onPress={handleOpenItem}
                       onLongPress={handleLongPressItem}
                     />
                   ))}
                 </View>
               ))
-            : model.items.map((item) => (
-                <RunningWindowCard
-                  key={item.key}
-                  item={item}
+            : model.trees.map((tree) => (
+                <MobileRunningTreeGroup
+                  key={tree.groupKey}
+                  tree={tree}
                   now={now}
                   showDeviceBadge
-                  selected={isRunningItemSelected(item, props.selectedTarget)}
+                  collapsed={collapsedGroups.has(tree.groupKey)}
+                  isSelected={isSelected}
+                  onToggleCollapse={toggleGroupCollapsed}
                   onPress={handleOpenItem}
                   onLongPress={handleLongPressItem}
                 />

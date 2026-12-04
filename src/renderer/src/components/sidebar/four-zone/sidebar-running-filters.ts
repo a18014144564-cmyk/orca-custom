@@ -9,11 +9,15 @@ import {
   type BotGroup
 } from '../../../../../shared/bots/bot-group'
 import {
-  hasThreadOrchestrationContext,
   isExcludedBotSessionTabId
 } from './sidebar-codex-bot-filter'
 import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
+import {
+  buildRunningWindowTrees,
+  type RunningTreeItemLike,
+  type RunningWindowTreeNode
+} from './sidebar-running-tree'
 
 export type DesktopRunningWindowKind = 'project' | 'bot' | 'team'
 export type DesktopRunningWindowStatus = 'attention' | 'working' | 'idle'
@@ -44,14 +48,13 @@ export function isDesktopBotSideChatExcluded(
   ownerBot: Bot,
   excludedBotSessionIds: ReadonlySet<string>
 ): boolean {
-  const prompt = thread.currentAgentEntry?.prompt ?? thread.paneEntry?.prompt
+  // Inside a Bot's own home workspace, keep both user-opened and bot-launched side-chat tabs;
+  // only exclude the Bot's Home Chat (rendered as the parent card) and Bot Team member sessions.
   return (
-    hasThreadOrchestrationContext(thread) ||
     isExcludedBotSessionTabId(thread.tab.id, excludedBotSessionIds) ||
     (ownerBot.chatSessionId !== null && thread.paneKey === chatPaneKey(ownerBot.chatSessionId)) ||
     thread.paneKey.includes('bot-group-member-') ||
-    thread.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX) ||
-    isDesktopOrchestrationDispatchedPrompt(prompt)
+    thread.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX)
   )
 }
 
@@ -210,12 +213,19 @@ const RUNNING_SECTION_ORDER: readonly { bucket: DesktopRunningSectionBucket; lab
 ]
 
 export function groupDesktopRunningItemsBySection<
-  T extends { kind: DesktopRunningWindowKind; status: DesktopRunningWindowStatus; platform: HostPlatformBucket; hostId: string }
+  T extends RunningTreeItemLike & {
+    kind: DesktopRunningWindowKind
+    status: DesktopRunningWindowStatus
+    platform: HostPlatformBucket
+    hostId: string
+  }
 >(items: readonly T[]): {
+  trees: readonly RunningWindowTreeNode<T>[]
   groupedByDevice: readonly {
     readonly bucket: DesktopRunningSectionBucket
     readonly label: string
     readonly items: readonly T[]
+    readonly trees: readonly RunningWindowTreeNode<T>[]
     readonly activeCount: number
     readonly distinctDeviceCount: number
   }[]
@@ -261,6 +271,7 @@ export function groupDesktopRunningItemsBySection<
     readonly bucket: DesktopRunningSectionBucket
     readonly label: string
     readonly items: readonly T[]
+    readonly trees: readonly RunningWindowTreeNode<T>[]
     readonly activeCount: number
     readonly distinctDeviceCount: number
   }[] = []
@@ -271,10 +282,17 @@ export function groupDesktopRunningItemsBySection<
         bucket,
         label,
         items: entry.items,
+        trees: buildRunningWindowTrees(entry.items),
         activeCount: entry.activeCount,
         distinctDeviceCount: entry.hostIds.size
       })
     }
   }
-  return { groupedByDevice, activeCount, attentionCount, idleCount }
+  return {
+    trees: buildRunningWindowTrees(items),
+    groupedByDevice,
+    activeCount,
+    attentionCount,
+    idleCount
+  }
 }

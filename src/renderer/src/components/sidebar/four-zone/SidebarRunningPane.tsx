@@ -25,6 +25,7 @@ import {
   parseWorkspaceKey
 } from '../../../../../shared/workspace/identity/workspace-scope'
 import { useBotGroups } from '@/lib/bot-group-list'
+import { SidebarRunningBranchRow } from './SidebarRunningBranchRow'
 import { SidebarRunningCard } from './SidebarRunningCard'
 import {
   DESKTOP_IDLE_HIDE_PRESETS,
@@ -36,7 +37,8 @@ import {
 } from './sidebar-running-prefs'
 import type {
   DesktopRunningSectionBucket,
-  DesktopRunningWindowItem
+  DesktopRunningWindowItem,
+  DesktopRunningWindowTree
 } from './sidebar-running-windows'
 import { useDesktopRunningWindows } from './use-desktop-running-windows'
 
@@ -81,6 +83,19 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   const groups = useBotGroups()
   const activeGroupId = activeRoomId ? findBotGroupRoom(groups, activeRoomId)?.group.id ?? null : null
   const [selectedPaneKey, setSelectedPaneKey] = useState<string | null>(null)
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
+
+  const toggleGroupCollapsed = useCallback((groupKey: string) => {
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev)
+      if (next.has(groupKey)) {
+        next.delete(groupKey)
+      } else {
+        next.add(groupKey)
+      }
+      return next
+    })
+  }, [])
 
   const threadsRef = useRef(model.items.flatMap((i) => (i.thread ? [i.thread] : [])))
   threadsRef.current = model.items.flatMap((i) => (i.thread ? [i.thread] : []))
@@ -187,6 +202,45 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     return false
   }
 
+  const renderTree = (tree: DesktopRunningWindowTree, showDeviceBadge: boolean) => {
+    const collapsed = collapsedGroups.has(tree.groupKey)
+    return (
+      <div key={tree.groupKey} className="flex flex-col">
+        <SidebarRunningCard
+          item={tree.parent}
+          now={now}
+          showDeviceBadge={showDeviceBadge}
+          selected={isSelected(tree.parent)}
+          branchCount={tree.children.length}
+          activeBranchCount={tree.activeChildCount}
+          collapsed={collapsed}
+          onToggleCollapse={
+            tree.children.length > 0 ? () => toggleGroupCollapsed(tree.groupKey) : undefined
+          }
+          onSelect={handleSelect}
+          onDismiss={handleDismissOne}
+          onRenameWindow={handleRenameWindow}
+          onRenameProject={handleRenameProject}
+        />
+        {tree.children.length > 0 && !collapsed ? (
+          <div className="relative mt-1 ml-3.5 flex flex-col gap-1 pl-3.5 before:pointer-events-none before:absolute before:-top-1 before:bottom-3.5 before:left-0 before:w-[1.5px] before:rounded-full before:bg-foreground/15 before:content-['']">
+            {tree.children.map((child) => (
+              <SidebarRunningBranchRow
+                key={child.key}
+                item={child}
+                now={now}
+                selected={isSelected(child)}
+                onSelect={handleSelect}
+                onDismiss={handleDismissOne}
+                onRenameWindow={handleRenameWindow}
+              />
+            ))}
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+
   const timeoutLabel = formatDesktopIdleHideShortLabel(prefs.idleHideMs)
   const summaryText =
     model.activeCount > 0 && model.idleCount > 0
@@ -289,37 +343,15 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                     {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
                   </span>
                 </div>
-                {group.items.map((item) => (
-                  <SidebarRunningCard
-                    key={item.key}
-                    item={item}
-                    now={now}
-                    showDeviceBadge={group.bucket === 'bot' || group.distinctDeviceCount > 1}
-                    selected={isSelected(item)}
-                    onSelect={handleSelect}
-                    onDismiss={handleDismissOne}
-                    onRenameWindow={handleRenameWindow}
-                    onRenameProject={handleRenameProject}
-                  />
-                ))}
+                {group.trees.map((tree) =>
+                  renderTree(tree, group.bucket === 'bot' || group.distinctDeviceCount > 1)
+                )}
               </div>
             ))}
           </div>
         ) : (
           <div className="flex flex-col gap-1.5">
-            {model.items.map((item) => (
-              <SidebarRunningCard
-                key={item.key}
-                item={item}
-                now={now}
-                showDeviceBadge
-                selected={isSelected(item)}
-                onSelect={handleSelect}
-                onDismiss={handleDismissOne}
-                onRenameWindow={handleRenameWindow}
-                onRenameProject={handleRenameProject}
-              />
-            ))}
+            {model.trees.map((tree) => renderTree(tree, true))}
           </div>
         )}
       </div>

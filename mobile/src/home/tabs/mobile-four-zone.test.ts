@@ -793,7 +793,8 @@ describe('mobile-four-zone', () => {
             worktreeId: 'folder:ws-dmb', workspaceName: '大明白', repo: 'Bots', branch: '',
             agent: {
               paneKey: 'structured-agent-session-side-1:side-1', orcaSessionId: 'side-1',
-              parentPaneKey: null, state: 'working', prompt: '首次打开 进去加载好慢，你看看派谁去看看',
+              parentPaneKey: 'structured-agent-session-session-home:session-home',
+              state: 'working', prompt: '──── From: 大明白 (handoff) ────\n首次打开 进去加载好慢',
               taskTitle: '首次打开 进去加载好慢', displayName: null,
               stateStartedAt: now - 5_000, updatedAt: now - 2_000
             }
@@ -811,9 +812,9 @@ describe('mobile-four-zone', () => {
       prefs: { idleHideMs: 15 * 60_000, groupByDevice: true, dismissedAtByKey: {} }
     })
     expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['bot'])
-    expect(model.items.map((i) => `${i.kind}:${i.status}:${i.title}:${i.subtitle}`)).toEqual([
-      'bot:working:首次打开 进去加载好慢:大明白 · 子窗口',
-      'bot:idle:大明白:主聊天已空闲'
-    ])
+    const botTree = model.groupedByDevice[0]?.trees[0]
+    expect(botTree?.parent.title).toBe('大明白')
+    expect(botTree?.activeChildCount).toBe(1)
+    expect(botTree?.children.map((c) => `${c.status}:${c.title}`)).toEqual(['working:首次打开 进去加载好慢'])
   })
 })
