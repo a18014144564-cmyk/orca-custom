@@ -54,7 +54,7 @@ export const MOBILE_WEB_APP_HOST_CATALOG_MAX_BYTES = 1024 * 1024
 // budget holds only files outfitSheetsOnDemand proves are fetched when used, and any that the document
 // names count as eager. The phone shell still downloads each on-demand file to disk once per bundle
 // update (shellDownloadedAssets), so this budget also bounds that download.
-// Eager: main's own fence. Bumped to 13 MiB for upstream v1.4.281+ and custom fork mobile features (well under 32 MiB phone contract).
+// Eager: main's own fence. Bumped to 13 MiB for upstream v1.4.289+ and custom fork mobile features (well under 32 MiB phone contract).
 export const MOBILE_WEB_APP_BUNDLE_MAX_EAGER_BYTES = 13 * 1024 * 1024
 export const MOBILE_WEB_APP_BUNDLE_MAX_ON_DEMAND_BYTES = 1024 * 1024
 export const MOBILE_WEB_APP_BUNDLE_MAX_ON_DEMAND_FILE_BYTES = 128 * 1024
