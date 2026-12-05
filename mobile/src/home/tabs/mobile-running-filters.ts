@@ -247,6 +247,9 @@ export function resolveBotRowForRunning(
         : row.preview.trim() || 'Bot 团队'
     return { status, lastActivityAt, subtitle }
   }
+  if (row.kind !== 'bot') {
+    return null
+  }
 
   const isTeamMember = Boolean(
     row.bot &&

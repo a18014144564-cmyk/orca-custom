@@ -128,7 +128,7 @@ export function MobileFoldableWorkbench(props: {
           worktreeId: botHomeWorktreeId(row.group),
           name: row.group.name
         })
-      } else {
+      } else if (row.kind === 'bot') {
         list.push({
           kind: 'session',
           source: 'bot',
@@ -201,6 +201,9 @@ export function MobileFoldableWorkbench(props: {
         if (splitActive) {
           setMidCollapsed(true)
         }
+        return
+      }
+      if (row.kind !== 'bot') {
         return
       }
       const client = props.clientOf(row.pairedHostId)
