@@ -4,10 +4,12 @@ import type { BotGroup } from '../../../../../shared/bots/bot-group'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
 import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
-import type {
-  DesktopRunningSectionBucket,
-  DesktopRunningWindowKind,
-  DesktopRunningWindowStatus
+import {
+  isDesktopRestoredPastIdleHideZero,
+  resolveDesktopEffectiveActivityAt,
+  type DesktopRunningSectionBucket,
+  type DesktopRunningWindowKind,
+  type DesktopRunningWindowStatus
 } from './sidebar-running-filters'
 
 export type RunningTreeStatus = 'attention' | 'working' | 'idle'
@@ -122,9 +124,7 @@ export function buildRunningWindowTrees<T extends RunningTreeItemLike>(
 
   for (const [groupKey, members] of byGroup) {
     const primary = members.find((m) => m.isPrimaryInGroup)
-    const sortedOthers = members
-      .filter((m) => m !== primary)
-      .sort(compareRunningTreeItems)
+    const sortedOthers = members.filter((m) => m !== primary).sort(compareRunningTreeItems)
     const parent = primary ?? sortedOthers[0]!
     const children = primary ? sortedOthers : sortedOthers.slice(1)
 
@@ -171,20 +171,21 @@ export function getDesktopAutoExpiredAt(
   if (item.status === 'attention' || item.status === 'working') {
     return null
   }
-  if (!Number.isFinite(item.lastActivityAt) || item.lastActivityAt <= 0) {
+  const effectiveActivityAt = resolveDesktopEffectiveActivityAt(item, prefs)
+  if (!Number.isFinite(effectiveActivityAt) || effectiveActivityAt <= 0) {
     return null
   }
   const dismissedAt = prefs.dismissedAtByKey[item.key]
-  if (dismissedAt !== undefined && item.lastActivityAt <= dismissedAt + 1000) {
+  if (dismissedAt !== undefined && effectiveActivityAt <= dismissedAt + 1000) {
     return null
   }
   if (prefs.idleHideMs === null) {
     return null
   }
   if (prefs.idleHideMs === 0) {
-    return item.lastActivityAt
+    return isDesktopRestoredPastIdleHideZero(item, prefs) ? null : effectiveActivityAt
   }
-  const disappearedAt = item.lastActivityAt + prefs.idleHideMs
+  const disappearedAt = effectiveActivityAt + prefs.idleHideMs
   return now >= disappearedAt ? disappearedAt : null
 }
 

@@ -5,7 +5,11 @@ const STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v2'
 const LEGACY_STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v1'
 
 /** Preset auto-hide durations (ms) for idle windows; `null` keeps idle windows until manually cleared. */
-export const IDLE_HIDE_PRESETS: readonly { readonly ms: number | null; readonly label: string; readonly shortLabel: string }[] = [
+export const IDLE_HIDE_PRESETS: readonly {
+  readonly ms: number | null
+  readonly label: string
+  readonly shortLabel: string
+}[] = [
   { ms: 0, label: '跑完立即消失', shortLabel: '跑完即隐' },
   { ms: 5 * 60_000, label: '不聊 5 分钟后消失', shortLabel: '5m' },
   { ms: 15 * 60_000, label: '不聊 15 分钟后消失', shortLabel: '15m' },
@@ -22,6 +26,8 @@ export type MobileRunningWindowsPrefs = Readonly<{
   groupByDevice: boolean
   /** Window key -> timestamp when dismissed; auto-resurfaces if new activity occurs or task runs again. */
   dismissedAtByKey: Readonly<Record<string, number>>
+  /** Window key -> timestamp when restored by user tap or run; refreshes idle countdown. */
+  restoredAtByKey?: Readonly<Record<string, number>>
 }>
 
 const listeners = new Set<() => void>()
@@ -29,7 +35,8 @@ let hydrated = false
 let currentPrefs: MobileRunningWindowsPrefs = {
   idleHideMs: DEFAULT_IDLE_HIDE_MS,
   groupByDevice: true,
-  dismissedAtByKey: {}
+  dismissedAtByKey: {},
+  restoredAtByKey: {}
 }
 
 function notify(): void {
@@ -54,7 +61,10 @@ function normalizeDismissedMap(value: unknown): Readonly<Record<string, number>>
   }
   const out: Record<string, number> = {}
   const entries = Object.entries(value as Record<string, unknown>)
-    .filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]))
+    .filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' && Number.isFinite(entry[1])
+    )
     .sort((a, b) => b[1] - a[1])
     .slice(0, 200)
   for (const [k, v] of entries) {
@@ -68,10 +78,7 @@ function hydrateOnce(): void {
     return
   }
   hydrated = true
-  void Promise.all([
-    AsyncStorage.getItem(STORAGE_KEY),
-    AsyncStorage.getItem(LEGACY_STORAGE_KEY)
-  ])
+  void Promise.all([AsyncStorage.getItem(STORAGE_KEY), AsyncStorage.getItem(LEGACY_STORAGE_KEY)])
     .then(([raw, legacyRaw]) => {
       const source = raw ?? legacyRaw
       if (!source) {
@@ -82,9 +89,11 @@ function hydrateOnce(): void {
         return
       }
       currentPrefs = {
-        idleHideMs: 'idleHideMs' in parsed ? normalizeIdleHideMs(parsed.idleHideMs) : DEFAULT_IDLE_HIDE_MS,
+        idleHideMs:
+          'idleHideMs' in parsed ? normalizeIdleHideMs(parsed.idleHideMs) : DEFAULT_IDLE_HIDE_MS,
         groupByDevice: raw ? parsed.groupByDevice !== false : true,
-        dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey)
+        dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey),
+        restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey)
       }
       notify()
     })
@@ -114,11 +123,37 @@ export function dismissMobileRunningWindows(
   if (items.length === 0) {
     return
   }
-  const nextMap: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
+  const nextDismissed: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
+  const nextRestored: Record<string, number> = { ...currentPrefs.restoredAtByKey }
   for (const item of items) {
-    nextMap[item.key] = Math.max(now, item.lastActivityAt)
+    nextDismissed[item.key] = Math.max(now, item.lastActivityAt)
+    delete nextRestored[item.key]
   }
-  commitPrefs({ ...currentPrefs, dismissedAtByKey: normalizeDismissedMap(nextMap) })
+  commitPrefs({
+    ...currentPrefs,
+    dismissedAtByKey: normalizeDismissedMap(nextDismissed),
+    restoredAtByKey: normalizeDismissedMap(nextRestored)
+  })
+}
+
+export function restoreMobileRunningWindows(
+  keys: readonly string[],
+  now: number = Date.now()
+): void {
+  if (keys.length === 0) {
+    return
+  }
+  const nextDismissed: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
+  const nextRestored: Record<string, number> = { ...currentPrefs.restoredAtByKey }
+  for (const key of keys) {
+    nextRestored[key] = now
+    delete nextDismissed[key]
+  }
+  commitPrefs({
+    ...currentPrefs,
+    dismissedAtByKey: normalizeDismissedMap(nextDismissed),
+    restoredAtByKey: normalizeDismissedMap(nextRestored)
+  })
 }
 
 export function useMobileRunningWindowsPrefs(): MobileRunningWindowsPrefs {

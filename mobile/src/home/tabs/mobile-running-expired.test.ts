@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatMobileDisappearedAgo,
   getMobileAutoExpiredAt,
+  shouldKeepMobileRunningWindow,
   sortMobileExpiredItems
 } from './mobile-running-expired'
 import type { MobileRunningWindowItem } from './mobile-running-tree'
@@ -58,5 +59,30 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
         now
       )
     ).toBeNull()
+  })
+
+  it('restores an expired mobile window back to Running when tapped or re-run, and re-expires after idleHideMs', () => {
+    const item = makeMobileItem('m-exp', '已消失项目', 'idle', now - 40 * 60_000)
+    const restoredPrefs = {
+      idleHideMs,
+      groupByDevice: true,
+      dismissedAtByKey: {},
+      restoredAtByKey: { 'm-exp': now - 60_000 }
+    }
+    expect(shouldKeepMobileRunningWindow(item, restoredPrefs, now)).toBe(true)
+    expect(getMobileAutoExpiredAt(item, restoredPrefs, now)).toBeNull()
+
+    const later = now + idleHideMs
+    expect(shouldKeepMobileRunningWindow(item, restoredPrefs, later)).toBe(false)
+    expect(getMobileAutoExpiredAt(item, restoredPrefs, later)).toBe(now - 60_000 + idleHideMs)
+
+    const zeroPrefs = {
+      idleHideMs: 0,
+      groupByDevice: true,
+      dismissedAtByKey: {},
+      restoredAtByKey: { 'm-exp': now }
+    }
+    expect(shouldKeepMobileRunningWindow(item, zeroPrefs, now)).toBe(true)
+    expect(getMobileAutoExpiredAt(item, zeroPrefs, now)).toBeNull()
   })
 })

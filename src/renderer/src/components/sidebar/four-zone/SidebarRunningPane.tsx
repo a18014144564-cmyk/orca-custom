@@ -1,15 +1,8 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { Activity, Check, ChevronDown, Clock, History, Layers, Trash2 } from 'lucide-react'
+import { Activity, ChevronDown, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openBotFromSidebar } from '@/components/bots/BotRow'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from '@/components/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { openBotGroup, selectActiveBotGroupRoomId } from '@/lib/bot-group-catalog'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
@@ -27,13 +20,15 @@ import {
 import { useBotGroups } from '@/lib/bot-group-list'
 import { SidebarRunningBranchRow } from './SidebarRunningBranchRow'
 import { SidebarRunningCard } from './SidebarRunningCard'
-import { RunningSectionBadge, SidebarRunningExpiredList } from './SidebarRunningExpiredList'
 import {
-  DESKTOP_IDLE_HIDE_PRESETS,
+  RunningSectionBadge,
+  SidebarRunningExpiredList,
+  SidebarRunningHeaderActions
+} from './SidebarRunningExpiredList'
+import {
   dismissDesktopRunningWindows,
   formatDesktopIdleHideShortLabel,
-  setDesktopRunningIdleHideMs,
-  toggleDesktopRunningGroupByDevice,
+  restoreDesktopRunningWindows,
   useDesktopRunningWindowsPrefs
 } from './sidebar-running-prefs'
 import type {
@@ -58,13 +53,15 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   const activeWorktreeId = useAppStore((s) => s.activeWorktreeId)
   const activeRoomId = useAppStore(selectActiveBotGroupRoomId)
   const groups = useBotGroups()
-  const activeGroupId = activeRoomId ? findBotGroupRoom(groups, activeRoomId)?.group.id ?? null : null
+  const activeGroupId = activeRoomId
+    ? (findBotGroupRoom(groups, activeRoomId)?.group.id ?? null)
+    : null
   const [selectedPaneKey, setSelectedPaneKey] = useState<string | null>(null)
   const [expiredOpen, setExpiredOpen] = useState(false)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
-  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<DesktopRunningSectionBucket>>(
-    () => new Set()
-  )
+  const [collapsedSections, setCollapsedSections] = useState<
+    ReadonlySet<DesktopRunningSectionBucket>
+  >(() => new Set())
 
   const toggleGroupCollapsed = useCallback((groupKey: string) => {
     setCollapsedGroups((prev) => {
@@ -163,8 +160,16 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
       }
       const parsed = parseWorkspaceKey(thread.worktree.id)
       if (parsed?.type === 'folder') {
-        const hostId = getWorktreeExecutionHostId(thread.worktree, undefined, LOCAL_EXECUTION_HOST_ID)
-        await updateFolderWorkspace(parsed.folderWorkspaceId, { name: nextName }, { executionHostId: hostId })
+        const hostId = getWorktreeExecutionHostId(
+          thread.worktree,
+          undefined,
+          LOCAL_EXECUTION_HOST_ID
+        )
+        await updateFolderWorkspace(
+          parsed.folderWorkspaceId,
+          { name: nextName },
+          { executionHostId: hostId }
+        )
       }
     },
     [updateFolderWorkspace, updateRepo]
@@ -190,7 +195,10 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
       )
     }
     if (item.kind === 'bot' && item.bot) {
-      return activeGroupId === null && activeWorktreeId === folderWorkspaceKey(item.bot.folderWorkspaceId)
+      return (
+        activeGroupId === null &&
+        activeWorktreeId === folderWorkspaceKey(item.bot.folderWorkspaceId)
+      )
     }
     return false
   }
@@ -251,82 +259,14 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           <Activity className="size-3.5 text-muted-foreground" />
           <span className="text-xs font-semibold text-foreground">运行中</span>
         </div>
-        <div className="flex items-center gap-1">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                aria-pressed={expiredOpen}
-                aria-label={`已自动消失窗口（${model.expiredItems.length}）`}
-                onClick={() => setExpiredOpen((prev) => !prev)}
-                className={cn(
-                  'inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] transition-colors',
-                  expiredOpen
-                    ? 'border-foreground/20 bg-foreground/12 font-medium text-foreground'
-                    : 'border-foreground/[0.08] bg-foreground/[0.04] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
-                )}
-              >
-                <History className="size-3 shrink-0" />
-                {model.expiredItems.length > 0 ? (
-                  <span className="tabular-nums">{model.expiredItems.length}</span>
-                ) : null}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" sideOffset={4}>
-              {expiredOpen
-                ? '返回运行中列表'
-                : `已自动消失窗口（${model.expiredItems.length} 个，按最新消失排序）`}
-            </TooltipContent>
-          </Tooltip>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                title={`空闲消失时间：${timeoutLabel}`}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-foreground/[0.08] bg-foreground/[0.04] px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
-              >
-                <Clock className="size-3" />
-                <span>{timeoutLabel}</span>
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              {DESKTOP_IDLE_HIDE_PRESETS.map((preset) => (
-                <DropdownMenuItem
-                  key={String(preset.ms)}
-                  onSelect={() => setDesktopRunningIdleHideMs(preset.ms)}
-                >
-                  <Check
-                    className={cn(
-                      'size-3.5',
-                      prefs.idleHideMs === preset.ms ? 'opacity-100' : 'opacity-0'
-                    )}
-                  />
-                  <span>{preset.label}</span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                aria-label={prefs.groupByDevice ? '切换为按活跃混排' : '切换为按 Bot / Win / Mac 分组'}
-                onClick={toggleDesktopRunningGroupByDevice}
-                className={cn(
-                  'inline-flex size-6 items-center justify-center rounded-md transition-colors',
-                  prefs.groupByDevice
-                    ? 'bg-foreground/12 text-foreground'
-                    : 'text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground'
-                )}
-              >
-                <Layers className="size-3.5" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" sideOffset={4}>
-              {prefs.groupByDevice ? '当前：按 Bot / Win / Mac 分组（点击切回混排）' : '按 Bot / Win / Mac 分组'}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+        <SidebarRunningHeaderActions
+          expiredOpen={expiredOpen}
+          expiredCount={model.expiredItems.length}
+          timeoutLabel={timeoutLabel}
+          idleHideMs={prefs.idleHideMs}
+          groupByDevice={prefs.groupByDevice}
+          onToggleExpired={() => setExpiredOpen((prev) => !prev)}
+        />
       </div>
 
       {expiredOpen ? (
@@ -337,6 +277,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           now={now}
           onBack={() => setExpiredOpen(false)}
           onSelect={(item) => {
+            restoreDesktopRunningWindows([item.key], Date.now())
             setExpiredOpen(false)
             handleSelect(item)
           }}
@@ -357,7 +298,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+          <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-2 pb-2">
             {model.items.length === 0 ? (
               <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center text-muted-foreground">
                 <Activity className="size-6 opacity-40" />
@@ -388,12 +329,17 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                           <RunningSectionBadge bucket={group.bucket} label={group.label} />
                         </span>
                         <span className="text-[11px] tabular-nums text-muted-foreground">
-                          {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
+                          {group.activeCount > 0
+                            ? `${group.activeCount}/${group.items.length}`
+                            : group.items.length}
                         </span>
                       </button>
                       {!sectionCollapsed
                         ? group.trees.map((tree) =>
-                            renderTree(tree, group.bucket === 'bot' || group.distinctDeviceCount > 1)
+                            renderTree(
+                              tree,
+                              group.bucket === 'bot' || group.distinctDeviceCount > 1
+                            )
                           )
                         : null}
                     </div>

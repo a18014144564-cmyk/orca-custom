@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { shouldKeepDesktopRunningWindow } from './sidebar-running-filters'
 import {
   formatDesktopDisappearedAgo,
   getDesktopAutoExpiredAt,
@@ -59,5 +60,32 @@ describe('desktop running auto-expired windows sorting & filtering', () => {
         now
       )
     ).toBeNull()
+  })
+
+  it('restores an expired window back to Running when clicked or re-run, and re-expires after idleHideMs', () => {
+    const item = makeDesktopItem('exp-1', '已消失项目', 'idle', now - 40 * 60_000)
+    const restoredPrefs = {
+      idleHideMs,
+      groupByDevice: true,
+      dismissedAtByKey: {},
+      restoredAtByKey: { 'exp-1': now - 2 * 60_000 }
+    }
+    expect(shouldKeepDesktopRunningWindow(item, restoredPrefs, now)).toBe(true)
+    expect(getDesktopAutoExpiredAt(item, restoredPrefs, now)).toBeNull()
+
+    // Re-expires once a full idleHideMs elapses past restoredAt.
+    const later = now + idleHideMs
+    expect(shouldKeepDesktopRunningWindow(item, restoredPrefs, later)).toBe(false)
+    expect(getDesktopAutoExpiredAt(item, restoredPrefs, later)).toBe(now - 2 * 60_000 + idleHideMs)
+
+    // Clicking an expired window also restores it when idleHideMs === 0 ("跑完即隐").
+    const zeroPrefs = {
+      idleHideMs: 0,
+      groupByDevice: true,
+      dismissedAtByKey: {},
+      restoredAtByKey: { 'exp-1': now }
+    }
+    expect(shouldKeepDesktopRunningWindow(item, zeroPrefs, now)).toBe(true)
+    expect(getDesktopAutoExpiredAt(item, zeroPrefs, now)).toBeNull()
   })
 })

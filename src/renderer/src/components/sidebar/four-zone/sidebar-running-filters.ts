@@ -8,9 +8,7 @@ import {
   REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX,
   type BotGroup
 } from '../../../../../shared/bots/bot-group'
-import {
-  isExcludedBotSessionTabId
-} from './sidebar-codex-bot-filter'
+import { isExcludedBotSessionTabId } from './sidebar-codex-bot-filter'
 import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
 import {
@@ -58,6 +56,27 @@ export function isDesktopBotSideChatExcluded(
   )
 }
 
+export function resolveDesktopEffectiveActivityAt(
+  item: { key: string; lastActivityAt: number },
+  prefs: DesktopRunningWindowsPrefs
+): number {
+  const restoredAt = prefs.restoredAtByKey?.[item.key]
+  if (restoredAt !== undefined && Number.isFinite(restoredAt) && restoredAt > item.lastActivityAt) {
+    return restoredAt
+  }
+  return item.lastActivityAt
+}
+
+export function isDesktopRestoredPastIdleHideZero(
+  item: { key: string; lastActivityAt: number },
+  prefs: DesktopRunningWindowsPrefs
+): boolean {
+  const restoredAt = prefs.restoredAtByKey?.[item.key]
+  return (
+    restoredAt !== undefined && Number.isFinite(restoredAt) && restoredAt >= item.lastActivityAt
+  )
+}
+
 export function shouldKeepDesktopRunningWindow(
   item: { key: string; status: DesktopRunningWindowStatus; lastActivityAt: number },
   prefs: DesktopRunningWindowsPrefs,
@@ -66,20 +85,21 @@ export function shouldKeepDesktopRunningWindow(
   if (item.status === 'attention' || item.status === 'working') {
     return true
   }
-  if (!Number.isFinite(item.lastActivityAt) || item.lastActivityAt <= 0) {
+  const effectiveActivityAt = resolveDesktopEffectiveActivityAt(item, prefs)
+  if (!Number.isFinite(effectiveActivityAt) || effectiveActivityAt <= 0) {
     return false
   }
   const dismissedAt = prefs.dismissedAtByKey[item.key]
-  if (dismissedAt !== undefined && item.lastActivityAt <= dismissedAt + 1000) {
+  if (dismissedAt !== undefined && effectiveActivityAt <= dismissedAt + 1000) {
     return false
   }
   if (prefs.idleHideMs === null) {
     return true
   }
   if (prefs.idleHideMs === 0) {
-    return false
+    return isDesktopRestoredPastIdleHideZero(item, prefs)
   }
-  return now - item.lastActivityAt < prefs.idleHideMs
+  return now - effectiveActivityAt < prefs.idleHideMs
 }
 
 export function entryStatusForRunning(
@@ -219,7 +239,9 @@ export function groupDesktopRunningItemsBySection<
     platform: HostPlatformBucket
     hostId: string
   }
->(items: readonly T[]): {
+>(
+  items: readonly T[]
+): {
   trees: readonly RunningWindowTreeNode<T>[]
   groupedByDevice: readonly {
     readonly bucket: DesktopRunningSectionBucket

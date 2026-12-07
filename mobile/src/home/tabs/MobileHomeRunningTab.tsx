@@ -11,7 +11,6 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import type { AgentListRow } from '../../agents/agent-list-rows'
-import { botHomeWorktreeId } from '../../bots/host-bots-read'
 import { ActionSheetModal } from '../../components/sheets/ActionSheetModal'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
@@ -29,6 +28,8 @@ import {
   dismissMobileRunningWindows,
   formatIdleHideShortLabel,
   IDLE_HIDE_PRESETS,
+  isMobileRunningItemSelected,
+  restoreMobileRunningWindows,
   setMobileRunningIdleHideMs,
   toggleMobileRunningGroupByDevice,
   useMobileRunningWindowsPrefs,
@@ -39,35 +40,6 @@ import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
 import { MobileHomeTabHeader, MobileHomeTabHeaderButton } from './MobileHomeTabHeader'
 import { MobileRunningExpiredModal } from './MobileRunningExpiredModal'
 import { MobileRunningTreeGroup } from './MobileRunningTreeGroup'
-
-function isRunningItemSelected(
-  item: MobileRunningWindowItem,
-  target: FoldableStageTarget | null | undefined
-): boolean {
-  if (!target || target.hostId !== item.hostId) {
-    return false
-  }
-  if (item.kind === 'team' && item.botRow?.kind === 'group') {
-    return target.kind === 'group' && target.groupId === item.botRow.group.id
-  }
-  if (item.agentRow) {
-    if (target.kind !== 'session') {
-      return false
-    }
-    if (target.paneKey && item.agentRow.entry.agent.paneKey) {
-      return target.paneKey === item.agentRow.entry.agent.paneKey
-    }
-    return target.worktreeId === item.agentRow.entry.worktreeId
-  }
-  if (item.kind === 'bot' && item.botRow?.kind === 'bot') {
-    return (
-      target.kind === 'session' &&
-      target.source === 'bot' &&
-      target.worktreeId === botHomeWorktreeId(item.botRow.bot)
-    )
-  }
-  return false
-}
 
 /** Center "运行中" live windows hub across all Win / Mac / remote devices with auto-hide and 1-tap clear. */
 export function MobileHomeRunningTab(props: {
@@ -119,7 +91,7 @@ export function MobileHomeRunningTab(props: {
   }, [])
 
   const isSelected = useCallback(
-    (item: MobileRunningWindowItem) => isRunningItemSelected(item, props.selectedTarget),
+    (item: MobileRunningWindowItem) => isMobileRunningItemSelected(item, props.selectedTarget),
     [props.selectedTarget]
   )
 
@@ -165,6 +137,25 @@ export function MobileHomeRunningTab(props: {
     return () => clearInterval(timer)
   }, [model.idleCount])
 
+  // Keep windows that resume running in the Running list even if their upstream timestamp lags behind idleHideMs.
+  useEffect(() => {
+    if (prefs.idleHideMs === null || prefs.idleHideMs <= 0) {
+      return
+    }
+    const staleActiveKeys: string[] = []
+    for (const item of model.items) {
+      if (item.status !== 'working' && item.status !== 'attention') {
+        continue
+      }
+      if (now - item.lastActivityAt >= prefs.idleHideMs) {
+        staleActiveKeys.push(item.key)
+      }
+    }
+    if (staleActiveKeys.length > 0) {
+      restoreMobileRunningWindows(staleActiveKeys, Date.now())
+    }
+  }, [model.items, now, prefs.idleHideMs])
+
   const handleOpenItem = useCallback(
     (item: MobileRunningWindowItem) => {
       if (item.agentRow) {
@@ -174,6 +165,16 @@ export function MobileHomeRunningTab(props: {
       }
     },
     [props]
+  )
+
+  const handleOpenExpiredItem = useCallback(
+    (item: MobileRunningWindowItem) => {
+      const ts = Date.now()
+      restoreMobileRunningWindows([item.key], ts)
+      setNow(ts)
+      handleOpenItem(item)
+    },
+    [handleOpenItem]
   )
 
   const handleLongPressItem = useCallback((item: MobileRunningWindowItem) => {
@@ -375,7 +376,7 @@ export function MobileHomeRunningTab(props: {
         timeoutLabel={timeoutLabel}
         now={now}
         onClose={() => setExpiredModalOpen(false)}
-        onOpenItem={handleOpenItem}
+        onOpenItem={handleOpenExpiredItem}
       />
 
       <ActionSheetModal

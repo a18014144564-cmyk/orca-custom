@@ -8,6 +8,27 @@ export type MobileExpiredRunningWindowItem = Readonly<{
 
 const MAX_MOBILE_EXPIRED_WINDOWS = 50
 
+export function resolveMobileEffectiveActivityAt(
+  item: Pick<MobileRunningWindowItem, 'key' | 'lastActivityAt'>,
+  prefs: MobileRunningWindowsPrefs
+): number {
+  const restoredAt = prefs.restoredAtByKey?.[item.key]
+  if (restoredAt !== undefined && Number.isFinite(restoredAt) && restoredAt > item.lastActivityAt) {
+    return restoredAt
+  }
+  return item.lastActivityAt
+}
+
+function isMobileRestoredPastIdleHideZero(
+  item: Pick<MobileRunningWindowItem, 'key' | 'lastActivityAt'>,
+  prefs: MobileRunningWindowsPrefs
+): boolean {
+  const restoredAt = prefs.restoredAtByKey?.[item.key]
+  return (
+    restoredAt !== undefined && Number.isFinite(restoredAt) && restoredAt >= item.lastActivityAt
+  )
+}
+
 export function shouldKeepMobileRunningWindow(
   item: Pick<MobileRunningWindowItem, 'key' | 'status' | 'lastActivityAt'>,
   prefs: MobileRunningWindowsPrefs,
@@ -16,20 +37,21 @@ export function shouldKeepMobileRunningWindow(
   if (item.status === 'attention' || item.status === 'working') {
     return true
   }
-  if (!Number.isFinite(item.lastActivityAt) || item.lastActivityAt <= 0) {
+  const effectiveActivityAt = resolveMobileEffectiveActivityAt(item, prefs)
+  if (!Number.isFinite(effectiveActivityAt) || effectiveActivityAt <= 0) {
     return false
   }
   const dismissedAt = prefs.dismissedAtByKey[item.key]
-  if (dismissedAt !== undefined && item.lastActivityAt <= dismissedAt + 1000) {
+  if (dismissedAt !== undefined && effectiveActivityAt <= dismissedAt + 1000) {
     return false
   }
   if (prefs.idleHideMs === null) {
     return true
   }
   if (prefs.idleHideMs === 0) {
-    return false
+    return isMobileRestoredPastIdleHideZero(item, prefs)
   }
-  return now - item.lastActivityAt < prefs.idleHideMs
+  return now - effectiveActivityAt < prefs.idleHideMs
 }
 
 /** Returns when an idle window auto-expired past `idleHideMs`, or null if active, dismissed, or never auto-hidden. */
@@ -41,20 +63,21 @@ export function getMobileAutoExpiredAt(
   if (item.status === 'attention' || item.status === 'working') {
     return null
   }
-  if (!Number.isFinite(item.lastActivityAt) || item.lastActivityAt <= 0) {
+  const effectiveActivityAt = resolveMobileEffectiveActivityAt(item, prefs)
+  if (!Number.isFinite(effectiveActivityAt) || effectiveActivityAt <= 0) {
     return null
   }
   const dismissedAt = prefs.dismissedAtByKey[item.key]
-  if (dismissedAt !== undefined && item.lastActivityAt <= dismissedAt + 1000) {
+  if (dismissedAt !== undefined && effectiveActivityAt <= dismissedAt + 1000) {
     return null
   }
   if (prefs.idleHideMs === null) {
     return null
   }
   if (prefs.idleHideMs === 0) {
-    return item.lastActivityAt
+    return isMobileRestoredPastIdleHideZero(item, prefs) ? null : effectiveActivityAt
   }
-  const disappearedAt = item.lastActivityAt + prefs.idleHideMs
+  const disappearedAt = effectiveActivityAt + prefs.idleHideMs
   return now >= disappearedAt ? disappearedAt : null
 }
 

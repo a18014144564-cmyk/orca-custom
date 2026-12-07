@@ -1,13 +1,125 @@
 import React from 'react'
-import { ArrowLeft, Bot, History, Laptop, Monitor, Server } from 'lucide-react'
+import {
+  ArrowLeft,
+  Bot,
+  Check,
+  Clock,
+  History,
+  Laptop,
+  Layers,
+  Monitor,
+  Server
+} from 'lucide-react'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/class-names'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
+import {
+  DESKTOP_IDLE_HIDE_PRESETS,
+  setDesktopRunningIdleHideMs,
+  toggleDesktopRunningGroupByDevice
+} from './sidebar-running-prefs'
 import {
   formatDesktopDisappearedAgo,
   type DesktopExpiredRunningWindowItem,
   type DesktopRunningSectionBucket,
   type DesktopRunningWindowItem
 } from './sidebar-running-windows'
+
+export function SidebarRunningHeaderActions({
+  expiredOpen,
+  expiredCount,
+  timeoutLabel,
+  idleHideMs,
+  groupByDevice,
+  onToggleExpired
+}: {
+  expiredOpen: boolean
+  expiredCount: number
+  timeoutLabel: string
+  idleHideMs: number | null
+  groupByDevice: boolean
+  onToggleExpired: () => void
+}): React.JSX.Element {
+  return (
+    <div className="flex items-center gap-1">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-pressed={expiredOpen}
+            aria-label={`已自动消失窗口（${expiredCount}）`}
+            onClick={onToggleExpired}
+            className={cn(
+              'inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] transition-colors',
+              expiredOpen
+                ? 'border-foreground/20 bg-foreground/12 font-medium text-foreground'
+                : 'border-foreground/[0.08] bg-foreground/[0.04] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
+            )}
+          >
+            <History className="size-3 shrink-0" />
+            {expiredCount > 0 ? <span className="tabular-nums">{expiredCount}</span> : null}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" sideOffset={4}>
+          {expiredOpen ? '返回运行中列表' : `已自动消失窗口（${expiredCount} 个，按最新消失排序）`}
+        </TooltipContent>
+      </Tooltip>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            title={`空闲消失时间：${timeoutLabel}`}
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-foreground/[0.08] bg-foreground/[0.04] px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
+          >
+            <Clock className="size-3" />
+            <span>{timeoutLabel}</span>
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          {DESKTOP_IDLE_HIDE_PRESETS.map((preset) => (
+            <DropdownMenuItem
+              key={String(preset.ms)}
+              onSelect={() => setDesktopRunningIdleHideMs(preset.ms)}
+            >
+              <Check
+                className={cn('size-3.5', idleHideMs === preset.ms ? 'opacity-100' : 'opacity-0')}
+              />
+              <span>{preset.label}</span>
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            aria-label={groupByDevice ? '切换为按活跃混排' : '切换为按 Bot / Win / Mac 分组'}
+            onClick={toggleDesktopRunningGroupByDevice}
+            className={cn(
+              'inline-flex size-6 items-center justify-center rounded-md transition-colors',
+              groupByDevice
+                ? 'bg-foreground/12 text-foreground'
+                : 'text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground'
+            )}
+          >
+            <Layers className="size-3.5" />
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" sideOffset={4}>
+          {groupByDevice
+            ? '当前：按 Bot / Win / Mac 分组（点击切回混排）'
+            : '按 Bot / Win / Mac 分组'}
+        </TooltipContent>
+      </Tooltip>
+    </div>
+  )
+}
 
 export function RunningSectionBadge({
   bucket,
@@ -16,7 +128,8 @@ export function RunningSectionBadge({
   bucket: DesktopRunningSectionBucket
   label: string
 }): React.JSX.Element {
-  const Icon = bucket === 'bot' ? Bot : bucket === 'win' ? Monitor : bucket === 'mac' ? Laptop : Server
+  const Icon =
+    bucket === 'bot' ? Bot : bucket === 'win' ? Monitor : bucket === 'mac' ? Laptop : Server
   const tone =
     bucket === 'bot'
       ? 'text-amber-600 dark:text-amber-400'
@@ -96,9 +209,9 @@ export function SidebarRunningExpiredList({
       <div className="px-3 pb-2 text-[10.5px] text-muted-foreground/85">
         {idleHideMs === null
           ? '当前设为「常驻」，空闲窗口不会自动消失。'
-          : `按最新消失时间从上到下排序（空闲超 ${timeoutLabel} 自动移出）`}
+          : `按最新消失时间从上到下排序（空闲超 ${timeoutLabel} 移出，点击或运行后自动恢复）`}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+      <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {expiredItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center text-muted-foreground">
             <History className="size-6 opacity-40" />

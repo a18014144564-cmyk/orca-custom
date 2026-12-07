@@ -59,7 +59,7 @@ export function MobileRunningExpiredModal({
         <Text style={styles.subtitle}>
           {idleHideMs === null
             ? '当前设为「常驻」，空闲窗口不会自动消失。'
-            : `按最新消失时间从上到下排序（空闲超 ${timeoutLabel} 自动移出）`}
+            : `按最新消失时间从上到下排序（空闲超 ${timeoutLabel} 移出，点击或运行后自动恢复）`}
         </Text>
         {expiredItems.length === 0 ? (
           <View style={styles.emptyWrap}>
@@ -102,8 +102,7 @@ export function MobileRunningExpiredModal({
                   : item.platform === 'mac'
                     ? '#c084fc'
                     : '#34d399'
-              const kindLabel =
-                item.kind === 'team' ? '团队' : item.kind === 'bot' ? 'Bot' : '项目'
+              const kindLabel = item.kind === 'team' ? '团队' : item.kind === 'bot' ? 'Bot' : '项目'
               return (
                 <Pressable
                   key={item.key}

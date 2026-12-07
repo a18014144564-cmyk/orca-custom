@@ -20,7 +20,10 @@ import { useSidebarHostScopeOptions } from '../worktree-list/controls/use-sideba
 import { collectExcludedBotSessionIds } from './sidebar-codex-bot-filter'
 import { resolveCodexZoneHostMeta } from './sidebar-codex-host-groups'
 import { classifySidebarHostsByPlatform } from './sidebar-four-zone-model'
-import { useDesktopRunningWindowsPrefs } from './sidebar-running-prefs'
+import {
+  restoreDesktopRunningWindows,
+  useDesktopRunningWindowsPrefs
+} from './sidebar-running-prefs'
 import {
   buildDesktopRunningWindows,
   type DesktopRunningWindowsModel
@@ -137,6 +140,24 @@ export function useDesktopRunningWindows(): {
       now
     ]
   )
+
+  useEffect(() => {
+    if (prefs.idleHideMs === null || prefs.idleHideMs <= 0) {
+      return
+    }
+    const staleActiveKeys: string[] = []
+    for (const item of model.items) {
+      if (
+        (item.status === 'working' || item.status === 'attention') &&
+        now - item.lastActivityAt >= prefs.idleHideMs
+      ) {
+        staleActiveKeys.push(item.key)
+      }
+    }
+    if (staleActiveKeys.length > 0) {
+      restoreDesktopRunningWindows(staleActiveKeys, Date.now())
+    }
+  }, [model.items, now, prefs.idleHideMs])
 
   useEffect(() => {
     if (model.idleCount === 0) {

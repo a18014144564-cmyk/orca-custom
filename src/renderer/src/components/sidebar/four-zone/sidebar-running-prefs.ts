@@ -25,12 +25,15 @@ export type DesktopRunningWindowsPrefs = Readonly<{
   groupByDevice: boolean
   /** Window key -> timestamp when dismissed; auto-resurfaces if new activity occurs or task runs again. */
   dismissedAtByKey: Readonly<Record<string, number>>
+  /** Window key -> timestamp when restored by user click or run; refreshes idle countdown. */
+  restoredAtByKey?: Readonly<Record<string, number>>
 }>
 
 const DEFAULT_PREFS: DesktopRunningWindowsPrefs = {
   idleHideMs: DEFAULT_DESKTOP_IDLE_HIDE_MS,
   groupByDevice: true,
-  dismissedAtByKey: {}
+  dismissedAtByKey: {},
+  restoredAtByKey: {}
 }
 
 const listeners = new Set<() => void>()
@@ -54,7 +57,8 @@ function normalizeDismissedMap(value: unknown): Readonly<Record<string, number>>
   const out: Record<string, number> = {}
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(
-      (entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' && Number.isFinite(entry[1])
     )
     .sort((a, b) => b[1] - a[1])
     .slice(0, 200)
@@ -85,9 +89,12 @@ function loadOnce(): void {
     }
     currentPrefs = {
       idleHideMs:
-        'idleHideMs' in parsed ? normalizeIdleHideMs(parsed.idleHideMs) : DEFAULT_DESKTOP_IDLE_HIDE_MS,
+        'idleHideMs' in parsed
+          ? normalizeIdleHideMs(parsed.idleHideMs)
+          : DEFAULT_DESKTOP_IDLE_HIDE_MS,
       groupByDevice: raw ? parsed.groupByDevice !== false : true,
-      dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey)
+      dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey),
+      restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey)
     }
   } catch {
     // Ignore storage read failures in restricted environments.
@@ -133,11 +140,38 @@ export function dismissDesktopRunningWindows(
   if (items.length === 0) {
     return
   }
-  const nextMap: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
+  const nextDismissed: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
+  const nextRestored: Record<string, number> = { ...currentPrefs.restoredAtByKey }
   for (const item of items) {
-    nextMap[item.key] = Math.max(now, item.lastActivityAt)
+    nextDismissed[item.key] = Math.max(now, item.lastActivityAt)
+    delete nextRestored[item.key]
   }
-  commitPrefs({ ...currentPrefs, dismissedAtByKey: normalizeDismissedMap(nextMap) })
+  commitPrefs({
+    ...currentPrefs,
+    dismissedAtByKey: normalizeDismissedMap(nextDismissed),
+    restoredAtByKey: normalizeDismissedMap(nextRestored)
+  })
+}
+
+export function restoreDesktopRunningWindows(
+  keys: readonly string[],
+  now: number = Date.now()
+): void {
+  loadOnce()
+  if (keys.length === 0) {
+    return
+  }
+  const nextDismissed: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
+  const nextRestored: Record<string, number> = { ...currentPrefs.restoredAtByKey }
+  for (const key of keys) {
+    nextRestored[key] = now
+    delete nextDismissed[key]
+  }
+  commitPrefs({
+    ...currentPrefs,
+    dismissedAtByKey: normalizeDismissedMap(nextDismissed),
+    restoredAtByKey: normalizeDismissedMap(nextRestored)
+  })
 }
 
 function subscribe(listener: () => void): () => void {

@@ -2,8 +2,7 @@ import type { AgentPaneThread } from '@/components/activity/threads/activity-thr
 import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import type { Bot } from '../../../../../shared/bot-types'
-import { botGroupRoomMembers, type BotGroup } from '../../../../../shared/bots/bot-group'
-import { botGroupStatus } from '../../../../../shared/bots/bot-group-status'
+import type { BotGroup } from '../../../../../shared/bots/bot-group'
 import { isHome, type BotHomeOwner } from '../../../../../shared/bots/bot-homes'
 import {
   getWorktreeExecutionHostId,
@@ -30,11 +29,13 @@ import {
   groupDesktopRunningItemsBySection,
   isDesktopBotSideChatExcluded,
   isDesktopOrchestrationDispatchedPrompt,
+  resolveDesktopEffectiveActivityAt,
   shouldKeepDesktopRunningWindow,
   threadStatusForRunning,
   type DesktopRunningWindowStatus
 } from './sidebar-running-filters'
 import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
+import { buildDesktopBotGroupItem } from './sidebar-running-group-item'
 import {
   compareRunningTreeItems,
   getDesktopAutoExpiredAt,
@@ -108,7 +109,12 @@ export function buildDesktopRunningWindows(args: {
   const botsWithKeptSideChats = new Map<string, { total: number; active: number }>()
   const keepOrExpire = (candidate: DesktopRunningWindowItem, forceKeep = false): boolean => {
     if (forceKeep || shouldKeepDesktopRunningWindow(candidate, args.prefs, now)) {
-      rawItems.push(candidate)
+      const effectiveActivityAt = resolveDesktopEffectiveActivityAt(candidate, args.prefs)
+      rawItems.push(
+        effectiveActivityAt > candidate.lastActivityAt
+          ? { ...candidate, lastActivityAt: effectiveActivityAt }
+          : candidate
+      )
       return true
     }
     const disappearedAt = getDesktopAutoExpiredAt(candidate, args.prefs, now)
@@ -126,7 +132,11 @@ export function buildDesktopRunningWindows(args: {
     if (repo?.hiddenAt || repo?.orcadRetained) {
       continue
     }
-    const hostId = getWorktreeExecutionHostId(thread.worktree, repo ?? undefined, args.defaultHostId)
+    const hostId = getWorktreeExecutionHostId(
+      thread.worktree,
+      repo ?? undefined,
+      args.defaultHostId
+    )
     const canonicalHost = canonicalOf(hostId)
     const ownerBot =
       botByHomeKey.get(`${hostId}::${thread.worktree.id}`) ??
@@ -200,51 +210,20 @@ export function buildDesktopRunningWindows(args: {
 
   for (const group of args.botGroups) {
     const teamKey = `${group.hostId}::${group.id}`
-    const home = folderById.get(group.folderWorkspaceId)
-    const dot = botGroupStatus(group, args.agentStatusByPaneKey, now)
-    const baseStatus: DesktopRunningWindowStatus =
-      dot === 'permission' ? 'attention' : dot === 'working' ? 'working' : 'idle'
-    const delegated = delegatedByTeamKey.get(teamKey)
-    const status: DesktopRunningWindowStatus =
-      delegated &&
-      (baseStatus === 'idle' || (delegated.status === 'attention' && baseStatus === 'working'))
-        ? delegated.status
-        : baseStatus
-    let memberAt = 0
-    for (const room of botGroupRoomMembers(group)) {
-      for (const m of room) {
-        const e = args.agentStatusByPaneKey.get(chatPaneKey(m.sessionId))
-        if (e) {
-          memberAt = Math.max(memberAt, e.updatedAt || e.stateStartedAt || 0)
-        }
-      }
-    }
-    const homeStamp = home
-      ? selectWorkspaceLastActivityAt(
-          args.folderActivityStamps,
-          home,
-          getFolderWorkspaceHostIdentity(home)
-        )
-      : 0
-    const lastActivityAt = Math.max(group.latest?.at ?? 0, delegated?.lastActivityAt ?? 0, memberAt, homeStamp)
     const canonicalHost = canonicalOf(group.hostId)
-    const item: DesktopRunningWindowItem = {
-      key: `team:${teamKey}`,
-      kind: 'team',
-      status,
-      title: group.name,
-      subtitle:
-        delegated && baseStatus === 'idle'
-          ? `${delegated.memberName} 正在执行团队任务`
-          : group.latest?.text?.trim() || 'Bot 团队',
-      hostId: canonicalHost,
-      deviceName: labelOf(canonicalHost),
-      platform: platformOf(canonicalHost),
-      lastActivityAt,
-      unread: home?.isUnread === true,
-      group
-    }
-    keepOrExpire(item)
+    keepOrExpire(
+      buildDesktopBotGroupItem({
+        group,
+        home: folderById.get(group.folderWorkspaceId),
+        delegated: delegatedByTeamKey.get(teamKey),
+        agentStatusByPaneKey: args.agentStatusByPaneKey,
+        folderActivityStamps: args.folderActivityStamps,
+        canonicalHost,
+        deviceName: labelOf(canonicalHost),
+        platform: platformOf(canonicalHost),
+        now
+      })
+    )
   }
 
   for (const bot of args.bots) {
