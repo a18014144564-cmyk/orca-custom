@@ -13,17 +13,50 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
     paddingVertical: spacing.xs + 2,
     gap: spacing.sm
   },
-  statusSummary: { fontSize: 12.5, fontWeight: '500', color: colors.textSecondary, flex: 1 },
-  clearBtn: {
+  actionGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 8,
+    flexShrink: 1
+  },
+  expiredPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 30,
     paddingHorizontal: 10,
-    paddingVertical: 5,
     borderRadius: radii.pill,
     backgroundColor: colors.bgPanel,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderSubtle
+  },
+  expiredPillActive: {
+    borderColor: 'rgba(59, 130, 246, 0.35)',
+    backgroundColor: 'rgba(59, 130, 246, 0.08)'
+  },
+  expiredPillText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
+  expiredPillTextActive: { color: colors.textPrimary },
+  expiredCountBadge: {
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(59, 130, 246, 0.18)'
+  },
+  expiredCountText: { fontSize: 11, fontWeight: '700', color: '#60a5fa' },
+  clearBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 30,
+    paddingHorizontal: 10,
+    borderRadius: radii.pill,
+    backgroundColor: colors.bgPanel,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
+    flexShrink: 0
   },
   clearBtnPressed: { opacity: 0.7 },
   clearBtnText: { fontSize: 12, fontWeight: '600', color: colors.textPrimary },
@@ -32,13 +65,14 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
     alignItems: 'center',
     gap: 4,
     height: 30,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     borderRadius: radii.pill,
     backgroundColor: colors.bgPanel,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle
+    borderColor: colors.borderSubtle,
+    flexShrink: 0
   },
-  timeoutPillText: { fontSize: 11.5, fontWeight: '600', color: colors.textSecondary },
+  timeoutPillText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
   card: {
     backgroundColor: colors.bgPanel,
     borderRadius: radii.surface,

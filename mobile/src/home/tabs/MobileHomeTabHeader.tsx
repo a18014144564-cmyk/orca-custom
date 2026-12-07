@@ -1,4 +1,11 @@
-import { useCallback, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from 'react'
+import {
+  useCallback,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode
+} from 'react'
 import { StyleSheet, View, type LayoutChangeEvent, type ScrollViewInstance } from 'react-native'
 import { NavBar, NavBarTitleButton } from '../../components/nav-bar/NavBar'
 import { NavBarButton } from '../../components/nav-bar/NavBarButton'
@@ -79,13 +86,16 @@ export function useMobileHomeTabTitle(options: { refreshable?: boolean } = {}) {
 /** A Home tab's bar: no back, its buttons trailing, and its title once the page title has scrolled under. */
 export function MobileHomeTabHeader(props: {
   title: string
+  subtitle?: string
   tabTitle?: MobileHomeTabTitleState
   /** At most two NavBarButtons. */
   trailing?: ReactNode
   computer?: HomeTabComputer | null
 }) {
   if (!props.tabTitle) {
-    return <NavBar grouped title={props.title} trailing={props.trailing} />
+    return (
+      <NavBar grouped title={props.title} subtitle={props.subtitle} trailing={props.trailing} />
+    )
   }
   return <FoldableHomeTabHeader {...props} tabTitle={props.tabTitle} />
 }

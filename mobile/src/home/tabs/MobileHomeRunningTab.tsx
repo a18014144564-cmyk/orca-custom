@@ -90,9 +90,9 @@ export function MobileHomeRunningTab(props: {
   const [timeoutSheetOpen, setTimeoutSheetOpen] = useState(false)
   const [dismissTarget, setDismissTarget] = useState<MobileRunningWindowItem | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
-  const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<MobileRunningSectionBucket>>(
-    () => new Set()
-  )
+  const [collapsedSections, setCollapsedSections] = useState<
+    ReadonlySet<MobileRunningSectionBucket>
+  >(() => new Set())
 
   const toggleGroupCollapsed = useCallback((groupKey: string) => {
     setCollapsedGroups((prev) => {
@@ -194,44 +194,29 @@ export function MobileHomeRunningTab(props: {
   }, [model.items])
 
   const timeoutLabel = formatIdleHideShortLabel(prefs.idleHideMs)
+  const expiredCount = model.expiredItems.length
   const summaryText =
     model.activeCount > 0 && model.idleCount > 0
-      ? `${model.activeCount} 个运行中 · ${model.idleCount} 个最近活跃`
+      ? `${model.activeCount} 运行中 · ${model.idleCount} 最近活跃`
       : model.activeCount > 0
-        ? `${model.activeCount} 个窗口正在运行`
+        ? `${model.activeCount} 个窗口运行中`
         : model.idleCount > 0
-          ? `${model.idleCount} 个最近聊过（${timeoutLabel === '常驻' ? '常驻' : `${timeoutLabel}后自动消失`}）`
+          ? `${model.idleCount} 个最近活跃`
           : '全部设备当前均空闲'
 
   return (
     <View style={styles.screen}>
       <MobileHomeTabHeader
         title="运行中"
+        subtitle={summaryText}
         trailing={
           <>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`已自动消失窗口（${model.expiredItems.length}）`}
-              onPress={() => setExpiredModalOpen(true)}
-              style={({ pressed }) => [styles.timeoutPill, pressed && styles.clearBtnPressed]}
-            >
-              <History size={12} color={colors.textSecondary} />
-              {model.expiredItems.length > 0 ? (
-                <Text style={styles.timeoutPillText}>{model.expiredItems.length}</Text>
-              ) : null}
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`空闲消失时间：${timeoutLabel}`}
-              onPress={() => setTimeoutSheetOpen(true)}
-              style={({ pressed }) => [styles.timeoutPill, pressed && styles.clearBtnPressed]}
-            >
-              <Clock size={12} color={colors.textSecondary} />
-              <Text style={styles.timeoutPillText}>{timeoutLabel}</Text>
-            </Pressable>
             <MobileHomeTabHeaderButton
               icon={Layers}
-              accessibilityLabel={prefs.groupByDevice ? '切换为按活跃混排' : '切换为按 Bot / Win / Mac 分组'}
+              active={prefs.groupByDevice}
+              accessibilityLabel={
+                prefs.groupByDevice ? '切换为按活跃混排' : '切换为按 Bot / Win / Mac 分组'
+              }
               onPress={toggleMobileRunningGroupByDevice}
             />
             <MobileHomeTabHeaderButton
@@ -249,9 +234,45 @@ export function MobileHomeRunningTab(props: {
           isWideLayout && { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' }
         ]}
       >
-        <Text style={styles.statusSummary} numberOfLines={1}>
-          {summaryText}
-        </Text>
+        <View style={styles.actionGroup}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`已自动消失窗口（${expiredCount}）`}
+            onPress={() => setExpiredModalOpen(true)}
+            style={({ pressed }) => [
+              styles.expiredPill,
+              expiredCount > 0 && styles.expiredPillActive,
+              pressed && styles.clearBtnPressed
+            ]}
+          >
+            <History
+              size={13}
+              color={expiredCount > 0 ? colors.textPrimary : colors.textSecondary}
+            />
+            <Text
+              style={[styles.expiredPillText, expiredCount > 0 && styles.expiredPillTextActive]}
+              numberOfLines={1}
+            >
+              已消失
+            </Text>
+            {expiredCount > 0 ? (
+              <View style={styles.expiredCountBadge}>
+                <Text style={styles.expiredCountText}>{expiredCount}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`空闲消失时间：${timeoutLabel}`}
+            onPress={() => setTimeoutSheetOpen(true)}
+            style={({ pressed }) => [styles.timeoutPill, pressed && styles.clearBtnPressed]}
+          >
+            <Clock size={13} color={colors.textSecondary} />
+            <Text style={styles.timeoutPillText} numberOfLines={1}>
+              {timeoutLabel}
+            </Text>
+          </Pressable>
+        </View>
         {model.idleCount > 0 ? (
           <Pressable
             accessibilityRole="button"
@@ -260,7 +281,9 @@ export function MobileHomeRunningTab(props: {
             style={({ pressed }) => [styles.clearBtn, pressed && styles.clearBtnPressed]}
           >
             <BrushCleaning size={13} color={colors.textPrimary} />
-            <Text style={styles.clearBtnText}>清理空闲 ({model.idleCount})</Text>
+            <Text style={styles.clearBtnText} numberOfLines={1}>
+              清理 ({model.idleCount})
+            </Text>
           </Pressable>
         ) : null}
       </View>
@@ -304,7 +327,9 @@ export function MobileHomeRunningTab(props: {
                         <Text style={styles.deviceSectionTitle}>{group.label}</Text>
                       </View>
                       <Text style={styles.deviceSectionCount}>
-                        {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
+                        {group.activeCount > 0
+                          ? `${group.activeCount}/${group.items.length}`
+                          : group.items.length}
                       </Text>
                     </Pressable>
                     {!sectionCollapsed
@@ -313,7 +338,9 @@ export function MobileHomeRunningTab(props: {
                             key={tree.groupKey}
                             tree={tree}
                             now={now}
-                            showDeviceBadge={group.bucket === 'bot' || group.distinctDeviceCount > 1}
+                            showDeviceBadge={
+                              group.bucket === 'bot' || group.distinctDeviceCount > 1
+                            }
                             collapsed={collapsedGroups.has(tree.groupKey)}
                             isSelected={isSelected}
                             onToggleCollapse={toggleGroupCollapsed}
