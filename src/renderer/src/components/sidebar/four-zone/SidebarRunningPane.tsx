@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { Activity, Bot, Check, ChevronDown, Clock, Laptop, Layers, Monitor, Server, Trash2 } from 'lucide-react'
+import { Activity, Check, ChevronDown, Clock, History, Layers, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openBotFromSidebar } from '@/components/bots/BotRow'
@@ -27,6 +27,7 @@ import {
 import { useBotGroups } from '@/lib/bot-group-list'
 import { SidebarRunningBranchRow } from './SidebarRunningBranchRow'
 import { SidebarRunningCard } from './SidebarRunningCard'
+import { RunningSectionBadge, SidebarRunningExpiredList } from './SidebarRunningExpiredList'
 import {
   DESKTOP_IDLE_HIDE_PRESETS,
   dismissDesktopRunningWindows,
@@ -41,30 +42,6 @@ import type {
   DesktopRunningWindowTree
 } from './sidebar-running-windows'
 import { useDesktopRunningWindows } from './use-desktop-running-windows'
-
-function SectionBadge({
-  bucket,
-  label
-}: {
-  bucket: DesktopRunningSectionBucket
-  label: string
-}): React.JSX.Element {
-  const Icon = bucket === 'bot' ? Bot : bucket === 'win' ? Monitor : bucket === 'mac' ? Laptop : Server
-  const tone =
-    bucket === 'bot'
-      ? 'text-amber-600 dark:text-amber-400'
-      : bucket === 'win'
-        ? 'text-blue-600 dark:text-blue-400'
-        : bucket === 'mac'
-          ? 'text-purple-600 dark:text-purple-400'
-          : 'text-emerald-600 dark:text-emerald-400'
-  return (
-    <span className={cn('inline-flex items-center gap-1.5 text-[11px] font-semibold', tone)}>
-      <Icon className="size-3 shrink-0" />
-      <span>{label}</span>
-    </span>
-  )
-}
 
 export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   onOpen
@@ -83,6 +60,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   const groups = useBotGroups()
   const activeGroupId = activeRoomId ? findBotGroupRoom(groups, activeRoomId)?.group.id ?? null : null
   const [selectedPaneKey, setSelectedPaneKey] = useState<string | null>(null)
+  const [expiredOpen, setExpiredOpen] = useState(false)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<DesktopRunningSectionBucket>>(
     () => new Set()
@@ -274,6 +252,32 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           <span className="text-xs font-semibold text-foreground">运行中</span>
         </div>
         <div className="flex items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-pressed={expiredOpen}
+                aria-label={`已自动消失窗口（${model.expiredItems.length}）`}
+                onClick={() => setExpiredOpen((prev) => !prev)}
+                className={cn(
+                  'inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] transition-colors',
+                  expiredOpen
+                    ? 'border-foreground/20 bg-foreground/12 font-medium text-foreground'
+                    : 'border-foreground/[0.08] bg-foreground/[0.04] text-muted-foreground hover:bg-foreground/[0.08] hover:text-foreground'
+                )}
+              >
+                <History className="size-3 shrink-0" />
+                {model.expiredItems.length > 0 ? (
+                  <span className="tabular-nums">{model.expiredItems.length}</span>
+                ) : null}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" sideOffset={4}>
+              {expiredOpen
+                ? '返回运行中列表'
+                : `已自动消失窗口（${model.expiredItems.length} 个，按最新消失排序）`}
+            </TooltipContent>
+          </Tooltip>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
@@ -325,69 +329,85 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2 text-[11px] text-muted-foreground">
-        <span className="truncate">{summaryText}</span>
-        {model.idleCount > 0 ? (
-          <button
-            type="button"
-            onClick={handleClearIdle}
-            className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
-          >
-            <Trash2 className="size-3" />
-            <span>清空空闲</span>
-          </button>
-        ) : null}
-      </div>
+      {expiredOpen ? (
+        <SidebarRunningExpiredList
+          expiredItems={model.expiredItems}
+          idleHideMs={prefs.idleHideMs}
+          timeoutLabel={timeoutLabel}
+          now={now}
+          onBack={() => setExpiredOpen(false)}
+          onSelect={(item) => {
+            setExpiredOpen(false)
+            handleSelect(item)
+          }}
+        />
+      ) : (
+        <>
+          <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2 text-[11px] text-muted-foreground">
+            <span className="truncate">{summaryText}</span>
+            {model.idleCount > 0 ? (
+              <button
+                type="button"
+                onClick={handleClearIdle}
+                className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
+              >
+                <Trash2 className="size-3" />
+                <span>清空空闲</span>
+              </button>
+            ) : null}
+          </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {model.items.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center text-muted-foreground">
-            <Activity className="size-6 opacity-40" />
-            <div className="text-xs font-medium text-foreground/80">暂无进行中的窗口</div>
-            <div className="text-[11px] leading-relaxed">
-              当 Win、Mac 上的项目或 Bot 正在运行、待确认或刚活跃时，会实时汇总在这里。
-            </div>
-          </div>
-        ) : prefs.groupByDevice ? (
-          <div className="flex flex-col gap-3">
-            {model.groupedByDevice.map((group) => {
-              const sectionCollapsed = collapsedSections.has(group.bucket)
-              return (
-                <div key={group.bucket} className="flex flex-col gap-1.5">
-                  <button
-                    type="button"
-                    aria-expanded={!sectionCollapsed}
-                    onClick={() => toggleSectionCollapsed(group.bucket)}
-                    className="flex w-full cursor-pointer items-center justify-between rounded-md px-1 py-0.5 text-left transition-colors hover:bg-foreground/[0.06]"
-                  >
-                    <span className="inline-flex items-center gap-1">
-                      <ChevronDown
-                        className={cn(
-                          'size-3 shrink-0 text-muted-foreground transition-transform',
-                          sectionCollapsed && '-rotate-90'
-                        )}
-                      />
-                      <SectionBadge bucket={group.bucket} label={group.label} />
-                    </span>
-                    <span className="text-[11px] tabular-nums text-muted-foreground">
-                      {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
-                    </span>
-                  </button>
-                  {!sectionCollapsed
-                    ? group.trees.map((tree) =>
-                        renderTree(tree, group.bucket === 'bot' || group.distinctDeviceCount > 1)
-                      )
-                    : null}
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+            {model.items.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center text-muted-foreground">
+                <Activity className="size-6 opacity-40" />
+                <div className="text-xs font-medium text-foreground/80">暂无进行中的窗口</div>
+                <div className="text-[11px] leading-relaxed">
+                  当 Win、Mac 上的项目或 Bot 正在运行、待确认或刚活跃时，会实时汇总在这里。
                 </div>
-              )
-            })}
+              </div>
+            ) : prefs.groupByDevice ? (
+              <div className="flex flex-col gap-3">
+                {model.groupedByDevice.map((group) => {
+                  const sectionCollapsed = collapsedSections.has(group.bucket)
+                  return (
+                    <div key={group.bucket} className="flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        aria-expanded={!sectionCollapsed}
+                        onClick={() => toggleSectionCollapsed(group.bucket)}
+                        className="flex w-full cursor-pointer items-center justify-between rounded-md px-1 py-0.5 text-left transition-colors hover:bg-foreground/[0.06]"
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <ChevronDown
+                            className={cn(
+                              'size-3 shrink-0 text-muted-foreground transition-transform',
+                              sectionCollapsed && '-rotate-90'
+                            )}
+                          />
+                          <RunningSectionBadge bucket={group.bucket} label={group.label} />
+                        </span>
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                          {group.activeCount > 0 ? `${group.activeCount}/${group.items.length}` : group.items.length}
+                        </span>
+                      </button>
+                      {!sectionCollapsed
+                        ? group.trees.map((tree) =>
+                            renderTree(tree, group.bucket === 'bot' || group.distinctDeviceCount > 1)
+                          )
+                        : null}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {model.trees.map((tree) => renderTree(tree, true))}
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            {model.trees.map((tree) => renderTree(tree, true))}
-          </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   )
 })

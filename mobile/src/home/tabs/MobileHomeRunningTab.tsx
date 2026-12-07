@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  History,
   Layers,
   Settings
 } from 'lucide-react-native'
@@ -36,6 +37,7 @@ import {
 } from './mobile-running-windows'
 import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
 import { MobileHomeTabHeader, MobileHomeTabHeaderButton } from './MobileHomeTabHeader'
+import { MobileRunningExpiredModal } from './MobileRunningExpiredModal'
 import { MobileRunningTreeGroup } from './MobileRunningTreeGroup'
 
 function isRunningItemSelected(
@@ -84,6 +86,7 @@ export function MobileHomeRunningTab(props: {
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const prefs = useMobileRunningWindowsPrefs()
   const [now, setNow] = useState(() => Date.now())
+  const [expiredModalOpen, setExpiredModalOpen] = useState(false)
   const [timeoutSheetOpen, setTimeoutSheetOpen] = useState(false)
   const [dismissTarget, setDismissTarget] = useState<MobileRunningWindowItem | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
@@ -208,6 +211,17 @@ export function MobileHomeRunningTab(props: {
           <>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={`已自动消失窗口（${model.expiredItems.length}）`}
+              onPress={() => setExpiredModalOpen(true)}
+              style={({ pressed }) => [styles.timeoutPill, pressed && styles.clearBtnPressed]}
+            >
+              <History size={12} color={colors.textSecondary} />
+              {model.expiredItems.length > 0 ? (
+                <Text style={styles.timeoutPillText}>{model.expiredItems.length}</Text>
+              ) : null}
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel={`空闲消失时间：${timeoutLabel}`}
               onPress={() => setTimeoutSheetOpen(true)}
               style={({ pressed }) => [styles.timeoutPill, pressed && styles.clearBtnPressed]}
@@ -326,6 +340,16 @@ export function MobileHomeRunningTab(props: {
               ))}
         </ScrollView>
       )}
+
+      <MobileRunningExpiredModal
+        visible={expiredModalOpen}
+        expiredItems={model.expiredItems}
+        idleHideMs={prefs.idleHideMs}
+        timeoutLabel={timeoutLabel}
+        now={now}
+        onClose={() => setExpiredModalOpen(false)}
+        onOpenItem={handleOpenItem}
+      />
 
       <ActionSheetModal
         visible={timeoutSheetOpen}

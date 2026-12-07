@@ -3,6 +3,7 @@ import type { Bot } from '../../../../../shared/bot-types'
 import type { BotGroup } from '../../../../../shared/bots/bot-group'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
+import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
 import type {
   DesktopRunningSectionBucket,
   DesktopRunningWindowKind,
@@ -40,10 +41,16 @@ export type DesktopRunningDeviceGroup = Readonly<{
   distinctDeviceCount: number
 }>
 
+export type DesktopExpiredRunningWindowItem = Readonly<{
+  item: DesktopRunningWindowItem
+  disappearedAt: number
+}>
+
 export type DesktopRunningWindowsModel = Readonly<{
   items: readonly DesktopRunningWindowItem[]
   trees: readonly DesktopRunningWindowTree[]
   groupedByDevice: readonly DesktopRunningDeviceGroup[]
+  expiredItems: readonly DesktopExpiredRunningWindowItem[]
   activeCount: number
   attentionCount: number
   idleCount: number
@@ -151,4 +158,61 @@ export function buildRunningWindowTrees<T extends RunningTreeItemLike>(
       a.parent.title.localeCompare(b.parent.title)
   )
   return trees
+}
+
+const MAX_EXPIRED_WINDOWS = 50
+
+/** Returns the exact timestamp when an idle window auto-expired past `idleHideMs`, or null if not auto-expired. */
+export function getDesktopAutoExpiredAt(
+  item: Pick<DesktopRunningWindowItem, 'key' | 'status' | 'lastActivityAt'>,
+  prefs: DesktopRunningWindowsPrefs,
+  now: number
+): number | null {
+  if (item.status === 'attention' || item.status === 'working') {
+    return null
+  }
+  if (!Number.isFinite(item.lastActivityAt) || item.lastActivityAt <= 0) {
+    return null
+  }
+  const dismissedAt = prefs.dismissedAtByKey[item.key]
+  if (dismissedAt !== undefined && item.lastActivityAt <= dismissedAt + 1000) {
+    return null
+  }
+  if (prefs.idleHideMs === null) {
+    return null
+  }
+  if (prefs.idleHideMs === 0) {
+    return item.lastActivityAt
+  }
+  const disappearedAt = item.lastActivityAt + prefs.idleHideMs
+  return now >= disappearedAt ? disappearedAt : null
+}
+
+export function sortDesktopExpiredItems(
+  expired: readonly DesktopExpiredRunningWindowItem[]
+): readonly DesktopExpiredRunningWindowItem[] {
+  return [...expired]
+    .sort(
+      (a, b) =>
+        b.disappearedAt - a.disappearedAt ||
+        b.item.lastActivityAt - a.item.lastActivityAt ||
+        a.item.title.localeCompare(b.item.title)
+    )
+    .slice(0, MAX_EXPIRED_WINDOWS)
+}
+
+export function formatDesktopDisappearedAgo(disappearedAt: number, now: number): string {
+  const diffSec = Math.max(0, Math.floor((now - disappearedAt) / 1000))
+  if (diffSec < 60) {
+    return '刚刚消失'
+  }
+  const mins = Math.floor(diffSec / 60)
+  if (mins < 60) {
+    return `${mins}m 前消失`
+  }
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) {
+    return `${hours}h 前消失`
+  }
+  return `${Math.floor(hours / 24)}d 前消失`
 }

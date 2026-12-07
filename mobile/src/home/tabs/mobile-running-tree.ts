@@ -11,6 +11,7 @@ import {
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
 import { agentDotState, agentRowTimeAt } from '../../worktree/agent-lineage/agent-row-display'
 import type { HomeBotRow } from '../bots/home-bot-rows'
+import type { MobileExpiredRunningWindowItem } from './mobile-running-expired'
 
 export type MobileRunningDevicePlatform = 'win' | 'mac' | 'other'
 export type MobileRunningWindowKind = 'project' | 'bot' | 'team'
@@ -56,6 +57,7 @@ export type MobileRunningWindowsModel = Readonly<{
   items: readonly MobileRunningWindowItem[]
   trees: readonly MobileRunningWindowTree[]
   groupedByDevice: readonly MobileRunningDeviceGroup[]
+  expiredItems: readonly MobileExpiredRunningWindowItem[]
   activeCount: number
   idleCount: number
 }>

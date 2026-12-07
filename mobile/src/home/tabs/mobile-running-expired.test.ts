@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import {
+  formatMobileDisappearedAgo,
+  getMobileAutoExpiredAt,
+  sortMobileExpiredItems
+} from './mobile-running-expired'
+import type { MobileRunningWindowItem } from './mobile-running-tree'
+
+function makeMobileItem(
+  key: string,
+  title: string,
+  status: MobileRunningWindowItem['status'],
+  lastActivityAt: number
+): MobileRunningWindowItem {
+  return {
+    key,
+    kind: 'project',
+    status,
+    title,
+    subtitle: 'proj',
+    hostId: 'win-1',
+    deviceName: 'Win',
+    platform: 'win',
+    lastActivityAt,
+    unread: false
+  }
+}
+
+describe('mobile running auto-expired windows sorting & filtering', () => {
+  const now = 10_000_000
+  const idleHideMs = 15 * 60_000
+
+  it('orders auto-expired mobile windows newest-disappeared first and skips active/dismissed/never-hide', () => {
+    const prefs = {
+      idleHideMs,
+      groupByDevice: true,
+      dismissedAtByKey: { 'm-dismissed': now - 20 * 60_000 }
+    }
+    const candidates = [
+      makeMobileItem('m-older', '更早消失', 'idle', now - 90 * 60_000),
+      makeMobileItem('m-recent', '刚刚消失', 'idle', now - 15 * 60_000 - 20_000),
+      makeMobileItem('m-active', '活跃中', 'attention', now - 60 * 60_000),
+      makeMobileItem('m-dismissed', '手动清掉', 'idle', now - 25 * 60_000)
+    ]
+    const expired = candidates.flatMap((item) => {
+      const disappearedAt = getMobileAutoExpiredAt(item, prefs, now)
+      return disappearedAt !== null ? [{ item, disappearedAt }] : []
+    })
+    const sorted = sortMobileExpiredItems(expired)
+    expect(sorted.map((e) => e.item.key)).toEqual(['m-recent', 'm-older'])
+    expect(formatMobileDisappearedAgo(sorted[0]!.disappearedAt, now)).toBe('刚刚消失')
+    expect(formatMobileDisappearedAgo(sorted[1]!.disappearedAt, now)).toBe('1h 前消失')
+
+    expect(
+      getMobileAutoExpiredAt(
+        candidates[0]!,
+        { idleHideMs: null, groupByDevice: true, dismissedAtByKey: {} },
+        now
+      )
+    ).toBeNull()
+  })
+})

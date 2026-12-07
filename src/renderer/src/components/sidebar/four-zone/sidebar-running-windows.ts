@@ -37,6 +37,9 @@ import {
 import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
 import {
   compareRunningTreeItems,
+  getDesktopAutoExpiredAt,
+  sortDesktopExpiredItems,
+  type DesktopExpiredRunningWindowItem,
   type DesktopRunningWindowItem,
   type DesktopRunningWindowsModel
 } from './sidebar-running-tree'
@@ -47,7 +50,9 @@ export {
   type DesktopRunningWindowKind,
   type DesktopRunningWindowStatus
 } from './sidebar-running-filters'
+export { formatDesktopDisappearedAgo } from './sidebar-running-tree'
 export type {
+  DesktopExpiredRunningWindowItem,
   DesktopRunningDeviceGroup,
   DesktopRunningWindowItem,
   DesktopRunningWindowsModel,
@@ -99,7 +104,19 @@ export function buildDesktopRunningWindows(args: {
   }
 
   const rawItems: DesktopRunningWindowItem[] = []
+  const expiredItems: DesktopExpiredRunningWindowItem[] = []
   const botsWithKeptSideChats = new Map<string, { total: number; active: number }>()
+  const keepOrExpire = (candidate: DesktopRunningWindowItem, forceKeep = false): boolean => {
+    if (forceKeep || shouldKeepDesktopRunningWindow(candidate, args.prefs, now)) {
+      rawItems.push(candidate)
+      return true
+    }
+    const disappearedAt = getDesktopAutoExpiredAt(candidate, args.prefs, now)
+    if (disappearedAt !== null) {
+      expiredItems.push({ item: candidate, disappearedAt })
+    }
+    return false
+  }
 
   for (const thread of args.allThreads) {
     if (thread.worktree.id === FLOATING_TERMINAL_WORKTREE_ID) {
@@ -135,8 +152,7 @@ export function buildDesktopRunningWindows(args: {
         thread,
         bot: ownerBot
       }
-      if (shouldKeepDesktopRunningWindow(sideItem, args.prefs, now)) {
-        rawItems.push(sideItem)
+      if (keepOrExpire(sideItem)) {
         const prev = botsWithKeptSideChats.get(botGroupKey) ?? { total: 0, active: 0 }
         botsWithKeptSideChats.set(botGroupKey, {
           total: prev.total + 1,
@@ -172,9 +188,7 @@ export function buildDesktopRunningWindows(args: {
       isPrimaryInGroup: false,
       thread
     }
-    if (shouldKeepDesktopRunningWindow(item, args.prefs, now)) {
-      rawItems.push(item)
-    }
+    keepOrExpire(item)
   }
 
   const { teamMemberKeys, delegatedByTeamKey } = buildDesktopTeamContext(
@@ -230,9 +244,7 @@ export function buildDesktopRunningWindows(args: {
       unread: home?.isUnread === true,
       group
     }
-    if (shouldKeepDesktopRunningWindow(item, args.prefs, now)) {
-      rawItems.push(item)
-    }
+    keepOrExpire(item)
   }
 
   for (const bot of args.bots) {
@@ -283,11 +295,13 @@ export function buildDesktopRunningWindows(args: {
       isPrimaryInGroup: true,
       bot
     }
-    if (sideSummary || shouldKeepDesktopRunningWindow(item, args.prefs, now)) {
-      rawItems.push(item)
-    }
+    keepOrExpire(item, Boolean(sideSummary))
   }
 
   rawItems.sort(compareRunningTreeItems)
-  return { items: rawItems, ...groupDesktopRunningItemsBySection(rawItems) }
+  return {
+    items: rawItems,
+    expiredItems: sortDesktopExpiredItems(expiredItems),
+    ...groupDesktopRunningItemsBySection(rawItems)
+  }
 }

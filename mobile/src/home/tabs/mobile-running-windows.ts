@@ -13,6 +13,12 @@ import {
 } from './mobile-running-filters'
 import type { MobileRunningWindowsPrefs } from './mobile-running-prefs'
 import {
+  getMobileAutoExpiredAt,
+  shouldKeepMobileRunningWindow,
+  sortMobileExpiredItems,
+  type MobileExpiredRunningWindowItem
+} from './mobile-running-expired'
+import {
   collectMobileBotHomeSideChats,
   compareMobileRunningItems,
   groupMobileRunningItemsBySection,
@@ -23,6 +29,7 @@ import {
 } from './mobile-running-tree'
 
 export * from './mobile-running-prefs'
+export { formatMobileDisappearedAgo, type MobileExpiredRunningWindowItem } from './mobile-running-expired'
 export type {
   MobileRunningDeviceGroup,
   MobileRunningDevicePlatform,
@@ -33,30 +40,6 @@ export type {
   MobileRunningWindowStatus,
   MobileRunningWindowTree
 } from './mobile-running-tree'
-
-function shouldKeepWindow(
-  item: Pick<MobileRunningWindowItem, 'key' | 'status' | 'lastActivityAt'>,
-  prefs: MobileRunningWindowsPrefs,
-  now: number
-): boolean {
-  if (item.status === 'attention' || item.status === 'working') {
-    return true
-  }
-  if (!Number.isFinite(item.lastActivityAt) || item.lastActivityAt <= 0) {
-    return false
-  }
-  const dismissedAt = prefs.dismissedAtByKey[item.key]
-  if (dismissedAt !== undefined && item.lastActivityAt <= dismissedAt + 1000) {
-    return false
-  }
-  if (prefs.idleHideMs === null) {
-    return true
-  }
-  if (prefs.idleHideMs === 0) {
-    return false
-  }
-  return now - item.lastActivityAt < prefs.idleHideMs
-}
 
 export type ActiveMobileRunningSummary = Readonly<{
   activeCount: number
@@ -175,7 +158,14 @@ export function buildMobileRunningWindows(args: {
   }
 
   const rawItems: MobileRunningWindowItem[] = []
+  const expiredItems: MobileExpiredRunningWindowItem[] = []
   const botsWithKeptSideChats = new Map<string, { total: number; active: number }>()
+  const recordIfExpired = (candidate: MobileRunningWindowItem) => {
+    const disappearedAt = getMobileAutoExpiredAt(candidate, args.prefs, now)
+    if (disappearedAt !== null) {
+      expiredItems.push({ item: candidate, disappearedAt })
+    }
+  }
 
   for (const host of args.hosts) {
     const info = args.worktreeInfo[host.id]
@@ -211,7 +201,7 @@ export function buildMobileRunningWindows(args: {
         isPrimaryInGroup: false,
         agentRow
       }
-      if (shouldKeepWindow(item, args.prefs, now)) {
+      if (shouldKeepMobileRunningWindow(item, args.prefs, now)) {
         rawItems.push(item)
         if (botGroupKey) {
           const prev = botsWithKeptSideChats.get(botGroupKey) ?? { total: 0, active: 0 }
@@ -220,6 +210,8 @@ export function buildMobileRunningWindows(args: {
             active: prev.active + (status === 'idle' ? 0 : 1)
           })
         }
+      } else {
+        recordIfExpired(item)
       }
     }
     const agentRows = hostAgents(
@@ -251,7 +243,11 @@ export function buildMobileRunningWindows(args: {
         isPrimaryInGroup: false,
         agentRow
       }
-      if (shouldKeepWindow(item, args.prefs, now)) { rawItems.push(item) }
+      if (shouldKeepMobileRunningWindow(item, args.prefs, now)) {
+        rawItems.push(item)
+      } else {
+        recordIfExpired(item)
+      }
     }
   }
 
@@ -283,11 +279,19 @@ export function buildMobileRunningWindows(args: {
       isPrimaryInGroup: row.kind === 'bot',
       botRow: row
     }
-    if (sideSummary || shouldKeepWindow(item, args.prefs, now)) { rawItems.push(item) }
+    if (sideSummary || shouldKeepMobileRunningWindow(item, args.prefs, now)) {
+      rawItems.push(item)
+    } else {
+      recordIfExpired(item)
+    }
   }
 
   rawItems.sort(compareMobileRunningItems)
-  return { items: rawItems, ...groupMobileRunningItemsBySection(rawItems) }
+  return {
+    items: rawItems,
+    expiredItems: sortMobileExpiredItems(expiredItems),
+    ...groupMobileRunningItemsBySection(rawItems)
+  }
 }
 
 export function formatRunningWindowAge(item: Pick<MobileRunningWindowItem, 'status' | 'lastActivityAt'>, now: number = Date.now()): string {
