@@ -106,7 +106,8 @@ export function useMobileSessionPresentation(scope: MobileSessionBulkCloseModel)
           })
         : statusLine.label
 
-  const [sideRail, padAvailable] = [useShellSideRail(), useDirectionPadAvailable()]
+  const sideRail = useShellSideRail()
+  const padAvailable = useDirectionPadAvailable()
   const dockShown =
     !scope.showNativeChat &&
     !scope.activeMarkdownTab &&
