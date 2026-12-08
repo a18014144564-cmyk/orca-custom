@@ -5,7 +5,6 @@ import {
   ROOT_PROJECT_GROUP_HEADER_BUCKET,
   type ProjectGroupHeaderDragItem
 } from '@/components/sidebar/worktree-list/drag/project-group-header-drop'
-import { WorktreeSidebarDropIndicator } from '@/components/sidebar/worktree-list/drag/WorktreeSidebarDropIndicator'
 import { SidebarSectionHeader } from '@/components/sidebar/SidebarSectionHeader'
 import { selectActiveBotGroupRoomId } from '@/lib/bot-group-catalog'
 import { useBotGroups } from '@/lib/bot-group-list'
@@ -20,17 +19,14 @@ import {
   folderWorkspaceKey,
   getActiveSidebarWorkspaceId
 } from '../../../../shared/workspace/identity/workspace-scope'
-import { botGroupMemberBots } from '../../../../shared/bots/bot-sidebar-entries'
 import { botSidebarEntryKey, getHostKeyedBotSidebarEntries } from './bot-sidebar-entry-keys'
 import { readBotHostState } from '@/lib/bot-catalog-snapshot'
-import { BotSidebarDragFrame, BotSidebarEntry, type BotSidebarEntryDrag } from './BotSidebarEntry'
-import { BotGroupRow } from './BotGroupRow'
 import { SharedBotRequestRows } from './sharing/SharedBotRequestRows'
 import { useSharedBotRequests } from '@/runtime/hosts/shared-bot-hosts/shared-bot-host-catalog'
 import { useBotGroupDelete } from './use-bot-group-delete'
 import { findBotGroupRoom, type BotGroup } from '../../../../shared/bots/bot-group'
 import { BotSidebarNewMenu } from './BotSidebarNewMenu'
-import { BotSidebarOptionsMenu } from './BotSidebarOptionsMenu'
+import { BotSidebarHeaderTools } from './BotSidebarHeaderTools'
 import { getFolderWorkspaceHostIdentity } from '../../../../shared/folder-workspaces/folder-workspace-worktree'
 import { useBotHomeWorkers, useBotSidebarArrangement } from './use-bot-sidebar-arrangement'
 import { botErrorMessage } from './bot-presentation'
@@ -45,17 +41,14 @@ import {
   botPreviewSignal,
   summarizeBotPreview
 } from '../../../../shared/bots/bot-collapsed-preview'
-import { BotSidebarSearchButton, BotSidebarSearchHost } from './BotSidebarSearch'
+import { BotSidebarSearchHost } from './BotSidebarSearch'
 import { useBotCollapseAll } from './use-bot-collapse-all'
 import { useBotSidebarSearch } from './use-bot-sidebar-search'
 import { BotsCollapseAllButton } from './BotsCollapseAllButton'
 import { useBotsSidebarReveal } from './bots-sidebar-reveal'
 import { BotsRevealProvider } from './bots-sidebar-reveal-context'
 import { SidebarBotsEmptyState } from './SidebarBotsEmptyState'
-import { BotSidebarVirtualRows } from './BotSidebarVirtualRows'
-import { Users } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { BotSidebarHostGroups } from './BotSidebarHostGroups'
+import { SidebarBotGroupsEmptyCard, SidebarBotsListContent } from './SidebarBotsListContent'
 import { botSidebarVirtualScrollers } from './bot-sidebar-virtual-scroll'
 
 /** Lists bots from this computer and paired servers in the sidebar. */
@@ -140,6 +133,10 @@ export function SidebarBotsSection({
     [savedEntries]
   )
   const savedFacts = useBotPreviewFacts(savedRows, homeWorkersByHostIdentity)
+  const sortSignals = useMemo(
+    () => new Map(savedFacts.map((fact) => [botSidebarEntryKey(fact.bot), fact.sortSignal])),
+    [savedFacts]
+  )
   // Hide sleeping bots keeps the open bot, as the projects' Hide sleeping keeps the open workspace.
   const asleepIds = useMemo(
     () =>
@@ -157,7 +154,7 @@ export function SidebarBotsSection({
       ),
     [savedFacts, activeWorkspaceId, homeWorkersByHostIdentity]
   )
-  const entries = useBotSidebarArrangement(savedEntries, savedHomeWorkers, asleepIds)
+  const entries = useBotSidebarArrangement(savedEntries, savedHomeWorkers, asleepIds, sortSignals)
   const listRef = useRef<HTMLDivElement>(null)
   // Search shows the list in place and nothing drags while it is open. Its toggle lives only in the
   // unfolded header, so a search always starts unfolded.
@@ -304,13 +301,13 @@ export function SidebarBotsSection({
           collapsed ? null : (
             <>
               {hasEntries ? (
-                <BotSidebarSearchButton
-                  open={searchOpen}
-                  buttonRef={search.buttonRef}
-                  onToggle={search.toggleOpen}
+                <BotSidebarHeaderTools
+                  entries={savedEntries}
+                  searchOpen={searchOpen}
+                  searchButtonRef={search.buttonRef}
+                  onToggleSearch={search.toggleOpen}
                 />
               ) : null}
-              {hasEntries ? <BotSidebarOptionsMenu entries={savedEntries} /> : null}
               <BotSidebarNewMenu
                 open={newMenuOpen}
                 onOpenChange={setNewMenuOpen}
@@ -356,83 +353,33 @@ export function SidebarBotsSection({
               )
             ) : entries.length === 0 ? (
               collapsed || hasRequests || !knownNoBot ? null : entryFilter === 'groups' ? (
-                <div className="mx-2 rounded-[10px] bg-foreground/[0.03] p-3 text-xs text-muted-foreground ring-1 ring-foreground/[0.06] ring-inset">
-                  <div className="font-medium text-foreground">暂无 Bot 团队</div>
-                  <p className="mt-1 leading-relaxed">
-                    将至少 2 个 Bot 组成团队群聊，统一分工协作。
-                  </p>
-                  <Button
-                    type="button"
-                    size="xs"
-                    className="mt-2.5"
-                    disabled={bots.length < 2}
-                    onClick={() => setEditingGroup('new')}
-                  >
-                    <Users className="size-3.5" />
-                    {t('bots.groups.newGroup', 'New group')}
-                  </Button>
-                </div>
+                <SidebarBotGroupsEmptyCard
+                  disabled={bots.length < 2}
+                  onNewGroup={() => setEditingGroup('new')}
+                />
               ) : (
                 <SidebarBotsEmptyState onNewBot={openNewBot} />
               )
-            ) : collapsed ? null : (() => {
-              const renderBotOrGroupEntry = (entry: (typeof entries)[number], index: number) => {
-                const entryDrag: BotSidebarEntryDrag | undefined = draggable
-                  ? {
-                      index,
-                      dragging: drag.state.draggingGroupId === entry.id,
-                      settling: drag.state.draggingGroupId !== null,
-                      offset: drag.state.previewOffsetsById?.get(entry.id) ?? 0,
-                      onPointerDown: (event) => drag.onHandlePointerDown(event, entry.id)
-                    }
-                  : undefined
-                return entry.kind === 'group' ? (
-                  <BotSidebarDragFrame id={entry.id} drag={entryDrag}>
-                    <BotGroupRow
-                      group={entry.group}
-                      home={entry.home}
-                      members={botGroupMemberBots(entry.group, bots)}
-                      isActive={activeGroupId === entry.group.id}
-                      onOpen={onOpenBot}
-                      onManageMembers={() => setEditingGroup(entry.group)}
-                      onDelete={() => void deleteGroup(entry.group)}
-                      dragHandle={draggable}
-                    />
-                  </BotSidebarDragFrame>
-                ) : (
-                  <BotSidebarEntry
-                    bot={entry.bot}
-                    home={entry.home}
-                    isActive={activeWorkspaceId === folderWorkspaceKey(entry.home.id)}
-                    onOpen={onOpenBot}
-                    drag={entryDrag}
-                    beginRename={pendingRenameKey === entry.id}
-                    onBeginRenameConsumed={() =>
-                      setPendingRenameKey((current) => (current === entry.id ? null : current))
-                    }
-                  />
-                )
-              }
-              const distinctHosts = new Set(
-                entries.map((entry) => (entry.kind === 'bot' ? entry.bot.hostId : entry.group.hostId))
-              )
-              if (standalone && distinctHosts.size > 1) {
-                return <BotSidebarHostGroups entries={entries} renderEntry={renderBotOrGroupEntry} />
-              }
-              return (
-                <>
-                  <BotSidebarVirtualRows
-                    entries={entries}
-                    draggingId={drag.state.draggingGroupId}
-                    revealId={pendingRenameKey ?? reveal.request?.target.entryKey}
-                    renderEntry={renderBotOrGroupEntry}
-                  />
-                  {drag.state.draggingGroupId !== null && drag.state.dropIndicatorY !== null ? (
-                    <WorktreeSidebarDropIndicator y={drag.state.dropIndicatorY} />
-                  ) : null}
-                </>
-              )
-            })()}
+            ) : collapsed ? null : (
+              <SidebarBotsListContent
+                entries={entries}
+                bots={bots}
+                standalone={standalone}
+                draggable={draggable}
+                activeGroupId={activeGroupId}
+                activeWorkspaceId={activeWorkspaceId}
+                pendingRenameKey={pendingRenameKey}
+                revealEntryKey={reveal.request?.target.entryKey}
+                dragState={drag.state}
+                onDragPointerDown={drag.onHandlePointerDown}
+                onOpenBot={onOpenBot}
+                onManageGroup={setEditingGroup}
+                onDeleteGroup={(group) => void deleteGroup(group)}
+                onConsumeRename={(id) =>
+                  setPendingRenameKey((current) => (current === id ? null : current))
+                }
+              />
+            )}
           </div>
         </BotsRevealProvider>
       </BotSidebarSearchHost>

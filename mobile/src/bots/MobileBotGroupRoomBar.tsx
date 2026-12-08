@@ -1,18 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import {
+  Archive,
   Check,
   FileText,
   Globe,
   MessageSquare,
   Plus,
   SquareTerminal,
-  Trash2,
   Users,
   X
 } from 'lucide-react-native'
 import { BottomDrawer } from '../components/bottom-drawer/BottomDrawer'
-import { ConfirmModal } from '../components/sheets/ConfirmModal'
 import { LIST_LEADING_INSET, ListGroup, ListRow, SectionHeader } from '../components/list/ListGroup'
 import { SheetHeader } from '../components/nav-bar/SheetHeader'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
@@ -22,70 +21,49 @@ import {
   sessionTabClose
 } from '../session/tabs/mobile-session-tab-write-operations'
 import { useOpenMobileSession } from '../session/use-open-mobile-session'
-import { feedback, radii, spacing } from '../theme/mobile-theme'
-import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
+import { useThemedStyles } from '../theme/themed-styles'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
+import { botGroupRoomBarStyles } from './mobile-bot-group-room-bar-styles'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { mobileTabCountLabel } from '../session/tabs/mobile-tab-count-label'
+import type { MobileBotGroupThreadsState } from './use-closed-bot-group-threads'
 import type { BotGroup } from '../../../src/shared/bots/bot-group'
 import { botHomeWorktreeId } from './host-bots-read'
-import {
-  filterVisibleBotGroupThreads,
-  hideGroupThread,
-  loadHiddenGroupThreads,
-  parseGroupWorkspaceTabs,
-  type GroupWorkspaceTab
-} from './bot-group-hidden-threads'
+import { parseGroupWorkspaceTabs, type GroupWorkspaceTab } from './bot-group-hidden-threads'
 import { MobileBotGroupCreateSheet } from './MobileBotGroupCreateSheet'
 
-/** A group's rooms and workspace tabs (browser/terminal/notes): switch/delete topics and create new ones. */
+/** A group's rooms and workspace tabs (browser/terminal/notes): switch/close/reopen topics and create new ones. */
 export function MobileBotGroupRoomBar({
   client,
   hostId,
   group,
-  threadId,
+  threads,
   latestUrl,
   connected,
   createDisabled,
-  onOpenRoom,
   onNewThread,
   onError
 }: {
   client: RpcClient
   hostId: string
   group: Pick<BotGroup, 'id' | 'name' | 'threads' | 'folderWorkspaceId'>
-  threadId: string | undefined
+  threads: MobileBotGroupThreadsState
   latestUrl: string | null
   connected: boolean
   createDisabled: boolean
-  onOpenRoom: (threadId: string | undefined) => void
   onNewThread: () => void
   onError: (message: string) => void
 }) {
+  const { threadId, closedThreads, openRoom: onOpenRoom, closeThread: onCloseThread } = threads
   const colors = useMobileColors()
-  const styles = useThemedStyles(stylesSheet)
+  const styles = useThemedStyles(botGroupRoomBarStyles)
   const t = useMobileTranslation()
   const openMobileSession = useOpenMobileSession()
-  const [listing, setListing] = useState(false)
+  const [listing, setListing] = useState<'open' | 'closed' | null>(null)
   const [creating, setCreating] = useState(false)
-  const [hiddenThreadIds, setHiddenThreadIds] = useState<ReadonlySet<string>>(() => new Set())
-  const [deleteTarget, setDeleteTarget] = useState<{ id: string; label: string } | null>(null)
   const [workspaceTabs, setWorkspaceTabs] = useState<readonly GroupWorkspaceTab[]>([])
-  const afterListingCloseRef = useRef<(() => void) | null>(null)
 
   const worktreeId = botHomeWorktreeId(group)
-
-  useEffect(() => {
-    let active = true
-    void loadHiddenGroupThreads(hostId, group.id).then((ids) => {
-      if (active) {
-        setHiddenThreadIds(ids)
-      }
-    })
-    return () => {
-      active = false
-    }
-  }, [group.id, hostId])
 
   const refreshWorkspaceTabs = useCallback(async () => {
     if (!connected) {
@@ -111,7 +89,7 @@ export function MobileBotGroupRoomBar({
   }, [connected, refreshWorkspaceTabs])
 
   useEffect(() => {
-    if (listing && connected) {
+    if (listing === 'open' && connected) {
       void refreshWorkspaceTabs()
     }
   }, [connected, listing, refreshWorkspaceTabs])
@@ -127,7 +105,7 @@ export function MobileBotGroupRoomBar({
 
   const openWorkspaceTab = useCallback(
     async (tab: GroupWorkspaceTab) => {
-      setListing(false)
+      setListing(null)
       try {
         await sessionTabActivate.request(client, {
           worktree: `id:${worktreeId}`,
@@ -156,46 +134,40 @@ export function MobileBotGroupRoomBar({
     [client, onError, worktreeId]
   )
 
-  const confirmDeleteThread = useCallback(async () => {
-    if (!deleteTarget) {
-      return
-    }
-    const targetId = deleteTarget.id
-    setDeleteTarget(null)
-    const nextHidden = await hideGroupThread(hostId, group.id, targetId)
-    setHiddenThreadIds(nextHidden)
-    if (threadId === targetId) {
-      onOpenRoom(undefined)
-    }
-  }, [deleteTarget, group.id, hostId, onOpenRoom, threadId])
-
+  const groupLabel = group.name || t('bots.groups.group', 'Group')
   const newThread = t('bots.groups.newThreadTab', 'New thread')
-  const visibleThreads = useMemo(
-    () => filterVisibleBotGroupThreads(group.threads, hiddenThreadIds),
-    [group.threads, hiddenThreadIds]
+  const closedThreadsLabel = t('bots.groups.closedThreads', 'Closed threads')
+  const threadRooms = (group.threads ?? []).map((thread) => ({
+    id: thread.id,
+    label: thread.title ?? newThread,
+    icon: MessageSquare
+  }))
+  const closedRooms = threadRooms.filter(
+    (room) => room.id !== threadId && closedThreads.has(room.id)
   )
-  const rooms = useMemo(
-    () => [
-      { id: undefined as string | undefined, label: group.name, icon: Users },
-      ...visibleThreads.map((thread) => ({
-        id: thread.id,
-        label: thread.title ?? newThread,
-        icon: MessageSquare
-      }))
-    ],
-    [group.name, newThread, visibleThreads]
+  const listedOpenThreads = threadRooms.filter(
+    (room) => room.id === threadId || !closedThreads.has(room.id)
   )
-  const listed = rooms.find((room) => room.id === threadId)
-  const active = listed ?? { id: threadId, label: newThread, icon: MessageSquare }
+  const activeThreadListed = !threadId || listedOpenThreads.some((room) => room.id === threadId)
+  const openRooms: { id: string | undefined; label: string; icon: typeof Users }[] = [
+    { id: undefined, label: groupLabel, icon: Users },
+    ...listedOpenThreads,
+    // A thread just made shows before the read that lists it lands.
+    ...(threadId && !activeThreadListed
+      ? [{ id: threadId, label: newThread, icon: MessageSquare }]
+      : [])
+  ]
+  const active = openRooms.find((room) => room.id === threadId) ?? openRooms[0]!
   const ActiveIcon = active.icon
-  const count = rooms.length + (listed ? 0 : 1) + workspaceTabs.length
+  const count = openRooms.length + workspaceTabs.length
   const countLabel = mobileTabCountLabel(t, count)
+  const view = listing === 'closed' && closedRooms.length === 0 ? 'open' : listing
   return (
     <View style={styles.bar}>
       <View style={styles.tabCell}>
         <Pressable
           style={({ pressed }) => [styles.tabPress, pressed && styles.cellPressed]}
-          onPress={() => setListing(true)}
+          onPress={() => setListing('open')}
           accessibilityRole="button"
           accessibilityLabel={active.label}
           accessibilityHint={t('session.tabBar.hint', 'Shows all tabs')}
@@ -210,7 +182,7 @@ export function MobileBotGroupRoomBar({
       </View>
       <Pressable
         style={({ pressed }) => [styles.sideCell, pressed && styles.cellPressed]}
-        onPress={() => setListing(true)}
+        onPress={() => setListing('open')}
         accessibilityRole="button"
         accessibilityLabel={countLabel}
         accessibilityHint={t('session.tabBar.hint', 'Shows all tabs')}
@@ -234,106 +206,154 @@ export function MobileBotGroupRoomBar({
       >
         <Plus size={18} color={colors.textPrimary} strokeWidth={2.2} />
       </Pressable>
-
       <BottomDrawer
-        visible={listing}
-        onClose={() => setListing(false)}
-        onAfterClose={() => {
-          const run = afterListingCloseRef.current
-          afterListingCloseRef.current = null
-          run?.()
-        }}
+        visible={view !== null}
+        onClose={() => setListing(null)}
+        scrollResetKey={view}
         dragContentToDismiss
       >
-        <SheetHeader title={group.name} onClose={() => setListing(false)} />
-        <SectionHeader title="话题" first />
-        <ListGroup separatorInset={LIST_LEADING_INSET}>
-          {rooms.map((room) => {
-            const Icon = room.icon
-            const selected = room.id === threadId
-            const deletable = room.id !== undefined
-            return (
-              <ListRow
-                key={room.id ?? 'main-room'}
-                title={room.label}
-                leading={<Icon size={16} color={colors.textSecondary} />}
-                accessory={
-                  <View style={styles.rowActions}>
-                    {selected ? <Check size={16} color={colors.accentBlue} strokeWidth={2.3} /> : null}
-                    {deletable ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`删除话题 ${room.label}`}
-                        hitSlop={8}
-                        style={({ pressed }) => [
-                          styles.deleteBtn,
-                          pressed && styles.deleteBtnPressed
-                        ]}
-                        onPress={() => {
-                          const target = { id: room.id!, label: room.label }
-                          afterListingCloseRef.current = () => setDeleteTarget(target)
-                          setListing(false)
-                        }}
-                      >
-                        <Trash2 size={15} color={colors.statusRed} />
-                      </Pressable>
-                    ) : null}
-                  </View>
-                }
-                onPress={() => {
-                  setListing(false)
-                  onOpenRoom(room.id)
-                }}
-              />
-            )
-          })}
-        </ListGroup>
-
-        {workspaceTabs.length > 0 ? (
+        {view === 'closed' ? (
           <>
-            <SectionHeader title="已打开的浏览器与工具" />
-            <ListGroup separatorInset={LIST_LEADING_INSET}>
-              {workspaceTabs.map((tab) => {
-                const TabIcon =
-                  tab.type === 'browser'
-                    ? Globe
-                    : tab.type === 'markdown'
-                      ? FileText
-                      : SquareTerminal
+            <SheetHeader
+              title={closedThreadsLabel}
+              onBack={{
+                label: t('common.back', 'Back'),
+                onPress: () => setListing('open')
+              }}
+            />
+            <ListGroup separatorInset={LIST_LEADING_INSET} style={styles.titledGroup}>
+              {closedRooms.map((room) => (
+                <ListRow
+                  key={room.id}
+                  title={room.label}
+                  leading={<MessageSquare size={16} color={colors.textSecondary} />}
+                  onPress={() => {
+                    onOpenRoom(room.id)
+                    setListing(null)
+                  }}
+                />
+              ))}
+            </ListGroup>
+          </>
+        ) : (
+          <>
+            <SheetHeader title={groupLabel} />
+            <ListGroup separatorInset={LIST_LEADING_INSET} style={styles.titledGroup}>
+              {openRooms.map((room) => {
+                const Icon = room.icon
+                const current = room.id === threadId
+                const roomThreadId = room.id
+                if (roomThreadId === undefined) {
+                  return (
+                    <ListRow
+                      key="room"
+                      title={room.label}
+                      leading={<Icon size={16} color={colors.textSecondary} />}
+                      selected={current ? true : undefined}
+                      onPress={() => {
+                        onOpenRoom(undefined)
+                        setListing(null)
+                      }}
+                    />
+                  )
+                }
+                // Sibling buttons keep TalkBack and VoiceOver able to reach both the room and Close.
                 return (
-                  <ListRow
-                    key={tab.id}
-                    title={tab.title}
-                    subtitle={tab.type === 'browser' && tab.url !== tab.title ? tab.url : undefined}
-                    leading={<TabIcon size={16} color={colors.textSecondary} />}
-                    accessory={
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`关闭 ${tab.title}`}
-                        hitSlop={8}
-                        style={({ pressed }) => [
-                          styles.deleteBtn,
-                          pressed && styles.deleteBtnPressed
-                        ]}
-                        onPress={() => void closeWorkspaceTab(tab)}
-                      >
-                        <X size={15} color={colors.textMuted} />
-                      </Pressable>
-                    }
-                    onPress={() => void openWorkspaceTab(tab)}
-                  />
+                  <View key={roomThreadId} style={styles.threadRow}>
+                    <Pressable
+                      style={({ pressed }) => [styles.threadSelect, pressed && styles.cellPressed]}
+                      accessibilityRole="radio"
+                      accessibilityLabel={room.label}
+                      accessibilityState={{ checked: current, selected: current }}
+                      onPress={() => {
+                        onOpenRoom(roomThreadId)
+                        setListing(null)
+                      }}
+                    >
+                      <View style={styles.rowLeading}>
+                        <Icon size={16} color={colors.textSecondary} />
+                      </View>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {room.label}
+                      </Text>
+                      {current ? (
+                        <Check size={17} color={colors.textPrimary} strokeWidth={2.4} />
+                      ) : null}
+                    </Pressable>
+                    <Pressable
+                      style={({ pressed }) => [styles.closeButton, pressed && styles.cellPressed]}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('session.tabsSheet.closeTab', 'Close {{title}}', {
+                        title: room.label
+                      })}
+                      onPress={() => onCloseThread(roomThreadId)}
+                    >
+                      <X size={15} color={colors.textMuted} strokeWidth={2.2} />
+                    </Pressable>
+                  </View>
                 )
               })}
             </ListGroup>
+            {closedRooms.length > 0 ? (
+              <ListGroup separatorInset={LIST_LEADING_INSET} style={styles.laterGroup}>
+                <ListRow
+                  title={closedThreadsLabel}
+                  value={String(closedRooms.length)}
+                  leading={<Archive size={16} color={colors.textSecondary} />}
+                  navigates
+                  onPress={() => setListing('closed')}
+                />
+              </ListGroup>
+            ) : null}
+            {workspaceTabs.length > 0 ? (
+              <>
+                <SectionHeader title="已打开的浏览器与工具" />
+                <ListGroup separatorInset={LIST_LEADING_INSET}>
+                  {workspaceTabs.map((tab) => {
+                    const TabIcon =
+                      tab.type === 'browser'
+                        ? Globe
+                        : tab.type === 'markdown'
+                          ? FileText
+                          : SquareTerminal
+                    return (
+                      <ListRow
+                        key={tab.id}
+                        title={tab.title}
+                        subtitle={
+                          tab.type === 'browser' && tab.url !== tab.title ? tab.url : undefined
+                        }
+                        leading={<TabIcon size={16} color={colors.textSecondary} />}
+                        accessory={
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`关闭 ${tab.title}`}
+                            hitSlop={8}
+                            style={({ pressed }) => [
+                              styles.deleteBtn,
+                              pressed && styles.deleteBtnPressed
+                            ]}
+                            onPress={() => void closeWorkspaceTab(tab)}
+                          >
+                            <X size={15} color={colors.textMuted} />
+                          </Pressable>
+                        }
+                        onPress={() => void openWorkspaceTab(tab)}
+                      />
+                    )
+                  })}
+                </ListGroup>
+              </>
+            ) : null}
           </>
-        ) : null}
+        )}
       </BottomDrawer>
 
       <MobileBotGroupCreateSheet
         visible={creating}
         client={client}
         worktreeId={worktreeId}
-        groupName={group.name}
+        groupName={groupLabel}
         latestUrl={latestUrl}
         disabled={createDisabled}
         onClose={() => setCreating(false)}
@@ -342,34 +362,6 @@ export function MobileBotGroupRoomBar({
         onWorkspaceTabsChanged={() => void refreshWorkspaceTabs()}
         onError={onError}
       />
-
-      <ConfirmModal
-        visible={deleteTarget != null}
-        title="删除话题"
-        message={`确定删除「${deleteTarget?.label ?? ''}」吗？`}
-        confirmLabel={t('common.delete', 'Delete')}
-        destructive
-        onConfirm={() => void confirmDeleteThread()}
-        onCancel={() => setDeleteTarget(null)}
-      />
     </View>
   )
 }
-
-// The session's former tab strip: the room you're in raised, the count and + as square cells.
-const stylesSheet = themedStyleSheet((colors) => ({
-  bar: { height: 44, flexDirection: 'row', alignItems: 'stretch', borderTopWidth: 1, borderTopColor: colors.borderSubtle },
-  tabCell: { flex: 1, minWidth: 0, backgroundColor: colors.bgRaised, borderBottomWidth: 2, borderBottomColor: colors.textSecondary, borderRightWidth: 1, borderRightColor: colors.borderSubtle, overflow: 'hidden' },
-  tabPress: { flex: 1, justifyContent: 'center', paddingLeft: spacing.lg, paddingRight: spacing.sm },
-  tabContent: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  title: { flexShrink: 1, minWidth: 0, fontSize: 14, fontWeight: '600', color: colors.textPrimary },
-  sideCell: { width: 46, alignItems: 'center', justifyContent: 'center', borderRightWidth: 1, borderRightColor: colors.borderSubtle },
-  lastCell: { borderRightWidth: 0 },
-  cellPressed: { backgroundColor: colors.translucentFill },
-  cellDisabled: { opacity: feedback.disabledOpacity },
-  countBox: { minWidth: 19, height: 19, paddingHorizontal: 3, borderRadius: 6, borderWidth: 1.8, borderColor: colors.textPrimary, alignItems: 'center', justifyContent: 'center' },
-  countText: { fontSize: 11, fontWeight: '700', color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-  rowActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  deleteBtn: { width: 30, height: 30, borderRadius: radii.control, alignItems: 'center', justifyContent: 'center' },
-  deleteBtnPressed: { backgroundColor: colors.bgRaised }
-}))

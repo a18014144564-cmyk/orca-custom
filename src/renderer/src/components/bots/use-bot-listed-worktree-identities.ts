@@ -7,9 +7,11 @@ import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-rec
 import { selectSidebarChildrenByParentIdentity } from '@/store/slices/worktrees/metadata/cross-store-lineage-parents'
 import { getBotHomes, getBotListedWorktreeIdentities } from '../../../../shared/bots/bot-homes'
 import type { Worktree } from '../../../../shared/worktree/types'
+import { selectBotStoreInstallationId, selectStampedBotWorktrees } from './use-bot-worker-statuses'
 
 const NONE: ReadonlySet<string> = new Set()
 const NO_CHILDREN: ReadonlyMap<string, readonly Worktree[]> = new Map()
+const EMPTY_ROWS: readonly Worktree[] = []
 
 /** The worktrees to leave out of project lists: always exclude Bot Team child worktrees, and also
  *  exclude individual Bot child worktrees while Hide bot workspaces is on. */
@@ -20,18 +22,35 @@ export function useBotListedWorktreeIdentities(): ReadonlySet<string> {
   const groups = useBotGroups(botsEnabled)
   const owners = useMemo(() => [...bots, ...groups], [bots, groups])
   const folderWorkspaces = useAppStore((s) => selectFolderWorkspaces(s))
+  const stampedRows = useAppStore((s) =>
+    owners.length === 0 ? EMPTY_ROWS : selectStampedBotWorktrees(s)
+  )
   // With no bot/group to list, Projects skip the sidebar-wide children projection.
   const childrenByParent = useAppStoreWithHostStatuses((s, statuses) =>
     owners.length === 0 ? NO_CHILDREN : selectSidebarChildrenByParentIdentity(s, statuses)
   )
-  return useMemo(
-    () =>
-      owners.length === 0
-        ? NONE
-        : getBotListedWorktreeIdentities(
-            getBotHomes(owners, folderWorkspaces).map(({ home }) => home),
-            childrenByParent
-          ),
-    [owners, folderWorkspaces, childrenByParent]
+  const botHomes = useMemo(() => getBotHomes(owners, folderWorkspaces), [owners, folderWorkspaces])
+  const installationKey = useAppStoreWithHostStatuses((s, statuses) =>
+    botHomes
+      .map(({ bot }) => selectBotStoreInstallationId(s, statuses, bot.hostId) ?? '')
+      .join('\n')
   )
+  return useMemo(() => {
+    if (botHomes.length === 0) {
+      return NONE
+    }
+    const installationIds = installationKey.split('\n')
+    return getBotListedWorktreeIdentities(
+      botHomes.map(({ home }) => home),
+      childrenByParent,
+      {
+        rows: stampedRows,
+        owners: botHomes.map(({ bot }, index) => ({
+          botId: bot.id,
+          hostId: bot.hostId,
+          installationId: installationIds[index] || undefined
+        }))
+      }
+    )
+  }, [botHomes, stampedRows, childrenByParent, installationKey])
 }

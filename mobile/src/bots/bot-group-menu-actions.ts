@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ArrowUpDown, Bot as BotIcon, Brain, Users, Wrench } from 'lucide-react-native'
+import { ArrowUpDown, Bot as BotIcon, Brain, Users, Wrench, X } from 'lucide-react-native'
 import type { ActionSheetAction } from '../components/sheets/ActionSheetModal'
 import type { useMobileTranslation } from '../i18n/use-mobile-translation'
 import {
@@ -64,12 +64,13 @@ export function botCreateMenuActions(input: {
 export function botGroupMenuActions(input: {
   t: Translate
   newThread?: { renderIcon: () => ReactNode; disabled: boolean; onPress: () => void }
+  closeThread?: () => void
   onManageMembers: () => void
   onDelete: (() => void) | null
   includeDisplayToggles?: boolean
   displayPrefs?: MobileChatDisplayPrefs
 }): ActionSheetAction[] {
-  const { t, newThread, onDelete, includeDisplayToggles, displayPrefs } = input
+  const { t, newThread, closeThread, onDelete, includeDisplayToggles, displayPrefs } = input
   const display = includeDisplayToggles ? (displayPrefs ?? getMobileChatDisplayPrefs()) : null
   return [
     ...(display
@@ -94,6 +95,15 @@ export function botGroupMenuActions(input: {
             label: t('bots.groups.newThreadTab', 'New thread'),
             status: t('bots.groups.newThreadHint', 'starts fresh'),
             ...newThread
+          }
+        ]
+      : []),
+    ...(closeThread
+      ? [
+          {
+            label: t('bots.groups.closeThread', 'Close thread'),
+            icon: X,
+            onPress: closeThread
           }
         ]
       : []),

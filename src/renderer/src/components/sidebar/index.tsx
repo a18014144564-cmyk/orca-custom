@@ -33,6 +33,7 @@ import { SidebarActivityBody } from './sidebar-activity-body'
 import { LocalGitToolchainScanBanner } from '../repo/toolchain/LocalGitToolchainScanBanner'
 import { SeveredTerminalDaemonBanner } from '../maintenance/terminal-daemon/SeveredTerminalDaemonBanner'
 import { StalledTerminalDaemonBanner } from '../maintenance/terminal-daemon/StalledTerminalDaemonBanner'
+import { WslBridgeMovePromptSlot } from '../wsl-move/WslBridgeMovePromptSlot'
 import { SidebarBotsSplit, SidebarProjectsListSlot } from './SidebarBotsSplit'
 import { SidebarContentViewport } from './SidebarContentViewport'
 import { SidebarSectionDragOverlay } from './SidebarSectionDragOverlay'
@@ -317,6 +318,7 @@ function Sidebar({
           {projectsCollapsed ? null : (
             <>
               <LocalGitToolchainScanBanner />
+              <WslBridgeMovePromptSlot />
               <StartupWorktreeRefreshStatus />
               <WorktreeCardsIntroNotice />
             </>
@@ -325,8 +327,7 @@ function Sidebar({
             {useCodexPane ? (
               <SidebarPlatformCodexPane
                 hostIds={zoneMode === 'all' ? allZoneHostIds : (hostIdsOverride ?? [])}
-                alwaysGroupByHost={zoneMode === 'all'}
-                emptyStateMessage={zoneEmptyMessage}
+                alwaysGroupByHost={zoneMode === 'all'} emptyStateMessage={zoneEmptyMessage}
                 onWorktreeClick={closeWorkspaceBoard}
                 onSwitchClassicList={zoneMode === 'all' ? () => setLegacyClassicList(true) : undefined}
               />
@@ -340,15 +341,8 @@ function Sidebar({
                 <WorktreeList
                   scrollOffsetRef={worktreeScrollOffsetRef} scrollAnchorRef={worktreeScrollAnchorRef}
                   workspaceBoardOpen={workspaceBoardOpen} onWorktreeCardClick={closeWorkspaceBoard}
-                  {...(workspaceBoardAvailable
-                    ? {
-                        onWorkspaceBoardDragPreviewStart: previewWorkspaceBoardFromDrag,
-                        onWorkspaceBoardDragPreviewCommit: solidifyWorkspaceBoardFromDrag,
-                        onWorkspaceBoardDragPreviewCancel: cancelWorkspaceBoardDragPreview
-                      }
-                    : {})}
-                  projectsCollapseTarget={projectsCollapseTarget}
-                  hostIdsOverride={classicMode ? null : hostIdsOverride} emptyStateMessage={zoneEmptyMessage}
+                  {...(workspaceBoardAvailable ? { onWorkspaceBoardDragPreviewStart: previewWorkspaceBoardFromDrag, onWorkspaceBoardDragPreviewCommit: solidifyWorkspaceBoardFromDrag, onWorkspaceBoardDragPreviewCancel: cancelWorkspaceBoardDragPreview } : {})}
+                  projectsCollapseTarget={projectsCollapseTarget} hostIdsOverride={classicMode ? null : hostIdsOverride} emptyStateMessage={zoneEmptyMessage}
                 />
               </>
             )}
@@ -365,15 +359,9 @@ function Sidebar({
       {/* Why: the handle lives outside the clipped sidebar so its outer half isn't cut off. */}
       <div className="relative flex min-h-0 flex-shrink-0 scrollbar-sleek-parent">
         <div
-          ref={sidebarRef}
-          data-sidebar-content-shell=""
-          // Lets the app-rail shell fill the content panel's rounded corners with the tint (main.css).
-          data-sidebar-tinted={leftSidebarStyle ? '' : undefined}
-          id={WORKSPACE_LIST_REGION_ID}
-          className="relative min-h-0 flex-shrink-0 bg-worktree-sidebar flex flex-col overflow-hidden"
-          style={leftSidebarStyle}
-          inert={hiddenByRailPage || undefined} aria-hidden={hiddenByRailPage || undefined}
-          {...dropHandlers}
+          ref={sidebarRef} data-sidebar-content-shell="" data-sidebar-tinted={leftSidebarStyle ? '' : undefined}
+          id={WORKSPACE_LIST_REGION_ID} className="relative min-h-0 flex-shrink-0 bg-worktree-sidebar flex flex-col overflow-hidden"
+          style={leftSidebarStyle} inert={hiddenByRailPage || undefined} aria-hidden={hiddenByRailPage || undefined} {...dropHandlers}
         >
           {rowsMounted && (
             <>
@@ -382,12 +370,10 @@ function Sidebar({
                 onDragEnd={({ active, over }) => { if (botsShown && over && active.id !== over.id) { setProjectsFirst(!projectsFirst) } }}
               >
                 <SidebarContentViewport>
-                  {/* The inbox lists only what needs you; workspace search stays with Workspaces. */}
                   {activityInbox && sidebarBody === 'agents' ? null : <SidebarNav />}
                   {!appRailVisible && sidebarBody !== 'agents' ? (
                     <SidebarZoneSwitcher
-                      mode={zoneMode} onChange={setZoneMode} botsEnabled={botsEnabled}
-                      teamCount={teamCount} botCount={botCount}
+                      mode={zoneMode} onChange={setZoneMode} botsEnabled={botsEnabled} teamCount={teamCount} botCount={botCount}
                       winHostCount={classifiedHosts.winHostCount} macHostCount={classifiedHosts.macHostCount}
                     />
                   ) : null}
@@ -399,10 +385,8 @@ function Sidebar({
               <div className="relative mt-auto shrink-0">
                 <SetupScriptPromptCard />
                 <SidebarToolbar
-                  workspaceBoardAvailable={workspaceBoardAvailable}
-                  workspaceBoardOpen={workspaceBoardOpen}
-                  workspaceBoardDragPreviewOpen={workspaceBoardDragPreviewOpen}
-                  onWorkspaceBoardToggle={toggleWorkspaceBoard}
+                  workspaceBoardAvailable={workspaceBoardAvailable} workspaceBoardOpen={workspaceBoardOpen}
+                  workspaceBoardDragPreviewOpen={workspaceBoardDragPreviewOpen} onWorkspaceBoardToggle={toggleWorkspaceBoard}
                 />
               </div>
             </>
@@ -418,11 +402,7 @@ function Sidebar({
         {sidebarOpen && (
           <div
             data-sidebar-resize-handle=""
-            // No highlight on hover or drag: the resize cursor is the only cue.
-            className={cn(
-              WORKTREE_SIDEBAR_RESIZE_HANDLE_CLASS_NAME,
-              drawerCoversSeam && WORKTREE_SIDEBAR_RESIZE_HANDLE_UNDER_DRAWER_CLASS_NAME
-            )}
+            className={cn(WORKTREE_SIDEBAR_RESIZE_HANDLE_CLASS_NAME, drawerCoversSeam && WORKTREE_SIDEBAR_RESIZE_HANDLE_UNDER_DRAWER_CLASS_NAME)}
             onMouseDown={onResizeStart}
           />
         )}
