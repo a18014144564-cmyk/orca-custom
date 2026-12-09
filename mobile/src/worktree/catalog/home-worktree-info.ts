@@ -1,5 +1,6 @@
 import type { AgentWorkingMode } from '../../../../src/shared/agent-status/contracts/agent-status-types'
 import type { ExecutionHostId } from '../../../../src/shared/execution-host/execution-host'
+import type { CodexProjectGroupsState } from '../../../../src/shared/sidebar/codex-project-groups'
 import type { RuntimeWorktreeAgentRow } from '../../../../src/shared/worktree/catalog/runtime-worktree-contracts'
 import type { WorkspaceLineage } from '../../../../src/shared/worktree/lineage-types'
 import type { Worktree } from '../workspace-list/workspace-list-types'
@@ -46,6 +47,8 @@ export type HostWorktreeInfo = {
   /** This connection's rows and folder records from its latest list read, for its bots' workers. */
   rows?: readonly Worktree[]
   workspaceLineage?: Readonly<Record<string, WorkspaceLineage>>
+  /** Synced sidebar project groups from this desktop's codex-project-groups.json. */
+  codexProjectGroups?: CodexProjectGroupsState
   /** This connection's unread rows, by worktree id. */
   unreadWorktreeIds?: readonly string[]
   /** The agents of a read the connection has since lost: what they were, not what they are. */
@@ -126,6 +129,9 @@ export function homeWorktreeInfo(
     ...(live ? { agents: data.agents } : agents ? { lastSeenAgents: agents } : {}),
     ...(live && data.unreadWorktreeIds ? { unreadWorktreeIds: data.unreadWorktreeIds } : {}),
     ...(live && data.catalog ? { rows: data.catalog.worktrees } : {}),
+    ...(live && data.catalog?.codexProjectGroups
+      ? { codexProjectGroups: data.catalog.codexProjectGroups }
+      : {}),
     ...(live && data.folderRecords?.records
       ? { workspaceLineage: data.folderRecords.records }
       : {}),

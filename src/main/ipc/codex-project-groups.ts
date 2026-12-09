@@ -3,7 +3,11 @@ import {
   CODEX_PROJECT_GROUPS_IPC_CHANNELS,
   type CodexProjectGroupsState
 } from '../../shared/sidebar/codex-project-groups'
-import { CodexProjectGroupsFileStore } from '../sidebar/codex-project-groups-store'
+import {
+  CodexProjectGroupsFileStore,
+  registerActiveCodexProjectGroupsStore,
+  unregisterActiveCodexProjectGroupsStore
+} from '../sidebar/codex-project-groups-store'
 
 function broadcastCodexProjectGroupsChanged(
   state: CodexProjectGroupsState,
@@ -18,11 +22,18 @@ function broadcastCodexProjectGroupsChanged(
   }
 }
 
-export function registerCodexProjectGroupsHandlers(userDataPath: string): () => void {
+export function registerCodexProjectGroupsHandlers(
+  userDataPath: string,
+  options: { onStateChanged?: () => void } = {}
+): () => void {
   const fileStore = new CodexProjectGroupsFileStore({
     userDataPath,
-    onExternalChange: (state) => broadcastCodexProjectGroupsChanged(state)
+    onExternalChange: (state) => {
+      broadcastCodexProjectGroupsChanged(state)
+      options.onStateChanged?.()
+    }
   })
+  registerActiveCodexProjectGroupsStore(fileStore)
   fileStore.startWatching()
 
   ipcMain.removeHandler(CODEX_PROJECT_GROUPS_IPC_CHANNELS.read)
@@ -34,6 +45,7 @@ export function registerCodexProjectGroupsHandlers(userDataPath: string): () => 
   ipcMain.handle(CODEX_PROJECT_GROUPS_IPC_CHANNELS.write, async (event, rawState: unknown) => {
     const saved = await fileStore.write(rawState)
     broadcastCodexProjectGroupsChanged(saved, event.sender.id)
+    options.onStateChanged?.()
     return saved
   })
 
@@ -43,6 +55,7 @@ export function registerCodexProjectGroupsHandlers(userDataPath: string): () => 
   })
 
   return () => {
+    unregisterActiveCodexProjectGroupsStore(fileStore)
     fileStore.dispose()
   }
 }

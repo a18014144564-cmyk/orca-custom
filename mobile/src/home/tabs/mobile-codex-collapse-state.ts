@@ -10,6 +10,8 @@ export type MobileCodexCollapseState = Readonly<{
   collapsedHosts: ReadonlySet<string>
   /** Explicit per-project expand overrides; omitted keys expand only when a task is currently running. */
   projectExpandOverrides: Readonly<Record<string, boolean>>
+  /** Explicit per-category-group expand overrides; omitted keys default to expanded. */
+  groupExpandOverrides: Readonly<Record<string, boolean>>
   viewMode: MobileCodexViewMode
   onlyActive: boolean
 }>
@@ -20,6 +22,7 @@ let hydrated = false
 let currentState: MobileCodexCollapseState = {
   collapsedHosts: new Set(),
   projectExpandOverrides: {},
+  groupExpandOverrides: {},
   viewMode: 'tree',
   onlyActive: false
 }
@@ -45,6 +48,13 @@ export function resolveMobileCodexProjectExpanded(
     return overrides[project.key] === true
   }
   return mobileCodexProjectHasRunningTask(project)
+}
+
+export function resolveMobileCodexProjectGroupExpanded(
+  collapseKey: string,
+  overrides: Readonly<Record<string, boolean>>
+): boolean {
+  return Object.hasOwn(overrides, collapseKey) ? overrides[collapseKey] === true : true
 }
 
 function toStringSet(value: unknown): ReadonlySet<string> {
@@ -92,6 +102,7 @@ function hydrateOnce(): void {
       const parsed = JSON.parse(raw) as {
         collapsedHosts?: unknown
         projectExpandOverrides?: unknown
+        groupExpandOverrides?: unknown
         viewMode?: unknown
         onlyActive?: unknown
       } | null
@@ -101,6 +112,7 @@ function hydrateOnce(): void {
       currentState = {
         collapsedHosts: toStringSet(parsed.collapsedHosts),
         projectExpandOverrides: toBooleanMap(parsed.projectExpandOverrides),
+        groupExpandOverrides: toBooleanMap(parsed.groupExpandOverrides),
         viewMode: parsed.viewMode === 'recent' ? 'recent' : 'tree',
         onlyActive: parsed.onlyActive === true
       }
@@ -117,6 +129,7 @@ function commitState(next: MobileCodexCollapseState): void {
     JSON.stringify({
       collapsedHosts: [...next.collapsedHosts],
       projectExpandOverrides: next.projectExpandOverrides,
+      groupExpandOverrides: next.groupExpandOverrides,
       viewMode: next.viewMode,
       onlyActive: next.onlyActive
     })
@@ -150,20 +163,45 @@ export function toggleMobileCodexProjectExpanded(
   })
 }
 
+export function toggleMobileCodexProjectGroupExpanded(
+  collapseKey: string,
+  currentlyExpanded: boolean
+): void {
+  commitState({
+    ...currentState,
+    groupExpandOverrides: {
+      ...currentState.groupExpandOverrides,
+      [collapseKey]: !currentlyExpanded
+    }
+  })
+}
+
 export function setMobileCodexAllProjectsExpanded(
   projectKeys: readonly string[],
-  expanded: boolean
+  expanded: boolean,
+  groupCollapseKeys: readonly string[] = []
 ): void {
-  const next: Record<string, boolean> = { ...currentState.projectExpandOverrides }
+  const nextProjects: Record<string, boolean> = { ...currentState.projectExpandOverrides }
+  const nextGroups: Record<string, boolean> = { ...currentState.groupExpandOverrides }
   let changed = false
   for (const key of projectKeys) {
-    if (next[key] !== expanded) {
-      next[key] = expanded
+    if (nextProjects[key] !== expanded) {
+      nextProjects[key] = expanded
+      changed = true
+    }
+  }
+  for (const key of groupCollapseKeys) {
+    if (nextGroups[key] !== expanded) {
+      nextGroups[key] = expanded
       changed = true
     }
   }
   if (changed) {
-    commitState({ ...currentState, projectExpandOverrides: next })
+    commitState({
+      ...currentState,
+      projectExpandOverrides: nextProjects,
+      groupExpandOverrides: nextGroups
+    })
   }
 }
 

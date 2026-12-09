@@ -39,6 +39,8 @@ export class CodexProjectGroupsFileStore {
   private lastKnownState: CodexProjectGroupsState = EMPTY_PROJECT_GROUPS_STATE
   private lastKnownExists = false
   private lastStat: FileStatSignature | null = null
+  private initialized = false
+  private initPromise: Promise<CodexProjectGroupsState> | null = null
 
   private pendingWriteState: CodexProjectGroupsState | null = null
   private writeChain: Promise<void> = Promise.resolve()
@@ -57,6 +59,25 @@ export class CodexProjectGroupsFileStore {
     this.onExternalChange = options.onExternalChange
   }
 
+  async ensureInitialized(): Promise<CodexProjectGroupsState> {
+    if (this.initialized) {
+      return this.lastKnownState
+    }
+    if (this.initPromise !== null) {
+      return this.initPromise
+    }
+    const pending = this.read()
+      .then((snapshot) => snapshot.state)
+      .catch(() => this.lastKnownState)
+      .finally(() => {
+        if (this.initPromise === pending) {
+          this.initPromise = null
+        }
+      })
+    this.initPromise = pending
+    return pending
+  }
+
   async read(): Promise<CodexProjectGroupsDiskSnapshot> {
     await this.writeChain
     this.ensureWatcherAttached()
@@ -70,18 +91,21 @@ export class CodexProjectGroupsFileStore {
         this.lastKnownExists = true
         this.lastStat = signature
         this.lastKnownState = EMPTY_PROJECT_GROUPS_STATE
+        this.initialized = true
         return { exists: true, state: EMPTY_PROJECT_GROUPS_STATE }
       }
       const state = sanitizeCodexProjectGroupsState(parsed)
       this.lastKnownExists = true
       this.lastStat = signature
       this.lastKnownState = state
+      this.initialized = true
       return { exists: true, state }
     } catch (error) {
       if (isEnoent(error)) {
         this.lastKnownExists = false
         this.lastStat = null
         this.lastKnownState = EMPTY_PROJECT_GROUPS_STATE
+        this.initialized = true
         return { exists: false, state: EMPTY_PROJECT_GROUPS_STATE }
       }
       throw error
@@ -105,6 +129,7 @@ export class CodexProjectGroupsFileStore {
           this.lastKnownExists = true
           this.lastStat = info ? { mtimeMs: info.mtimeMs, size: info.size } : null
           this.lastKnownState = target
+          this.initialized = true
           this.ensureWatcherAttached()
         }
       } finally {
@@ -271,4 +296,36 @@ export class CodexProjectGroupsFileStore {
     }, this.debounceMs)
     this.debounceTimer.unref?.()
   }
+}
+
+let activeStore: CodexProjectGroupsFileStore | null = null
+let fallbackStore: { userDataPath: string; store: CodexProjectGroupsFileStore } | null = null
+
+export function registerActiveCodexProjectGroupsStore(store: CodexProjectGroupsFileStore): void {
+  activeStore = store
+  if (fallbackStore) {
+    fallbackStore.store.dispose()
+    fallbackStore = null
+  }
+}
+
+export function unregisterActiveCodexProjectGroupsStore(store: CodexProjectGroupsFileStore): void {
+  if (activeStore === store) {
+    activeStore = null
+  }
+}
+
+export async function readActiveCodexProjectGroupsForRpc(
+  fallbackUserDataPath: string
+): Promise<CodexProjectGroupsState> {
+  if (activeStore) {
+    return activeStore.ensureInitialized()
+  }
+  if (!fallbackStore || fallbackStore.userDataPath !== fallbackUserDataPath) {
+    fallbackStore?.store.dispose()
+    const store = new CodexProjectGroupsFileStore({ userDataPath: fallbackUserDataPath })
+    store.startWatching()
+    fallbackStore = { userDataPath: fallbackUserDataPath, store }
+  }
+  return fallbackStore.store.ensureInitialized()
 }

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Folder, FolderOpen, GitBranch } from 'lucide-react-native'
-import { memo, useState } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import type { MobilePalette } from '../../theme/mobile-theme'
@@ -13,7 +13,6 @@ import {
   type MobileCodexRecentRow,
   type MobileCodexTone
 } from './mobile-codex-projects'
-import { resolveMobileCodexProjectExpanded } from './mobile-codex-collapse-state'
 import type { PlatformConnectionHealth } from './mobile-four-zone'
 import { mobileHomeProjectsStyles } from './mobile-home-projects-styles'
 
@@ -58,9 +57,7 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
   const { project } = props
   const label = props.multiHost ? `${project.repo} · ${project.host.name}` : project.repo
 
-  const filteredThreads = props.onlyActive
-    ? project.threads.filter(isLiveThread)
-    : project.threads
+  const filteredThreads = props.onlyActive ? project.threads.filter(isLiveThread) : project.threads
   const coveredWorktreeIds = new Set(filteredThreads.map((item) => item.worktreeId))
   const extraItems =
     project.items.length > 1
@@ -152,11 +149,7 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
           {extraItems.map((item) => {
             const branch = cleanBranchName(item.row.branch)
             const name = item.row.displayName?.trim() || branch || project.repo
-            const dot = item.working
-              ? colors.statusAmber
-              : item.active
-                ? colors.statusGreen
-                : null
+            const dot = item.working ? colors.statusAmber : item.active ? colors.statusGreen : null
             return (
               <Pressable
                 key={item.key}
@@ -236,12 +229,8 @@ export const MobileCodexHostGroupView = memo(function MobileCodexHostGroupView(p
   online: boolean
   projects: readonly MobileCodexProjectRow[]
   collapsed: boolean
-  projectExpandOverrides: Readonly<Record<string, boolean>>
-  onlyActive: boolean
   onToggleHost: () => void
-  onToggleProject: (projectKey: string, currentlyExpanded: boolean) => void
-  onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
-  onSelectThread: (item: MobileCodexRecentRow) => void
+  children: ReactNode
 }) {
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileHomeProjectsStyles)
@@ -269,26 +258,7 @@ export const MobileCodexHostGroupView = memo(function MobileCodexHostGroupView(p
         </Text>
         <Text style={styles.hostGroupCount}>{props.projects.length}</Text>
       </Pressable>
-      {!props.collapsed ? (
-        <View style={styles.hostGroupChildren}>
-          {props.projects.map((project, index) => {
-            const expanded = resolveMobileCodexProjectExpanded(project, props.projectExpandOverrides)
-            return (
-              <MobileCodexProjectRowView
-                key={project.key}
-                project={project}
-                multiHost={false}
-                expanded={expanded}
-                onlyActive={props.onlyActive}
-                separated={index > 0}
-                onToggleExpand={() => props.onToggleProject(project.key, expanded)}
-                onOpenWorktree={props.onOpenWorktree}
-                onSelectThread={props.onSelectThread}
-              />
-            )
-          })}
-        </View>
-      ) : null}
+      {!props.collapsed ? <View style={styles.hostGroupChildren}>{props.children}</View> : null}
     </View>
   )
 })
@@ -320,17 +290,24 @@ export const PlatformSegmentButton = memo(function PlatformSegmentButton(props: 
       ]}
     >
       <View style={[styles.healthDot, { backgroundColor: dotColor }]} />
-      <Text style={[styles.segmentLabel, props.selected && styles.segmentLabelSelected]} numberOfLines={1}>
+      <Text
+        style={[styles.segmentLabel, props.selected && styles.segmentLabelSelected]}
+        numberOfLines={1}
+      >
         {props.label}
       </Text>
       {attentionCount > 0 ? (
         <View style={styles.attentionBadge}>
-          <Text style={styles.attentionBadgeText}>{attentionCount > 99 ? '99+' : attentionCount}</Text>
+          <Text style={styles.attentionBadgeText}>
+            {attentionCount > 99 ? '99+' : attentionCount}
+          </Text>
         </View>
       ) : null}
       {props.count > 0 ? (
         <View style={[styles.countPill, props.selected && styles.countPillSelected]}>
-          <Text style={[styles.countText, props.selected && styles.countTextSelected]}>{props.count}</Text>
+          <Text style={[styles.countText, props.selected && styles.countTextSelected]}>
+            {props.count}
+          </Text>
         </View>
       ) : null}
     </Pressable>

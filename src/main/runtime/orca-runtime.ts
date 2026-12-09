@@ -228,6 +228,10 @@ class OrcaRuntimeService extends OrcaRuntimeWithClosedTabReopen {
     return this.structuredAgentAvailability.subscribe(read)
   }
 
+  notifyCodexProjectGroupsChanged(): void {
+    this.emitClientEvent({ type: 'worktreeRowsChanged' })
+  }
+
   /** Whether a layout-owning window can show a tab before process creation. */
   canPublishAgentLaunchTab(): boolean {
     return Boolean(this.notifier?.publishAgentLaunchTab && this.hasAuthoritativeWindow())

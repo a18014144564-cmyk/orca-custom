@@ -162,7 +162,12 @@ export async function registerCoreHandlers(
     registerBrowserHandlers(store)
     registerSessionHandlers(store, runtime)
     registerUIHandlers(store, { isDashboardPopoutRenderer })
-    app.once('will-quit', registerCodexProjectGroupsHandlers(app.getPath('userData')))
+    app.once(
+      'will-quit',
+      registerCodexProjectGroupsHandlers(app.getPath('userData'), {
+        onStateChanged: () => runtime.notifyCodexProjectGroupsChanged()
+      })
+    )
     registerLazyEmulatorHandlers((id) => runtime.getEmulatorBridge()?.getIosVideoStreamUrl(id))
     registerLazyWorkspacePortHandlers(store)
     registerFilesystemHandlers(store, commitMessageAgentEnv)

@@ -20,6 +20,7 @@ import {
 } from '../../../../../shared/rpc-contract/workspaces/worktree-params'
 import { teammateWorkspaceLists } from '../../../../bots/team-share/teammate-workspace-view'
 import { callerTabPerson } from '../../../../bots/team-share/teammate-rules'
+import { readActiveCodexProjectGroupsForRpc } from '../../../../sidebar/codex-project-groups-store'
 
 const worktreePsRowHashes = new WorktreeCatalogRowHashes()
 
@@ -69,11 +70,16 @@ export const WORKTREE_CATALOG_METHODS = [
         return installationId ? { ...result, installationId } : result
       }
       // Why: pollers get activity at poll-friendly granularity so the id survives terminal output.
-      return resolveWorktreeCatalogSnapshot(
-        coarsenWorktreePsActivity(result),
-        params,
-        worktreePsRowHashes
-      )
+      const coarsened = coarsenWorktreePsActivity(result)
+      const withProjectGroups = teammate
+        ? coarsened
+        : {
+            ...coarsened,
+            codexProjectGroups: await readActiveCodexProjectGroupsForRpc(
+              getCanonicalUserDataPath()
+            ).catch(() => ({ byHost: {} }))
+          }
+      return resolveWorktreeCatalogSnapshot(withProjectGroups, params, worktreePsRowHashes)
     }
   }),
   defineMethod({
