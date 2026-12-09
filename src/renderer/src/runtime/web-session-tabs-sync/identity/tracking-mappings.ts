@@ -1,4 +1,3 @@
-import type { WebSessionTabsSyncState } from '../state'
 import {
   hostSessionGroupIdByLocalKey,
   hostSessionTabIdByLocalKey,
@@ -87,7 +86,7 @@ export function recordHostSessionTabIdMapping(
   markHostSessionTabMappingsChanged(args.worktreeId)
 }
 
-export function resolveHostSessionTabIdForLocalTab(args: {
+export function resolveHostSessionTabIdForWebSessionTab(args: {
   environmentId: string
   worktreeId: string
   tabId: string
@@ -101,13 +100,6 @@ export function resolveHostSessionTabIdForLocalTab(args: {
       provisionalTabId: args.tabId
     })
   )
-}
-
-export function resolveHostSessionTabIdForWebSessionTab(
-  _state: WebSessionTabsSyncState,
-  args: { environmentId: string; worktreeId: string; tabId: string }
-): string | null {
-  return resolveHostSessionTabIdForLocalTab(args)
 }
 
 /** The host group holding the host tab a local tab mirrors, as of the last applied snapshot. */

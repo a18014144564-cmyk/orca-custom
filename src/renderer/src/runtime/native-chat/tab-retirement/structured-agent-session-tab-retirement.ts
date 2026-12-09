@@ -15,9 +15,9 @@ import {
   recordWebSessionCloseIntent
 } from '../../web-session-tabs-sync/closing/web-session-close-intent'
 import type { WebSessionIntentOwner } from '../../web-session-tabs-sync/identity/web-session-intent-owner'
-import { resolveHostSessionTabIdForLocalTab } from '../../web-session-tabs-sync/identity/tracking-mappings'
 import { captureWebSessionIntentOwner } from '../../web-session-tabs-sync/identity/web-runtime-session-environment'
 import { forgetDirectlyOpenedChat } from '../../web-session-tabs-sync/tracking/directly-opened-chat-tabs'
+import { resolveHostSessionTabIdForWebSessionTab } from '../../web-session-tabs-sync/identity/tracking-mappings'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import {
   resolveStructuredSessionHostTabId,
@@ -98,19 +98,20 @@ export function beginStructuredAgentSessionTabClose(args: {
     // Withdraw unsent sends back to draft; in-flight work settles from its own answer.
     stopStructuredAgentSessionSends(args.sessionId)
   }
+  const { environmentId } = structuredAgentSessionFocusOwner(args.target)
   // Pinned to the pairing at close start, so a re-pair mid-close can't miss the clear.
-  const intentOwner = captureWebSessionIntentOwner(
-    structuredAgentSessionFocusOwner(args.target).environmentId
-  )
-  // Reopened chats keep canonical local unified tab ids while the host lists an agent-chat-tab-v1-* id.
-  const mappedHostTabId = args.tabId
-    ? resolveHostSessionTabIdForLocalTab({
-        environmentId: intentOwner.environmentId,
+  const intentOwner = captureWebSessionIntentOwner(environmentId)
+  // A reopened chat's host row keeps its own id; this window's tab id only maps to it.
+  const hostTabId = resolveStructuredSessionHostTabId(
+    args.sessionId,
+    args.tabId &&
+      (resolveHostSessionTabIdForWebSessionTab({
+        environmentId,
         worktreeId: args.worktreeId,
         tabId: args.tabId
-      })
-    : null
-  const hostTabId = resolveStructuredSessionHostTabId(args.sessionId, mappedHostTabId ?? args.tabId)
+      }) ??
+        args.tabId)
+  )
   // Hold close intent until a host frame omits the chat; pre-close frames would otherwise reappend it.
   recordWebSessionCloseIntent(intentOwner, args.worktreeId, hostTabId, Date.now())
   void retireStructuredAgentSessionTab({ ...args, hostTabId }).then((hostTabClosed) => {

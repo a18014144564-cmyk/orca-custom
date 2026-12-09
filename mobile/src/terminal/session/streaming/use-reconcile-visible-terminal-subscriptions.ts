@@ -4,6 +4,7 @@ import * as sub from './mobile-terminal-stream-subscribe'
 export function useReconcileVisibleTerminalSubscriptions(s: MobileSessionTabSwitchingModel): void {
   const { connState, terminalResume, unsubscribeTerminal, subscribeToTerminal } = s
   const visibleKey = s.visibleTerminalHandles.join('\0')
+  // Why: React Compiler memoizes an array of hook calls, so later renders skip the hooks and the screen crashes.
   const connSeenRef = useRef(connState)
   const routeSeenRef = useRef(s.routeShownRef.current)
   useEffect(

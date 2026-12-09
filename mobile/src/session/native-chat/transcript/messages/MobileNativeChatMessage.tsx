@@ -69,6 +69,7 @@ function MobileNativeChatMessageImpl({
   fontScale = 1,
   turnStatus,
   turnStatusAbove = false,
+  turnStatusLive = false,
   turnExpanded,
   turnKey,
   rewindable,
@@ -181,6 +182,8 @@ function MobileNativeChatMessageImpl({
       expanded={turnExpanded ?? false}
       fontScale={fontScale}
       onToggleExpanded={turnKey && onToggleTurn ? () => onToggleTurn(turnKey) : undefined}
+      spaced
+      live={turnStatusLive}
     />
   ) : null
   const rowId = rowKey ?? message.id
