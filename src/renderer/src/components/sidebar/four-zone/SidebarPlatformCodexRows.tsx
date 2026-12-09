@@ -1,11 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Folder, FolderOpen, GitBranch, Pencil, SquarePen } from 'lucide-react'
+import {
+  Check,
+  Folder,
+  FolderInput,
+  FolderMinus,
+  FolderOpen,
+  FolderPlus,
+  GitBranch,
+  Pencil,
+  SquarePen
+} from 'lucide-react'
 import { cn } from '@/lib/class-names'
+import { useTranslate } from '@/i18n/use-translate'
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
@@ -15,27 +29,28 @@ import {
   type CodexRecentRow
 } from './sidebar-codex-types'
 import {
+  CODEX_PROJECT_DRAG_MIME,
+  encodeCodexProjectDragPayload,
+  isLiveCodexThread,
+  setActiveCodexProjectDrag,
+  type CodexProjectGroup
+} from './sidebar-codex-project-groups'
+import {
   CODEX_THREAD_DRAG_MIME,
+  CodexRecentRowItem,
   CodexStatusDot,
   CodexThreadRowItem
 } from './SidebarCodexThreadRow'
 
-export { CodexStatusDot }
+export { CodexRecentRowItem, CodexStatusDot }
 
 const INITIAL_PROJECT_THREADS = 5
-
-function isLiveCodexThread(item: CodexRecentRow): boolean {
-  return (
-    item.statusTone === 'working' ||
-    item.statusTone === 'attention' ||
-    item.isUnread ||
-    item.isActive
-  )
-}
 
 export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   project,
   allProjects,
+  hostGroups,
+  currentGroupId,
   movedThreadKeys,
   isExpanded,
   onlyActive,
@@ -47,10 +62,15 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   onRenameProject,
   onMoveThread,
   onResetThreadMove,
-  onDismissArchivedThread
+  onDismissArchivedThread,
+  onAssignToGroup,
+  onUnassignFromGroup,
+  onRequestCreateGroupForProject
 }: {
   project: CodexProjectRow
   allProjects: readonly CodexProjectRow[]
+  hostGroups: readonly CodexProjectGroup[]
+  currentGroupId: string | null
   movedThreadKeys: Readonly<Record<string, string>>
   isExpanded: boolean
   onlyActive: boolean
@@ -63,7 +83,11 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   onMoveThread: (threadKey: string, targetProjectKey: string) => void
   onResetThreadMove: (threadKey: string) => void
   onDismissArchivedThread: (threadKey: string) => void
+  onAssignToGroup: (hostId: ExecutionHostId, projectKey: string, groupId: string) => void
+  onUnassignFromGroup: (hostId: ExecutionHostId, projectKey: string) => void
+  onRequestCreateGroupForProject: (hostId: ExecutionHostId, projectKey: string) => void
 }): React.JSX.Element {
+  const t = useTranslate()
   const [showAllThreads, setShowAllThreads] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [draftName, setDraftName] = useState(project.name)
@@ -128,6 +152,24 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
       <ContextMenu onOpenChange={setMenuOpen}>
         <ContextMenuTrigger asChild>
           <div
+            draggable={!renaming}
+            onDragStart={(event) => {
+              if (renaming) {
+                event.preventDefault()
+                return
+              }
+              event.stopPropagation()
+              const payload = { projectKey: project.key, hostId: project.hostId }
+              setActiveCodexProjectDrag(payload)
+              event.dataTransfer.setData(
+                CODEX_PROJECT_DRAG_MIME,
+                encodeCodexProjectDragPayload(payload)
+              )
+              event.dataTransfer.effectAllowed = 'move'
+            }}
+            onDragEnd={() => {
+              setActiveCodexProjectDrag(null)
+            }}
             className={cn(
               'group flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] transition-colors duration-100',
               dropActive
@@ -204,7 +246,7 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
           </div>
         </ContextMenuTrigger>
         {menuOpen ? (
-          <ContextMenuContent className="w-40">
+          <ContextMenuContent className="w-44">
             <ContextMenuItem onSelect={() => setTimeout(beginRename, 0)}>
               <Pencil className="mr-2 size-3.5" />
               重命名项目
@@ -213,6 +255,52 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
               <SquarePen className="mr-2 size-3.5" />
               新建对话 / 工作区
             </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuSub>
+              <ContextMenuSubTrigger>
+                <FolderInput className="mr-2 size-3.5" />
+                {t('sidebar.codexProjectGroups.moveToGroup', 'Move to group')}
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent className="max-h-64 w-48 overflow-y-auto">
+                {hostGroups.map((group) => {
+                  const isCurrent = currentGroupId === group.id
+                  return (
+                    <ContextMenuItem
+                      key={group.id}
+                      disabled={isCurrent}
+                      onSelect={() => onAssignToGroup(project.hostId, project.key, group.id)}
+                    >
+                      {isCurrent ? (
+                        <Check className="mr-2 size-3.5 shrink-0 text-primary" />
+                      ) : (
+                        <Folder className="mr-2 size-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <span className="truncate">{group.name}</span>
+                    </ContextMenuItem>
+                  )
+                })}
+                {hostGroups.length > 0 ? <ContextMenuSeparator /> : null}
+                <ContextMenuItem
+                  onSelect={() =>
+                    setTimeout(() => onRequestCreateGroupForProject(project.hostId, project.key), 0)
+                  }
+                >
+                  <FolderPlus className="mr-2 size-3.5 shrink-0" />
+                  {t('sidebar.codexProjectGroups.newGroupAndMove', 'New group…')}
+                </ContextMenuItem>
+                {currentGroupId ? (
+                  <>
+                    <ContextMenuSeparator />
+                    <ContextMenuItem
+                      onSelect={() => onUnassignFromGroup(project.hostId, project.key)}
+                    >
+                      <FolderMinus className="mr-2 size-3.5 shrink-0" />
+                      {t('sidebar.codexProjectGroups.removeFromGroup', 'Remove from group')}
+                    </ContextMenuItem>
+                  </>
+                ) : null}
+              </ContextMenuSubContent>
+            </ContextMenuSub>
             <ContextMenuSeparator />
             <ContextMenuItem
               onSelect={() =>
@@ -281,44 +369,5 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
         </div>
       ) : null}
     </div>
-  )
-})
-
-export const CodexRecentRowItem = React.memo(function CodexRecentRowItem({
-  item,
-  hostTag,
-  onSelect
-}: {
-  item: CodexRecentRow
-  hostTag?: string
-  onSelect: (item: CodexRecentRow) => void
-}): React.JSX.Element {
-  const relTime = formatCodexRelativeTime(item.timestamp)
-  const metaHint = hostTag ? `${hostTag} · ${item.projectName}` : item.projectName
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(item)}
-      title={`${metaHint} · ${item.title}`}
-      className={cn(
-        'flex h-7 items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors duration-100',
-        item.isActive
-          ? 'bg-worktree-sidebar-foreground/10 font-medium text-foreground'
-          : 'text-foreground/82 hover:bg-worktree-sidebar-foreground/6 hover:text-foreground'
-      )}
-    >
-      <span className="flex w-2 shrink-0 items-center justify-center">
-        <CodexStatusDot tone={item.statusTone} />
-      </span>
-      <span className="min-w-0 flex-1 truncate">{item.title}</span>
-      {item.title !== item.projectName ? (
-        <span className="max-w-[72px] shrink-0 truncate text-[10.5px] text-muted-foreground/60">
-          {item.projectName}
-        </span>
-      ) : null}
-      {relTime ? (
-        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/60">{relTime}</span>
-      ) : null}
-    </button>
   )
 })

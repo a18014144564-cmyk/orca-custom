@@ -9,6 +9,8 @@ export type CodexCollapseState = Readonly<{
   collapsedHosts: ReadonlySet<string>
   /** Explicit per-project expand overrides (`true` = forced open, `false` = forced closed). Omitted keys use smart default (only running-task projects expand). */
   projectExpandOverrides: Readonly<Record<string, boolean>>
+  /** Explicit per-project-group expand overrides (`false` = collapsed, omitted/`true` = expanded). */
+  groupExpandOverrides: Readonly<Record<string, boolean>>
   collapsedBotHosts: ReadonlySet<string>
   viewMode: CodexViewMode
   onlyActive: boolean
@@ -17,6 +19,7 @@ export type CodexCollapseState = Readonly<{
 type StoredPayload = {
   collapsedHosts?: unknown
   projectExpandOverrides?: unknown
+  groupExpandOverrides?: unknown
   collapsedBotHosts?: unknown
   viewMode?: unknown
   onlyActive?: unknown
@@ -46,6 +49,17 @@ export function resolveCodexProjectExpanded(
     return overrides[project.key] === true
   }
   return codexProjectHasRunningTask(project)
+}
+
+/** Category groups default to expanded unless explicitly collapsed. */
+export function resolveCodexProjectGroupExpanded(
+  collapseKey: string,
+  overrides: Readonly<Record<string, boolean>>
+): boolean {
+  if (Object.hasOwn(overrides, collapseKey)) {
+    return overrides[collapseKey] === true
+  }
+  return true
 }
 
 function toStringSet(value: unknown): ReadonlySet<string> {
@@ -78,6 +92,7 @@ function readStoredState(): CodexCollapseState {
   const fallback: CodexCollapseState = {
     collapsedHosts: new Set(),
     projectExpandOverrides: {},
+    groupExpandOverrides: {},
     collapsedBotHosts: new Set(),
     viewMode: 'tree',
     onlyActive: false
@@ -97,6 +112,7 @@ function readStoredState(): CodexCollapseState {
     return {
       collapsedHosts: toStringSet(parsed.collapsedHosts),
       projectExpandOverrides: toBooleanMap(parsed.projectExpandOverrides),
+      groupExpandOverrides: toBooleanMap(parsed.groupExpandOverrides),
       collapsedBotHosts: toStringSet(parsed.collapsedBotHosts),
       viewMode: parsed.viewMode === 'recent' ? 'recent' : 'tree',
       onlyActive: parsed.onlyActive === true
@@ -117,6 +133,7 @@ function commitState(next: CodexCollapseState): void {
         JSON.stringify({
           collapsedHosts: [...next.collapsedHosts],
           projectExpandOverrides: next.projectExpandOverrides,
+          groupExpandOverrides: next.groupExpandOverrides,
           collapsedBotHosts: [...next.collapsedBotHosts],
           viewMode: next.viewMode,
           onlyActive: next.onlyActive
@@ -155,6 +172,32 @@ export function toggleCodexProjectExpanded(projectKey: string, currentlyExpanded
   })
 }
 
+export function toggleCodexProjectGroupExpanded(
+  collapseKey: string,
+  currentlyExpanded: boolean
+): void {
+  commitState({
+    ...currentState,
+    groupExpandOverrides: {
+      ...currentState.groupExpandOverrides,
+      [collapseKey]: !currentlyExpanded
+    }
+  })
+}
+
+export function setCodexProjectGroupExpanded(collapseKey: string, expanded: boolean): void {
+  if (currentState.groupExpandOverrides[collapseKey] === expanded) {
+    return
+  }
+  commitState({
+    ...currentState,
+    groupExpandOverrides: {
+      ...currentState.groupExpandOverrides,
+      [collapseKey]: expanded
+    }
+  })
+}
+
 export function toggleCodexBotHostCollapsed(hostId: string): void {
   commitState({
     ...currentState,
@@ -162,10 +205,17 @@ export function toggleCodexBotHostCollapsed(hostId: string): void {
   })
 }
 
-export function ensureCodexExpanded(hostId?: string | null, projectKey?: string | null): void {
+export function ensureCodexExpanded(
+  hostId?: string | null,
+  projectKey?: string | null,
+  groupCollapseKey?: string | null
+): void {
   const needHost = Boolean(hostId && currentState.collapsedHosts.has(hostId))
   const needProject = Boolean(projectKey && currentState.projectExpandOverrides[projectKey] !== true)
-  if (!needHost && !needProject) {
+  const needGroup = Boolean(
+    groupCollapseKey && currentState.groupExpandOverrides[groupCollapseKey] === false
+  )
+  if (!needHost && !needProject && !needGroup) {
     return
   }
   const collapsedHosts = needHost ? new Set(currentState.collapsedHosts) : currentState.collapsedHosts
@@ -175,23 +225,38 @@ export function ensureCodexExpanded(hostId?: string | null, projectKey?: string 
   const projectExpandOverrides = needProject && projectKey
     ? { ...currentState.projectExpandOverrides, [projectKey]: true }
     : currentState.projectExpandOverrides
-  commitState({ ...currentState, collapsedHosts, projectExpandOverrides })
+  const groupExpandOverrides = needGroup && groupCollapseKey
+    ? { ...currentState.groupExpandOverrides, [groupCollapseKey]: true }
+    : currentState.groupExpandOverrides
+  commitState({ ...currentState, collapsedHosts, projectExpandOverrides, groupExpandOverrides })
 }
 
 export function setCodexAllProjectsExpanded(
   projectKeys: readonly string[],
-  expanded: boolean
+  expanded: boolean,
+  groupCollapseKeys: readonly string[] = []
 ): void {
-  const next: Record<string, boolean> = { ...currentState.projectExpandOverrides }
+  const nextProjects: Record<string, boolean> = { ...currentState.projectExpandOverrides }
+  const nextGroups: Record<string, boolean> = { ...currentState.groupExpandOverrides }
   let changed = false
   for (const key of projectKeys) {
-    if (next[key] !== expanded) {
-      next[key] = expanded
+    if (nextProjects[key] !== expanded) {
+      nextProjects[key] = expanded
+      changed = true
+    }
+  }
+  for (const key of groupCollapseKeys) {
+    if (nextGroups[key] !== expanded) {
+      nextGroups[key] = expanded
       changed = true
     }
   }
   if (changed) {
-    commitState({ ...currentState, projectExpandOverrides: next })
+    commitState({
+      ...currentState,
+      projectExpandOverrides: nextProjects,
+      groupExpandOverrides: nextGroups
+    })
   }
 }
 

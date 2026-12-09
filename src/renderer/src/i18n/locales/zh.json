@@ -24343,6 +24343,23 @@
     }
   },
   "sidebar": {
+    "codexProjectGroups": {
+      "newGroup": "新建分组",
+      "newGroupOnHost": "在 {{host}} 新建分组",
+      "groupNamePlaceholder": "输入分组名称…",
+      "renameGroup": "重命名分组",
+      "renameGroupAria": "修改分组名称",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "deleteGroup": "删除分组",
+      "moveToGroup": "移入分组",
+      "newGroupAndMove": "新建分组并移入…",
+      "removeFromGroup": "移出分组",
+      "emptyGroupHint": "拖拽项目到此处，或右键项目移入分组",
+      "dropToUngroupHint": "拖到此处移出分组",
+      "collapsedSummary": "{{projects}} 个项目 · {{threads}} 条对话",
+      "collapsedProjectsOnly": "{{projects}} 个项目"
+    },
     "worktreeCardsIntroNotice": {
       "classicTitle": "试用极简卡片",
       "v1Title": "了解极简卡片",

@@ -90,6 +90,23 @@
     "failed": "Failed to open the file."
   },
   "sidebar": {
+    "codexProjectGroups": {
+      "newGroup": "New group",
+      "newGroupOnHost": "New group on {{host}}",
+      "groupNamePlaceholder": "Group name…",
+      "renameGroup": "Rename group",
+      "renameGroupAria": "Edit group name",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "deleteGroup": "Delete group",
+      "moveToGroup": "Move to group",
+      "newGroupAndMove": "New group…",
+      "removeFromGroup": "Remove from group",
+      "emptyGroupHint": "Drop projects here or right-click a project to move",
+      "dropToUngroupHint": "Drop here to remove from group",
+      "collapsedSummary": "{{projects}} projects · {{threads}} threads",
+      "collapsedProjectsOnly": "{{projects}} projects"
+    },
     "botsSplit": {
       "resize": "Resize bots and projects"
     },

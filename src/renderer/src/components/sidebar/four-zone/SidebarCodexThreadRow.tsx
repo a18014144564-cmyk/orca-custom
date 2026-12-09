@@ -77,6 +77,7 @@ export const CodexThreadRowItem = React.memo(function CodexThreadRowItem({
           type="button"
           draggable
           onDragStart={(event) => {
+            event.stopPropagation()
             event.dataTransfer.setData(CODEX_THREAD_DRAG_MIME, thread.key)
             event.dataTransfer.effectAllowed = 'move'
           }}
@@ -148,5 +149,92 @@ export const CodexThreadRowItem = React.memo(function CodexThreadRowItem({
         </ContextMenuContent>
       ) : null}
     </ContextMenu>
+  )
+})
+
+export const CodexRecentRowItem = React.memo(function CodexRecentRowItem({
+  item,
+  hostTag,
+  onSelect
+}: {
+  item: CodexRecentRow
+  hostTag?: string
+  onSelect: (item: CodexRecentRow) => void
+}): React.JSX.Element {
+  const relTime = formatCodexRelativeTime(item.timestamp)
+  const metaHint = hostTag ? `${hostTag} · ${item.projectName}` : item.projectName
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(item)}
+      title={`${metaHint} · ${item.title}`}
+      className={cn(
+        'flex h-7 items-center gap-2 rounded-md px-2 text-left text-[13px] transition-colors duration-100',
+        item.isActive
+          ? 'bg-worktree-sidebar-foreground/10 font-medium text-foreground'
+          : 'text-foreground/82 hover:bg-worktree-sidebar-foreground/6 hover:text-foreground'
+      )}
+    >
+      <span className="flex w-2 shrink-0 items-center justify-center">
+        <CodexStatusDot tone={item.statusTone} />
+      </span>
+      <span className="min-w-0 flex-1 truncate">{item.title}</span>
+      {item.title !== item.projectName ? (
+        <span className="max-w-[72px] shrink-0 truncate text-[10.5px] text-muted-foreground/60">
+          {item.projectName}
+        </span>
+      ) : null}
+      {relTime ? (
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/60">{relTime}</span>
+      ) : null}
+    </button>
+  )
+})
+
+export const CodexRecentListView = React.memo(function CodexRecentListView({
+  items,
+  onlyActive,
+  showAll,
+  initialLimit,
+  multiHost,
+  hostInfoById,
+  onSelect,
+  onShowAll
+}: {
+  items: readonly CodexRecentRow[]
+  onlyActive: boolean
+  showAll: boolean
+  initialLimit: number
+  multiHost: boolean
+  hostInfoById: ReadonlyMap<string, Readonly<{ isLocal: boolean; label: string }>>
+  onSelect: (item: CodexRecentRow) => void
+  onShowAll: () => void
+}): React.JSX.Element {
+  const visibleItems = showAll ? items : items.slice(0, initialLimit)
+  const hiddenCount = items.length - visibleItems.length
+  if (visibleItems.length === 0) {
+    return (
+      <p className="px-2 py-4 text-xs text-muted-foreground/75">
+        {onlyActive ? '当前没有进行中的对话' : '暂无最近对话'}
+      </p>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-0.5">
+      {visibleItems.map((item) => {
+        const hostInfo = multiHost ? hostInfoById.get(item.hostId) : undefined
+        const hostTag = hostInfo ? (hostInfo.isLocal ? '本地' : hostInfo.label) : undefined
+        return <CodexRecentRowItem key={item.key} item={item} hostTag={hostTag} onSelect={onSelect} />
+      })}
+      {hiddenCount > 0 ? (
+        <button
+          type="button"
+          onClick={onShowAll}
+          className="mt-0.5 rounded-md px-2 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:bg-worktree-sidebar-foreground/6 hover:text-foreground"
+        >
+          展开其余 {hiddenCount} 条…
+        </button>
+      ) : null}
+    </div>
   )
 })

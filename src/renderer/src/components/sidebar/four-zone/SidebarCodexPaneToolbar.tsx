@@ -1,0 +1,204 @@
+import React from 'react'
+import {
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Clock,
+  FolderPlus,
+  FolderTree,
+  LayoutList,
+  Plus,
+  SlidersHorizontal
+} from 'lucide-react'
+import { cn } from '@/lib/class-names'
+import { useTranslate } from '@/i18n/use-translate'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu'
+import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
+import type { CodexHostGroupInfo } from './sidebar-codex-host-groups'
+import type { CodexViewMode } from './sidebar-codex-collapse-state'
+
+export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolbar({
+  viewMode,
+  onlyActive,
+  hasCollapsibleItems,
+  anyCollapsibleExpanded,
+  toolbarHostChoices,
+  singleToolbarHostId,
+  onRequestCreateGroup,
+  onToggleExpandAll,
+  onToggleViewMode,
+  onToggleOnlyActive,
+  onSwitchClassicList
+}: {
+  viewMode: CodexViewMode
+  onlyActive: boolean
+  hasCollapsibleItems: boolean
+  anyCollapsibleExpanded: boolean
+  toolbarHostChoices: readonly CodexHostGroupInfo[]
+  singleToolbarHostId: ExecutionHostId
+  onRequestCreateGroup: (hostId: ExecutionHostId) => void
+  onToggleExpandAll: () => void
+  onToggleViewMode: () => void
+  onToggleOnlyActive: () => void
+  onSwitchClassicList?: () => void
+}): React.JSX.Element {
+  const t = useTranslate()
+  const newGroupLabel = t('sidebar.codexProjectGroups.newGroup', 'New group')
+
+  return (
+    <div className="mt-0.5 mb-1 flex items-center justify-between px-2 py-1">
+      <span className="text-[11px] font-medium text-muted-foreground/85">
+        {viewMode === 'tree' ? '线程' : '最近'}
+      </span>
+
+      <div className="flex items-center gap-0.5">
+        {viewMode === 'tree' ? (
+          toolbarHostChoices.length > 1 ? (
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label={newGroupLabel}
+                      className="flex size-5 items-center justify-center rounded text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-foreground"
+                    >
+                      <FolderPlus className="size-3" />
+                    </button>
+                  </DropdownMenuTrigger>
+                </TooltipTrigger>
+                <TooltipContent side="bottom" sideOffset={6}>{newGroupLabel}</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent align="end" className="w-48">
+                {toolbarHostChoices.map((host) => (
+                  <DropdownMenuItem key={host.hostId} onSelect={() => onRequestCreateGroup(host.hostId)}>
+                    <FolderPlus className="mr-2 size-3.5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate">{host.label}</span>
+                    <span className="ml-1 shrink-0 rounded bg-worktree-sidebar-foreground/6 px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
+                      {host.tag}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={newGroupLabel}
+                  onClick={() => onRequestCreateGroup(singleToolbarHostId)}
+                  className="flex size-5 items-center justify-center rounded text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-foreground"
+                >
+                  <FolderPlus className="size-3" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" sideOffset={6}>{newGroupLabel}</TooltipContent>
+            </Tooltip>
+          )
+        ) : null}
+
+        {viewMode === 'tree' && hasCollapsibleItems ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={anyCollapsibleExpanded ? '全部折叠项目' : '全部展开项目'}
+                onClick={onToggleExpandAll}
+                className="flex size-5 items-center justify-center rounded text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-foreground"
+              >
+                {anyCollapsibleExpanded ? <ChevronsDownUp className="size-3" /> : <ChevronsUpDown className="size-3" />}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" sideOffset={6}>
+              {anyCollapsibleExpanded ? '全部折叠项目' : '全部展开项目'}
+            </TooltipContent>
+          </Tooltip>
+        ) : null}
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={viewMode === 'tree' ? '切换为按最近时间排序' : '切换为按项目树形分组'}
+              onClick={onToggleViewMode}
+              className="flex size-5 items-center justify-center rounded text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-foreground"
+            >
+              {viewMode === 'tree' ? <Clock className="size-3" /> : <FolderTree className="size-3" />}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" sideOffset={6}>
+            {viewMode === 'tree' ? '按最近时间查看' : '按项目分组查看'}
+          </TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={onlyActive ? '显示全部' : '仅显示进行中'}
+              aria-pressed={onlyActive}
+              onClick={onToggleOnlyActive}
+              className={cn(
+                'flex size-5 items-center justify-center rounded transition-colors',
+                onlyActive
+                  ? 'bg-worktree-sidebar-foreground/12 text-foreground'
+                  : 'text-muted-foreground/80 hover:bg-worktree-sidebar-foreground/8 hover:text-foreground'
+              )}
+            >
+              <SlidersHorizontal className="size-3" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" sideOffset={6}>
+            {onlyActive ? '已筛选：仅进行中（点击显示全部）' : '仅显示进行中的对话'}
+          </TooltipContent>
+        </Tooltip>
+
+        {onSwitchClassicList ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label="切换经典卡片列表"
+                onClick={onSwitchClassicList}
+                className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-foreground"
+              >
+                <LayoutList className="size-3" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" sideOffset={6}>切换经典卡片列表</TooltipContent>
+          </Tooltip>
+        ) : null}
+      </div>
+    </div>
+  )
+})
+
+export const SidebarCodexEmptyState = React.memo(function SidebarCodexEmptyState({
+  emptyStateMessage,
+  onAddProject
+}: {
+  emptyStateMessage?: string
+  onAddProject: () => void
+}): React.JSX.Element {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 py-10 text-center">
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        {emptyStateMessage ?? '暂无主机工作区'}
+      </p>
+      <button
+        type="button"
+        onClick={onAddProject}
+        className="mt-3 inline-flex items-center gap-1 rounded-md border border-worktree-sidebar-border px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-worktree-sidebar-foreground/6"
+      >
+        <Plus className="size-3.5" />
+        添加项目
+      </button>
+    </div>
+  )
+})
