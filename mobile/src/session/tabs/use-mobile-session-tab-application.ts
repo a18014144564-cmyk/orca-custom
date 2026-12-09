@@ -45,9 +45,12 @@ import {
 } from '../native-chat/composer/drafts/mobile-native-chat-draft-tab-ownership'
 import { useMobileSessionSenderSync } from './use-mobile-session-sender-sync'
 import { useAuthoritativeBrowserSnapshot } from './authoritative-browser-snapshot-store'
+import { hostSnapshotAffirmsWorktreeContents } from '../../../../src/shared/remote-runtime/session-graph/host-session-snapshot-authority'
 import {
   applyActiveTabTerminalSelection,
   clearPendingTerminalSelection,
+  dropExitedTerminalPick,
+  releaseUnlistedActiveTerminal,
   setPendingOpenTarget
 } from '../../terminal/session/streaming/mobile-terminal-stream-subscribe'
 
@@ -118,9 +121,7 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
         markdownDocsRef.current,
         activeSessionTabIdRef.current
       )
-      if (orphanedDraftTabs.length > 0) {
-        nextTabs = [...orphanedDraftTabs, ...nextTabs]
-      }
+      nextTabs = orphanedDraftTabs.length > 0 ? [...orphanedDraftTabs, ...nextTabs] : nextTabs
       const phoneOwnedTabIds = trackPhoneOwnedDraftTabs(
         draftOwnershipRef,
         `${hostId}\0${worktreeId}`,
@@ -143,29 +144,25 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
           ...selectionClaims
         ])
       }
-      const previousTabsById = new Map(currentSessionTabs.map((tab) => [tab.id, tab]))
-      const changedFileTabIds: string[] = []
-      for (const tab of nextTabs) {
-        const previous = previousTabsById.get(tab.id)
-        if (
-          tab.type === 'file' &&
-          previous?.type === 'file' &&
-          !mobileFileTabsReadSameDocument(previous, tab)
-        ) {
-          changedFileTabIds.push(tab.id)
-        }
-      }
+      const prevById = new Map(currentSessionTabs.map((t) => [t.id, t]))
+      const changedFileTabIds = nextTabs
+        .filter((t) => {
+          const p = prevById.get(t.id)
+          return t.type === 'file' && p?.type === 'file' && !mobileFileTabsReadSameDocument(p, t)
+        })
+        .map((t) => t.id)
       if (changedFileTabIds.length > 0) {
         setFileDocs((prev) => {
           const next = new Map(prev)
-          for (const id of changedFileTabIds) {
-            next.delete(id)
-          }
+          changedFileTabIds.forEach((id) => next.delete(id))
           return next
         })
       }
       sessionTabsRef.current = nextTabs
       initialSessionAutoCreateRef.current.sawSessionTabs ||= nextTabs.length > 0
+      if (nextTabs.length === 0 && hostSnapshotAffirmsWorktreeContents(result)) {
+        dropExitedTerminalPick(scope, terminalRowHandlesRef.current)
+      }
       const terminalRows = followTerminalRows(terminalRowHandlesRef.current, nextTabs)
       terminalRowHandlesRef.current = terminalRows.handles
       rememberClosingTerminalHandles(closingTerminalTabsRef.current, terminalRows.handles)
@@ -191,6 +188,7 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
       setTerminalsLoaded(true)
       const outcome = { accepted: true as const, effectiveTabs: nextTabs, applicationRevision }
 
+      const arrivedSelection = pendingSelectionRef.current
       const followsHost = result.navigationIntent === 'follow'
       if (followsHost) {
         clearPendingTerminalSelection(scope, true)
@@ -283,6 +281,8 @@ export function useMobileSessionTabApplication(scope: MobileSessionTerminalListM
       if (active) {
         const pendingId = pendingActiveSessionTabId
         applyActiveTabTerminalSelection(scope, active, followsHost, pendingId, unsubscribeTerminal)
+      } else if (hostSnapshotAffirmsWorktreeContents(result)) {
+        releaseUnlistedActiveTerminal(scope, arrivedSelection, unsubscribeTerminal)
       }
       return outcome
     },
