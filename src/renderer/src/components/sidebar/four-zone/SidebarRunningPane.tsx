@@ -28,8 +28,10 @@ import {
 import {
   dismissDesktopRunningWindows,
   formatDesktopIdleHideShortLabel,
+  markDesktopRunningWindowSeen,
   restoreDesktopRunningWindows,
-  useDesktopRunningWindowsPrefs
+  useDesktopRunningWindowsPrefs,
+  useTrackDesktopRunningCompletion
 } from './sidebar-running-prefs'
 import type {
   DesktopRunningSectionBucket,
@@ -103,6 +105,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
 
   const handleSelect = useCallback(
     (item: DesktopRunningWindowItem) => {
+      markDesktopRunningWindowSeen(item)
       if (item.thread) {
         threadActions.selectThread(item.thread)
         onOpen()
@@ -202,6 +205,8 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     }
     return false
   }
+
+  useTrackDesktopRunningCompletion(model.items, isSelected)
 
   const renderTree = (tree: DesktopRunningWindowTree, showDeviceBadge: boolean) => {
     const collapsed = collapsedGroups.has(tree.groupKey)

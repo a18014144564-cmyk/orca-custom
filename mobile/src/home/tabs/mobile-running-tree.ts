@@ -29,6 +29,7 @@ export type MobileRunningWindowItem = Readonly<{
   platform: MobileRunningDevicePlatform
   lastActivityAt: number
   unread: boolean
+  completedUnseen?: boolean
   parentGroupKey?: string
   isPrimaryInGroup?: boolean
   agentRow?: AgentListRow
@@ -70,6 +71,7 @@ export function compareMobileRunningItems(
 ): number {
   return (
     STATUS_RANK[b.status] - STATUS_RANK[a.status] ||
+    Number(b.completedUnseen === true) - Number(a.completedUnseen === true) ||
     b.lastActivityAt - a.lastActivityAt ||
     a.title.localeCompare(b.title)
   )
@@ -142,6 +144,8 @@ export function buildMobileRunningTrees(
   trees.sort(
     (a, b) =>
       STATUS_RANK[b.aggregateStatus] - STATUS_RANK[a.aggregateStatus] ||
+      Number(b.parent.completedUnseen === true || b.children.some((c) => c.completedUnseen)) -
+        Number(a.parent.completedUnseen === true || a.children.some((c) => c.completedUnseen)) ||
       b.latestActivityAt - a.latestActivityAt ||
       a.parent.title.localeCompare(b.parent.title)
   )
@@ -169,14 +173,20 @@ export function groupMobileRunningItemsBySection(items: readonly MobileRunningWi
   >()
   for (const item of items) {
     const isRunning = item.status === 'attention' || item.status === 'working'
-    if (isRunning) { activeCount += 1 } else { idleCount += 1 }
+    if (isRunning) {
+      activeCount += 1
+    } else {
+      idleCount += 1
+    }
     const bucketKey: MobileRunningSectionBucket =
       item.kind === 'bot' || item.kind === 'team' ? 'bot' : item.platform
     const existing = byBucket.get(bucketKey)
     if (existing) {
       existing.items.push(item)
       existing.hostIds.add(item.hostId)
-      if (isRunning) { existing.activeCount += 1 }
+      if (isRunning) {
+        existing.activeCount += 1
+      }
     } else {
       byBucket.set(bucketKey, {
         items: [item],
@@ -205,6 +215,16 @@ export function groupMobileRunningItemsBySection(items: readonly MobileRunningWi
     activeCount,
     idleCount
   }
+}
+
+/** Returns items to dismiss when clearing a tree's parent card; empty while parent or any child is active. */
+export function getDismissibleRunningTreeItems(
+  tree: Pick<MobileRunningWindowTree, 'parent' | 'children' | 'activeChildCount'>
+): readonly MobileRunningWindowItem[] {
+  if (tree.parent.status !== 'idle' || tree.activeChildCount > 0) {
+    return []
+  }
+  return [tree.parent, ...tree.children]
 }
 
 /**

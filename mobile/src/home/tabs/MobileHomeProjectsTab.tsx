@@ -7,7 +7,7 @@ import {
   Settings,
   SlidersHorizontal
 } from 'lucide-react-native'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import type { AgentListRow } from '../../agents/agent-list-rows'
@@ -32,9 +32,14 @@ import {
 import {
   buildMobileCodexProjectsModel,
   countMobilePlatformProjects,
-  type MobileCodexProjectRow,
   type MobileCodexRecentRow
 } from './mobile-codex-projects'
+import { projectHasLiveActivity } from './mobile-codex-helpers'
+import {
+  rememberLiveMobileCodexThreads,
+  useMobileArchivedCodexThreads
+} from './mobile-codex-thread-archive'
+import { reopenMobileArchivedCodexThread } from './mobile-codex-vault-sync'
 import { buildMobileProjectsGroupedView } from './mobile-codex-project-groups'
 import { useSyncedMobileProjectGroupsByHost } from './use-synced-mobile-project-groups'
 import {
@@ -52,14 +57,6 @@ import { partitionProjectAttentionRows } from './mobile-project-attention'
 
 const SWIPE_THRESHOLD_PX = 42
 const INITIAL_RECENT_LIMIT = 24
-
-function projectHasLiveActivity(project: MobileCodexProjectRow): boolean {
-  return (
-    project.statusTone !== 'idle' ||
-    project.unread ||
-    project.threads.some((t) => t.statusTone !== 'idle' || t.unread)
-  )
-}
 
 /** 4-zone merged Projects tab: swipe/tap between Win and Mac in pure Codex single-tree layout. */
 export function MobileHomeProjectsTab(props: {
@@ -86,7 +83,12 @@ export function MobileHomeProjectsTab(props: {
   const { viewMode, projectExpandOverrides, groupExpandOverrides, collapsedHosts, onlyActive } =
     useMobileCodexCollapseState()
   const syncedGroupsByDesktopHost = useSyncedMobileProjectGroupsByHost(data.worktreeInfo)
+  const archivedThreads = useMobileArchivedCodexThreads()
   const [showAllRecent, setShowAllRecent] = useState(false)
+  const clientOf = useCallback(
+    (hostId: string) => data.allClients.find((entry) => entry.hostId === hostId)?.client ?? null,
+    [data.allClients]
+  )
 
   const botHomeWorktreeIds = useMemo(
     () => collectBotHomeWorktreeIds(data.bots.rows),
@@ -103,10 +105,21 @@ export function MobileHomeProjectsTab(props: {
         worktreeInfo: data.worktreeInfo,
         hostStates: data.hostStates,
         botHomeWorktreeIds,
-        onlyActiveRecent: onlyActive
+        onlyActiveRecent: onlyActive,
+        archivedThreads
       }),
-    [botHomeWorktreeIds, currentHosts, data.hostStates, data.worktreeInfo, onlyActive]
+    [
+      archivedThreads,
+      botHomeWorktreeIds,
+      currentHosts,
+      data.hostStates,
+      data.worktreeInfo,
+      onlyActive
+    ]
   )
+  useEffect(() => {
+    rememberLiveMobileCodexThreads(currentModel.recentItems)
+  }, [currentModel.recentItems])
   const inactiveCount = useMemo(
     () => countMobilePlatformProjects(inactiveHosts, data.worktreeInfo, botHomeWorktreeIds),
     [botHomeWorktreeIds, data.worktreeInfo, inactiveHosts]
@@ -179,11 +192,24 @@ export function MobileHomeProjectsTab(props: {
         props.onOpenAgent(item.agentRow)
         return
       }
+      if (item.archived) {
+        void reopenMobileArchivedCodexThread({
+          client: clientOf(item.host.id),
+          item,
+          onNavigate: (href) => data.router.push(href),
+          onFallbackWorktree: () => {
+            if (item.row) {
+              props.onOpenWorktree(item.host, item.row)
+            }
+          }
+        })
+        return
+      }
       if (item.row) {
         props.onOpenWorktree(item.host, item.row)
       }
     },
-    [props]
+    [clientOf, data.router, props]
   )
 
   const swipeGesture = useMemo(
@@ -358,6 +384,7 @@ export function MobileHomeProjectsTab(props: {
           visibleProjects={visibleProjects}
           hostProjectGroups={hostProjectGroups}
           singleHostGrouped={singleHostGrouped}
+          clientOf={clientOf}
           visibleRecent={visibleRecent}
           hiddenRecentCount={hiddenRecentCount}
           hostStates={data.hostStates}

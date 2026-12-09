@@ -8,6 +8,7 @@ import {
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
 import { cn } from '@/lib/class-names'
+import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import { formatDesktopRunningAge, type DesktopRunningWindowItem } from './sidebar-running-windows'
 
@@ -122,18 +123,23 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
     setRenameMode(null)
   }
 
+  const completed = item.status === 'idle' && item.completedUnseen === true
   const statusChipClass =
     item.status === 'attention'
       ? 'bg-red-500/12 text-red-600 dark:text-red-400'
       : item.status === 'working'
         ? 'bg-amber-500/14 text-amber-700 dark:text-amber-400'
-        : 'bg-foreground/[0.06] text-muted-foreground'
+        : completed
+          ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-400'
+          : 'bg-foreground/[0.06] text-muted-foreground'
   const dotClass =
     item.status === 'attention'
       ? 'bg-red-500'
       : item.status === 'working'
         ? 'bg-amber-500 animate-pulse'
-        : 'bg-muted-foreground/60'
+        : completed
+          ? 'bg-emerald-500'
+          : 'bg-muted-foreground/60'
 
   const cardBody = (
     <div
@@ -203,6 +209,9 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
           onBlur={commitRename}
           onKeyDown={(e) => {
             e.stopPropagation()
+            if (isImeOwnedKeyboardEvent(e)) {
+              return
+            }
             if (e.key === 'Enter') {
               e.preventDefault()
               commitRename()
@@ -234,6 +243,9 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
           onBlur={commitRename}
           onKeyDown={(e) => {
             e.stopPropagation()
+            if (isImeOwnedKeyboardEvent(e)) {
+              return
+            }
             if (e.key === 'Enter') {
               e.preventDefault()
               commitRename()

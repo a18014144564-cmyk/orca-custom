@@ -1,10 +1,5 @@
 import { DEFAULT_REPO_BADGE_COLOR } from '../../../../src/shared/repository/appearance/repo-badge-color'
-import {
-  repoMarkKey,
-  resolveRepoMarkAppearances
-} from '../../../../src/shared/repository/appearance/repo-mark-appearance'
 import type { RepoIcon } from '../../../../src/shared/repository/appearance/repo-icon'
-import type { WorkspaceLineage } from '../../../../src/shared/worktree/lineage-types'
 import {
   agentStatusGroup,
   hostAgents,
@@ -15,11 +10,22 @@ import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
 import type { Worktree } from '../../worktree/workspace-list/workspace-list-types'
+import { buildPlatformProjectGroups, type PlatformProjectItem } from './mobile-four-zone'
 import {
-  buildPlatformProjectGroups,
-  type PlatformProjectGroup,
-  type PlatformProjectItem
-} from './mobile-four-zone'
+  higherTone,
+  mobileProjectTaskPriority,
+  mobileTaskPriority,
+  resolveMobileProjectMarks,
+  TONE_PRIORITY
+} from './mobile-codex-helpers'
+import type { MobileArchivedCodexThread } from './mobile-codex-thread-archive'
+import { mergeArchivedThreadsIntoProject } from './mobile-codex-vault-sync'
+
+export {
+  countMobilePlatformProjects,
+  formatMobileRelativeTime,
+  isExcludedMobileBotOrWorkerRow
+} from './mobile-codex-helpers'
 
 export type MobileCodexTone = 'working' | 'attention' | 'active' | 'idle'
 
@@ -52,6 +58,9 @@ export type MobileCodexRecentRow = Readonly<{
   statusTone: MobileCodexTone
   unread: boolean
   timestamp: number
+  archived?: boolean
+  archivedSessionId?: string | null
+  archivedAgentType?: string | null
 }>
 
 export type MobileCodexProjectsModel = Readonly<{
@@ -60,104 +69,10 @@ export type MobileCodexProjectsModel = Readonly<{
   totalRecentCount: number
 }>
 
-const TONE_PRIORITY: Record<MobileCodexTone, number> = { attention: 3, working: 2, active: 1, idle: 0 }
-
-function mobileTaskPriority(tone: MobileCodexTone): number {
-  return tone === 'attention' ? 3 : tone === 'working' ? 2 : 0
-}
-
-function mobileProjectTaskPriority(project: MobileCodexProjectRow): number {
-  let best = mobileTaskPriority(project.statusTone)
-  for (const thread of project.threads) {
-    const p = mobileTaskPriority(thread.statusTone)
-    if (p > best) {
-      best = p
-    }
-  }
-  return best
-}
-
-function higherTone(left: MobileCodexTone, right: MobileCodexTone): MobileCodexTone {
-  return TONE_PRIORITY[left] >= TONE_PRIORITY[right] ? left : right
-}
-
-/** Fast O(N) project count for the inactive Win/Mac segment pill without building the full Codex model. */
-export function countMobilePlatformProjects(
-  hosts: readonly HostCatalogEntry[],
-  worktreeInfo: Readonly<Record<string, HostWorktreeInfo | undefined>>,
-  botHomeWorktreeIds: ReadonlySet<string>
-): number {
-  const keys = new Set<string>()
-  for (const host of hosts) {
-    const info = worktreeInfo[host.id]
-    const rows = info?.rows
-    if (!rows) { continue }
-    for (const row of rows) {
-      if (isExcludedMobileBotOrWorkerRow(row, botHomeWorktreeIds, info?.workspaceLineage)) { continue }
-      keys.add(`${host.id}::${row.repoId || row.repo || row.worktreeId}`)
-    }
-  }
-  return keys.size
-}
-
-export function isExcludedMobileBotOrWorkerRow(
-  row: Worktree,
-  botHomeWorktreeIds: ReadonlySet<string>,
-  workspaceLineage?: Readonly<Record<string, WorkspaceLineage | undefined>>,
-  allRows?: readonly Worktree[]
-): boolean {
-  return (
-    row.isArchived === true ||
-    isBotOrWorkerWorktree(row.worktreeId, { rows: allRows ?? [row], workspaceLineage, botHomeWorktreeIds, excludeBotHomeSelf: true })
-  )
-}
-
-export function formatMobileRelativeTime(timestamp: number, now: number = Date.now()): string {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) {
-    return ''
-  }
-  const diffSec = Math.max(0, Math.floor((now - timestamp) / 1000))
-  if (diffSec < 60) {
-    return '刚刚'
-  }
-  const diffMin = Math.floor(diffSec / 60)
-  if (diffMin < 60) {
-    return `${diffMin}m`
-  }
-  const diffHour = Math.floor(diffMin / 60)
-  if (diffHour < 24) {
-    return `${diffHour}h`
-  }
-  const diffDay = Math.floor(diffHour / 24)
-  return diffDay < 30 ? `${diffDay}d` : `${Math.floor(diffDay / 30)}mo`
-}
-
-function resolveProjectMarks(groups: readonly PlatformProjectGroup[]): Map<string, { icon: RepoIcon; color: string }> {
-  const inputs = groups.map((group, index) => {
-    const first = group.items[0]!.row
-    return {
-      id: `${group.host.id}::${first.repoId || group.repo}`,
-      displayName: group.repo,
-      badgeColor: DEFAULT_REPO_BADGE_COLOR,
-      repoIcon: null,
-      addedAt: first.createdAt ?? index
-    }
-  })
-  const resolved = resolveRepoMarkAppearances(inputs)
-  const byGroupKey = new Map<string, { icon: RepoIcon; color: string }>()
-  groups.forEach((group, index) => {
-    const mark = resolved.get(repoMarkKey(inputs[index]!)) ?? {
-      icon: { type: 'letters' as const, text: group.repo.slice(0, 2).toUpperCase() || '?' },
-      color: DEFAULT_REPO_BADGE_COLOR
-    }
-    byGroupKey.set(group.key, mark)
-  })
-  return byGroupKey
-}
-
 function worktreeOpenCount(row: Worktree): number {
   const agentCount = Array.isArray(row.agents)
-    ? row.agents.filter((a) => !a.paneKey.includes('bot-group-member-') && a.parentPaneKey == null).length
+    ? row.agents.filter((a) => !a.paneKey.includes('bot-group-member-') && a.parentPaneKey == null)
+        .length
     : 0
   return Math.max(agentCount, row.liveTerminalCount ?? 0)
 }
@@ -192,6 +107,7 @@ export function buildMobileCodexProjectsModel(args: {
   hostStates: Readonly<Record<string, ConnectionState>>
   botHomeWorktreeIds: ReadonlySet<string>
   onlyActiveRecent: boolean
+  archivedThreads?: readonly MobileArchivedCodexThread[]
   now?: number
 }): MobileCodexProjectsModel {
   const now = args.now ?? Date.now()
@@ -200,7 +116,7 @@ export function buildMobileCodexProjectsModel(args: {
     worktreeInfo: args.worktreeInfo,
     botHomeWorktreeIds: args.botHomeWorktreeIds
   })
-  const marksByGroupKey = resolveProjectMarks(groups)
+  const marksByGroupKey = resolveMobileProjectMarks(groups)
   const markByWorktreeKey = new Map<string, { icon: RepoIcon; color: string; repo: string }>()
   const validWorktreeKeys = new Set<string>()
   const hostById = new Map<string, HostCatalogEntry>(args.hosts.map((host) => [host.id, host]))
@@ -245,18 +161,37 @@ export function buildMobileCodexProjectsModel(args: {
   }
 
   for (const host of args.hosts) {
-    const hostAgentList = hostAgents({ hosts: args.hosts, hostStates: args.hostStates, worktreeInfo: safeWorktreeInfo, now }, host.id).roots
+    const hostAgentList = hostAgents(
+      { hosts: args.hosts, hostStates: args.hostStates, worktreeInfo: safeWorktreeInfo, now },
+      host.id
+    ).roots
     const info = args.worktreeInfo[host.id]
     for (const agentRow of hostAgentList) {
       const wtId = agentRow.entry.worktreeId
-      if (agentRow.depth > 0 || args.botHomeWorktreeIds.has(wtId) || agentRow.entry.bot) { continue }
+      if (agentRow.depth > 0 || args.botHomeWorktreeIds.has(wtId) || agentRow.entry.bot) {
+        continue
+      }
       const wtKey = `${host.id}::${wtId}`
-      if (validWorktreeKeys.size > 0 && !validWorktreeKeys.has(wtKey) && isBotOrWorkerWorktree(wtId, { rows: info?.rows, workspaceLineage: info?.workspaceLineage, botHomeWorktreeIds: args.botHomeWorktreeIds, excludeBotHomeSelf: true })) {
+      if (
+        validWorktreeKeys.size > 0 &&
+        !validWorktreeKeys.has(wtKey) &&
+        isBotOrWorkerWorktree(wtId, {
+          rows: info?.rows,
+          workspaceLineage: info?.workspaceLineage,
+          botHomeWorktreeIds: args.botHomeWorktreeIds,
+          excludeBotHomeSelf: true
+        })
+      ) {
         continue
       }
       worktreeKeysWithAgent.add(wtKey)
       const mark = markByWorktreeKey.get(wtKey) ?? {
-        icon: { type: 'letters' as const, text: (agentRow.entry.repo || agentRow.entry.workspaceName || '?').slice(0, 2).toUpperCase() },
+        icon: {
+          type: 'letters' as const,
+          text: (agentRow.entry.repo || agentRow.entry.workspaceName || '?')
+            .slice(0, 2)
+            .toUpperCase()
+        },
         color: DEFAULT_REPO_BADGE_COLOR,
         repo: agentRow.entry.repo || agentRow.entry.workspaceName
       }
@@ -277,38 +212,77 @@ export function buildMobileCodexProjectsModel(args: {
       }
       allRecentRows.push(recentRow)
       const list = threadsByWorktreeKey.get(wtKey)
-      if (list) { list.push(recentRow) } else { threadsByWorktreeKey.set(wtKey, [recentRow]) }
+      if (list) {
+        list.push(recentRow)
+      } else {
+        threadsByWorktreeKey.set(wtKey, [recentRow])
+      }
     }
   }
 
   const projectsWithThreads: MobileCodexProjectRow[] = projects
     .map((project) => {
-      const threads = project.items
-        .flatMap((item) => threadsByWorktreeKey.get(item.key) ?? [])
-        .sort((a, b) => mobileTaskPriority(b.statusTone) - mobileTaskPriority(a.statusTone) || b.timestamp - a.timestamp || a.title.localeCompare(b.title))
-      let statusTone = project.statusTone
-      for (const thread of threads) {
-        statusTone = higherTone(statusTone, thread.statusTone)
-      }
+      const liveThreads = project.items.flatMap((item) => threadsByWorktreeKey.get(item.key) ?? [])
+      const threads = [
+        ...mergeArchivedThreadsIntoProject(project, liveThreads, args.archivedThreads)
+      ].sort(
+        (a, b) =>
+          Number(Boolean(a.archived)) - Number(Boolean(b.archived)) ||
+          mobileTaskPriority(b.statusTone) - mobileTaskPriority(a.statusTone) ||
+          b.timestamp - a.timestamp ||
+          a.title.localeCompare(b.title)
+      )
+      const statusTone = threads.reduce(
+        (acc, thread) => higherTone(acc, thread.statusTone),
+        project.statusTone
+      )
       return { ...project, threads, statusTone }
     })
-    .sort((a, b) => mobileProjectTaskPriority(b) - mobileProjectTaskPriority(a) || b.lastActivityAt - a.lastActivityAt || a.repo.localeCompare(b.repo))
+    .sort(
+      (a, b) =>
+        mobileProjectTaskPriority(b) - mobileProjectTaskPriority(a) ||
+        b.lastActivityAt - a.lastActivityAt ||
+        a.repo.localeCompare(b.repo)
+    )
 
   for (const project of projects) {
     for (const item of project.items) {
-      if (worktreeKeysWithAgent.has(item.key) || (!item.active && !item.working && !item.unread && item.lastActivityAt <= 0)) { continue }
+      if (
+        worktreeKeysWithAgent.has(item.key) ||
+        (!item.active && !item.working && !item.unread && item.lastActivityAt <= 0)
+      ) {
+        continue
+      }
       allRecentRows.push({
-        key: `wt:${item.key}`, kind: 'worktree', title: item.row.displayName?.trim() || project.repo, projectName: project.repo,
-        host: item.host, worktreeId: item.row.worktreeId, row: item.row, agentRow: null,
-        markIcon: project.markIcon, markColor: project.markColor, statusTone: itemTone(item), unread: item.unread, timestamp: item.lastActivityAt
+        key: `wt:${item.key}`,
+        kind: 'worktree',
+        title: item.row.displayName?.trim() || project.repo,
+        projectName: project.repo,
+        host: item.host,
+        worktreeId: item.row.worktreeId,
+        row: item.row,
+        agentRow: null,
+        markIcon: project.markIcon,
+        markColor: project.markColor,
+        statusTone: itemTone(item),
+        unread: item.unread,
+        timestamp: item.lastActivityAt
       })
     }
   }
 
-  allRecentRows.sort((a, b) => mobileTaskPriority(b.statusTone) - mobileTaskPriority(a.statusTone) || b.timestamp - a.timestamp || TONE_PRIORITY[b.statusTone] - TONE_PRIORITY[a.statusTone] || a.title.localeCompare(b.title))
+  allRecentRows.sort(
+    (a, b) =>
+      mobileTaskPriority(b.statusTone) - mobileTaskPriority(a.statusTone) ||
+      b.timestamp - a.timestamp ||
+      TONE_PRIORITY[b.statusTone] - TONE_PRIORITY[a.statusTone] ||
+      a.title.localeCompare(b.title)
+  )
 
   const recentItems = args.onlyActiveRecent
-    ? allRecentRows.filter((row) => row.statusTone === 'working' || row.statusTone === 'attention' || row.unread)
+    ? allRecentRows.filter(
+        (row) => row.statusTone === 'working' || row.statusTone === 'attention' || row.unread
+      )
     : allRecentRows
 
   return { projects: projectsWithThreads, recentItems, totalRecentCount: allRecentRows.length }

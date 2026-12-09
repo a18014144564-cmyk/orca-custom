@@ -34,7 +34,10 @@ import {
   threadStatusForRunning,
   type DesktopRunningWindowStatus
 } from './sidebar-running-filters'
-import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
+import {
+  isDesktopRunningWindowCompletedUnseen,
+  type DesktopRunningWindowsPrefs
+} from './sidebar-running-prefs'
 import { buildDesktopBotGroupItem } from './sidebar-running-group-item'
 import {
   compareRunningTreeItems,
@@ -110,10 +113,11 @@ export function buildDesktopRunningWindows(args: {
   const keepOrExpire = (candidate: DesktopRunningWindowItem, forceKeep = false): boolean => {
     if (forceKeep || shouldKeepDesktopRunningWindow(candidate, args.prefs, now)) {
       const effectiveActivityAt = resolveDesktopEffectiveActivityAt(candidate, args.prefs)
+      const completedUnseen = isDesktopRunningWindowCompletedUnseen(candidate, args.prefs)
       rawItems.push(
         effectiveActivityAt > candidate.lastActivityAt
-          ? { ...candidate, lastActivityAt: effectiveActivityAt }
-          : candidate
+          ? { ...candidate, lastActivityAt: effectiveActivityAt, completedUnseen }
+          : { ...candidate, completedUnseen }
       )
       return true
     }

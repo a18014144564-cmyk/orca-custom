@@ -1,18 +1,46 @@
 import { useSyncExternalStore } from 'react'
-import { DEFAULT_REPO_BADGE_COLOR } from '../../../../../shared/repository/appearance/repo-badge-color'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import {
-  isStructuredAgentSessionHostTabId,
-  structuredAgentSessionHostTabId
-} from '../../../../../shared/agent-session/view/structured-agent-session-host-tab-id'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
-import { structuredAgentSessionIdOfTab } from '../../../../../shared/agent-session/view/structured-agent-session-tab'
-import type { CodexProjectRow, CodexRecentRow } from './sidebar-codex-types'
+import type { CodexRecentRow } from './sidebar-codex-types'
+import {
+  extractStructuredSessionIdFromKey,
+  extractStructuredSessionIdFromTabId
+} from './sidebar-codex-vault-sync'
+
+export {
+  extractStructuredSessionIdFromKey,
+  extractStructuredSessionIdFromTabId,
+  mergeArchivedCodexThreads
+} from './sidebar-codex-vault-sync'
 
 const STORAGE_KEY = 'orca.custom.codexArchivedThreads.v1'
-const MAX_ARCHIVED_THREADS = 150
-const HOST_TAB_PREFIX = structuredAgentSessionHostTabId('')
+const DISMISSED_KEY = 'orca.custom.codexDismissedArchivedKeys.v1'
+const MAX_ARCHIVED_THREADS = 200
 const listeners = new Set<() => void>()
+const dismissedKeys = new Set<string>(readStoredDismissed())
+
+function readStoredDismissed(): string[] {
+  if (typeof window === 'undefined') {
+    return []
+  }
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(DISMISSED_KEY) ?? '[]')
+    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function saveDismissed(): void {
+  if (typeof window === 'undefined') {
+    return
+  }
+  try {
+    window.localStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissedKeys].slice(-200)))
+  } catch {
+    /* ignore */
+  }
+}
 
 export type ArchivedCodexUnifiedTabLike = Readonly<{
   id: string
@@ -33,34 +61,11 @@ export type ArchivedCodexThread = Readonly<{
   timestamp: number
 }>
 
-export function extractStructuredSessionIdFromTabId(tabId: string | null | undefined): string | null {
-  if (!tabId) {
-    return null
-  }
-  const legacy = structuredAgentSessionIdOfTab(tabId)
-  if (legacy) {
-    return legacy
-  }
-  if (isStructuredAgentSessionHostTabId(tabId) && tabId.length > HOST_TAB_PREFIX.length) {
-    return tabId.slice(HOST_TAB_PREFIX.length)
-  }
-  return null
-}
-
-/** Extracts a structured sessionId from a paneKey (`structured-agent-session-<id>:<leaf>` or `agent-session:<id>:<leaf>`) or row key (`thread:...`). */
-export function extractStructuredSessionIdFromKey(keyOrPaneKey: string | null | undefined): string | null {
-  if (!keyOrPaneKey) {
-    return null
-  }
-  const paneKey = keyOrPaneKey.startsWith('thread:') ? keyOrPaneKey.slice('thread:'.length) : keyOrPaneKey
-  const lastColon = paneKey.lastIndexOf(':')
-  const tabPart = lastColon > 0 ? paneKey.slice(0, lastColon) : paneKey
-  return extractStructuredSessionIdFromTabId(tabPart)
-}
-
 function resolveLiveRowSessionId(
   row: CodexRecentRow,
-  unifiedTabsByWorktree?: Readonly<Record<string, readonly ArchivedCodexUnifiedTabLike[] | undefined>>
+  unifiedTabsByWorktree?: Readonly<
+    Record<string, readonly ArchivedCodexUnifiedTabLike[] | undefined>
+  >
 ): { sessionId: string | null; agentType: string | null } {
   const thread = row.thread
   if (!thread) {
@@ -146,26 +151,38 @@ let pendingWriteTimer: ReturnType<typeof setTimeout> | null = null
 
 function flushArchiveToStorage(): void {
   pendingWriteTimer = null
-  if (typeof window === 'undefined') { return }
-  try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(archivedList)) } catch { /* ignore quota */ }
+  if (typeof window === 'undefined') {
+    return
+  }
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(archivedList))
+  } catch {
+    /* ignore quota */
+  }
 }
 
 function commitArchive(next: readonly ArchivedCodexThread[], immediate = false): void {
   archivedList = next
   if (typeof window !== 'undefined') {
     if (immediate) {
-      if (pendingWriteTimer !== null) { clearTimeout(pendingWriteTimer) }
+      if (pendingWriteTimer !== null) {
+        clearTimeout(pendingWriteTimer)
+      }
       flushArchiveToStorage()
     } else if (pendingWriteTimer === null) {
       pendingWriteTimer = setTimeout(flushArchiveToStorage, 1500)
     }
   }
-  for (const listener of listeners) { listener() }
+  for (const listener of listeners) {
+    listener()
+  }
 }
 
 export function rememberLiveCodexThreads(
   rows: readonly CodexRecentRow[],
-  unifiedTabsByWorktree?: Readonly<Record<string, readonly ArchivedCodexUnifiedTabLike[] | undefined>>
+  unifiedTabsByWorktree?: Readonly<
+    Record<string, readonly ArchivedCodexUnifiedTabLike[] | undefined>
+  >
 ): void {
   const byKey = new Map<string, ArchivedCodexThread>(archivedList.map((item) => [item.key, item]))
   let changed = false
@@ -208,10 +225,63 @@ export function rememberLiveCodexThreads(
 }
 
 export function dismissCodexArchivedThread(threadKey: string): void {
+  const target = archivedList.find((item) => item.key === threadKey)
+  dismissedKeys.add(threadKey)
+  if (target?.sessionId) {
+    dismissedKeys.add(`sid:${target.hostId}:${target.sessionId}`)
+  }
+  saveDismissed()
   const next = archivedList.filter((item) => item.key !== threadKey)
   if (next.length !== archivedList.length) {
     commitArchive(next, true)
   }
+}
+
+export function mergeExternalArchivedCodexThreads(items: readonly ArchivedCodexThread[]): void {
+  if (items.length === 0) {
+    return
+  }
+  const byKey = new Map<string, ArchivedCodexThread>(archivedList.map((item) => [item.key, item]))
+  const existingSids = new Set<string>()
+  for (const existing of archivedList) {
+    if (existing.sessionId) {
+      existingSids.add(`${existing.hostId}:${existing.sessionId}`)
+    }
+  }
+  let changed = false
+  for (const item of items) {
+    const sidTag = item.sessionId ? `sid:${item.hostId}:${item.sessionId}` : null
+    if (dismissedKeys.has(item.key) || (sidTag && dismissedKeys.has(sidTag))) {
+      continue
+    }
+    const existing = byKey.get(item.key)
+    if (!existing && item.sessionId && existingSids.has(`${item.hostId}:${item.sessionId}`)) {
+      continue
+    }
+    if (existing && existing.title === item.title && existing.timestamp >= item.timestamp) {
+      continue
+    }
+    byKey.set(
+      item.key,
+      existing
+        ? {
+            ...existing,
+            title: item.title,
+            timestamp: Math.max(existing.timestamp, item.timestamp)
+          }
+        : item
+    )
+    if (item.sessionId) {
+      existingSids.add(`${item.hostId}:${item.sessionId}`)
+    }
+    changed = true
+  }
+  if (!changed) {
+    return
+  }
+  commitArchive(
+    [...byKey.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_ARCHIVED_THREADS)
+  )
 }
 
 export function useCodexArchivedThreads(): readonly ArchivedCodexThread[] {
@@ -223,69 +293,4 @@ export function useCodexArchivedThreads(): readonly ArchivedCodexThread[] {
     () => archivedList,
     () => archivedList
   )
-}
-
-/** Merges previously seen threads (whose top tab was closed) back into their project tree so closing a tab never deletes sidebar history. */
-export function mergeArchivedCodexThreads(args: {
-  projects: readonly CodexProjectRow[]
-  liveRows: CodexRecentRow[]
-  archivedThreads: readonly ArchivedCodexThread[] | undefined
-  hostIdSet: ReadonlySet<ExecutionHostId>
-  botHomeWorktreeIds: ReadonlySet<string>
-  activeWorktreeId: string | null
-  selectedPaneKey: string | null
-}): void {
-  const { archivedThreads } = args
-  if (!archivedThreads || archivedThreads.length === 0) { return }
-  const liveKeys = new Set<string>(args.liveRows.map((row) => row.key))
-  const liveSessionIds = new Set<string>()
-  for (const row of args.liveRows) {
-    if (!row.thread) { continue }
-    const sid =
-      extractStructuredSessionIdFromKey(row.thread.paneKey) ??
-      extractStructuredSessionIdFromTabId(row.thread.tab.id) ??
-      row.thread.paneEntry?.orcaSessionId ??
-      row.thread.currentAgentEntry?.orcaSessionId ??
-      (row.thread.tab as { entityId?: string }).entityId
-    if (sid) { liveSessionIds.add(sid) }
-  }
-  const projectByWorktreeId = new Map<string, CodexProjectRow>()
-  for (const project of args.projects) {
-    for (const wt of project.worktrees) { projectByWorktreeId.set(wt.id, project) }
-  }
-  for (const archived of archivedThreads) {
-    const resolvedSessionId = archived.sessionId ?? extractStructuredSessionIdFromKey(archived.key)
-    if (
-      !args.hostIdSet.has(archived.hostId) ||
-      args.botHomeWorktreeIds.has(archived.worktreeId) ||
-      liveKeys.has(archived.key) ||
-      (resolvedSessionId && liveSessionIds.has(resolvedSessionId))
-    ) { continue }
-    const owner = projectByWorktreeId.get(archived.worktreeId)
-    if (!owner) { continue }
-    liveKeys.add(archived.key)
-    const row: CodexRecentRow = {
-      key: archived.key,
-      kind: 'thread',
-      title: archived.title,
-      projectName: owner.name || archived.projectName,
-      worktreeId: archived.worktreeId,
-      hostId: archived.hostId,
-      markRepo: owner.markRepo ?? {
-        id: archived.worktreeId, displayName: archived.projectName,
-        badgeColor: DEFAULT_REPO_BADGE_COLOR, repoIcon: null, addedAt: 0,
-        executionHostId: archived.hostId, connectionId: null
-      },
-      statusTone: 'idle',
-      isActive: args.selectedPaneKey === archived.key,
-      isUnread: false,
-      timestamp: archived.timestamp,
-      thread: null,
-      isArchived: true,
-      archivedSessionId: resolvedSessionId,
-      archivedAgentType: archived.agentType
-    }
-    owner.threads.push(row)
-    args.liveRows.push(row)
-  }
 }

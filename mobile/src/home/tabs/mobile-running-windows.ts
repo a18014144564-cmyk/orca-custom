@@ -11,7 +11,10 @@ import {
   isDispatchedOrTeamWorkerRow,
   resolveBotRowForRunning
 } from './mobile-running-filters'
-import type { MobileRunningWindowsPrefs } from './mobile-running-prefs'
+import {
+  isMobileRunningWindowCompletedUnseen,
+  type MobileRunningWindowsPrefs
+} from './mobile-running-prefs'
 import {
   getMobileAutoExpiredAt,
   resolveMobileEffectiveActivityAt,
@@ -88,11 +91,12 @@ export function buildMobileRunningWindows(args: {
   const botsWithKeptSideChats = new Map<string, { total: number; active: number }>()
   const pushKept = (candidate: MobileRunningWindowItem) => {
     const effectiveActivityAt = resolveMobileEffectiveActivityAt(candidate, args.prefs)
-    rawItems.push(
+    const completedUnseen = isMobileRunningWindowCompletedUnseen(candidate, args.prefs)
+    const next =
       effectiveActivityAt > candidate.lastActivityAt
-        ? { ...candidate, lastActivityAt: effectiveActivityAt }
-        : candidate
-    )
+        ? { ...candidate, lastActivityAt: effectiveActivityAt, completedUnseen }
+        : { ...candidate, completedUnseen }
+    rawItems.push(next)
   }
   const recordIfExpired = (candidate: MobileRunningWindowItem) => {
     const disappearedAt = getMobileAutoExpiredAt(candidate, args.prefs, now)
@@ -235,7 +239,7 @@ export function buildMobileRunningWindows(args: {
 }
 
 export function formatRunningWindowAge(
-  item: Pick<MobileRunningWindowItem, 'status' | 'lastActivityAt'>,
+  item: Pick<MobileRunningWindowItem, 'status' | 'lastActivityAt' | 'completedUnseen'>,
   now: number = Date.now()
 ): string {
   if (item.status === 'attention') {
@@ -243,6 +247,9 @@ export function formatRunningWindowAge(
   }
   if (item.status === 'working') {
     return '运行中'
+  }
+  if (item.completedUnseen) {
+    return '运行成功'
   }
   const rel = formatMobileRelativeTime(item.lastActivityAt, now)
   return rel ? `空闲 ${rel}` : '空闲'

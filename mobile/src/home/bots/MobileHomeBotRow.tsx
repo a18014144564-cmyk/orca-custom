@@ -1,5 +1,6 @@
-import { memo, useMemo } from 'react'
-import { Users } from 'lucide-react-native'
+import { memo, useMemo, useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
+import { ChevronDown, ChevronRight, Users } from 'lucide-react-native'
 import { botHomeWorktreeId } from '../../bots/host-bots-read'
 import { mobileBotRowLimitText } from '../../bots/mobile-bot-row-line'
 import { useMobileBotUsageLimitStop } from '../../bots/use-mobile-bot-usage-limit-stop'
@@ -15,8 +16,13 @@ import {
 } from '../../bots/MobileBotRowBadges'
 import { intlLocaleFor } from '../../i18n/ui-intl-locale'
 import { useMobileTranslation, useMobileUiLocale } from '../../i18n/use-mobile-translation'
+import { radii, spacing } from '../../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
+import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { HomeBotRow } from './home-bot-rows'
+import { MobileHomeBotChatSubtree } from './MobileHomeBotChatSubtree'
+import { openMobileHomeBotChat, useMobileHomeBotChats } from './use-mobile-home-bot-chats'
 
 const keepNow = (now: number): number => now
 const noClock = (): number => 0
@@ -29,12 +35,26 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
   grouped?: boolean
   /** Another row in its list has the same name on another computer, so its line names its own. */
   nameComputer?: boolean
+  enableChatTree?: boolean
+  clientOf?: (hostId: string) => RpcClient | null
+  onNavigateHref?: (href: string) => void
   onOpen: (row: HomeBotRow) => void
 }) {
   const colors = useMobileColors()
+  const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const intlLocale = intlLocaleFor(useMobileUiLocale())
   const { row } = props
+  const [treeCollapsed, setTreeCollapsed] = useState(false)
+  const chatTreeEnabled = Boolean(props.enableChatTree && row.kind === 'bot' && !row.offline)
+  const hostClient = chatTreeEnabled && props.clientOf ? props.clientOf(row.pairedHostId) : null
+  const botChats = useMobileHomeBotChats({
+    client: hostClient,
+    pairedHostId: row.kind === 'bot' ? row.pairedHostId : null,
+    botId: row.kind === 'bot' ? row.bot.id : null,
+    enabled: chatTreeEnabled
+  })
+  const hasBotTree = chatTreeEnabled && botChats.length > 0
   const surface = props.grouped ? colors.sheetGroup : undefined
   // A kept row (no dot) isn't live, and a server's sessions aren't on its paired computer's feed.
   const live =
@@ -55,7 +75,8 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
           intlLocale
         )
       : null
-  return (
+  const Chevron = treeCollapsed ? ChevronRight : ChevronDown
+  const rowView = (
     <MobileBotRowView
       avatar={
         row.kind === 'shared' ? (
@@ -92,8 +113,59 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
           <Users size={14} color={colors.textSecondary} accessibilityLabel={row.preview} />
         ) : null
       }
-      titleTrailing={row.needsYou > 0 ? <MobileBotNeedsYouCount count={row.needsYou} /> : null}
+      titleTrailing={
+        row.needsYou > 0 || hasBotTree ? (
+          <View style={styles.trailingRow}>
+            {row.needsYou > 0 ? <MobileBotNeedsYouCount count={row.needsYou} /> : null}
+            {hasBotTree ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  treeCollapsed ? `展开 ${row.title} 的历史标签` : `收起 ${row.title} 的历史标签`
+                }
+                accessibilityState={{ expanded: !treeCollapsed }}
+                onPress={(event) => {
+                  event.stopPropagation()
+                  setTreeCollapsed((prev) => !prev)
+                }}
+                hitSlop={6}
+                style={({ pressed }) => [styles.treeToggle, pressed && styles.treeTogglePressed]}
+              >
+                <Text style={styles.treeToggleCount}>{botChats.length}</Text>
+                <Chevron size={13} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null
+      }
     />
+  )
+  if (!hasBotTree || row.kind !== 'bot') {
+    return rowView
+  }
+  return (
+    <View>
+      {rowView}
+      {!treeCollapsed ? (
+        <MobileHomeBotChatSubtree
+          chats={botChats}
+          onSelectChat={(chat) => {
+            if (props.onNavigateHref) {
+              void openMobileHomeBotChat({
+                client: hostClient,
+                hostId: row.pairedHostId,
+                bot: row.bot,
+                chatId: chat.chatId,
+                onNavigate: props.onNavigateHref,
+                onFallbackBot: () => props.onOpen(row)
+              })
+            } else {
+              props.onOpen(row)
+            }
+          }}
+        />
+      ) : null}
+    </View>
   )
 })
 
@@ -103,6 +175,9 @@ export const MobileHomeBotRows = memo(function MobileHomeBotRows(props: {
   grouped?: boolean
   /** Keys of the rows whose line names their computer. */
   nameComputer?: ReadonlySet<string>
+  enableChatTree?: boolean
+  clientOf?: (hostId: string) => RpcClient | null
+  onNavigateHref?: (href: string) => void
   onOpen: (row: HomeBotRow) => void
 }) {
   return props.rows.map((row, index) => (
@@ -112,10 +187,39 @@ export const MobileHomeBotRows = memo(function MobileHomeBotRows(props: {
       divider={index > 0}
       grouped={props.grouped}
       nameComputer={props.nameComputer?.has(row.key)}
+      enableChatTree={props.enableChatTree}
+      clientOf={props.clientOf}
+      onNavigateHref={props.onNavigateHref}
       onOpen={props.onOpen}
     />
   ))
 })
+
+const stylesSheet = themedStyleSheet((colors) => ({
+  trailingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs
+  },
+  treeToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: colors.bgRaised
+  },
+  treeTogglePressed: {
+    opacity: 0.7
+  },
+  treeToggleCount: {
+    color: colors.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums']
+  }
+}))
 
 /** More than one computer's rows: stops at the second computer it meets. */
 export function spansComputers(rows: readonly HomeBotRow[]): boolean {

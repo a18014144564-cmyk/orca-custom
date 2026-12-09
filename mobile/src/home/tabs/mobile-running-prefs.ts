@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 
 const STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v2'
 const LEGACY_STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v1'
@@ -28,6 +28,10 @@ export type MobileRunningWindowsPrefs = Readonly<{
   dismissedAtByKey: Readonly<Record<string, number>>
   /** Window key -> timestamp when restored by user tap or run; refreshes idle countdown. */
   restoredAtByKey?: Readonly<Record<string, number>>
+  /** Window key -> timestamp when a running task finished; cleared once user opens the card. */
+  completedAtByKey?: Readonly<Record<string, number>>
+  /** Window key -> timestamp when user last opened the card, turning "运行成功" back to idle. */
+  seenAtByKey?: Readonly<Record<string, number>>
 }>
 
 const listeners = new Set<() => void>()
@@ -36,7 +40,9 @@ let currentPrefs: MobileRunningWindowsPrefs = {
   idleHideMs: DEFAULT_IDLE_HIDE_MS,
   groupByDevice: true,
   dismissedAtByKey: {},
-  restoredAtByKey: {}
+  restoredAtByKey: {},
+  completedAtByKey: {},
+  seenAtByKey: {}
 }
 
 function notify(): void {
@@ -93,7 +99,9 @@ function hydrateOnce(): void {
           'idleHideMs' in parsed ? normalizeIdleHideMs(parsed.idleHideMs) : DEFAULT_IDLE_HIDE_MS,
         groupByDevice: raw ? parsed.groupByDevice !== false : true,
         dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey),
-        restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey)
+        restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey),
+        completedAtByKey: normalizeDismissedMap(parsed.completedAtByKey),
+        seenAtByKey: normalizeDismissedMap(parsed.seenAtByKey)
       }
       notify()
     })
@@ -125,15 +133,93 @@ export function dismissMobileRunningWindows(
   }
   const nextDismissed: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
   const nextRestored: Record<string, number> = { ...currentPrefs.restoredAtByKey }
+  const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }
   for (const item of items) {
     nextDismissed[item.key] = Math.max(now, item.lastActivityAt)
     delete nextRestored[item.key]
+    delete nextCompleted[item.key]
   }
   commitPrefs({
     ...currentPrefs,
     dismissedAtByKey: normalizeDismissedMap(nextDismissed),
-    restoredAtByKey: normalizeDismissedMap(nextRestored)
+    restoredAtByKey: normalizeDismissedMap(nextRestored),
+    completedAtByKey: normalizeDismissedMap(nextCompleted)
   })
+}
+
+export function markMobileRunningWindowsCompleted(
+  items: readonly { readonly key: string; readonly lastActivityAt: number }[],
+  now: number = Date.now()
+): void {
+  if (items.length === 0) {
+    return
+  }
+  const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }
+  for (const item of items) {
+    nextCompleted[item.key] = Math.max(now, item.lastActivityAt)
+  }
+  commitPrefs({ ...currentPrefs, completedAtByKey: normalizeDismissedMap(nextCompleted) })
+}
+
+export function markMobileRunningWindowSeen(
+  item: { readonly key: string; readonly lastActivityAt: number },
+  now: number = Date.now()
+): void {
+  const seenAt = Math.max(now, item.lastActivityAt)
+  const nextSeen: Record<string, number> = { ...currentPrefs.seenAtByKey, [item.key]: seenAt }
+  const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }
+  delete nextCompleted[item.key]
+  commitPrefs({
+    ...currentPrefs,
+    seenAtByKey: normalizeDismissedMap(nextSeen),
+    completedAtByKey: normalizeDismissedMap(nextCompleted)
+  })
+}
+
+export function isMobileRunningWindowCompletedUnseen(
+  item: {
+    readonly key: string
+    readonly status: 'attention' | 'working' | 'idle'
+    readonly unread: boolean
+    readonly lastActivityAt: number
+  },
+  prefs: MobileRunningWindowsPrefs
+): boolean {
+  if (item.status !== 'idle') {
+    return false
+  }
+  const seenAt = prefs.seenAtByKey?.[item.key] ?? 0
+  const completedAt = prefs.completedAtByKey?.[item.key] ?? 0
+  if (completedAt > 0 && completedAt > seenAt) {
+    return true
+  }
+  return item.unread && (seenAt === 0 || item.lastActivityAt > seenAt + 1000)
+}
+
+export function useTrackMobileRunningCompletion(
+  items: readonly {
+    readonly key: string
+    readonly status: 'attention' | 'working' | 'idle'
+    readonly lastActivityAt: number
+  }[]
+): void {
+  const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
+  useEffect(() => {
+    const prev = prevStatusRef.current
+    const newlyCompleted: { key: string; lastActivityAt: number }[] = []
+    const next = new Map<string, 'attention' | 'working' | 'idle'>()
+    for (const item of items) {
+      next.set(item.key, item.status)
+      const oldStatus = prev.get(item.key)
+      if ((oldStatus === 'working' || oldStatus === 'attention') && item.status === 'idle') {
+        newlyCompleted.push({ key: item.key, lastActivityAt: item.lastActivityAt })
+      }
+    }
+    prevStatusRef.current = next
+    if (newlyCompleted.length > 0) {
+      markMobileRunningWindowsCompleted(newlyCompleted)
+    }
+  }, [items])
 }
 
 export function restoreMobileRunningWindows(
@@ -168,6 +254,16 @@ export function useMobileRunningWindowsPrefs(): MobileRunningWindowsPrefs {
     () => currentPrefs,
     () => currentPrefs
   )
+}
+
+export function toggleRunningSetItem<T>(prev: ReadonlySet<T>, key: T): ReadonlySet<T> {
+  const next = new Set(prev)
+  if (next.has(key)) {
+    next.delete(key)
+  } else {
+    next.add(key)
+  }
+  return next
 }
 
 export function formatIdleHideShortLabel(ms: number | null): string {

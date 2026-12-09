@@ -22,6 +22,7 @@ import {
 import { ROOT_PROJECT_GROUP_HEADER_BUCKET } from '@/components/sidebar/worktree-list/drag/project-group-header-drop'
 import { BotRow } from './BotRow'
 import { BotSidebarChats } from './BotSidebarChats'
+import { isAnyBotGroupMemberSession } from '../../../../shared/bots/bot-group'
 import { botListsUnderRow } from '../../../../shared/bots/bot-sidebar-tree'
 import { useBotOwnChatTree } from './use-bot-chat-tree'
 import { botSidebarEntryKey } from './bot-sidebar-entry-keys'
@@ -218,7 +219,12 @@ function BotSidebarList({
   useEffect(() => {
     if (chatTree.state === 'ready') {
       setBotSidebarChildren(entryKey, {
-        chats: chatTree.chats.some((chat) => !chat.closed && chat.tab !== false && chat.origin !== 'home')
+        chats: chatTree.chats.some(
+          (chat) =>
+            Boolean(chat.chatId) &&
+            chat.origin !== 'home' &&
+            !isAnyBotGroupMemberSession(chat.chatId)
+        )
       })
     }
   }, [entryKey, chatTree.state, chatTree.chats])

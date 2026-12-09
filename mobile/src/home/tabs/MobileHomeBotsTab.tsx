@@ -18,8 +18,7 @@ import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
 import { layout, spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
-import type { HomeBotRow, HomeBots, HomeBotsUnavailable } from '../bots/home-bot-rows'
-import type { Translate } from '../../i18n/mobile-i18n'
+import type { HomeBotRow, HomeBotsUnavailable } from '../bots/home-bot-rows'
 import { homeBotRowsByComputer, MobileHomeBotRows, spansComputers } from '../bots/MobileHomeBotRow'
 import { homeListStylesSheet } from '../home-list-styles'
 import { useHomeNewGroup } from '../bots/use-home-new-group'
@@ -29,7 +28,10 @@ import {
   useSharedAgentRequests
 } from '../bots/MobileSharedAgentRequestRows'
 import type { MobileHomeData } from '../use-mobile-home-data'
+import { homeBotsNotice } from './home-bots-notice'
 import { filterHomeBotRowsByKind } from './mobile-four-zone'
+
+export { homeBotsNotice } from './home-bots-notice'
 import {
   DEFAULT_HOME_BOTS_FILTER,
   filterHomeBotRows,
@@ -81,11 +83,18 @@ export function MobileHomeBotsTab(props: {
     },
     [onBarHeightChange]
   )
-  const { allClients } = data
+  const { allClients, router } = data
   const clientOf = useCallback(
     (hostId: string) => allClients.find((entry) => entry.hostId === hostId)?.client ?? null,
     [allClients]
   )
+  const onNavigateHref = useCallback(
+    (href: string) => {
+      router.push(href as never)
+    },
+    [router]
+  )
+  const enableChatTree = rowKind === 'bot'
   const newGroup = useHomeNewGroup({
     hosts: data.sortedHosts,
     bots: data.bots,
@@ -96,10 +105,26 @@ export function MobileHomeBotsTab(props: {
   })
   const newActions: ActionSheetAction[] = [
     ...(props.onNewBot
-      ? [{ id: 'new-bot', label: t('bots.section.newBot', 'New bot'), icon: Bot, closeBeforePress: true, onPress: props.onNewBot }]
+      ? [
+          {
+            id: 'new-bot',
+            label: t('bots.section.newBot', 'New bot'),
+            icon: Bot,
+            closeBeforePress: true,
+            onPress: props.onNewBot
+          }
+        ]
       : []),
     ...(newGroup.available
-      ? [{ id: 'new-group', label: t('bots.groups.newGroup', 'New group'), icon: Users, closeBeforePress: true, onPress: newGroup.start }]
+      ? [
+          {
+            id: 'new-group',
+            label: t('bots.groups.newGroup', 'New group'),
+            icon: Users,
+            closeBeforePress: true,
+            onPress: newGroup.start
+          }
+        ]
       : [])
   ]
   const header = (
@@ -114,7 +139,11 @@ export function MobileHomeBotsTab(props: {
               <NavBarButton
                 ref={newRef}
                 icon={Plus}
-                accessibilityLabel={newActions.length === 1 ? newActions[0].label : t('home.bots.new', 'New bot or group')}
+                accessibilityLabel={
+                  newActions.length === 1
+                    ? newActions[0].label
+                    : t('home.bots.new', 'New bot or group')
+                }
                 active={menuOpen}
                 onPress={newActions.length === 1 ? newActions[0].onPress : () => setMenuOpen(true)}
               />
@@ -126,7 +155,12 @@ export function MobileHomeBotsTab(props: {
   )
   const chrome = (
     <>
-      <PullDownMenu visible={menuOpen} anchorRef={newRef} groups={[newActions]} onClose={() => setMenuOpen(false)} />
+      <PullDownMenu
+        visible={menuOpen}
+        anchorRef={newRef}
+        groups={[newActions]}
+        onClose={() => setMenuOpen(false)}
+      />
       {newGroup.sheets}
     </>
   )
@@ -134,7 +168,10 @@ export function MobileHomeBotsTab(props: {
   const hostIds = useMemo(() => data.hostCatalog.map((host) => host.id), [data.hostCatalog])
   const requests = useSharedAgentRequests(hostIds)
   const listed = requests.length > 0
-  const rows = useMemo(() => filterHomeBotRowsByKind(data.bots.rows, rowKind), [data.bots.rows, rowKind])
+  const rows = useMemo(
+    () => filterHomeBotRowsByKind(data.bots.rows, rowKind),
+    [data.bots.rows, rowKind]
+  )
   const notice = useMemo(
     () =>
       homeBotsNotice(
@@ -150,7 +187,10 @@ export function MobileHomeBotsTab(props: {
     [data.bots.awaiting, data.bots.listable, data.bots.unavailable, listed, rows, t]
   )
   const listedRows = useWhileActive(rows, active)
-  const shown = useMemo(() => filterHomeBotRows(listedRows, query, filter), [listedRows, query, filter])
+  const shown = useMemo(
+    () => filterHomeBotRows(listedRows, query, filter),
+    [listedRows, query, filter]
+  )
   const computers = useMemo(() => homeBotRowsByComputer(shown), [shown])
   const grouped = useMemo(() => spansComputers(listedRows), [listedRows])
   const searchable = active && rows.length > 0
@@ -245,13 +285,27 @@ export function MobileHomeBotsTab(props: {
                     first={index === 0}
                   />
                   <View style={list.group}>
-                    <MobileHomeBotRows rows={computer.rows} grouped onOpen={props.onOpenBot} />
+                    <MobileHomeBotRows
+                      rows={computer.rows}
+                      grouped
+                      enableChatTree={enableChatTree}
+                      clientOf={clientOf}
+                      onNavigateHref={onNavigateHref}
+                      onOpen={props.onOpenBot}
+                    />
                   </View>
                 </View>
               ))
             ) : shown.length > 0 ? (
               <View style={[list.group, styles.onlyGroup]}>
-                <MobileHomeBotRows rows={shown} grouped onOpen={props.onOpenBot} />
+                <MobileHomeBotRows
+                  rows={shown}
+                  grouped
+                  enableChatTree={enableChatTree}
+                  clientOf={clientOf}
+                  onNavigateHref={onNavigateHref}
+                  onOpen={props.onOpenBot}
+                />
               </View>
             ) : null}
             {narrowed ? null : notice.kind === 'waiting' ? (
@@ -292,56 +346,6 @@ function useWhileActive<T>(value: T, active: boolean): T {
   return active ? value : kept
 }
 
-type HomeBotsNotice =
-  | { kind: 'waiting' }
-  | { kind: 'empty'; title: string; message: string }
-  /** Every computer is too old to list bots: the update notice for each. */
-  | { kind: 'update'; entries: readonly HomeBotsUnavailable[] }
-  | {
-      kind: 'lines'
-      lines: { key: string; text: string }[]
-      /** Computers too old to list bots, each shown as the update notice under the rows. */
-      updates: readonly HomeBotsUnavailable[]
-    }
-
-/** What the tab says beside its rows: a wait for a first answer, one empty state when every computer
- *  is too old or switched off, else a quiet line per computer it can't list. */
-export function homeBotsNotice(
-  bots: Pick<HomeBots, 'rows' | 'unavailable' | 'listable' | 'awaiting'>,
-  t: Translate,
-  /** Shares offered to this account list above the rows, so the list isn't empty. */
-  requests = false
-): HomeBotsNotice {
-  const empty = bots.rows.length === 0 && !requests
-  if (empty && bots.awaiting) {
-    return { kind: 'waiting' }
-  }
-  const reasons = bots.unavailable
-  const only = reasons[0]?.reason
-  if (
-    empty &&
-    !bots.listable &&
-    (only === 'update' || only === 'off') &&
-    reasons.every((entry) => entry.reason === only)
-  ) {
-    return emptyNotice(only, reasons, t)
-  }
-  const lines = [
-    ...(empty ? [{ key: 'no-bots', text: t('bots.list.noBotsYet', 'No bots yet.') }] : []),
-    ...reasons
-      .filter((entry): entry is QuietReason => entry.reason !== 'update')
-      .map((entry) => ({ key: `${entry.reason}:${entry.key}`, text: endLine(entry, t) }))
-  ]
-  const updates = distinct(reasons.filter((entry) => entry.reason === 'update'))
-  return { kind: 'lines', lines, updates }
-}
-
-// Two computers that share a name are still two; one computer listed twice is one.
-function distinct(entries: readonly HomeBotsUnavailable[]): HomeBotsUnavailable[] {
-  const seen = new Set<string>()
-  return entries.filter((entry) => !seen.has(entry.key) && Boolean(seen.add(entry.key)))
-}
-
 /** The paired computer, with its Update; a server is named and its computer updates it. */
 function homeBotsUpdateTarget(entry: HomeBotsUnavailable) {
   const hostId = pairedHostIdOfBotsKey(entry.key)
@@ -364,41 +368,6 @@ function HomeBotsUpdateRows(props: { entries: readonly HomeBotsUnavailable[] }) 
       ))}
     </ListGroup>
   )
-}
-
-type QuietReason = HomeBotsUnavailable & { reason: 'off' | 'unreachable' }
-
-function endLine(entry: QuietReason, t: Translate): string {
-  const host = entry.label
-  switch (entry.reason) {
-    case 'off':
-      return t('bots.list.offEnd', 'Bots are off on {{host}}.', { host })
-    case 'unreachable':
-      return t('bots.list.cantReach', 'Can’t reach {{host}}. Its bots show when it’s back.', {
-        host
-      })
-  }
-}
-
-function emptyNotice(reason: 'update' | 'off', entries: readonly HomeBotsUnavailable[], t: Translate): HomeBotsNotice {
-  const one = new Set(entries.map((entry) => entry.key)).size === 1 ? entries[0] : undefined
-  if (reason === 'update') {
-    return { kind: 'update', entries: distinct(entries) }
-  }
-  if (!one) {
-    return {
-      kind: 'empty',
-      title: t('home.bots.offManyTitle', 'Bots are off on your computers'),
-      message: t('home.bots.offManyBody', 'To turn them on, open Orca on each computer and go to Settings › Bots › Enable bots.')
-    }
-  }
-  return {
-    kind: 'empty',
-    title: t('bots.new.botsOffOn', 'Bots are off on {{host}}', { host: one.label }),
-    message: one.desktopLabel
-      ? t('home.bots.offServerBody', 'To turn them on, open Orca on {{desktop}} and go to Settings › Bots › Enable bots on {{host}}.', { desktop: one.desktopLabel, host: one.label })
-      : t('home.bots.offOneBody', 'To turn them on, open Orca on {{host}} and go to Settings › Bots › Enable bots.', { host: one.label })
-  }
 }
 
 const stylesSheet = themedStyleSheet(() => ({

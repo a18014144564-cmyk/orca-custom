@@ -25,6 +25,7 @@ export type DesktopRunningWindowItem = Readonly<{
   platform: HostPlatformBucket
   lastActivityAt: number
   unread: boolean
+  completedUnseen?: boolean
   parentGroupKey?: string
   isPrimaryInGroup?: boolean
   thread?: AgentPaneThread
@@ -63,6 +64,7 @@ export type RunningTreeItemLike = Readonly<{
   status: RunningTreeStatus
   title: string
   lastActivityAt: number
+  completedUnseen?: boolean
   parentGroupKey?: string
   isPrimaryInGroup?: boolean
 }>
@@ -78,9 +80,38 @@ export type RunningWindowTreeNode<T extends RunningTreeItemLike> = Readonly<{
 
 const STATUS_RANK: Record<RunningTreeStatus, number> = { attention: 2, working: 1, idle: 0 }
 
+export function formatDesktopRunningAge(
+  item: { status: RunningTreeStatus; lastActivityAt: number; completedUnseen?: boolean },
+  now: number = Date.now()
+): string {
+  if (item.status === 'attention') {
+    return '待确认'
+  }
+  if (item.status === 'working') {
+    return '运行中'
+  }
+  if (item.completedUnseen) {
+    return '运行成功'
+  }
+  const deltaSec = Math.max(0, Math.floor((now - item.lastActivityAt) / 1000))
+  if (deltaSec < 60) {
+    return '空闲 刚刚'
+  }
+  const mins = Math.floor(deltaSec / 60)
+  if (mins < 60) {
+    return `空闲 ${mins}m`
+  }
+  const hours = Math.floor(mins / 60)
+  if (hours < 24) {
+    return `空闲 ${hours}h`
+  }
+  return `空闲 ${Math.floor(hours / 24)}d`
+}
+
 export function compareRunningTreeItems<T extends RunningTreeItemLike>(a: T, b: T): number {
   return (
     STATUS_RANK[b.status] - STATUS_RANK[a.status] ||
+    Number(b.completedUnseen === true) - Number(a.completedUnseen === true) ||
     b.lastActivityAt - a.lastActivityAt ||
     a.title.localeCompare(b.title)
   )
@@ -154,6 +185,8 @@ export function buildRunningWindowTrees<T extends RunningTreeItemLike>(
   trees.sort(
     (a, b) =>
       STATUS_RANK[b.aggregateStatus] - STATUS_RANK[a.aggregateStatus] ||
+      Number(b.parent.completedUnseen === true || b.children.some((c) => c.completedUnseen)) -
+        Number(a.parent.completedUnseen === true || a.children.some((c) => c.completedUnseen)) ||
       b.latestActivityAt - a.latestActivityAt ||
       a.parent.title.localeCompare(b.parent.title)
   )

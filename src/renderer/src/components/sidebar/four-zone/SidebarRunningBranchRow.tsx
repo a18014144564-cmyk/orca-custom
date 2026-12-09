@@ -8,10 +8,8 @@ import {
   ContextMenuTrigger
 } from '@/components/ui/context-menu'
 import { cn } from '@/lib/class-names'
-import {
-  formatDesktopRunningAge,
-  type DesktopRunningWindowItem
-} from './sidebar-running-windows'
+import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
+import { formatDesktopRunningAge, type DesktopRunningWindowItem } from './sidebar-running-windows'
 
 export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchRow({
   item,
@@ -51,18 +49,23 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
     }
   }
 
+  const completed = item.status === 'idle' && item.completedUnseen === true
   const statusChipClass =
     item.status === 'attention'
       ? 'bg-red-500/12 text-red-600 dark:text-red-400'
       : item.status === 'working'
         ? 'bg-amber-500/14 text-amber-700 dark:text-amber-400'
-        : 'bg-foreground/[0.06] text-muted-foreground'
+        : completed
+          ? 'bg-emerald-500/14 text-emerald-700 dark:text-emerald-400'
+          : 'bg-foreground/[0.06] text-muted-foreground'
   const dotClass =
     item.status === 'attention'
       ? 'bg-red-500'
       : item.status === 'working'
         ? 'bg-amber-500 animate-pulse'
-        : 'bg-muted-foreground/60'
+        : completed
+          ? 'bg-emerald-500'
+          : 'bg-muted-foreground/60'
 
   const rowBody = (
     <div
@@ -100,6 +103,9 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
             onBlur={commitRename}
             onKeyDown={(e) => {
               e.stopPropagation()
+              if (isImeOwnedKeyboardEvent(e)) {
+                return
+              }
               if (e.key === 'Enter') {
                 e.preventDefault()
                 commitRename()
@@ -113,7 +119,12 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
           />
         ) : (
           <>
-            <div className={cn('truncate text-[11.5px] text-foreground', (item.unread || item.status !== 'idle') && 'font-medium')}>
+            <div
+              className={cn(
+                'truncate text-[11.5px] text-foreground',
+                (item.unread || item.status !== 'idle') && 'font-medium'
+              )}
+            >
               {item.title}
             </div>
             <div className="truncate text-[10px] text-muted-foreground">
@@ -123,7 +134,12 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
         )}
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <span className={cn('inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums', statusChipClass)}>
+        <span
+          className={cn(
+            'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums',
+            statusChipClass
+          )}
+        >
           <span className={cn('size-1.5 rounded-full', dotClass)} />
           {formatDesktopRunningAge(item, now)}
         </span>

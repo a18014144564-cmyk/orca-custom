@@ -29,10 +29,13 @@ import {
   formatIdleHideShortLabel,
   IDLE_HIDE_PRESETS,
   isMobileRunningItemSelected,
+  markMobileRunningWindowSeen,
   restoreMobileRunningWindows,
   setMobileRunningIdleHideMs,
   toggleMobileRunningGroupByDevice,
+  toggleRunningSetItem,
   useMobileRunningWindowsPrefs,
+  useTrackMobileRunningCompletion,
   type MobileRunningSectionBucket,
   type MobileRunningWindowItem
 } from './mobile-running-windows'
@@ -60,35 +63,24 @@ export function MobileHomeRunningTab(props: {
   const [now, setNow] = useState(() => Date.now())
   const [expiredModalOpen, setExpiredModalOpen] = useState(false)
   const [timeoutSheetOpen, setTimeoutSheetOpen] = useState(false)
-  const [dismissTarget, setDismissTarget] = useState<MobileRunningWindowItem | null>(null)
+  const [dismissTarget, setDismissTarget] = useState<{
+    title: string
+    items: readonly MobileRunningWindowItem[]
+  } | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [collapsedSections, setCollapsedSections] = useState<
     ReadonlySet<MobileRunningSectionBucket>
   >(() => new Set())
 
-  const toggleGroupCollapsed = useCallback((groupKey: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev)
-      if (next.has(groupKey)) {
-        next.delete(groupKey)
-      } else {
-        next.add(groupKey)
-      }
-      return next
-    })
-  }, [])
-
-  const toggleSectionCollapsed = useCallback((bucket: MobileRunningSectionBucket) => {
-    setCollapsedSections((prev) => {
-      const next = new Set(prev)
-      if (next.has(bucket)) {
-        next.delete(bucket)
-      } else {
-        next.add(bucket)
-      }
-      return next
-    })
-  }, [])
+  const toggleGroupCollapsed = useCallback(
+    (groupKey: string) => setCollapsedGroups((prev) => toggleRunningSetItem(prev, groupKey)),
+    []
+  )
+  const toggleSectionCollapsed = useCallback(
+    (bucket: MobileRunningSectionBucket) =>
+      setCollapsedSections((prev) => toggleRunningSetItem(prev, bucket)),
+    []
+  )
 
   const isSelected = useCallback(
     (item: MobileRunningWindowItem) => isMobileRunningItemSelected(item, props.selectedTarget),
@@ -156,8 +148,11 @@ export function MobileHomeRunningTab(props: {
     }
   }, [model.items, now, prefs.idleHideMs])
 
+  useTrackMobileRunningCompletion(model.items)
+
   const handleOpenItem = useCallback(
     (item: MobileRunningWindowItem) => {
+      markMobileRunningWindowSeen(item)
       if (item.agentRow) {
         props.onOpenAgent(item.agentRow)
       } else if (item.botRow) {
@@ -177,12 +172,21 @@ export function MobileHomeRunningTab(props: {
     [handleOpenItem]
   )
 
-  const handleLongPressItem = useCallback((item: MobileRunningWindowItem) => {
-    if (item.status !== 'idle') {
-      return
+  const handleLongPressItems = useCallback(
+    (title: string, items: readonly MobileRunningWindowItem[]) => {
+      if (items.length === 0) {
+        return
+      }
+      triggerMediumImpact()
+      setDismissTarget({ title, items })
+    },
+    []
+  )
+
+  const handleDismissItems = useCallback((items: readonly MobileRunningWindowItem[]) => {
+    if (items.length > 0) {
+      dismissMobileRunningWindows(items)
     }
-    triggerMediumImpact()
-    setDismissTarget(item)
   }, [])
 
   const handleClearIdle = useCallback(() => {
@@ -346,7 +350,8 @@ export function MobileHomeRunningTab(props: {
                             isSelected={isSelected}
                             onToggleCollapse={toggleGroupCollapsed}
                             onPress={handleOpenItem}
-                            onLongPress={handleLongPressItem}
+                            onLongPressItems={handleLongPressItems}
+                            onDismissItems={handleDismissItems}
                           />
                         ))
                       : null}
@@ -363,7 +368,8 @@ export function MobileHomeRunningTab(props: {
                   isSelected={isSelected}
                   onToggleCollapse={toggleGroupCollapsed}
                   onPress={handleOpenItem}
-                  onLongPress={handleLongPressItem}
+                  onLongPressItems={handleLongPressItems}
+                  onDismissItems={handleDismissItems}
                 />
               ))}
         </ScrollView>
@@ -399,7 +405,7 @@ export function MobileHomeRunningTab(props: {
             ? [
                 {
                   label: '从运行中列表移出',
-                  onPress: () => dismissMobileRunningWindows([dismissTarget])
+                  onPress: () => dismissMobileRunningWindows(dismissTarget.items)
                 }
               ]
             : []

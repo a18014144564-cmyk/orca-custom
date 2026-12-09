@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 
 const STORAGE_KEY = 'orca.custom.desktopRunningWindowsPrefs.v2'
 const LEGACY_STORAGE_KEY = 'orca.custom.desktopRunningWindowsPrefs.v1'
@@ -27,13 +27,19 @@ export type DesktopRunningWindowsPrefs = Readonly<{
   dismissedAtByKey: Readonly<Record<string, number>>
   /** Window key -> timestamp when restored by user click or run; refreshes idle countdown. */
   restoredAtByKey?: Readonly<Record<string, number>>
+  /** Window key -> timestamp when a running task finished; cleared once user clicks into it. */
+  completedAtByKey?: Readonly<Record<string, number>>
+  /** Window key -> timestamp when user last opened the card, turning "运行成功" back to idle. */
+  seenAtByKey?: Readonly<Record<string, number>>
 }>
 
 const DEFAULT_PREFS: DesktopRunningWindowsPrefs = {
   idleHideMs: DEFAULT_DESKTOP_IDLE_HIDE_MS,
   groupByDevice: true,
   dismissedAtByKey: {},
-  restoredAtByKey: {}
+  restoredAtByKey: {},
+  completedAtByKey: {},
+  seenAtByKey: {}
 }
 
 const listeners = new Set<() => void>()
@@ -94,7 +100,9 @@ function loadOnce(): void {
           : DEFAULT_DESKTOP_IDLE_HIDE_MS,
       groupByDevice: raw ? parsed.groupByDevice !== false : true,
       dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey),
-      restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey)
+      restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey),
+      completedAtByKey: normalizeDismissedMap(parsed.completedAtByKey),
+      seenAtByKey: normalizeDismissedMap(parsed.seenAtByKey)
     }
   } catch {
     // Ignore storage read failures in restricted environments.
@@ -142,15 +150,101 @@ export function dismissDesktopRunningWindows(
   }
   const nextDismissed: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
   const nextRestored: Record<string, number> = { ...currentPrefs.restoredAtByKey }
+  const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }
   for (const item of items) {
     nextDismissed[item.key] = Math.max(now, item.lastActivityAt)
     delete nextRestored[item.key]
+    delete nextCompleted[item.key]
   }
   commitPrefs({
     ...currentPrefs,
     dismissedAtByKey: normalizeDismissedMap(nextDismissed),
-    restoredAtByKey: normalizeDismissedMap(nextRestored)
+    restoredAtByKey: normalizeDismissedMap(nextRestored),
+    completedAtByKey: normalizeDismissedMap(nextCompleted)
   })
+}
+
+export function markDesktopRunningWindowsCompleted(
+  items: readonly { readonly key: string; readonly lastActivityAt: number }[],
+  now: number = Date.now()
+): void {
+  loadOnce()
+  if (items.length === 0) {
+    return
+  }
+  const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }
+  for (const item of items) {
+    nextCompleted[item.key] = Math.max(now, item.lastActivityAt)
+  }
+  commitPrefs({ ...currentPrefs, completedAtByKey: normalizeDismissedMap(nextCompleted) })
+}
+
+export function markDesktopRunningWindowSeen(
+  item: { readonly key: string; readonly lastActivityAt: number },
+  now: number = Date.now()
+): void {
+  loadOnce()
+  const seenAt = Math.max(now, item.lastActivityAt)
+  const nextSeen: Record<string, number> = { ...currentPrefs.seenAtByKey, [item.key]: seenAt }
+  const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }
+  delete nextCompleted[item.key]
+  commitPrefs({
+    ...currentPrefs,
+    seenAtByKey: normalizeDismissedMap(nextSeen),
+    completedAtByKey: normalizeDismissedMap(nextCompleted)
+  })
+}
+
+export function isDesktopRunningWindowCompletedUnseen(
+  item: {
+    readonly key: string
+    readonly status: 'attention' | 'working' | 'idle'
+    readonly unread: boolean
+    readonly lastActivityAt: number
+  },
+  prefs: DesktopRunningWindowsPrefs
+): boolean {
+  if (item.status !== 'idle') {
+    return false
+  }
+  const seenAt = prefs.seenAtByKey?.[item.key] ?? 0
+  const completedAt = prefs.completedAtByKey?.[item.key] ?? 0
+  if (completedAt > 0 && completedAt > seenAt) {
+    return true
+  }
+  return item.unread && (seenAt === 0 || item.lastActivityAt > seenAt + 1000)
+}
+
+export function useTrackDesktopRunningCompletion<
+  T extends {
+    readonly key: string
+    readonly status: 'attention' | 'working' | 'idle'
+    readonly lastActivityAt: number
+  }
+>(items: readonly T[], isItemSelected: (item: T) => boolean): void {
+  const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
+  const isSelectedRef = useRef(isItemSelected)
+  isSelectedRef.current = isItemSelected
+  useEffect(() => {
+    const prev = prevStatusRef.current
+    const newlyCompleted: { key: string; lastActivityAt: number }[] = []
+    const next = new Map<string, 'attention' | 'working' | 'idle'>()
+    for (const item of items) {
+      next.set(item.key, item.status)
+      const oldStatus = prev.get(item.key)
+      if (
+        (oldStatus === 'working' || oldStatus === 'attention') &&
+        item.status === 'idle' &&
+        !isSelectedRef.current(item)
+      ) {
+        newlyCompleted.push({ key: item.key, lastActivityAt: item.lastActivityAt })
+      }
+    }
+    prevStatusRef.current = next
+    if (newlyCompleted.length > 0) {
+      markDesktopRunningWindowsCompleted(newlyCompleted)
+    }
+  }, [items])
 }
 
 export function restoreDesktopRunningWindows(

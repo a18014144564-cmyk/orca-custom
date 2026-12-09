@@ -17,6 +17,8 @@ import {
   type RunningWindowTreeNode
 } from './sidebar-running-tree'
 
+export { formatDesktopRunningAge } from './sidebar-running-tree'
+
 export type DesktopRunningWindowKind = 'project' | 'bot' | 'team'
 export type DesktopRunningWindowStatus = 'attention' | 'working' | 'idle'
 export type DesktopRunningSectionBucket = 'bot' | 'win' | 'mac' | 'other'
@@ -198,31 +200,6 @@ export function buildDesktopTeamContext(
     }
   }
   return { teamMemberKeys, delegatedByTeamKey }
-}
-
-export function formatDesktopRunningAge(
-  item: { status: DesktopRunningWindowStatus; lastActivityAt: number },
-  now: number = Date.now()
-): string {
-  if (item.status === 'attention') {
-    return '待确认'
-  }
-  if (item.status === 'working') {
-    return '运行中'
-  }
-  const deltaSec = Math.max(0, Math.floor((now - item.lastActivityAt) / 1000))
-  if (deltaSec < 60) {
-    return '空闲 刚刚'
-  }
-  const mins = Math.floor(deltaSec / 60)
-  if (mins < 60) {
-    return `空闲 ${mins}m`
-  }
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) {
-    return `空闲 ${hours}h`
-  }
-  return `空闲 ${Math.floor(hours / 24)}d`
 }
 
 const RUNNING_SECTION_ORDER: readonly { bucket: DesktopRunningSectionBucket; label: string }[] = [

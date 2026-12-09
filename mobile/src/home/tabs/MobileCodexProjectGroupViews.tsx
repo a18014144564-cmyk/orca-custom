@@ -6,6 +6,7 @@ import { spacing, type MobilePalette } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { ConnectionState } from '../../transport/connection/connection-state'
+import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { Worktree } from '../../worktree/workspace-list/workspace-list-types'
 import { homeListStylesSheet } from '../home-list-styles'
 import {
@@ -78,6 +79,7 @@ function categoryToneColor(tone: MobileCodexTone, colors: MobilePalette): string
 
 const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroupSectionView(props: {
   section: MobileCodexProjectGroupSection
+  clientOf?: (hostId: string) => RpcClient | null
   expanded: boolean
   projectExpandOverrides: Readonly<Record<string, boolean>>
   onlyActive: boolean
@@ -134,6 +136,7 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
                 <MobileCodexProjectRowView
                   key={project.key}
                   project={project}
+                  client={props.clientOf?.(project.host.id)}
                   multiHost={false}
                   expanded={projectExpanded}
                   onlyActive={props.onlyActive}
@@ -154,6 +157,7 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
 export const MobileCodexHostGroupedProjectsView = memo(
   function MobileCodexHostGroupedProjectsView(props: {
     grouped: MobileHostGroupedProjects
+    clientOf?: (hostId: string) => RpcClient | null
     projectExpandOverrides: Readonly<Record<string, boolean>>
     groupExpandOverrides: Readonly<Record<string, boolean>>
     onlyActive: boolean
@@ -177,6 +181,7 @@ export const MobileCodexHostGroupedProjectsView = memo(
               <MobileCodexProjectRowView
                 key={project.key}
                 project={project}
+                client={props.clientOf?.(project.host.id)}
                 multiHost={false}
                 expanded={expanded}
                 onlyActive={props.onlyActive}
@@ -202,6 +207,7 @@ export const MobileCodexHostGroupedProjectsView = memo(
             <MobileCodexProjectGroupSectionView
               key={section.collapseKey}
               section={section}
+              clientOf={props.clientOf}
               expanded={expanded}
               projectExpandOverrides={props.projectExpandOverrides}
               onlyActive={props.onlyActive}
@@ -226,6 +232,7 @@ export const MobileCodexHostGroupedProjectsView = memo(
                 <MobileCodexProjectRowView
                   key={project.key}
                   project={project}
+                  client={props.clientOf?.(project.host.id)}
                   multiHost={false}
                   expanded={expanded}
                   onlyActive={props.onlyActive}
@@ -248,6 +255,7 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
   visibleProjects: readonly MobileCodexProjectRow[]
   hostProjectGroups: readonly MobileHostGroupedEntry[] | null
   singleHostGrouped: MobileHostGroupedProjects | null
+  clientOf?: (hostId: string) => RpcClient | null
   visibleRecent: readonly MobileCodexRecentRow[]
   hiddenRecentCount: number
   hostStates: Readonly<Record<string, ConnectionState>>
@@ -287,6 +295,7 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
             >
               <MobileCodexHostGroupedProjectsView
                 grouped={grouped}
+                clientOf={props.clientOf}
                 projectExpandOverrides={props.projectExpandOverrides}
                 groupExpandOverrides={props.groupExpandOverrides}
                 onlyActive={props.onlyActive}
@@ -307,6 +316,7 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
       <View style={homeListStyles.group}>
         <MobileCodexHostGroupedProjectsView
           grouped={props.singleHostGrouped}
+          clientOf={props.clientOf}
           projectExpandOverrides={props.projectExpandOverrides}
           groupExpandOverrides={props.groupExpandOverrides}
           onlyActive={props.onlyActive}

@@ -5,7 +5,7 @@ import {
   shouldKeepMobileRunningWindow,
   sortMobileExpiredItems
 } from './mobile-running-expired'
-import type { MobileRunningWindowItem } from './mobile-running-tree'
+import { getDismissibleRunningTreeItems, type MobileRunningWindowItem } from './mobile-running-tree'
 
 function makeMobileItem(
   key: string,
@@ -84,5 +84,32 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
     }
     expect(shouldKeepMobileRunningWindow(item, zeroPrefs, now)).toBe(true)
     expect(getMobileAutoExpiredAt(item, zeroPrefs, now)).toBeNull()
+  })
+
+  it('collects idle parent and idle children together for swipe-clear, and blocks clearing active trees', () => {
+    const idleParent = makeMobileItem('bot:1', '大明白', 'idle', now - 60_000)
+    const idleChild = makeMobileItem('bot-chat:1', '子标签', 'idle', now - 60_000)
+    const workingParent = makeMobileItem('proj:1', 'Hermes', 'working', now)
+    expect(
+      getDismissibleRunningTreeItems({
+        parent: idleParent,
+        children: [idleChild],
+        activeChildCount: 0
+      }).map((i) => i.key)
+    ).toEqual(['bot:1', 'bot-chat:1'])
+    expect(
+      getDismissibleRunningTreeItems({
+        parent: idleParent,
+        children: [workingParent],
+        activeChildCount: 1
+      })
+    ).toEqual([])
+    expect(
+      getDismissibleRunningTreeItems({
+        parent: workingParent,
+        children: [idleChild],
+        activeChildCount: 0
+      })
+    ).toEqual([])
   })
 })

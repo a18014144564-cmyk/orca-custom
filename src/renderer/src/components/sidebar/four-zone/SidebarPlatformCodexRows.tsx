@@ -11,6 +11,7 @@ import {
   SquarePen
 } from 'lucide-react'
 import { cn } from '@/lib/class-names'
+import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   ContextMenu,
@@ -41,10 +42,11 @@ import {
   CodexStatusDot,
   CodexThreadRowItem
 } from './SidebarCodexThreadRow'
+import { useDesktopProjectVaultSync } from './sidebar-codex-vault-sync'
 
 export { CodexRecentRowItem, CodexStatusDot }
 
-const INITIAL_PROJECT_THREADS = 5
+const INITIAL_PROJECT_THREADS = 3
 
 export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   project,
@@ -94,6 +96,7 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   const [dropActive, setDropActive] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  useDesktopProjectVaultSync(project, isExpanded && !onlyActive)
 
   useEffect(() => {
     if (renaming) {
@@ -102,24 +105,38 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
     }
   }, [renaming])
 
-  const beginRename = () => { setDraftName(project.name); setRenaming(true) }
+  const beginRename = () => {
+    setDraftName(project.name)
+    setRenaming(true)
+  }
   const commitRename = () => {
     setRenaming(false)
     const trimmed = draftName.trim()
-    if (trimmed && trimmed !== project.name) { void onRenameProject(project, trimmed) }
+    if (trimmed && trimmed !== project.name) {
+      void onRenameProject(project, trimmed)
+    }
   }
-  const cancelRename = () => { setRenaming(false); setDraftName(project.name) }
+  const cancelRename = () => {
+    setRenaming(false)
+    setDraftName(project.name)
+  }
 
   const filteredThreads = onlyActive ? project.threads.filter(isLiveCodexThread) : project.threads
   const threadWorktreeIds = new Set(filteredThreads.map((t) => t.worktreeId))
   const extraWorktrees =
     project.worktrees.length > 1
-      ? project.worktrees.filter((wt) => !threadWorktreeIds.has(wt.id) && (!onlyActive || wt.statusTone !== 'idle' || wt.isActive))
+      ? project.worktrees.filter(
+          (wt) =>
+            !threadWorktreeIds.has(wt.id) &&
+            (!onlyActive || wt.statusTone !== 'idle' || wt.isActive)
+        )
       : []
 
   const hasChildren = filteredThreads.length > 0 || extraWorktrees.length > 0
   const childrenVisible = hasChildren && isExpanded
-  const visibleThreads = showAllThreads ? filteredThreads : filteredThreads.slice(0, INITIAL_PROJECT_THREADS)
+  const visibleThreads = showAllThreads
+    ? filteredThreads
+    : filteredThreads.slice(0, INITIAL_PROJECT_THREADS)
   const hiddenThreadCount = filteredThreads.length - visibleThreads.length
   const collapsedChildCount = filteredThreads.length + extraWorktrees.length
 
@@ -132,13 +149,19 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
     <div
       className="flex flex-col"
       onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes(CODEX_THREAD_DRAG_MIME)) { return }
+        if (!event.dataTransfer.types.includes(CODEX_THREAD_DRAG_MIME)) {
+          return
+        }
         event.preventDefault()
         event.dataTransfer.dropEffect = 'move'
-        if (!dropActive) { setDropActive(true) }
+        if (!dropActive) {
+          setDropActive(true)
+        }
       }}
       onDragLeave={() => {
-        if (dropActive) { setDropActive(false) }
+        if (dropActive) {
+          setDropActive(false)
+        }
       }}
       onDrop={(event) => {
         const threadKey = event.dataTransfer.getData(CODEX_THREAD_DRAG_MIME)
@@ -191,8 +214,16 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
                   onChange={(event) => setDraftName(event.target.value)}
                   onBlur={commitRename}
                   onKeyDown={(event) => {
-                    if (event.key === 'Enter') { event.preventDefault(); commitRename() }
-                    else if (event.key === 'Escape') { event.preventDefault(); cancelRename() }
+                    if (isImeOwnedKeyboardEvent(event)) {
+                      return
+                    }
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      commitRename()
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault()
+                      cancelRename()
+                    }
                   }}
                   aria-label="修改项目名称"
                   className="h-5 min-w-0 flex-1 rounded bg-background px-1.5 text-[13px] font-normal text-foreground ring-1 ring-ring outline-none"
@@ -261,7 +292,7 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
                 <FolderInput className="mr-2 size-3.5" />
                 {t('sidebar.codexProjectGroups.moveToGroup', 'Move to group')}
               </ContextMenuSubTrigger>
-              <ContextMenuSubContent className="max-h-64 w-48 overflow-y-auto">
+              <ContextMenuSubContent className="scrollbar-sleek max-h-64 w-48 overflow-y-auto">
                 {hostGroups.map((group) => {
                   const isCurrent = currentGroupId === group.id
                   return (
@@ -363,7 +394,15 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
               onClick={() => setShowAllThreads(true)}
               className="mt-0.5 rounded-md px-2 py-1 pl-6 text-left text-[11px] text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/6 hover:text-foreground"
             >
-              展开其余 {hiddenThreadCount} 条…
+              展开全部 ({filteredThreads.length} · 还有 {hiddenThreadCount} 条)
+            </button>
+          ) : showAllThreads && filteredThreads.length > INITIAL_PROJECT_THREADS ? (
+            <button
+              type="button"
+              onClick={() => setShowAllThreads(false)}
+              className="mt-0.5 rounded-md px-2 py-1 pl-6 text-left text-[11px] text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/6 hover:text-foreground"
+            >
+              收起历史
             </button>
           ) : null}
         </div>
