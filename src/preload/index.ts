@@ -79,6 +79,7 @@ import { notebookApi } from './api/document-preview/notebook-bridge'
 import { fsApi } from './api/filesystem/fs-bridge'
 import { gitApi } from './api/source-control/git-bridge'
 import { uiApi } from './api/window-ui/ui-bridge'
+import { codexProjectGroupsApi } from './api/window-ui/codex-project-groups-bridge'
 import { statsApi } from './api/diagnostics/stats-bridge'
 import { memoryApi } from './api/diagnostics/memory-bridge'
 import { claudeUsageApi } from './api/agent-usage/claude-usage-bridge'
@@ -199,6 +200,7 @@ const api = {
   fs: fsApi,
   git: gitApi,
   ui: uiApi,
+  codexProjectGroups: codexProjectGroupsApi,
   stats: statsApi,
   memory: memoryApi,
   claudeUsage: claudeUsageApi,

@@ -1,28 +1,34 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import type { RepoMarkRepo } from '@/components/repo/RepoMark'
 import type {
-  CodexActivityTone,
-  CodexProjectRow,
-  CodexRecentRow
-} from './sidebar-codex-types'
+  CodexProjectGroupsApi,
+  CodexProjectGroupsDiskSnapshot,
+  CodexProjectGroupsState
+} from '../../../../../shared/sidebar/codex-project-groups'
+import type { RepoMarkRepo } from '@/components/repo/RepoMark'
+import type { CodexActivityTone, CodexProjectRow, CodexRecentRow } from './sidebar-codex-types'
 import { CODEX_THREAD_DRAG_MIME } from './SidebarCodexThreadRow'
 import {
   CODEX_PROJECT_DRAG_MIME,
   EMPTY_PROJECT_GROUPS_STATE,
   aggregateCodexGroupStatus,
+  assignCodexProjectToGroup,
   assignProjectToGroupInState,
   buildCodexHostGroupedProjects,
   codexProjectGroupCollapseKey,
+  createCodexProjectGroup,
   createGroupInState,
   decodeCodexProjectDragPayload,
   deleteGroupInState,
   encodeCodexProjectDragPayload,
   findCodexProjectGroupId,
+  getCodexProjectGroupsSnapshot,
   getHostProjectGroupConfig,
+  hydrateCodexProjectGroupsFromDesktop,
   moveGroupInState,
   projectMatchesActiveFilter,
   renameGroupInState,
+  resetCodexProjectGroupsPersistenceForTests,
   unassignProjectFromGroupInState
 } from './sidebar-codex-project-groups'
 import {
@@ -314,9 +320,9 @@ describe('sidebar codex project groups', () => {
       config,
       onlyActive: true
     })
-    expect(activeView.groups.map((s) => `${s.group.id}:${s.projectCount}/${s.threadCount}`)).toEqual([
-      'g-live:1/1'
-    ])
+    expect(
+      activeView.groups.map((s) => `${s.group.id}:${s.projectCount}/${s.threadCount}`)
+    ).toEqual(['g-live:1/1'])
     expect(activeView.groups[0].statusTone).toBe('working')
     expect(activeView.ungroupedProjects).toEqual([])
   })
@@ -347,5 +353,220 @@ describe('sidebar codex project groups', () => {
     setCodexAllProjectsExpanded(['repo:r-test:local'], false, [collapseKey])
     ensureCodexExpanded(WIN_HOST, 'repo:r-test:local', collapseKey)
     setCodexAllProjectsExpanded(['repo:r-test:local'], true, [collapseKey])
+  })
+})
+
+function createMemoryStorage(): Storage {
+  const data = new Map<string, string>()
+  return {
+    get length() {
+      return data.size
+    },
+    clear: () => data.clear(),
+    getItem: (key: string) => data.get(key) ?? null,
+    key: (index: number) => Array.from(data.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      data.delete(key)
+    },
+    setItem: (key: string, value: string) => {
+      data.set(key, value)
+    }
+  }
+}
+
+describe('sidebar codex project groups desktop JSON persistence & hot-reload', () => {
+  const originalWindow = globalThis.window
+  const originalDocument = globalThis.document
+
+  afterEach(() => {
+    resetCodexProjectGroupsPersistenceForTests()
+    if (originalWindow === undefined) {
+      Reflect.deleteProperty(globalThis, 'window')
+    } else {
+      Object.defineProperty(globalThis, 'window', { value: originalWindow, configurable: true })
+    }
+    if (originalDocument === undefined) {
+      Reflect.deleteProperty(globalThis, 'document')
+    } else {
+      Object.defineProperty(globalThis, 'document', { value: originalDocument, configurable: true })
+    }
+  })
+
+  function installFakeBrowserEnv(bridge?: CodexProjectGroupsApi): {
+    storage: Storage
+    fireFocus: () => void
+  } {
+    const storage = createMemoryStorage()
+    const focusListeners = new Set<() => void>()
+    const fakeWindow = {
+      localStorage: storage,
+      api: bridge ? { codexProjectGroups: bridge } : {},
+      addEventListener: (event: string, listener: () => void) => {
+        if (event === 'focus') {
+          focusListeners.add(listener)
+        }
+      },
+      removeEventListener: (event: string, listener: () => void) => {
+        if (event === 'focus') {
+          focusListeners.delete(listener)
+        }
+      }
+    }
+    Object.defineProperty(globalThis, 'window', {
+      value: fakeWindow,
+      configurable: true,
+      writable: true
+    })
+    Object.defineProperty(globalThis, 'document', {
+      value: {
+        visibilityState: 'visible',
+        addEventListener: () => {},
+        removeEventListener: () => {}
+      },
+      configurable: true,
+      writable: true
+    })
+    return {
+      storage,
+      fireFocus: () => {
+        for (const listener of focusListeners) {
+          listener()
+        }
+      }
+    }
+  }
+
+  function createMockBridge(initialSnapshot: CodexProjectGroupsDiskSnapshot): {
+    bridge: CodexProjectGroupsApi
+    writes: CodexProjectGroupsState[]
+    emitChanged: (state: CodexProjectGroupsState) => void
+    setNextCheckReload: (state: CodexProjectGroupsState | null) => void
+  } {
+    const writes: CodexProjectGroupsState[] = []
+    const changeListeners = new Set<(state: CodexProjectGroupsState) => void>()
+    let nextCheckReload: CodexProjectGroupsState | null = null
+    const bridge: CodexProjectGroupsApi = {
+      read: vi.fn(async () => initialSnapshot),
+      write: vi.fn(async (state) => {
+        writes.push(state)
+        return state
+      }),
+      checkReload: vi.fn(async () => nextCheckReload),
+      onChanged: vi.fn((cb) => {
+        changeListeners.add(cb)
+        return () => changeListeners.delete(cb)
+      })
+    }
+    return {
+      bridge,
+      writes,
+      emitChanged: (state) => {
+        for (const listener of changeListeners) {
+          listener(state)
+        }
+      },
+      setNextCheckReload: (state) => {
+        nextCheckReload = state
+      }
+    }
+  }
+
+  it('migrates legacy localStorage data into desktop JSON when JSON file does not exist', async () => {
+    const legacyState: CodexProjectGroupsState = {
+      byHost: {
+        local: {
+          groups: [{ id: 'grp-legacy', name: '01_遗留分组' }],
+          projectGroupMap: { 'repo:legacy:local': 'grp-legacy' }
+        }
+      }
+    }
+    const { bridge, writes } = createMockBridge({
+      exists: false,
+      state: EMPTY_PROJECT_GROUPS_STATE
+    })
+    const { storage } = installFakeBrowserEnv(bridge)
+    storage.setItem('orca.custom.codexProjectGroups.v1', JSON.stringify(legacyState))
+    resetCodexProjectGroupsPersistenceForTests()
+
+    await hydrateCodexProjectGroupsFromDesktop(bridge)
+
+    expect(getCodexProjectGroupsSnapshot()).toEqual(legacyState)
+    expect(writes).toEqual([legacyState])
+  })
+
+  it('hydrates from desktop JSON over localStorage, hot-reloads IPC pushes and focus checks, and mirrors UI writes', async () => {
+    const diskState: CodexProjectGroupsState = {
+      byHost: {
+        local: {
+          groups: [{ id: 'grp-disk', name: '01_磁盘配置' }],
+          projectGroupMap: { 'repo:disk:local': 'grp-disk' }
+        }
+      }
+    }
+    const { bridge, writes, emitChanged, setNextCheckReload } = createMockBridge({
+      exists: true,
+      state: diskState
+    })
+    const { storage, fireFocus } = installFakeBrowserEnv(bridge)
+    storage.setItem(
+      'orca.custom.codexProjectGroups.v1',
+      JSON.stringify({
+        byHost: {
+          local: {
+            groups: [{ id: 'grp-stale', name: 'Stale' }],
+            projectGroupMap: {}
+          }
+        }
+      })
+    )
+    resetCodexProjectGroupsPersistenceForTests()
+
+    await hydrateCodexProjectGroupsFromDesktop(bridge)
+    expect(getCodexProjectGroupsSnapshot()).toEqual(diskState)
+    expect(JSON.parse(storage.getItem('orca.custom.codexProjectGroups.v1') ?? '{}')).toEqual(
+      diskState
+    )
+    expect(writes).toEqual([])
+
+    // External IPC push updates snapshot + localStorage mirror without echoing back to write().
+    const hotReloaded: CodexProjectGroupsState = {
+      byHost: {
+        local: {
+          groups: [
+            { id: 'grp-disk', name: '01_磁盘配置' },
+            { id: 'grp-ext', name: '02_外部写入' }
+          ],
+          projectGroupMap: {
+            'repo:disk:local': 'grp-disk',
+            'folder:f2': 'grp-ext'
+          }
+        }
+      }
+    }
+    emitChanged(hotReloaded)
+    expect(getCodexProjectGroupsSnapshot()).toEqual(hotReloaded)
+    expect(writes).toEqual([])
+
+    // Focus triggers checkReload() fallback and applies updated state.
+    const focusReloaded: CodexProjectGroupsState = {
+      byHost: {
+        'runtime:mac-1': {
+          groups: [{ id: 'grp-mac', name: '01_Mac' }],
+          projectGroupMap: { 'repo:m1:runtime:mac-1': 'grp-mac' }
+        }
+      }
+    }
+    setNextCheckReload(focusReloaded)
+    fireFocus()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(getCodexProjectGroupsSnapshot()).toEqual(focusReloaded)
+
+    // UI mutations mirror to localStorage and desktop JSON file.
+    const created = createCodexProjectGroup(WIN_HOST, '03_新建')
+    expect(created).not.toBeNull()
+    assignCodexProjectToGroup(WIN_HOST, 'repo:new:local', created!.id)
+    expect(writes).toHaveLength(2)
+    expect(writes[1].byHost[WIN_HOST]?.projectGroupMap['repo:new:local']).toBe(created!.id)
   })
 })
