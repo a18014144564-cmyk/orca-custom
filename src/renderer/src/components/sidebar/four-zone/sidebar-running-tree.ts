@@ -1,9 +1,13 @@
+import { useEffect, useRef } from 'react'
 import type { AgentPaneThread } from '@/components/activity/threads/activity-thread-types'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotGroup } from '../../../../../shared/bots/bot-group'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
-import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
+import {
+  markDesktopRunningWindowsCompleted,
+  type DesktopRunningWindowsPrefs
+} from './sidebar-running-prefs'
 import {
   isDesktopRestoredPastIdleHideZero,
   resolveDesktopEffectiveActivityAt,
@@ -26,6 +30,7 @@ export type DesktopRunningWindowItem = Readonly<{
   lastActivityAt: number
   unread: boolean
   completedUnseen?: boolean
+  pinned?: boolean
   parentGroupKey?: string
   isPrimaryInGroup?: boolean
   thread?: AgentPaneThread
@@ -65,6 +70,7 @@ export type RunningTreeItemLike = Readonly<{
   title: string
   lastActivityAt: number
   completedUnseen?: boolean
+  pinned?: boolean
   parentGroupKey?: string
   isPrimaryInGroup?: boolean
 }>
@@ -111,6 +117,7 @@ export function formatDesktopRunningAge(
 export function compareRunningTreeItems<T extends RunningTreeItemLike>(a: T, b: T): number {
   return (
     STATUS_RANK[b.status] - STATUS_RANK[a.status] ||
+    Number(b.pinned === true) - Number(a.pinned === true) ||
     Number(b.completedUnseen === true) - Number(a.completedUnseen === true) ||
     b.lastActivityAt - a.lastActivityAt ||
     a.title.localeCompare(b.title)
@@ -182,11 +189,15 @@ export function buildRunningWindowTrees<T extends RunningTreeItemLike>(
     })
   }
 
+  const treePinned = (t: RunningWindowTreeNode<T>) =>
+    t.parent.pinned === true || t.children.some((c) => c.pinned === true)
+  const treeSuccess = (t: RunningWindowTreeNode<T>) =>
+    t.parent.completedUnseen === true || t.children.some((c) => c.completedUnseen === true)
   trees.sort(
     (a, b) =>
       STATUS_RANK[b.aggregateStatus] - STATUS_RANK[a.aggregateStatus] ||
-      Number(b.parent.completedUnseen === true || b.children.some((c) => c.completedUnseen)) -
-        Number(a.parent.completedUnseen === true || a.children.some((c) => c.completedUnseen)) ||
+      Number(treePinned(b)) - Number(treePinned(a)) ||
+      Number(treeSuccess(b)) - Number(treeSuccess(a)) ||
       b.latestActivityAt - a.latestActivityAt ||
       a.parent.title.localeCompare(b.parent.title)
   )
@@ -202,6 +213,9 @@ export function getDesktopAutoExpiredAt(
   now: number
 ): number | null {
   if (item.status === 'attention' || item.status === 'working') {
+    return null
+  }
+  if (prefs.pinnedAtByKey?.[item.key] !== undefined) {
     return null
   }
   const effectiveActivityAt = resolveDesktopEffectiveActivityAt(item, prefs)
@@ -249,4 +263,36 @@ export function formatDesktopDisappearedAgo(disappearedAt: number, now: number):
     return `${hours}h 前消失`
   }
   return `${Math.floor(hours / 24)}d 前消失`
+}
+
+export function useTrackDesktopRunningCompletion<
+  T extends {
+    readonly key: string
+    readonly status: 'attention' | 'working' | 'idle'
+    readonly lastActivityAt: number
+  }
+>(items: readonly T[], isItemSelected: (item: T) => boolean): void {
+  const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
+  const isSelectedRef = useRef(isItemSelected)
+  isSelectedRef.current = isItemSelected
+  useEffect(() => {
+    const prev = prevStatusRef.current
+    const newlyCompleted: { key: string; lastActivityAt: number }[] = []
+    const next = new Map<string, 'attention' | 'working' | 'idle'>()
+    for (const item of items) {
+      next.set(item.key, item.status)
+      const oldStatus = prev.get(item.key)
+      if (
+        (oldStatus === 'working' || oldStatus === 'attention') &&
+        item.status === 'idle' &&
+        !isSelectedRef.current(item)
+      ) {
+        newlyCompleted.push({ key: item.key, lastActivityAt: item.lastActivityAt })
+      }
+    }
+    prevStatusRef.current = next
+    if (newlyCompleted.length > 0) {
+      markDesktopRunningWindowsCompleted(newlyCompleted)
+    }
+  }, [items])
 }

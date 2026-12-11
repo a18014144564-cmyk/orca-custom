@@ -21,7 +21,7 @@ export { formatDesktopRunningAge } from './sidebar-running-tree'
 
 export type DesktopRunningWindowKind = 'project' | 'bot' | 'team'
 export type DesktopRunningWindowStatus = 'attention' | 'working' | 'idle'
-export type DesktopRunningSectionBucket = 'bot' | 'win' | 'mac' | 'other'
+export type DesktopRunningSectionBucket = 'active' | 'pinned' | 'bot' | 'win' | 'mac' | 'other'
 
 export type TeamDelegatedActivity = Readonly<{
   status: 'attention' | 'working'
@@ -85,6 +85,9 @@ export function shouldKeepDesktopRunningWindow(
   now: number
 ): boolean {
   if (item.status === 'attention' || item.status === 'working') {
+    return true
+  }
+  if (prefs.pinnedAtByKey?.[item.key] !== undefined) {
     return true
   }
   const effectiveActivityAt = resolveDesktopEffectiveActivityAt(item, prefs)
@@ -203,6 +206,8 @@ export function buildDesktopTeamContext(
 }
 
 const RUNNING_SECTION_ORDER: readonly { bucket: DesktopRunningSectionBucket; label: string }[] = [
+  { bucket: 'active', label: '正在运行' },
+  { bucket: 'pinned', label: '已置顶' },
   { bucket: 'bot', label: 'Bot' },
   { bucket: 'win', label: 'Win' },
   { bucket: 'mac', label: 'Mac' },
@@ -235,13 +240,8 @@ export function groupDesktopRunningItemsBySection<
   let activeCount = 0
   let attentionCount = 0
   let idleCount = 0
-  const byBucket = new Map<
-    DesktopRunningSectionBucket,
-    { items: T[]; activeCount: number; hostIds: Set<string> }
-  >()
   for (const item of items) {
-    const isRunning = item.status === 'attention' || item.status === 'working'
-    if (isRunning) {
+    if (item.status === 'attention' || item.status === 'working') {
       activeCount += 1
       if (item.status === 'attention') {
         attentionCount += 1
@@ -249,20 +249,36 @@ export function groupDesktopRunningItemsBySection<
     } else {
       idleCount += 1
     }
-    const bucketKey: DesktopRunningSectionBucket =
-      item.kind === 'bot' || item.kind === 'team' ? 'bot' : item.platform
-    const existing = byBucket.get(bucketKey)
-    if (existing) {
-      existing.items.push(item)
-      existing.hostIds.add(item.hostId)
-      if (isRunning) {
-        existing.activeCount += 1
-      }
+  }
+  const allTrees = buildRunningWindowTrees(items)
+  const byBucket = new Map<
+    DesktopRunningSectionBucket,
+    { trees: RunningWindowTreeNode<T>[]; items: T[]; activeCount: number; hostIds: Set<string> }
+  >()
+  for (const tree of allTrees) {
+    const members = [tree.parent, ...tree.children]
+    const isRunning = tree.aggregateStatus === 'attention' || tree.aggregateStatus === 'working'
+    const isPinned = members.some((m) => m.pinned === true)
+    const bucketKey: DesktopRunningSectionBucket = isRunning
+      ? 'active'
+      : isPinned
+        ? 'pinned'
+        : tree.parent.kind === 'bot' || tree.parent.kind === 'team'
+          ? 'bot'
+          : tree.parent.platform
+    const treeActive = members.filter((m) => m.status !== 'idle').length
+    const entry = byBucket.get(bucketKey)
+    if (entry) {
+      entry.trees.push(tree)
+      entry.items.push(...members)
+      entry.activeCount += treeActive
+      members.forEach((m) => entry.hostIds.add(m.hostId))
     } else {
       byBucket.set(bucketKey, {
-        items: [item],
-        activeCount: isRunning ? 1 : 0,
-        hostIds: new Set([item.hostId])
+        trees: [tree],
+        items: [...members],
+        activeCount: treeActive,
+        hostIds: new Set(members.map((m) => m.hostId))
       })
     }
   }
@@ -276,22 +292,16 @@ export function groupDesktopRunningItemsBySection<
   }[] = []
   for (const { bucket, label } of RUNNING_SECTION_ORDER) {
     const entry = byBucket.get(bucket)
-    if (entry && entry.items.length > 0) {
+    if (entry && entry.trees.length > 0) {
       groupedByDevice.push({
         bucket,
         label,
         items: entry.items,
-        trees: buildRunningWindowTrees(entry.items),
+        trees: entry.trees,
         activeCount: entry.activeCount,
         distinctDeviceCount: entry.hostIds.size
       })
     }
   }
-  return {
-    trees: buildRunningWindowTrees(items),
-    groupedByDevice,
-    activeCount,
-    attentionCount,
-    idleCount
-  }
+  return { trees: allTrees, groupedByDevice, activeCount, attentionCount, idleCount }
 }

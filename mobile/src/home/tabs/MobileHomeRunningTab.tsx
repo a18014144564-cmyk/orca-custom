@@ -11,7 +11,6 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import type { AgentListRow } from '../../agents/agent-list-rows'
-import { ActionSheetModal } from '../../components/sheets/ActionSheetModal'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
@@ -27,12 +26,11 @@ import {
   buildMobileRunningWindows,
   dismissMobileRunningWindows,
   formatIdleHideShortLabel,
-  IDLE_HIDE_PRESETS,
   isMobileRunningItemSelected,
   markMobileRunningWindowSeen,
   restoreMobileRunningWindows,
-  setMobileRunningIdleHideMs,
   toggleMobileRunningGroupByDevice,
+  toggleMobileRunningWindowPinned,
   toggleRunningSetItem,
   useMobileRunningWindowsPrefs,
   useTrackMobileRunningCompletion,
@@ -41,7 +39,7 @@ import {
 } from './mobile-running-windows'
 import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
 import { MobileHomeTabHeader, MobileHomeTabHeaderButton } from './MobileHomeTabHeader'
-import { MobileRunningExpiredModal } from './MobileRunningExpiredModal'
+import { MobileRunningSheets } from './MobileRunningSheets'
 import { MobileRunningTreeGroup } from './MobileRunningTreeGroup'
 
 /** Center "运行中" live windows hub across all Win / Mac / remote devices with auto-hide and 1-tap clear. */
@@ -63,9 +61,9 @@ export function MobileHomeRunningTab(props: {
   const [now, setNow] = useState(() => Date.now())
   const [expiredModalOpen, setExpiredModalOpen] = useState(false)
   const [timeoutSheetOpen, setTimeoutSheetOpen] = useState(false)
-  const [dismissTarget, setDismissTarget] = useState<{
-    title: string
-    items: readonly MobileRunningWindowItem[]
+  const [menuTarget, setMenuTarget] = useState<{
+    primary: MobileRunningWindowItem
+    dismissItems: readonly MobileRunningWindowItem[]
   } | null>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [collapsedSections, setCollapsedSections] = useState<
@@ -172,13 +170,15 @@ export function MobileHomeRunningTab(props: {
     [handleOpenItem]
   )
 
+  const handleTogglePin = useCallback((item: MobileRunningWindowItem) => {
+    triggerMediumImpact()
+    toggleMobileRunningWindowPinned(item.key)
+  }, [])
+
   const handleLongPressItems = useCallback(
-    (title: string, items: readonly MobileRunningWindowItem[]) => {
-      if (items.length === 0) {
-        return
-      }
+    (primary: MobileRunningWindowItem, dismissItems: readonly MobileRunningWindowItem[]) => {
       triggerMediumImpact()
-      setDismissTarget({ title, items })
+      setMenuTarget({ primary, dismissItems })
     },
     []
   )
@@ -189,14 +189,18 @@ export function MobileHomeRunningTab(props: {
     }
   }, [])
 
+  const clearableIdleItems = useMemo(
+    () => model.items.filter((item) => item.status === 'idle' && !item.pinned),
+    [model.items]
+  )
+
   const handleClearIdle = useCallback(() => {
-    const idleItems = model.items.filter((item) => item.status === 'idle')
-    if (idleItems.length === 0) {
+    if (clearableIdleItems.length === 0) {
       return
     }
     triggerMediumImpact()
-    dismissMobileRunningWindows(idleItems)
-  }, [model.items])
+    dismissMobileRunningWindows(clearableIdleItems)
+  }, [clearableIdleItems])
 
   const timeoutLabel = formatIdleHideShortLabel(prefs.idleHideMs)
   const expiredCount = model.expiredItems.length
@@ -278,16 +282,16 @@ export function MobileHomeRunningTab(props: {
             </Text>
           </Pressable>
         </View>
-        {model.idleCount > 0 ? (
+        {clearableIdleItems.length > 0 ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`一键清理 ${model.idleCount} 个不聊的窗口`}
+            accessibilityLabel={`一键清理 ${clearableIdleItems.length} 个不聊的窗口`}
             onPress={handleClearIdle}
             style={({ pressed }) => [styles.clearBtn, pressed && styles.clearBtnPressed]}
           >
             <BrushCleaning size={13} color={colors.textPrimary} />
             <Text style={styles.clearBtnText} numberOfLines={1}>
-              清理 ({model.idleCount})
+              清理 ({clearableIdleItems.length})
             </Text>
           </Pressable>
         ) : null}
@@ -329,10 +333,18 @@ export function MobileHomeRunningTab(props: {
                     >
                       <View style={styles.deviceSectionTitleRow}>
                         <SectionChevron size={14} color={colors.textMuted} />
-                        <Text style={styles.deviceSectionTitle}>{group.label}</Text>
+                        <Text
+                          style={[
+                            styles.deviceSectionTitle,
+                            group.bucket === 'active' && styles.deviceSectionTitleActive,
+                            group.bucket === 'pinned' && styles.deviceSectionTitlePinned
+                          ]}
+                        >
+                          {group.label}
+                        </Text>
                       </View>
                       <Text style={styles.deviceSectionCount}>
-                        {group.activeCount > 0
+                        {group.activeCount > 0 && group.bucket !== 'active'
                           ? `${group.activeCount}/${group.items.length}`
                           : group.items.length}
                       </Text>
@@ -344,11 +356,15 @@ export function MobileHomeRunningTab(props: {
                             tree={tree}
                             now={now}
                             showDeviceBadge={
-                              group.bucket === 'bot' || group.distinctDeviceCount > 1
+                              group.bucket === 'active' ||
+                              group.bucket === 'pinned' ||
+                              group.bucket === 'bot' ||
+                              group.distinctDeviceCount > 1
                             }
                             collapsed={collapsedGroups.has(tree.groupKey)}
                             isSelected={isSelected}
                             onToggleCollapse={toggleGroupCollapsed}
+                            onTogglePin={handleTogglePin}
                             onPress={handleOpenItem}
                             onLongPressItems={handleLongPressItems}
                             onDismissItems={handleDismissItems}
@@ -367,6 +383,7 @@ export function MobileHomeRunningTab(props: {
                   collapsed={collapsedGroups.has(tree.groupKey)}
                   isSelected={isSelected}
                   onToggleCollapse={toggleGroupCollapsed}
+                  onTogglePin={handleTogglePin}
                   onPress={handleOpenItem}
                   onLongPressItems={handleLongPressItems}
                   onDismissItems={handleDismissItems}
@@ -375,42 +392,18 @@ export function MobileHomeRunningTab(props: {
         </ScrollView>
       )}
 
-      <MobileRunningExpiredModal
-        visible={expiredModalOpen}
+      <MobileRunningSheets
+        expiredModalOpen={expiredModalOpen}
         expiredItems={model.expiredItems}
         idleHideMs={prefs.idleHideMs}
         timeoutLabel={timeoutLabel}
         now={now}
-        onClose={() => setExpiredModalOpen(false)}
-        onOpenItem={handleOpenExpiredItem}
-      />
-
-      <ActionSheetModal
-        visible={timeoutSheetOpen}
-        title="不聊天多久后自动消失"
-        message="仅从「运行中」快捷列表隐藏，不会删除原项目或聊天记录；运行中的窗口不受影响。"
-        actions={IDLE_HIDE_PRESETS.map((preset) => ({
-          label: `${prefs.idleHideMs === preset.ms ? '✓ ' : ''}${preset.label}`,
-          onPress: () => setMobileRunningIdleHideMs(preset.ms)
-        }))}
-        onClose={() => setTimeoutSheetOpen(false)}
-      />
-
-      <ActionSheetModal
-        visible={dismissTarget != null}
-        title={dismissTarget?.title}
-        message="仅从「运行中」列表移出，不会影响原项目对话。"
-        actions={
-          dismissTarget
-            ? [
-                {
-                  label: '从运行中列表移出',
-                  onPress: () => dismissMobileRunningWindows(dismissTarget.items)
-                }
-              ]
-            : []
-        }
-        onClose={() => setDismissTarget(null)}
+        timeoutSheetOpen={timeoutSheetOpen}
+        menuTarget={menuTarget}
+        onCloseExpired={() => setExpiredModalOpen(false)}
+        onOpenExpiredItem={handleOpenExpiredItem}
+        onCloseTimeout={() => setTimeoutSheetOpen(false)}
+        onCloseMenu={() => setMenuTarget(null)}
       />
     </View>
   )

@@ -1,4 +1,6 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
+
+export { useTrackDesktopRunningCompletion } from './sidebar-running-tree'
 
 const STORAGE_KEY = 'orca.custom.desktopRunningWindowsPrefs.v2'
 const LEGACY_STORAGE_KEY = 'orca.custom.desktopRunningWindowsPrefs.v1'
@@ -31,6 +33,8 @@ export type DesktopRunningWindowsPrefs = Readonly<{
   completedAtByKey?: Readonly<Record<string, number>>
   /** Window key -> timestamp when user last opened the card, turning "运行成功" back to idle. */
   seenAtByKey?: Readonly<Record<string, number>>
+  /** Window key -> timestamp when pinned by user; stays pinned above idle and never auto-hides. */
+  pinnedAtByKey?: Readonly<Record<string, number>>
 }>
 
 const DEFAULT_PREFS: DesktopRunningWindowsPrefs = {
@@ -39,7 +43,8 @@ const DEFAULT_PREFS: DesktopRunningWindowsPrefs = {
   dismissedAtByKey: {},
   restoredAtByKey: {},
   completedAtByKey: {},
-  seenAtByKey: {}
+  seenAtByKey: {},
+  pinnedAtByKey: {}
 }
 
 const listeners = new Set<() => void>()
@@ -102,7 +107,8 @@ function loadOnce(): void {
       dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey),
       restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey),
       completedAtByKey: normalizeDismissedMap(parsed.completedAtByKey),
-      seenAtByKey: normalizeDismissedMap(parsed.seenAtByKey)
+      seenAtByKey: normalizeDismissedMap(parsed.seenAtByKey),
+      pinnedAtByKey: normalizeDismissedMap(parsed.pinnedAtByKey)
     }
   } catch {
     // Ignore storage read failures in restricted environments.
@@ -215,36 +221,23 @@ export function isDesktopRunningWindowCompletedUnseen(
   return item.unread && (seenAt === 0 || item.lastActivityAt > seenAt + 1000)
 }
 
-export function useTrackDesktopRunningCompletion<
-  T extends {
-    readonly key: string
-    readonly status: 'attention' | 'working' | 'idle'
-    readonly lastActivityAt: number
+export function toggleDesktopRunningWindowPinned(key: string, now: number = Date.now()): boolean {
+  loadOnce()
+  const nextPinned: Record<string, number> = { ...currentPrefs.pinnedAtByKey }
+  const nextDismissed: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
+  const willPin = !(key in nextPinned)
+  if (willPin) {
+    nextPinned[key] = now
+    delete nextDismissed[key]
+  } else {
+    delete nextPinned[key]
   }
->(items: readonly T[], isItemSelected: (item: T) => boolean): void {
-  const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
-  const isSelectedRef = useRef(isItemSelected)
-  isSelectedRef.current = isItemSelected
-  useEffect(() => {
-    const prev = prevStatusRef.current
-    const newlyCompleted: { key: string; lastActivityAt: number }[] = []
-    const next = new Map<string, 'attention' | 'working' | 'idle'>()
-    for (const item of items) {
-      next.set(item.key, item.status)
-      const oldStatus = prev.get(item.key)
-      if (
-        (oldStatus === 'working' || oldStatus === 'attention') &&
-        item.status === 'idle' &&
-        !isSelectedRef.current(item)
-      ) {
-        newlyCompleted.push({ key: item.key, lastActivityAt: item.lastActivityAt })
-      }
-    }
-    prevStatusRef.current = next
-    if (newlyCompleted.length > 0) {
-      markDesktopRunningWindowsCompleted(newlyCompleted)
-    }
-  }, [items])
+  commitPrefs({
+    ...currentPrefs,
+    pinnedAtByKey: normalizeDismissedMap(nextPinned),
+    dismissedAtByKey: normalizeDismissedMap(nextDismissed)
+  })
+  return willPin
 }
 
 export function restoreDesktopRunningWindows(

@@ -92,10 +92,11 @@ export function buildMobileRunningWindows(args: {
   const pushKept = (candidate: MobileRunningWindowItem) => {
     const effectiveActivityAt = resolveMobileEffectiveActivityAt(candidate, args.prefs)
     const completedUnseen = isMobileRunningWindowCompletedUnseen(candidate, args.prefs)
+    const pinned = args.prefs.pinnedAtByKey?.[candidate.key] !== undefined
     const next =
       effectiveActivityAt > candidate.lastActivityAt
-        ? { ...candidate, lastActivityAt: effectiveActivityAt, completedUnseen }
-        : { ...candidate, completedUnseen }
+        ? { ...candidate, lastActivityAt: effectiveActivityAt, completedUnseen, pinned }
+        : { ...candidate, completedUnseen, pinned }
     rawItems.push(next)
   }
   const recordIfExpired = (candidate: MobileRunningWindowItem) => {

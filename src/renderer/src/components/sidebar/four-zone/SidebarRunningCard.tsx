@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ChevronDown, FolderPen, Laptop, Monitor, Pencil, Server, X } from 'lucide-react'
+import { ChevronDown, FolderPen, Laptop, Monitor, Pencil, Pin, Server, X } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -62,6 +62,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   activeBranchCount = 0,
   collapsed = false,
   onToggleCollapse,
+  onTogglePin,
   onSelect,
   onDismiss,
   onRenameWindow,
@@ -75,6 +76,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   activeBranchCount?: number
   collapsed?: boolean
   onToggleCollapse?: () => void
+  onTogglePin: (item: DesktopRunningWindowItem) => void
   onSelect: (item: DesktopRunningWindowItem) => void
   onDismiss: (item: DesktopRunningWindowItem) => void
   onRenameWindow: (item: DesktopRunningWindowItem, nextName: string) => void
@@ -94,7 +96,6 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
 
   const windowRenamable = item.thread !== undefined
   const projectRenamable = canRenameProject(item)
-  const hasContextMenu = windowRenamable || projectRenamable || item.status === 'idle'
 
   const beginRename = (mode: Exclude<RenameMode, null>) => {
     setDraftName(mode === 'window' ? item.title : item.subtitle)
@@ -163,7 +164,9 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
         'group relative flex cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
         selected
           ? 'border-ring/50 bg-worktree-sidebar-accent shadow-2xs'
-          : 'border-foreground/[0.07] bg-foreground/[0.025] hover:bg-foreground/[0.055]'
+          : item.pinned
+            ? 'border-blue-500/35 bg-blue-500/[0.04] hover:bg-blue-500/[0.08]'
+            : 'border-foreground/[0.07] bg-foreground/[0.025] hover:bg-foreground/[0.055]'
       )}
     >
       <div className="flex min-w-0 items-center justify-between gap-1.5">
@@ -183,7 +186,24 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
             <span className={cn('size-1.5 rounded-full', dotClass)} />
             {formatDesktopRunningAge(item, now)}
           </span>
-          {item.status === 'idle' ? (
+          <button
+            type="button"
+            title={item.pinned ? '取消置顶' : '置顶窗口'}
+            aria-label={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onTogglePin(item)
+            }}
+            className={cn(
+              'size-4 items-center justify-center rounded transition-colors hover:bg-foreground/10',
+              item.pinned
+                ? 'inline-flex text-blue-600 dark:text-blue-400'
+                : 'hidden text-muted-foreground hover:text-foreground group-hover:inline-flex'
+            )}
+          >
+            <Pin className="size-3" />
+          </button>
+          {item.status === 'idle' && !item.pinned ? (
             <button
               type="button"
               title="从列表中隐藏"
@@ -288,15 +308,16 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
     </div>
   )
 
-  if (!hasContextMenu) {
-    return cardBody
-  }
-
   return (
     <ContextMenu onOpenChange={setMenuOpen}>
       <ContextMenuTrigger asChild>{cardBody}</ContextMenuTrigger>
       {menuOpen ? (
         <ContextMenuContent className="w-40">
+          <ContextMenuItem onSelect={() => onTogglePin(item)}>
+            <Pin className="mr-2 size-3.5" />
+            {item.pinned ? '取消置顶' : '置顶窗口'}
+          </ContextMenuItem>
+          {windowRenamable || projectRenamable ? <ContextMenuSeparator /> : null}
           {windowRenamable ? (
             <ContextMenuItem onSelect={() => setTimeout(() => beginRename('window'), 0)}>
               <Pencil className="mr-2 size-3.5" />
@@ -309,14 +330,14 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
               重命名项目
             </ContextMenuItem>
           ) : null}
-          {(windowRenamable || projectRenamable) && item.status === 'idle' ? (
-            <ContextMenuSeparator />
-          ) : null}
-          {item.status === 'idle' ? (
-            <ContextMenuItem onSelect={() => onDismiss(item)}>
-              <X className="mr-2 size-3.5" />
-              从列表中隐藏
-            </ContextMenuItem>
+          {item.status === 'idle' && !item.pinned ? (
+            <>
+              <ContextMenuSeparator />
+              <ContextMenuItem onSelect={() => onDismiss(item)}>
+                <X className="mr-2 size-3.5" />
+                从列表中隐藏
+              </ContextMenuItem>
+            </>
           ) : null}
         </ContextMenuContent>
       ) : null}

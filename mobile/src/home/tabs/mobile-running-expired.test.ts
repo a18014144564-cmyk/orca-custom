@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest'
+import type { HostWorktreeInfo } from '../../worktrees/host-worktrees-store'
+import type { HomeBotRow } from '../bots/home-bot-rows'
 import {
   formatMobileDisappearedAgo,
   getMobileAutoExpiredAt,
   shouldKeepMobileRunningWindow,
   sortMobileExpiredItems
 } from './mobile-running-expired'
-import { getDismissibleRunningTreeItems, type MobileRunningWindowItem } from './mobile-running-tree'
+import {
+  getDismissibleRunningTreeItems,
+  groupMobileRunningItemsBySection,
+  type MobileRunningWindowItem
+} from './mobile-running-tree'
+import {
+  buildMobileRunningWindows,
+  countActiveMobileRunningWindows
+} from './mobile-running-windows'
 
 function makeMobileItem(
   key: string,
@@ -111,5 +121,112 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
         activeChildCount: 0
       })
     ).toEqual([])
+    expect(
+      getDismissibleRunningTreeItems({
+        parent: { ...idleParent, pinned: true },
+        children: [idleChild],
+        activeChildCount: 0
+      })
+    ).toEqual([])
+  })
+
+  it('protects pinned items from expiration and partitions active -> pinned -> device sections', () => {
+    const oldPinned = makeMobileItem('m-pin', '常驻任务', 'idle', now - 120 * 60_000)
+    const prefs = {
+      idleHideMs,
+      groupByDevice: true,
+      dismissedAtByKey: {},
+      pinnedAtByKey: { 'm-pin': now - 5_000 }
+    }
+    expect(shouldKeepMobileRunningWindow(oldPinned, prefs, now)).toBe(true)
+    expect(getMobileAutoExpiredAt(oldPinned, prefs, now)).toBeNull()
+
+    const { groupedByDevice: sections } = groupMobileRunningItemsBySection([
+      { ...makeMobileItem('m-mac-run', 'Mac运行中', 'working', now - 1_000), platform: 'mac' },
+      { ...oldPinned, pinned: true },
+      { ...makeMobileItem('m-bot-idle', '大明白', 'idle', now - 2_000), kind: 'bot' },
+      makeMobileItem('m-win-idle', 'Win空闲', 'idle', now - 3_000)
+    ])
+    expect(sections.map((s) => s.bucket)).toEqual(['active', 'pinned', 'bot', 'win'])
+    expect(sections[0]?.trees.map((t) => t.parent.key)).toEqual(['m-mac-run'])
+    expect(sections[1]?.trees.map((t) => t.parent.key)).toEqual(['m-pin'])
+  })
+
+  it('includes running Bot side chats under the active section even when the Bot Home Chat is idle', () => {
+    const winHost = {
+      id: 'win-1',
+      name: 'DESKTOP-WIN',
+      credentialStatus: 'paired'
+    } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
+    const botRows = [
+      {
+        key: 'place-1\nbot:bot-dmb',
+        placeKey: 'place-1',
+        kind: 'bot' as const,
+        pairedHostId: 'win-1',
+        hostLabel: 'DESKTOP-WIN',
+        title: '大明白',
+        preview: '主聊天已空闲',
+        needsYou: 0,
+        dot: null,
+        activityAt: now - 6 * 60_000,
+        unread: false,
+        bot: {
+          id: 'bot-dmb',
+          name: '大明白',
+          folderWorkspaceId: 'ws-dmb',
+          chatSessionId: 'session-home'
+        }
+      }
+    ] as unknown as HomeBotRow[]
+    const worktreeInfo: Record<string, HostWorktreeInfo> = {
+      'win-1': {
+        hostId: 'win-1',
+        totalWorktrees: 1,
+        activeCount: 1,
+        rows: [],
+        agents: [
+          {
+            worktreeId: 'folder:ws-dmb',
+            workspaceName: '大明白',
+            repo: 'Bots',
+            branch: '',
+            agent: {
+              paneKey: 'structured-agent-session-side-1:side-1',
+              orcaSessionId: 'side-1',
+              parentPaneKey: 'structured-agent-session-session-home:session-home',
+              state: 'working',
+              prompt: '──── From: 大明白 (handoff) ────\n首次打开 进去加载好慢',
+              taskTitle: '首次打开 进去加载好慢',
+              displayName: null,
+              stateStartedAt: now - 5_000,
+              updatedAt: now - 2_000
+            }
+          }
+        ] as unknown as HostWorktreeInfo['agents']
+      }
+    }
+    const common = {
+      hosts: [winHost],
+      hostStates: { 'win-1': 'connected' as const },
+      worktreeInfo,
+      botRows,
+      botHomeWorktreeIds: new Set(['folder:ws-dmb']),
+      now
+    }
+    expect(countActiveMobileRunningWindows(common)).toBe(1)
+    const model = buildMobileRunningWindows({
+      ...common,
+      winHostIds: new Set(['win-1']),
+      macHostIds: new Set(),
+      prefs: { idleHideMs: 15 * 60_000, groupByDevice: true, dismissedAtByKey: {} }
+    })
+    expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['active'])
+    const botTree = model.groupedByDevice[0]?.trees[0]
+    expect(botTree?.parent.title).toBe('大明白')
+    expect(botTree?.activeChildCount).toBe(1)
+    expect(botTree?.children.map((c) => `${c.status}:${c.title}`)).toEqual([
+      'working:首次打开 进去加载好慢'
+    ])
   })
 })

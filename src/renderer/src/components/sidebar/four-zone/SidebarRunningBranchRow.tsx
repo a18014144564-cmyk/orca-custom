@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Pencil, X } from 'lucide-react'
+import { Pencil, Pin, X } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -16,6 +16,7 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
   now,
   selected,
   onSelect,
+  onTogglePin,
   onDismiss,
   onRenameWindow
 }: {
@@ -23,6 +24,7 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
   now: number
   selected: boolean
   onSelect: (item: DesktopRunningWindowItem) => void
+  onTogglePin: (item: DesktopRunningWindowItem) => void
   onDismiss: (item: DesktopRunningWindowItem) => void
   onRenameWindow: (item: DesktopRunningWindowItem, nextName: string) => void
 }): React.JSX.Element {
@@ -39,7 +41,6 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
   }, [renaming])
 
   const windowRenamable = item.thread !== undefined
-  const hasContextMenu = windowRenamable || item.status === 'idle'
 
   const commitRename = () => {
     setRenaming(false)
@@ -89,7 +90,9 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
         "group relative flex cursor-pointer items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring before:pointer-events-none before:absolute before:-left-3.5 before:top-1/2 before:h-[1.5px] before:w-3 before:bg-foreground/15 before:content-['']",
         selected
           ? 'border-ring/50 bg-worktree-sidebar-accent shadow-2xs'
-          : 'border-foreground/[0.07] bg-foreground/[0.02] hover:bg-foreground/[0.055]'
+          : item.pinned
+            ? 'border-blue-500/35 bg-blue-500/[0.04] hover:bg-blue-500/[0.08]'
+            : 'border-foreground/[0.07] bg-foreground/[0.02] hover:bg-foreground/[0.055]'
       )}
     >
       <div className="min-w-0 flex-1">
@@ -143,7 +146,24 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
           <span className={cn('size-1.5 rounded-full', dotClass)} />
           {formatDesktopRunningAge(item, now)}
         </span>
-        {item.status === 'idle' ? (
+        <button
+          type="button"
+          title={item.pinned ? '取消置顶' : '置顶子标签'}
+          aria-label={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onTogglePin(item)
+          }}
+          className={cn(
+            'size-4 items-center justify-center rounded transition-colors hover:bg-foreground/10',
+            item.pinned
+              ? 'inline-flex text-blue-600 dark:text-blue-400'
+              : 'hidden text-muted-foreground hover:text-foreground group-hover:inline-flex'
+          )}
+        >
+          <Pin className="size-3" />
+        </button>
+        {item.status === 'idle' && !item.pinned ? (
           <button
             type="button"
             title="从列表中隐藏"
@@ -161,31 +181,34 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
     </div>
   )
 
-  if (!hasContextMenu) {
-    return rowBody
-  }
-
   return (
     <ContextMenu onOpenChange={setMenuOpen}>
       <ContextMenuTrigger asChild>{rowBody}</ContextMenuTrigger>
       {menuOpen ? (
         <ContextMenuContent className="w-40">
+          <ContextMenuItem onSelect={() => onTogglePin(item)}>
+            <Pin className="mr-2 size-3.5" />
+            {item.pinned ? '取消置顶' : '置顶子标签'}
+          </ContextMenuItem>
           {windowRenamable ? (
-            <ContextMenuItem
-              onSelect={() =>
-                setTimeout(() => {
-                  setDraftName(item.title)
-                  setRenaming(true)
-                }, 0)
-              }
-            >
-              <Pencil className="mr-2 size-3.5" />
-              重命名窗口
-            </ContextMenuItem>
-          ) : null}
-          {item.status === 'idle' ? (
             <>
-              {windowRenamable ? <ContextMenuSeparator /> : null}
+              <ContextMenuSeparator />
+              <ContextMenuItem
+                onSelect={() =>
+                  setTimeout(() => {
+                    setDraftName(item.title)
+                    setRenaming(true)
+                  }, 0)
+                }
+              >
+                <Pencil className="mr-2 size-3.5" />
+                重命名窗口
+              </ContextMenuItem>
+            </>
+          ) : null}
+          {item.status === 'idle' && !item.pinned ? (
+            <>
+              <ContextMenuSeparator />
               <ContextMenuItem onSelect={() => onDismiss(item)}>
                 <X className="mr-2 size-3.5" />
                 从列表隐藏

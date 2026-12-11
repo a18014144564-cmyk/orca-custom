@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Laptop, Monitor, Server } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, Laptop, Monitor, Pin, Server } from 'lucide-react-native'
 import { memo } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { radii } from '../../theme/mobile-theme'
@@ -62,6 +62,7 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
   swipeClearable: boolean
   onSwipeClear: () => void
   onToggleCollapse?: () => void
+  onTogglePin: (item: MobileRunningWindowItem) => void
   onPress: (item: MobileRunningWindowItem) => void
   onLongPress: () => void
 }) {
@@ -102,6 +103,7 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
           onLongPress={props.onLongPress}
           style={({ pressed }) => [
             styles.card,
+            item.pinned && styles.cardPinned,
             props.selected && styles.cardSelected,
             pressed && styles.cardPressed
           ]}
@@ -123,13 +125,33 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
               <View style={styles.kindBadge}>
                 <Text style={styles.kindBadgeText}>{KIND_LABELS[item.kind]}</Text>
               </View>
+              {item.pinned ? (
+                <View style={styles.pinBadge}>
+                  <Pin size={10} color="#3b82f6" />
+                  <Text style={styles.pinBadgeText}>置顶</Text>
+                </View>
+              ) : null}
             </View>
             <StatusChip item={item} now={props.now} />
           </View>
 
-          <Text style={styles.cardTitle} numberOfLines={1}>
-            {item.title}
-          </Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.cardTitle, { flex: 1 }]} numberOfLines={1}>
+              {item.title}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
+              hitSlop={6}
+              onPress={(e) => {
+                e.stopPropagation()
+                props.onTogglePin(item)
+              }}
+              style={[styles.pinBtn, item.pinned && styles.pinBtnActive]}
+            >
+              <Pin size={13} color={item.pinned ? '#3b82f6' : colors.textMuted} />
+            </Pressable>
+          </View>
           {item.subtitle && item.subtitle !== item.title ? (
             <Text style={styles.cardSubtitle} numberOfLines={1}>
               {item.subtitle}
@@ -165,17 +187,19 @@ const MobileRunningBranchRow = memo(function MobileRunningBranchRow(props: {
   item: MobileRunningWindowItem
   now: number
   selected: boolean
+  onTogglePin: (item: MobileRunningWindowItem) => void
   onPress: (item: MobileRunningWindowItem) => void
   onLongPress: (item: MobileRunningWindowItem) => void
   onSwipeClear: (item: MobileRunningWindowItem) => void
 }) {
+  const colors = useMobileColors()
   const styles = useThemedStyles(mobileRunningStyles)
   const { item } = props
   return (
     <View style={styles.branchRowWrap}>
       <View style={styles.branchElbow} pointerEvents="none" />
       <MobileRunningSwipeClearRow
-        enabled={item.status === 'idle'}
+        enabled={item.status === 'idle' && !item.pinned}
         borderRadius={radii.surface - 2}
         accessibilityLabel={`清理 ${item.title}`}
         onClear={() => props.onSwipeClear(item)}
@@ -189,6 +213,7 @@ const MobileRunningBranchRow = memo(function MobileRunningBranchRow(props: {
             onLongPress={() => props.onLongPress(item)}
             style={({ pressed }) => [
               styles.branchRow,
+              item.pinned && styles.cardPinned,
               props.selected && styles.branchRowSelected,
               pressed && styles.cardPressed
             ]}
@@ -201,6 +226,18 @@ const MobileRunningBranchRow = memo(function MobileRunningBranchRow(props: {
                 {item.kind === 'bot' ? '子标签' : '同工作区标签'}
               </Text>
             </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
+              hitSlop={6}
+              onPress={(e) => {
+                e.stopPropagation()
+                props.onTogglePin(item)
+              }}
+              style={[styles.pinBtn, item.pinned && styles.pinBtnActive]}
+            >
+              <Pin size={12} color={item.pinned ? '#3b82f6' : colors.textMuted} />
+            </Pressable>
             <StatusChip item={item} now={props.now} />
           </Pressable>
         )}
@@ -216,8 +253,12 @@ export const MobileRunningTreeGroup = memo(function MobileRunningTreeGroup(props
   collapsed: boolean
   isSelected: (item: MobileRunningWindowItem) => boolean
   onToggleCollapse: (groupKey: string) => void
+  onTogglePin: (item: MobileRunningWindowItem) => void
   onPress: (item: MobileRunningWindowItem) => void
-  onLongPressItems: (title: string, items: readonly MobileRunningWindowItem[]) => void
+  onLongPressItems: (
+    primary: MobileRunningWindowItem,
+    dismissItems: readonly MobileRunningWindowItem[]
+  ) => void
   onDismissItems: (items: readonly MobileRunningWindowItem[]) => void
 }) {
   const styles = useThemedStyles(mobileRunningStyles)
@@ -237,12 +278,9 @@ export const MobileRunningTreeGroup = memo(function MobileRunningTreeGroup(props
         swipeClearable={dismissibleGroupItems.length > 0}
         onSwipeClear={() => props.onDismissItems(dismissibleGroupItems)}
         onToggleCollapse={hasChildren ? () => props.onToggleCollapse(tree.groupKey) : undefined}
+        onTogglePin={props.onTogglePin}
         onPress={props.onPress}
-        onLongPress={() => {
-          if (dismissibleGroupItems.length > 0) {
-            props.onLongPressItems(tree.parent.title, dismissibleGroupItems)
-          }
-        }}
+        onLongPress={() => props.onLongPressItems(tree.parent, dismissibleGroupItems)}
       />
       {hasChildren && !props.collapsed ? (
         <View style={styles.childrenList}>
@@ -253,12 +291,11 @@ export const MobileRunningTreeGroup = memo(function MobileRunningTreeGroup(props
               item={child}
               now={props.now}
               selected={props.isSelected(child)}
+              onTogglePin={props.onTogglePin}
               onPress={props.onPress}
-              onLongPress={(item) => {
-                if (item.status === 'idle') {
-                  props.onLongPressItems(item.title, [item])
-                }
-              }}
+              onLongPress={(item) =>
+                props.onLongPressItems(item, item.status === 'idle' && !item.pinned ? [item] : [])
+              }
               onSwipeClear={(item) => props.onDismissItems([item])}
             />
           ))}

@@ -8,7 +8,9 @@ import {
   Laptop,
   Layers,
   Monitor,
-  Server
+  Pin,
+  Server,
+  Zap
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -129,11 +131,21 @@ export function RunningSectionBadge({
   label: string
 }): React.JSX.Element {
   const Icon =
-    bucket === 'bot' ? Bot : bucket === 'win' ? Monitor : bucket === 'mac' ? Laptop : Server
+    bucket === 'active'
+      ? Zap
+      : bucket === 'pinned'
+        ? Pin
+        : bucket === 'bot'
+          ? Bot
+          : bucket === 'win'
+            ? Monitor
+            : bucket === 'mac'
+              ? Laptop
+              : Server
   const tone =
-    bucket === 'bot'
+    bucket === 'active' || bucket === 'bot'
       ? 'text-amber-600 dark:text-amber-400'
-      : bucket === 'win'
+      : bucket === 'pinned' || bucket === 'win'
         ? 'text-blue-600 dark:text-blue-400'
         : bucket === 'mac'
           ? 'text-purple-600 dark:text-purple-400'

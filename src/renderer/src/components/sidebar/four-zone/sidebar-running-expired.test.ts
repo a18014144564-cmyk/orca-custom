@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { shouldKeepDesktopRunningWindow } from './sidebar-running-filters'
+import {
+  groupDesktopRunningItemsBySection,
+  shouldKeepDesktopRunningWindow
+} from './sidebar-running-filters'
 import {
   formatDesktopDisappearedAgo,
   getDesktopAutoExpiredAt,
@@ -87,5 +90,27 @@ describe('desktop running auto-expired windows sorting & filtering', () => {
     }
     expect(shouldKeepDesktopRunningWindow(item, zeroPrefs, now)).toBe(true)
     expect(getDesktopAutoExpiredAt(item, zeroPrefs, now)).toBeNull()
+  })
+
+  it('protects pinned windows from expiration and partitions active -> pinned -> device sections', () => {
+    const oldPinned = makeDesktopItem('d-pin', '置顶窗口', 'idle', now - 120 * 60_000)
+    const prefs = {
+      idleHideMs,
+      groupByDevice: true,
+      dismissedAtByKey: {},
+      pinnedAtByKey: { 'd-pin': now - 5_000 }
+    }
+    expect(shouldKeepDesktopRunningWindow(oldPinned, prefs, now)).toBe(true)
+    expect(getDesktopAutoExpiredAt(oldPinned, prefs, now)).toBeNull()
+
+    const { groupedByDevice: sections } = groupDesktopRunningItemsBySection([
+      { ...makeDesktopItem('d-mac-run', 'Mac运行中', 'working', now - 1_000), platform: 'mac' },
+      { ...oldPinned, pinned: true },
+      { ...makeDesktopItem('d-bot-idle', '大明白', 'idle', now - 2_000), kind: 'bot' },
+      makeDesktopItem('d-win-idle', 'Win空闲', 'idle', now - 3_000)
+    ])
+    expect(sections.map((s) => s.bucket)).toEqual(['active', 'pinned', 'bot', 'win'])
+    expect(sections[0]?.trees.map((t) => t.parent.key)).toEqual(['d-mac-run'])
+    expect(sections[1]?.trees.map((t) => t.parent.key)).toEqual(['d-pin'])
   })
 })

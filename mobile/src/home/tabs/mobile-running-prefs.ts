@@ -1,5 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useSyncExternalStore } from 'react'
+
+export {
+  isMobileRunningWindowCompletedUnseen,
+  toggleRunningSetItem,
+  useTrackMobileRunningCompletion
+} from './mobile-running-expired'
 
 const STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v2'
 const LEGACY_STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v1'
@@ -32,6 +38,8 @@ export type MobileRunningWindowsPrefs = Readonly<{
   completedAtByKey?: Readonly<Record<string, number>>
   /** Window key -> timestamp when user last opened the card, turning "运行成功" back to idle. */
   seenAtByKey?: Readonly<Record<string, number>>
+  /** Window key -> timestamp when pinned by user; stays pinned above idle and never auto-hides. */
+  pinnedAtByKey?: Readonly<Record<string, number>>
 }>
 
 const listeners = new Set<() => void>()
@@ -42,7 +50,8 @@ let currentPrefs: MobileRunningWindowsPrefs = {
   dismissedAtByKey: {},
   restoredAtByKey: {},
   completedAtByKey: {},
-  seenAtByKey: {}
+  seenAtByKey: {},
+  pinnedAtByKey: {}
 }
 
 function notify(): void {
@@ -101,7 +110,8 @@ function hydrateOnce(): void {
         dismissedAtByKey: normalizeDismissedMap(parsed.dismissedAtByKey),
         restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey),
         completedAtByKey: normalizeDismissedMap(parsed.completedAtByKey),
-        seenAtByKey: normalizeDismissedMap(parsed.seenAtByKey)
+        seenAtByKey: normalizeDismissedMap(parsed.seenAtByKey),
+        pinnedAtByKey: normalizeDismissedMap(parsed.pinnedAtByKey)
       }
       notify()
     })
@@ -176,50 +186,22 @@ export function markMobileRunningWindowSeen(
   })
 }
 
-export function isMobileRunningWindowCompletedUnseen(
-  item: {
-    readonly key: string
-    readonly status: 'attention' | 'working' | 'idle'
-    readonly unread: boolean
-    readonly lastActivityAt: number
-  },
-  prefs: MobileRunningWindowsPrefs
-): boolean {
-  if (item.status !== 'idle') {
-    return false
+export function toggleMobileRunningWindowPinned(key: string, now: number = Date.now()): boolean {
+  const nextPinned: Record<string, number> = { ...currentPrefs.pinnedAtByKey }
+  const nextDismissed: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
+  const willPin = !(key in nextPinned)
+  if (willPin) {
+    nextPinned[key] = now
+    delete nextDismissed[key]
+  } else {
+    delete nextPinned[key]
   }
-  const seenAt = prefs.seenAtByKey?.[item.key] ?? 0
-  const completedAt = prefs.completedAtByKey?.[item.key] ?? 0
-  if (completedAt > 0 && completedAt > seenAt) {
-    return true
-  }
-  return item.unread && (seenAt === 0 || item.lastActivityAt > seenAt + 1000)
-}
-
-export function useTrackMobileRunningCompletion(
-  items: readonly {
-    readonly key: string
-    readonly status: 'attention' | 'working' | 'idle'
-    readonly lastActivityAt: number
-  }[]
-): void {
-  const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
-  useEffect(() => {
-    const prev = prevStatusRef.current
-    const newlyCompleted: { key: string; lastActivityAt: number }[] = []
-    const next = new Map<string, 'attention' | 'working' | 'idle'>()
-    for (const item of items) {
-      next.set(item.key, item.status)
-      const oldStatus = prev.get(item.key)
-      if ((oldStatus === 'working' || oldStatus === 'attention') && item.status === 'idle') {
-        newlyCompleted.push({ key: item.key, lastActivityAt: item.lastActivityAt })
-      }
-    }
-    prevStatusRef.current = next
-    if (newlyCompleted.length > 0) {
-      markMobileRunningWindowsCompleted(newlyCompleted)
-    }
-  }, [items])
+  commitPrefs({
+    ...currentPrefs,
+    pinnedAtByKey: normalizeDismissedMap(nextPinned),
+    dismissedAtByKey: normalizeDismissedMap(nextDismissed)
+  })
+  return willPin
 }
 
 export function restoreMobileRunningWindows(
@@ -254,16 +236,6 @@ export function useMobileRunningWindowsPrefs(): MobileRunningWindowsPrefs {
     () => currentPrefs,
     () => currentPrefs
   )
-}
-
-export function toggleRunningSetItem<T>(prev: ReadonlySet<T>, key: T): ReadonlySet<T> {
-  const next = new Set(prev)
-  if (next.has(key)) {
-    next.delete(key)
-  } else {
-    next.add(key)
-  }
-  return next
 }
 
 export function formatIdleHideShortLabel(ms: number | null): string {

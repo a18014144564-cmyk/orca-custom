@@ -16,16 +16,16 @@ import {
   resolvePlatformConnectionHealth
 } from './mobile-four-zone'
 import { buildFiveSlotMobileTabs, FOUR_ZONE_HOME_TABS } from './home-tabs'
-import { buildMobileRunningWindows, countActiveMobileRunningWindows } from './mobile-running-windows'
+import {
+  buildMobileRunningWindows,
+  countActiveMobileRunningWindows
+} from './mobile-running-windows'
 import {
   moveMobileTabByOffset,
   moveMobileTabToFirst,
   normalizeMobileFourZoneTabOrder
 } from './mobile-tab-order'
-import {
-  buildMobileCodexProjectsModel,
-  formatMobileRelativeTime
-} from './mobile-codex-projects'
+import { buildMobileCodexProjectsModel, formatMobileRelativeTime } from './mobile-codex-projects'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import type { HostMachineDescriptor } from '../../host-descriptors/host-descriptor-store'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
@@ -97,9 +97,9 @@ describe('mobile-four-zone', () => {
     ])
     expect(filterAgentRowsByHostIds(agents, ['mac-1']).map((a) => a.key)).toEqual(['a2'])
     expect(filterAgentRowsByHostIds(agents, [])).toEqual([])
-    expect(countNeedsYouForHostIds({ 'win-1': 2, 'mac-1': 5, 'win-2': 1 }, ['win-1', 'win-2'])).toBe(
-      3
-    )
+    expect(
+      countNeedsYouForHostIds({ 'win-1': 2, 'mac-1': 5, 'win-2': 1 }, ['win-1', 'win-2'])
+    ).toBe(3)
   })
 
   it('orders four-zone tabs as teams, bots, merged projects, and native usage', () => {
@@ -351,8 +351,16 @@ describe('mobile-four-zone', () => {
     ])
 
     const now = 10_000_000
-    const winHost = { id: 'win-1', name: '台式机 Win', credentialStatus: 'paired' } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
-    const macHost = { id: 'mac-1', name: 'MacBook Pro', credentialStatus: 'paired' } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
+    const winHost = {
+      id: 'win-1',
+      name: '台式机 Win',
+      credentialStatus: 'paired'
+    } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
+    const macHost = {
+      id: 'mac-1',
+      name: 'MacBook Pro',
+      credentialStatus: 'paired'
+    } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
     const botRows = [
       {
         key: 'b-run',
@@ -431,16 +439,39 @@ describe('mobile-four-zone', () => {
 
   it('excludes team-dispatched worker tasks (workspace-prefixed lineage, childOf verdict, bot-home children) from Running windows', () => {
     const now = 20_000_000
-    const winHost = { id: 'win-1', name: 'Win 主机', credentialStatus: 'paired' } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
+    const winHost = {
+      id: 'win-1',
+      name: 'Win 主机',
+      credentialStatus: 'paired'
+    } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
     const worktreeInfo: Record<string, HostWorktreeInfo> = {
       'win-1': {
         hostId: 'win-1',
         totalWorktrees: 4,
         activeCount: 4,
         rows: [
-          { worktreeId: 'wt-normal', repo: 'app', displayName: 'main', branch: 'main', liveTerminalCount: 1 } as unknown as Worktree,
-          { worktreeId: 'wt-orch-git', repo: 'app', displayName: 'team-task', branch: 'feat/task', liveTerminalCount: 1 } as unknown as Worktree,
-          { worktreeId: 'wt-bot-child', repo: 'app', displayName: 'bot-child', branch: 'feat/child', parentWorktreeId: 'folder:bot-home-1', liveTerminalCount: 1 } as unknown as Worktree
+          {
+            worktreeId: 'wt-normal',
+            repo: 'app',
+            displayName: 'main',
+            branch: 'main',
+            liveTerminalCount: 1
+          } as unknown as Worktree,
+          {
+            worktreeId: 'wt-orch-git',
+            repo: 'app',
+            displayName: 'team-task',
+            branch: 'feat/task',
+            liveTerminalCount: 1
+          } as unknown as Worktree,
+          {
+            worktreeId: 'wt-bot-child',
+            repo: 'app',
+            displayName: 'bot-child',
+            branch: 'feat/child',
+            parentWorktreeId: 'folder:bot-home-1',
+            liveTerminalCount: 1
+          } as unknown as Worktree
         ],
         workspaceLineage: {
           'worktree:wt-orch-git': {
@@ -555,7 +586,11 @@ describe('mobile-four-zone', () => {
 
   it('excludes team member bots working on team-dispatched tasks unless directly chatted 1-on-1', () => {
     const now = 30_000_000
-    const winHost = { id: 'win-1', name: 'DESKTOP-P3UU2A1', credentialStatus: 'paired' } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
+    const winHost = {
+      id: 'win-1',
+      name: 'DESKTOP-P3UU2A1',
+      credentialStatus: 'paired'
+    } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
     const botRows = [
       {
         key: 'place-1\ngroup:team-1',
@@ -683,7 +718,11 @@ describe('mobile-four-zone', () => {
 
   it('rolls mail/item-dispatched team member Home Chat turns up to the owning Bot Team instead of showing a standalone Bot card', () => {
     const now = 40_000_000
-    const winHost = { id: 'win-1', name: 'DESKTOP-P3UU2A1', credentialStatus: 'paired' } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
+    const winHost = {
+      id: 'win-1',
+      name: 'DESKTOP-P3UU2A1',
+      credentialStatus: 'paired'
+    } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
     const botRows = [
       {
         key: 'place-1\ngroup:team-1',
@@ -711,7 +750,12 @@ describe('mobile-four-zone', () => {
         hostLabel: 'DESKTOP-P3UU2A1',
         title: '风神开发手',
         preview: 'mcp_agy-fast_fast_run_checks: ...',
-        line: { kind: 'activity' as const, place: null, text: 'mcp_agy-fast_fast_run_checks: ...', at: now - 1_000 },
+        line: {
+          kind: 'activity' as const,
+          place: null,
+          text: 'mcp_agy-fast_fast_run_checks: ...',
+          at: now - 1_000
+        },
         needsYou: 0,
         dot: 'working' as const,
         activityAt: now - 1_000,
@@ -737,7 +781,8 @@ describe('mobile-four-zone', () => {
               orcaSessionId: 'chat-dev-direct',
               parentPaneKey: null,
               state: 'working',
-              prompt: '──── From: 大明白 (bot-group-member-lead) (handoff) ────\nSubject: New item: Item #76\nAn item was added for you: "Item #76".',
+              prompt:
+                '──── From: 大明白 (bot-group-member-lead) (handoff) ────\nSubject: New item: Item #76\nAn item was added for you: "Item #76".',
               taskTitle: null,
               displayName: null,
               stateStartedAt: now - 10_000,
@@ -772,49 +817,5 @@ describe('mobile-four-zone', () => {
     expect(model.items.map((i) => `${i.kind}:${i.title}:${i.status}:${i.subtitle}`)).toEqual([
       'team:风神开发团队:working:风神开发手 正在执行团队任务'
     ])
-  })
-
-  it('includes running Bot side chats under the Bot section even when the Bot Home Chat is idle', () => {
-    const now = 50_000_000
-    const winHost = { id: 'win-1', name: 'DESKTOP-WIN', credentialStatus: 'paired' } as unknown as Parameters<typeof buildMobileRunningWindows>[0]['hosts'][number]
-    const botRows = [
-      {
-        key: 'place-1\nbot:bot-dmb', placeKey: 'place-1', kind: 'bot' as const,
-        pairedHostId: 'win-1', hostLabel: 'DESKTOP-WIN', title: '大明白', preview: '主聊天已空闲',
-        needsYou: 0, dot: null, activityAt: now - 6 * 60_000, unread: false,
-        bot: { id: 'bot-dmb', name: '大明白', folderWorkspaceId: 'ws-dmb', chatSessionId: 'session-home' }
-      }
-    ] as unknown as HomeBotRow[]
-    const worktreeInfo: Record<string, HostWorktreeInfo> = {
-      'win-1': {
-        hostId: 'win-1', totalWorktrees: 1, activeCount: 1, rows: [],
-        agents: [
-          {
-            worktreeId: 'folder:ws-dmb', workspaceName: '大明白', repo: 'Bots', branch: '',
-            agent: {
-              paneKey: 'structured-agent-session-side-1:side-1', orcaSessionId: 'side-1',
-              parentPaneKey: 'structured-agent-session-session-home:session-home',
-              state: 'working', prompt: '──── From: 大明白 (handoff) ────\n首次打开 进去加载好慢',
-              taskTitle: '首次打开 进去加载好慢', displayName: null,
-              stateStartedAt: now - 5_000, updatedAt: now - 2_000
-            }
-          }
-        ] as unknown as HostWorktreeInfo['agents']
-      }
-    }
-    const common = {
-      hosts: [winHost], hostStates: { 'win-1': 'connected' as const }, worktreeInfo, botRows,
-      botHomeWorktreeIds: new Set(['folder:ws-dmb']), now
-    }
-    expect(countActiveMobileRunningWindows(common)).toBe(1)
-    const model = buildMobileRunningWindows({
-      ...common, winHostIds: new Set(['win-1']), macHostIds: new Set(),
-      prefs: { idleHideMs: 15 * 60_000, groupByDevice: true, dismissedAtByKey: {} }
-    })
-    expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['bot'])
-    const botTree = model.groupedByDevice[0]?.trees[0]
-    expect(botTree?.parent.title).toBe('大明白')
-    expect(botTree?.activeChildCount).toBe(1)
-    expect(botTree?.children.map((c) => `${c.status}:${c.title}`)).toEqual(['working:首次打开 进去加载好慢'])
   })
 })

@@ -1,5 +1,8 @@
 // One Home row per bot or room: drawn live from its computer's answer, or kept from its last one.
-import { isAnyBotGroupMemberSession, REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX } from '../../../../src/shared/bots/bot-group'
+import {
+  isAnyBotGroupMemberSession,
+  REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX
+} from '../../../../src/shared/bots/bot-group'
 import type { BotGroup } from '../../../../src/shared/bots/bot-group-schema'
 import { botGroupStatusOf } from '../../../../src/shared/bots/bot-group-status'
 import { foldBotStatus, type BotRowStatus } from '../../../../src/shared/bots/bot-row-status'

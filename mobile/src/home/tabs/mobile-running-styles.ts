@@ -87,7 +87,29 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
     borderWidth: 1.5,
     backgroundColor: 'rgba(59, 130, 246, 0.14)'
   },
+  cardPinned: {
+    borderColor: 'rgba(59, 130, 246, 0.38)'
+  },
   cardPressed: { opacity: 0.78 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pinBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  pinBtnActive: { backgroundColor: 'rgba(59, 130, 246, 0.14)' },
+  pinBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(59, 130, 246, 0.14)'
+  },
+  pinBadgeText: { fontSize: 10.5, fontWeight: '600', color: '#3b82f6' },
   cardMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -154,6 +176,8 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
   },
   deviceSectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   deviceSectionTitle: { fontSize: 12.5, fontWeight: '600', color: colors.textSecondary },
+  deviceSectionTitleActive: { color: colors.statusAmber },
+  deviceSectionTitlePinned: { color: '#3b82f6' },
   deviceSectionCount: { fontSize: 11.5, color: colors.textMuted },
   treeWrap: { gap: 4 },
   branchFooterRow: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },

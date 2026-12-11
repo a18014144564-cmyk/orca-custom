@@ -1,4 +1,8 @@
-import type { MobileRunningWindowsPrefs } from './mobile-running-prefs'
+import { useEffect, useRef } from 'react'
+import {
+  markMobileRunningWindowsCompleted,
+  type MobileRunningWindowsPrefs
+} from './mobile-running-prefs'
 import type { MobileRunningWindowItem } from './mobile-running-tree'
 
 export type MobileExpiredRunningWindowItem = Readonly<{
@@ -37,6 +41,9 @@ export function shouldKeepMobileRunningWindow(
   if (item.status === 'attention' || item.status === 'working') {
     return true
   }
+  if (prefs.pinnedAtByKey?.[item.key] !== undefined) {
+    return true
+  }
   const effectiveActivityAt = resolveMobileEffectiveActivityAt(item, prefs)
   if (!Number.isFinite(effectiveActivityAt) || effectiveActivityAt <= 0) {
     return false
@@ -61,6 +68,9 @@ export function getMobileAutoExpiredAt(
   now: number
 ): number | null {
   if (item.status === 'attention' || item.status === 'working') {
+    return null
+  }
+  if (prefs.pinnedAtByKey?.[item.key] !== undefined) {
     return null
   }
   const effectiveActivityAt = resolveMobileEffectiveActivityAt(item, prefs)
@@ -108,4 +118,60 @@ export function formatMobileDisappearedAgo(disappearedAt: number, now: number): 
     return `${hours}h 前消失`
   }
   return `${Math.floor(hours / 24)}d 前消失`
+}
+
+export function isMobileRunningWindowCompletedUnseen(
+  item: {
+    readonly key: string
+    readonly status: 'attention' | 'working' | 'idle'
+    readonly unread: boolean
+    readonly lastActivityAt: number
+  },
+  prefs: MobileRunningWindowsPrefs
+): boolean {
+  if (item.status !== 'idle') {
+    return false
+  }
+  const seenAt = prefs.seenAtByKey?.[item.key] ?? 0
+  const completedAt = prefs.completedAtByKey?.[item.key] ?? 0
+  if (completedAt > 0 && completedAt > seenAt) {
+    return true
+  }
+  return item.unread && (seenAt === 0 || item.lastActivityAt > seenAt + 1000)
+}
+
+export function useTrackMobileRunningCompletion(
+  items: readonly {
+    readonly key: string
+    readonly status: 'attention' | 'working' | 'idle'
+    readonly lastActivityAt: number
+  }[]
+): void {
+  const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
+  useEffect(() => {
+    const prev = prevStatusRef.current
+    const newlyCompleted: { key: string; lastActivityAt: number }[] = []
+    const next = new Map<string, 'attention' | 'working' | 'idle'>()
+    for (const item of items) {
+      next.set(item.key, item.status)
+      const oldStatus = prev.get(item.key)
+      if ((oldStatus === 'working' || oldStatus === 'attention') && item.status === 'idle') {
+        newlyCompleted.push({ key: item.key, lastActivityAt: item.lastActivityAt })
+      }
+    }
+    prevStatusRef.current = next
+    if (newlyCompleted.length > 0) {
+      markMobileRunningWindowsCompleted(newlyCompleted)
+    }
+  }, [items])
+}
+
+export function toggleRunningSetItem<T>(prev: ReadonlySet<T>, key: T): ReadonlySet<T> {
+  const next = new Set(prev)
+  if (next.has(key)) {
+    next.delete(key)
+  } else {
+    next.add(key)
+  }
+  return next
 }

@@ -391,7 +391,10 @@ function MessageRowContent(props: MessageRowProps): React.JSX.Element | null {
   }
 
   const runReasonings =
-    run !== undefined && !displayPrefs.showToolDetails && displayPrefs.showReasoning && props.workRun
+    run !== undefined &&
+    !displayPrefs.showToolDetails &&
+    displayPrefs.showReasoning &&
+    props.workRun
       ? props.workRun
           .filter((member) => member.role === 'reasoning')
           .map((member) => ({ member, md: deriveNativeChatRowContent(member.blocks).markdown }))

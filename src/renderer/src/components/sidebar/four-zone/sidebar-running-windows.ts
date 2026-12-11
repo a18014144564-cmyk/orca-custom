@@ -114,10 +114,11 @@ export function buildDesktopRunningWindows(args: {
     if (forceKeep || shouldKeepDesktopRunningWindow(candidate, args.prefs, now)) {
       const effectiveActivityAt = resolveDesktopEffectiveActivityAt(candidate, args.prefs)
       const completedUnseen = isDesktopRunningWindowCompletedUnseen(candidate, args.prefs)
+      const pinned = args.prefs.pinnedAtByKey?.[candidate.key] !== undefined
       rawItems.push(
         effectiveActivityAt > candidate.lastActivityAt
-          ? { ...candidate, lastActivityAt: effectiveActivityAt, completedUnseen }
-          : { ...candidate, completedUnseen }
+          ? { ...candidate, lastActivityAt: effectiveActivityAt, completedUnseen, pinned }
+          : { ...candidate, completedUnseen, pinned }
       )
       return true
     }

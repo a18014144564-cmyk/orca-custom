@@ -30,6 +30,7 @@ import {
   formatDesktopIdleHideShortLabel,
   markDesktopRunningWindowSeen,
   restoreDesktopRunningWindows,
+  toggleDesktopRunningWindowPinned,
   useDesktopRunningWindowsPrefs,
   useTrackDesktopRunningCompletion
 } from './sidebar-running-prefs'
@@ -128,6 +129,10 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     dismissDesktopRunningWindows([item])
   }, [])
 
+  const handleTogglePin = useCallback((item: DesktopRunningWindowItem) => {
+    toggleDesktopRunningWindowPinned(item.key)
+  }, [])
+
   const handleRenameWindow = useCallback(
     (item: DesktopRunningWindowItem, nextName: string) => {
       const thread = item.thread
@@ -178,12 +183,16 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     [updateFolderWorkspace, updateRepo]
   )
 
+  const clearableIdleItems = useMemo(
+    () => model.items.filter((i) => i.status === 'idle' && !i.pinned),
+    [model.items]
+  )
+
   const handleClearIdle = useCallback(() => {
-    const idleItems = model.items.filter((i) => i.status === 'idle')
-    if (idleItems.length > 0) {
-      dismissDesktopRunningWindows(idleItems)
+    if (clearableIdleItems.length > 0) {
+      dismissDesktopRunningWindows(clearableIdleItems)
     }
-  }, [model.items])
+  }, [clearableIdleItems])
 
   const isSelected = (item: DesktopRunningWindowItem): boolean => {
     if (item.kind === 'team' && item.group) {
@@ -223,6 +232,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           onToggleCollapse={
             tree.children.length > 0 ? () => toggleGroupCollapsed(tree.groupKey) : undefined
           }
+          onTogglePin={handleTogglePin}
           onSelect={handleSelect}
           onDismiss={handleDismissOne}
           onRenameWindow={handleRenameWindow}
@@ -237,6 +247,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                 now={now}
                 selected={isSelected(child)}
                 onSelect={handleSelect}
+                onTogglePin={handleTogglePin}
                 onDismiss={handleDismissOne}
                 onRenameWindow={handleRenameWindow}
               />
@@ -291,7 +302,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
         <>
           <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2 text-[11px] text-muted-foreground">
             <span className="truncate">{summaryText}</span>
-            {model.idleCount > 0 ? (
+            {clearableIdleItems.length > 0 ? (
               <button
                 type="button"
                 onClick={handleClearIdle}
@@ -334,7 +345,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                           <RunningSectionBadge bucket={group.bucket} label={group.label} />
                         </span>
                         <span className="text-[11px] tabular-nums text-muted-foreground">
-                          {group.activeCount > 0
+                          {group.activeCount > 0 && group.bucket !== 'active'
                             ? `${group.activeCount}/${group.items.length}`
                             : group.items.length}
                         </span>
@@ -343,7 +354,10 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                         ? group.trees.map((tree) =>
                             renderTree(
                               tree,
-                              group.bucket === 'bot' || group.distinctDeviceCount > 1
+                              group.bucket === 'active' ||
+                                group.bucket === 'pinned' ||
+                                group.bucket === 'bot' ||
+                                group.distinctDeviceCount > 1
                             )
                           )
                         : null}
