@@ -6,7 +6,11 @@ import { formatUiShortTimeAgo } from '@/i18n/short-time-ago'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
 import type { Bot } from '../../../../shared/bot-types'
-import { botChatFoldKey, chatFoldSummary } from '../../../../shared/bots/bot-chat-tree'
+import {
+  botChatFoldKey,
+  chatFoldSummary,
+  type BotChatTreeChat
+} from '../../../../shared/bots/bot-chat-tree'
 import {
   botLiveWorkspaceIds,
   botSidebarListedChats
@@ -186,6 +190,7 @@ export function BotSidebarChats({
       key={chatView.chat.chatId}
       bot={bot}
       view={chatView}
+      active={front?.entityId === chatView.chat.chatId}
       notes={notes}
       lineageChildrenByParentIdentity={lineageChildrenByParentIdentity}
       onStep={(next) => onStep(chatView.chat.chatId, next)}
@@ -237,6 +242,10 @@ function olderRowView(chatView: BotSidebarChatView<Worktree>): BotSidebarChatVie
   }
 }
 
+function chatTitle(t: ReturnType<typeof useTranslate>, chat: BotChatTreeChat): string {
+  return chat.origin === 'home' ? t('bots.chats.home', 'Home Chat') : chat.title
+}
+
 function trailingText(
   t: Translate,
   trailing: BotSidebarChatTrailing | null,
@@ -253,6 +262,7 @@ function trailingText(
 function BotSidebarChat({
   bot,
   view,
+  active,
   notes,
   lineageChildrenByParentIdentity,
   onStep,
@@ -260,6 +270,7 @@ function BotSidebarChat({
 }: {
   bot: Bot
   view: BotSidebarChatView<Worktree>
+  active: boolean
   notes: ReadonlyMap<string, string>
   lineageChildrenByParentIdentity: ReadonlyMap<string, Worktree[]>
   onStep: (steps: number) => void
@@ -268,8 +279,8 @@ function BotSidebarChat({
   const intlLocale = useIntlLocale()
   const t = useTranslate()
   const { chat, foldable, open, lines, paging, steps } = view
-  const { active, toggle, highlight } = useBotChatPress(bot, chat.chatId)
-  const title = chat.title
+  const { toggle, highlight } = useBotChatPress(bot, chat.chatId)
+  const title = chatTitle(t, chat)
   const label = useBotChatLabel(chat, title)
   const trailing = trailingText(t, view.trailing, intlLocale)
   // A press only switches to the chat; only the chevron shows or hides its workers. Pressed while

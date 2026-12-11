@@ -1,0 +1,324 @@
+import { LayoutGrid, Settings } from 'lucide-react-native'
+import type { ReactNode } from 'react'
+import { View } from 'react-native'
+import type { AgentListRow } from '../agents/agent-list-rows'
+import { AgentSpinnerActiveContext } from '../agents/presentation/agent-spinner-visibility'
+import type { useAgentListRowActions } from '../agents/use-agent-list-row-actions'
+import { ActionSheetModal } from '../components/sheets/ActionSheetModal'
+import { ConfirmModal } from '../components/sheets/ConfirmModal'
+import type { HostCatalogEntry, HostProfile } from '../host-catalog/host-profile'
+import { getHostListActionSheetActions } from '../host-list-action-sheet-actions'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { useSoftKeyboard } from '../platform/keyboard/keyboard-occlusion'
+import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
+import { mobileConnectionPathLabel } from '../transport/connection/mobile-connection-path-label'
+import { resolveHomeHostConnectionState } from '../transport/hosts/home-host-auto-connect'
+import { hostEndpointLabel } from '../transport/hosts/host-endpoint-label'
+import type { Worktree } from '../worktree/workspace-list/workspace-list-types'
+import type { HomeBotRow } from './bots/home-bot-rows'
+import type { MobileHomeData } from './use-mobile-home-data'
+import { MobileHomeAgentsTab } from './tabs/MobileHomeAgentsTab'
+import { MobileHomeAutomationsTab } from './tabs/MobileHomeAutomationsTab'
+import { MobileHomeBotsTab } from './tabs/MobileHomeBotsTab'
+import { MobileHomeFeedTab } from './tabs/MobileHomeFeedTab'
+import { MobileHomeProjectsTab } from './tabs/MobileHomeProjectsTab'
+import { MobileHomeRunningTab } from './tabs/MobileHomeRunningTab'
+import { MobileHomeTabHeaderButton } from './tabs/MobileHomeTabHeader'
+import { MobileHomeTeamsTab } from './tabs/MobileHomeTeamsTab'
+import { MobileHomeUsageTab } from './tabs/MobileHomeUsageTab'
+import type { HomeTabId } from './tabs/home-tabs'
+import type { MobileProjectsPlatform } from './tabs/mobile-four-zone'
+
+export function MobileHomeTabContent(props: {
+  id: HomeTabId
+  active: boolean
+  layoutMode: 'four-zone' | 'classic'
+  data: MobileHomeData
+  contentBottom: number
+  projectsPlatform: MobileProjectsPlatform
+  winHosts: HostCatalogEntry[]
+  macHosts: HostCatalogEntry[]
+  agentHandlers: ReturnType<typeof useAgentListRowActions>['handlers']
+  canCreateBot: boolean
+  fourZoneTrailing: ReactNode
+  onSelectProjectsPlatform: (platform: MobileProjectsPlatform) => void
+  onSeeAllAgents: () => void
+  onSeeAllBots: () => void
+  onOpenBot: (row: HomeBotRow) => void
+  onOpenHost: (host: HostCatalogEntry) => void
+  onOpenHostActions: (host: HostCatalogEntry) => void
+  onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
+  onOpenAgent: (row: AgentListRow) => void
+  onPairDesktop: () => void
+  onPastePairingCode: (code: string) => void
+  onOpenTasks: (hostId: string) => void
+  onOpenAutomations: (hostId: string) => void
+  onOpenAccounts: (hostId: string) => void
+  onOpenSettings: () => void
+  onToggleLayoutMode: () => void
+  onNewBot: () => void
+  onNewWorkspace: () => void
+  onBotsBarHeightChange: (height: number) => void
+  onAgentsBarHeightChange: (height: number) => void
+  onAutomationsHostChange: (hostId: string | null) => void
+}) {
+  const { id, active, layoutMode, data, contentBottom } = props
+
+  if (id === 'teams') {
+    return (
+      <MobileHomeTeamsTab
+        data={data}
+        bottomInset={contentBottom}
+        onOpenBot={props.onOpenBot}
+        onPairDesktop={props.onPairDesktop}
+        onOpenSettings={props.onOpenSettings}
+        onToggleClassicLayout={props.onToggleLayoutMode}
+      />
+    )
+  }
+  if (id === 'running') {
+    return (
+      <MobileHomeRunningTab
+        data={data}
+        winHosts={props.winHosts}
+        macHosts={props.macHosts}
+        bottomInset={contentBottom}
+        onOpenAgent={props.onOpenAgent}
+        onOpenBot={props.onOpenBot}
+        onOpenSettings={props.onOpenSettings}
+      />
+    )
+  }
+  if (id === 'projects') {
+    return (
+      <MobileHomeProjectsTab
+        platform={props.projectsPlatform}
+        onSelectPlatform={props.onSelectProjectsPlatform}
+        data={data}
+        winHosts={props.winHosts}
+        macHosts={props.macHosts}
+        bottomInset={contentBottom}
+        onOpenHost={props.onOpenHost}
+        onOpenHostActions={props.onOpenHostActions}
+        onOpenWorktree={props.onOpenWorktree}
+        onOpenAgent={props.onOpenAgent}
+        onPairDesktop={props.onPairDesktop}
+        onOpenSettings={props.onOpenSettings}
+        onToggleClassicLayout={props.onToggleLayoutMode}
+      />
+    )
+  }
+  if (id === 'feed') {
+    return (
+      <MobileHomeFeedTab
+        data={data}
+        bottomInset={contentBottom}
+        agentHandlers={props.agentHandlers}
+        onSeeAllAgents={props.onSeeAllAgents}
+        onOpenBot={props.onOpenBot}
+        onSeeAllBots={props.onSeeAllBots}
+        onOpenHost={props.onOpenHost}
+        onOpenHostActions={props.onOpenHostActions}
+        onPairDesktop={props.onPairDesktop}
+        onPastePairingCode={props.onPastePairingCode}
+        onOpenTasks={props.onOpenTasks}
+        onOpenSettings={props.onOpenSettings}
+        active={active}
+      />
+    )
+  }
+  if (id === 'bots') {
+    return (
+      <MobileHomeBotsTab
+        data={data}
+        bottomInset={contentBottom}
+        active={active}
+        onBarHeightChange={props.onBotsBarHeightChange}
+        onNewBot={props.canCreateBot ? props.onNewBot : undefined}
+        onOpenBot={props.onOpenBot}
+        rowKind={layoutMode === 'four-zone' ? 'bot' : 'all'}
+        titleOverride={layoutMode === 'four-zone' ? '单独 Bot' : undefined}
+        trailingExtra={
+          layoutMode === 'four-zone' ? (
+            props.fourZoneTrailing
+          ) : (
+            <MobileHomeTabHeaderButton
+              icon={LayoutGrid}
+              accessibilityLabel="切回四区视图"
+              onPress={props.onToggleLayoutMode}
+            />
+          )
+        }
+      />
+    )
+  }
+  if (id === 'agents') {
+    return (
+      <MobileHomeAgentsTab
+        data={data}
+        handlers={props.agentHandlers}
+        active={active}
+        onBarHeightChange={props.onAgentsBarHeightChange}
+        onNewWorkspace={data.connectedHosts.length > 0 ? props.onNewWorkspace : undefined}
+      />
+    )
+  }
+  if (id === 'usage') {
+    return (
+      <MobileHomeUsageTab
+        active={active}
+        hosts={data.sortedHosts}
+        connectedHosts={data.connectedHosts}
+        hostStates={data.hostStates}
+        accountsByHost={data.accountsByHost}
+        stats={data.stats}
+        bottomInset={contentBottom}
+        onOpenAccounts={props.onOpenAccounts}
+        trailingExtra={layoutMode === 'four-zone' ? props.fourZoneTrailing : undefined}
+      />
+    )
+  }
+  return (
+    <MobileHomeAutomationsTab
+      active={active}
+      hosts={data.sortedHosts}
+      connectedHosts={data.connectedHosts}
+      hostStates={data.hostStates}
+      bottomInset={contentBottom}
+      onOpenAutomations={props.onOpenAutomations}
+      onHostChange={props.onAutomationsHostChange}
+    />
+  )
+}
+
+export function MobileFourZoneTrailing(props: {
+  onToggleLayoutMode: () => void
+  onOpenSettings: () => void
+  settingsLabel: string
+}) {
+  return (
+    <>
+      <MobileHomeTabHeaderButton
+        icon={LayoutGrid}
+        accessibilityLabel="切换经典视图"
+        onPress={props.onToggleLayoutMode}
+      />
+      <MobileHomeTabHeaderButton
+        icon={Settings}
+        accessibilityLabel={props.settingsLabel}
+        onPress={props.onOpenSettings}
+      />
+    </>
+  )
+}
+
+export function MobileHomeHostActionModals(props: {
+  data: MobileHomeData
+  actionTarget: HostProfile | null
+  confirmRemove: { id: string; name: string } | null
+  onCloseActionTarget: () => void
+  onSelectRemove: (host: { id: string; name: string }) => void
+  onCloseConfirmRemove: () => void
+  onConfirmRemove: () => void
+  onReconnect: (hostId: string) => void
+  onDisconnect: (hostId: string) => void
+  onEditHost: (hostId: string) => void
+}) {
+  const t = useMobileTranslation()
+  const { data, actionTarget, confirmRemove } = props
+  const actionTargetPath = actionTarget ? data.hostConnections[actionTarget.id]?.path : undefined
+  const actionTargetConnected =
+    actionTarget != null && data.hostStates[actionTarget.id] === 'connected'
+
+  return (
+    <>
+      <ActionSheetModal
+        visible={actionTarget != null}
+        title={actionTarget?.name}
+        message={
+          actionTarget
+            ? [
+                [
+                  actionTargetConnected && actionTargetPath
+                    ? mobileConnectionPathLabel(actionTargetPath, t)
+                    : null,
+                  hostEndpointLabel(actionTarget.endpoint)
+                ]
+                  .filter(Boolean)
+                  .join(' · '),
+                actionTarget.relay
+                  ? null
+                  : t(
+                      'home.screen.sameNetworkOnly',
+                      'Connects on the same Wi-Fi or Tailscale. To connect from anywhere, sign in to Orca on your computer and pair again.'
+                    )
+              ]
+                .filter(Boolean)
+                .join('\n')
+            : undefined
+        }
+        actions={getHostListActionSheetActions({
+          host: actionTarget,
+          state: actionTarget
+            ? resolveHomeHostConnectionState(
+                actionTarget.id,
+                data.hostStates[actionTarget.id],
+                data.autoConnectHostIds
+              )
+            : 'disconnected',
+          hasEverConnected: actionTarget
+            ? (data.hostLastConnected[actionTarget.id] ?? null) != null
+            : false,
+          onDismiss: props.onCloseActionTarget,
+          onReconnect: props.onReconnect,
+          onDisconnect: props.onDisconnect,
+          onDiagnostics: (hostId) =>
+            data.router.push({ pathname: '/connection-log', params: { hostId } }),
+          onEdit: props.onEditHost,
+          onRemove: props.onSelectRemove,
+          t
+        })}
+        onClose={props.onCloseActionTarget}
+      />
+      <ConfirmModal
+        visible={confirmRemove != null}
+        title={t('home.screen.removeComputerTitle', 'Remove computer')}
+        message={t(
+          'home.screen.removeComputerMessage',
+          'Remove “{{name}}”? You can pair it again later.',
+          { name: confirmRemove?.name }
+        )}
+        confirmLabel={t('common.remove', 'Remove')}
+        destructive
+        onConfirm={props.onConfirmRemove}
+        onCancel={props.onCloseConfirmRemove}
+      />
+    </>
+  )
+}
+
+export function HomeTabPane(props: {
+  visible: boolean
+  spinnerActive: boolean
+  children: ReactNode
+}) {
+  const styles = useThemedStyles(paneStylesSheet)
+  return (
+    <View style={props.visible ? styles.fill : styles.hidden}>
+      <AgentSpinnerActiveContext value={props.spinnerActive}>
+        {props.children}
+      </AgentSpinnerActiveContext>
+    </View>
+  )
+}
+
+export function HomeTabBarUnderKeyboard(props: { focused: boolean; children: ReactNode }) {
+  const styles = useThemedStyles(paneStylesSheet)
+  const keyboardUp = useSoftKeyboard().visible
+  return <View style={props.focused && keyboardUp && styles.hidden}>{props.children}</View>
+}
+
+const paneStylesSheet = themedStyleSheet(() => ({
+  fill: { flex: 1 },
+  hidden: { display: 'none' }
+}))
