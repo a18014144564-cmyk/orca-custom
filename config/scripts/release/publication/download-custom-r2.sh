@@ -25,6 +25,11 @@ sha256_of() {
   fi
 }
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if command -v node >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/download-custom-r2.mjs" ]]; then
+  exec node "$SCRIPT_DIR/download-custom-r2.mjs" --platform "$PLATFORM" --base-url "$BASE_URL" --out-dir "$OUT_DIR"
+fi
+
 download_one() {
   local target="$1"
   local manifest_url="$BASE_URL/latest/$target.json"

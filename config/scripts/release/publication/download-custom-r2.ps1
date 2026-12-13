@@ -127,6 +127,32 @@ function Download-PlatformAsset {
     Write-Host "[r2] local file hash differs, re-downloading: $destPath"
   }
 
+  $node = Get-Command node -ErrorAction SilentlyContinue
+  $nodeDownloader = @(
+    (Join-Path $PSScriptRoot 'download-custom-r2.mjs'),
+    'D:\orca\releases\download-custom-r2.mjs'
+  ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+
+  if ($node -and $nodeDownloader) {
+    $nodeArgs = @(
+      $nodeDownloader,
+      '--platform', $TargetPlatform,
+      '--base-url', $ResolvedBaseUrl,
+      '--out-dir', $ResolvedOutDir
+    )
+    if ($ForceDownload) { $nodeArgs += '--force' }
+    & $node.Source @nodeArgs
+    if ($LASTEXITCODE -ne 0) {
+      throw "Parallel R2 downloader failed with exit code $LASTEXITCODE"
+    }
+    return [pscustomobject]@{
+      Platform = $TargetPlatform
+      Tag      = $manifest.tag
+      Path     = $destPath
+      Sha256   = $expectedHash
+    }
+  }
+
   Invoke-FastDownload -Url $manifest.url -DestPath $destPath
 
   $actualHash = Get-FileSha256Lower -Path $destPath
