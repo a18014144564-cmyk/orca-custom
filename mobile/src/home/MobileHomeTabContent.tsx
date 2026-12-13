@@ -244,7 +244,7 @@ export function MobileHomeHostActionModals(props: {
                   actionTargetConnected && actionTargetPath
                     ? mobileConnectionPathLabel(actionTargetPath, t)
                     : null,
-                  hostEndpointLabel(actionTarget.endpoint)
+                  hostEndpointLabel(actionTarget.endpoint, t)
                 ]
                   .filter(Boolean)
                   .join(' · '),
