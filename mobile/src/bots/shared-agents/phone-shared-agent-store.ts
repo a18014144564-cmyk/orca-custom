@@ -3,7 +3,7 @@
 // key, the share credential, the relay credentials) is kept in the keychain; the rest, as for kept
 // bots, in app storage.
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { z } from 'zod'
+import * as z from 'zod'
 import { BotTeamShareOffer } from '../../../../src/shared/bots/bot-team-share-seal'
 import {
   deletePairingKeychainItem,

@@ -73,12 +73,17 @@ const PACKAGE_BUILD_REDIRECTS = [
   },
   {
     // These subpaths resolve to the CommonJS build, which keeps all of sha2 (sha512 too); the esm one shakes.
+    // Resolve from mobile/node_modules directly so importers in src/shared/ bypass root exports mismatch.
     from: '@noble/hashes/sha256',
-    to: '@noble/hashes/esm/sha256.js'
+    to: fileURLToPath(
+      new URL('../../../../mobile/node_modules/@noble/hashes/esm/sha256.js', import.meta.url)
+    )
   },
   {
     from: '@noble/hashes/utils',
-    to: '@noble/hashes/esm/utils.js'
+    to: fileURLToPath(
+      new URL('../../../../mobile/node_modules/@noble/hashes/esm/utils.js', import.meta.url)
+    )
   },
   {
     // react-native-web pins an older color parser than expo-router's; every importer takes expo-router's,

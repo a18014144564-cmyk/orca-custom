@@ -2,7 +2,7 @@
 // phone's key, and held in Orca Cloud with its share credential. Their states come from Orca Cloud's
 // read of that share's held messages; a refused one can be sent again.
 import nacl from 'tweetnacl'
-import { z } from 'zod'
+import * as z from 'zod'
 import { sealBotTeamShareHeldMessage } from '../../../../src/shared/bots/bot-team-share-seal'
 import {
   sendsHeldTo,

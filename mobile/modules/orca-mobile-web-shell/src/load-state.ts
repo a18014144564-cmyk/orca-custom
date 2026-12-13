@@ -1,4 +1,4 @@
-import { z } from 'zod'
+import * as z from 'zod'
 
 // Parse native load events; caller owns recovery, view never reloads/retries.
 // generation-unreadable: delete host cache and download once. document-load-failed: remount once without deletion; Try again downloads fresh. render-process-gone: remount once without deletion (reclaimed losses do not spend it); memory pressure/provider updates look like bad bundles.
