@@ -24,6 +24,8 @@ export type DesktopRunningWindowItem = Readonly<{
   status: DesktopRunningWindowStatus
   title: string
   subtitle: string
+  /** Latest cleaned user prompt/question for this window, mirrored from mobile Running cards. */
+  question?: string
   hostId: ExecutionHostId
   deviceName: string
   platform: HostPlatformBucket

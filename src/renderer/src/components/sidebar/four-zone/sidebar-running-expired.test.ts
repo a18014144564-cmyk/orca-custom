@@ -3,6 +3,7 @@ import {
   groupDesktopRunningItemsBySection,
   shouldKeepDesktopRunningWindow
 } from './sidebar-running-filters'
+import { resolveDesktopRunningQuestion } from './sidebar-running-question'
 import {
   formatDesktopDisappearedAgo,
   getDesktopAutoExpiredAt,
@@ -92,7 +93,7 @@ describe('desktop running auto-expired windows sorting & filtering', () => {
     expect(getDesktopAutoExpiredAt(item, zeroPrefs, now)).toBeNull()
   })
 
-  it('protects pinned windows from expiration and partitions active -> pinned -> device sections', () => {
+  it('protects pinned windows from expiration and buckets into fixed Win -> Bot -> Mac order', () => {
     const oldPinned = makeDesktopItem('d-pin', '置顶窗口', 'idle', now - 120 * 60_000)
     const prefs = {
       idleHideMs,
@@ -109,8 +110,23 @@ describe('desktop running auto-expired windows sorting & filtering', () => {
       { ...makeDesktopItem('d-bot-idle', '大明白', 'idle', now - 2_000), kind: 'bot' },
       makeDesktopItem('d-win-idle', 'Win空闲', 'idle', now - 3_000)
     ])
-    expect(sections.map((s) => s.bucket)).toEqual(['active', 'pinned', 'bot', 'win'])
-    expect(sections[0]?.trees.map((t) => t.parent.key)).toEqual(['d-mac-run'])
-    expect(sections[1]?.trees.map((t) => t.parent.key)).toEqual(['d-pin'])
+    expect(sections.map((s) => s.bucket)).toEqual(['win', 'bot', 'mac'])
+    // Pinned Win project floats above idle Win project inside the Win card.
+    expect(sections[0]?.trees.map((t) => t.parent.key)).toEqual(['d-pin', 'd-win-idle'])
+    expect(sections[1]?.trees.map((t) => t.parent.key)).toEqual(['d-bot-idle'])
+    expect(sections[2]?.trees.map((t) => t.parent.key)).toEqual(['d-mac-run'])
+  })
+
+  it('extracts clean latest user questions and strips synthetic/command noise', () => {
+    expect(resolveDesktopRunningQuestion('冯胜男凤宾站 先不管了')).toBe('冯胜男凤宾站 先不管了')
+    expect(
+      resolveDesktopRunningQuestion(
+        '[Image #1] 看到了，后面我用 cora 也没问题了  orcaTabId: "tab-1"'
+      )
+    ).toBe('[Image #1] 看到了，后面我用 cora 也没问题了')
+    expect(
+      resolveDesktopRunningQuestion('──── From: Bot A\n---\n[Reply: orca orchestration reply]')
+    ).toBe('')
+    expect(resolveDesktopRunningQuestion('```json\n{"a":1}\n```')).toBe('')
   })
 })

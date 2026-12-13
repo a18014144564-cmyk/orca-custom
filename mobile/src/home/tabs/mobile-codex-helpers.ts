@@ -73,11 +73,15 @@ export function countMobilePlatformProjects(
   for (const host of hosts) {
     const info = worktreeInfo[host.id]
     const rows = info?.rows
+    const hiddenRepoIds = info?.hiddenRepoIds?.length ? new Set(info.hiddenRepoIds) : null
     if (!rows) {
       continue
     }
     for (const row of rows) {
-      if (isExcludedMobileBotOrWorkerRow(row, botHomeWorktreeIds, info?.workspaceLineage)) {
+      if (
+        (hiddenRepoIds && row.repoId && hiddenRepoIds.has(row.repoId)) ||
+        isExcludedMobileBotOrWorkerRow(row, botHomeWorktreeIds, info?.workspaceLineage)
+      ) {
         continue
       }
       keys.add(`${host.id}::${row.repoId || row.repo || row.worktreeId}`)

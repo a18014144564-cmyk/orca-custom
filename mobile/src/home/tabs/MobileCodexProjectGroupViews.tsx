@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight } from 'lucide-react-native'
+import { ChevronDown, ChevronRight, Folder, FolderOpen } from 'lucide-react-native'
 import { memo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
@@ -35,36 +35,28 @@ const categoryGroupStyles = themedStyleSheet((colors) => ({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 7,
-    minHeight: 38,
+    gap: 8,
+    minHeight: 44,
     paddingHorizontal: spacing.md,
-    paddingVertical: 8
+    paddingVertical: 10
   },
   title: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: '600',
-    color: colors.textSecondary
+    color: colors.textPrimary
   },
   children: {
-    marginLeft: 14,
+    marginLeft: 18,
     borderLeftWidth: StyleSheet.hairlineWidth,
     borderLeftColor: colors.borderSubtle,
-    paddingLeft: 4
+    paddingLeft: 6
   },
   emptyText: {
     fontSize: 12,
     color: colors.textMuted,
     paddingHorizontal: spacing.md,
     paddingVertical: 8
-  },
-  ungroupedLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: colors.textMuted,
-    paddingHorizontal: spacing.md,
-    paddingTop: 8,
-    paddingBottom: 2
   }
 }))
 
@@ -100,6 +92,11 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
           <ChevronDown size={14} color={colors.textMuted} />
         ) : (
           <ChevronRight size={14} color={colors.textMuted} />
+        )}
+        {expanded ? (
+          <FolderOpen size={17} color={colors.textPrimary} />
+        ) : (
+          <Folder size={17} color={colors.textPrimary} />
         )}
         <Text style={groupStyles.title} numberOfLines={1}>
           {section.group.name}
@@ -159,7 +156,6 @@ export const MobileCodexHostGroupedProjectsView = memo(
     onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
     onSelectThread: (item: MobileCodexRecentRow) => void
   }) {
-    const groupStyles = useThemedStyles(categoryGroupStyles)
     const homeListStyles = useThemedStyles(homeListStylesSheet)
     const { grouped } = props
     if (grouped.groups.length === 0) {
@@ -215,7 +211,6 @@ export const MobileCodexHostGroupedProjectsView = memo(
         {grouped.ungroupedProjects.length > 0 ? (
           <View>
             <View style={homeListStyles.separator} />
-            <Text style={groupStyles.ungroupedLabel}>未分组</Text>
             {grouped.ungroupedProjects.map((project, index) => {
               const expanded = resolveMobileCodexProjectExpanded(
                 project,
@@ -326,7 +321,7 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
     <View style={homeListStyles.group}>
       {props.visibleRecent.length === 0 ? (
         <Text style={styles.recentEmptyText}>
-          {props.onlyActive ? '当前没有进行中的单聊' : '暂无最近单聊'}
+          {props.onlyActive ? '当前没有进行中的任务' : '暂无最近任务'}
         </Text>
       ) : (
         <>

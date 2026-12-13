@@ -10,22 +10,31 @@ import { worktreeCatalogRead } from './worktree-catalog-operations'
 // Why: worktree.ps silently truncates at 200; use a high cap so large hosts don't drop workspaces.
 export const WORKTREE_PS_FULL_LIMIT = 10_000
 
+type WorktreeCatalogExtras = {
+  codexProjectGroups?: CodexProjectGroupsState
+  hiddenRepoIds?: readonly string[]
+}
+
+function catalogExtras(
+  codexProjectGroups?: CodexProjectGroupsState,
+  hiddenRepoIds?: readonly string[]
+): WorktreeCatalogExtras {
+  return {
+    ...(codexProjectGroups !== undefined ? { codexProjectGroups } : {}),
+    ...(hiddenRepoIds !== undefined ? { hiddenRepoIds } : {})
+  }
+}
+
 export type WorktreeCatalogAdmission<T> =
-  | {
-      kind: 'full'
-      snapshotId: string | null
-      worktrees: T[]
-      codexProjectGroups?: CodexProjectGroupsState
-    }
+  | ({ kind: 'full'; snapshotId: string | null; worktrees: T[] } & WorktreeCatalogExtras)
   | { kind: 'unchanged'; snapshotId: string }
   // Entries are rows, or indexes into the catalog the caller holds under baseSnapshotId.
-  | {
+  | ({
       kind: 'delta'
       snapshotId: string
       baseSnapshotId: string
       rowsFromBase: (number | T)[]
-      codexProjectGroups?: CodexProjectGroupsState
-    }
+    } & WorktreeCatalogExtras)
   | { kind: 'invalid' }
 
 export type PendingWorktreeCatalog = {
@@ -64,7 +73,8 @@ const catalogReplySchema = z.looseObject({
     .array(z.union([z.number(), catalogRowSchema]))
     .optional()
     .catch(undefined),
-  codexProjectGroups: z.unknown().optional()
+  codexProjectGroups: z.unknown().optional(),
+  hiddenRepoIds: z.array(z.string()).optional().catch(undefined)
 })
 
 export function admitWorktreeCatalogResponse(
@@ -75,20 +85,16 @@ export function admitWorktreeCatalogResponse(
   if (!parsed.success) {
     return { kind: 'invalid' }
   }
-  const { worktrees, unchanged, baseSnapshotId, rowsFromBase } = parsed.data
+  const { worktrees, unchanged, baseSnapshotId, rowsFromBase, hiddenRepoIds } = parsed.data
   const snapshotId = parsed.data.snapshotId ?? null
   const codexProjectGroups =
     parsed.data.codexProjectGroups !== undefined
       ? sanitizeCodexProjectGroupsState(parsed.data.codexProjectGroups)
       : undefined
+  const extras = catalogExtras(codexProjectGroups, hiddenRepoIds)
   // Rows identify a full response; a future unchanged field must not reclassify one.
   if (worktrees) {
-    return {
-      kind: 'full',
-      snapshotId,
-      worktrees,
-      ...(codexProjectGroups !== undefined ? { codexProjectGroups } : {})
-    }
+    return { kind: 'full', snapshotId, worktrees, ...extras }
   }
   if (unchanged === true && snapshotId && snapshotId === requestedSnapshotId) {
     return { kind: 'unchanged', snapshotId }
@@ -99,13 +105,7 @@ export function admitWorktreeCatalogResponse(
     baseSnapshotId === requestedSnapshotId &&
     rowsFromBase
   ) {
-    return {
-      kind: 'delta',
-      snapshotId,
-      baseSnapshotId,
-      rowsFromBase,
-      ...(codexProjectGroups !== undefined ? { codexProjectGroups } : {})
-    }
+    return { kind: 'delta', snapshotId, baseSnapshotId, rowsFromBase, ...extras }
   }
   return { kind: 'invalid' }
 }
@@ -258,8 +258,7 @@ export class WorktreeCatalogSnapshotClient {
 export type WorktreeCatalogSnapshot = {
   snapshotId: string | null
   worktrees: Worktree[]
-  codexProjectGroups?: CodexProjectGroupsState
-}
+} & WorktreeCatalogExtras
 
 /** The catalog an admitted reply describes on top of `held`; null when it can't be rebuilt from it. */
 function applyWorktreeCatalogAdmission(
@@ -270,9 +269,7 @@ function applyWorktreeCatalogAdmission(
     return {
       snapshotId: admission.snapshotId,
       worktrees: admission.worktrees,
-      ...(admission.codexProjectGroups !== undefined
-        ? { codexProjectGroups: admission.codexProjectGroups }
-        : {})
+      ...catalogExtras(admission.codexProjectGroups, admission.hiddenRepoIds)
     }
   }
   if (admission.kind === 'invalid' || !held || held.snapshotId === null) {
@@ -288,11 +285,13 @@ function applyWorktreeCatalogAdmission(
   if (!worktrees) {
     return null
   }
-  const codexProjectGroups = admission.codexProjectGroups ?? held.codexProjectGroups
   return {
     snapshotId: admission.snapshotId,
     worktrees,
-    ...(codexProjectGroups !== undefined ? { codexProjectGroups } : {})
+    ...catalogExtras(
+      admission.codexProjectGroups ?? held.codexProjectGroups,
+      admission.hiddenRepoIds
+    )
   }
 }
 

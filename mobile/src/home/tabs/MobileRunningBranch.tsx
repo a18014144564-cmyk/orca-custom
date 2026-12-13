@@ -27,7 +27,9 @@ import {
   isCompleted,
   runningGroupName,
   runningQuestion,
-  runningTitle
+  runningSourceTag,
+  runningTitle,
+  type RunningCardSection
 } from './mobile-running-display'
 import { runningDeviceStyles } from './mobile-running-device-styles'
 import type {
@@ -155,7 +157,17 @@ export function RunningSessionRow({
   )
 }
 
-function RunningBranch({ tree, actions }: { tree: Tree; actions: Actions }) {
+function RunningBranch({
+  tree,
+  actions,
+  embedded = false,
+  sourceTag
+}: {
+  tree: Tree
+  actions: Actions
+  embedded?: boolean
+  sourceTag?: string
+}) {
   const t = useMobileTranslation()
   const s = useThemedStyles(runningDeviceStyles)
   const c = useMobileColors()
@@ -192,10 +204,10 @@ function RunningBranch({ tree, actions }: { tree: Tree; actions: Actions }) {
     ? t('runningPanel.collapse', 'Collapse')
     : t('runningPanel.expand', 'Expand')
   return (
-    <View style={s.group}>
+    <View style={embedded ? undefined : s.group}>
       <MobileRunningSwipeClearRow
         enabled={dismissible.length > 0}
-        borderRadius={radii.surface}
+        borderRadius={embedded ? 0 : radii.surface}
         accessibilityLabel={t('runningPanel.clearGroup', 'Clear group') + ' ' + name}
         onClear={() => actions.handleDismissItems(dismissible)}
       >
@@ -221,6 +233,11 @@ function RunningBranch({ tree, actions }: { tree: Tree; actions: Actions }) {
               <Text style={s.heading} numberOfLines={1}>
                 {name}
               </Text>
+              {sourceTag ? (
+                <Text style={s.sourceTag} numberOfLines={1}>
+                  {sourceTag}
+                </Text>
+              ) : null}
             </Pressable>
             {!open && successes.length > 0 && (
               <View style={s.row} accessibilityLabel={t('runningPanel.success', 'Run successful')}>
@@ -300,16 +317,28 @@ function RunningBranch({ tree, actions }: { tree: Tree; actions: Actions }) {
   )
 }
 
-export function RunningDevice({ trees, actions }: { trees: readonly Tree[]; actions: Actions }) {
+export function RunningDevice({
+  section,
+  actions
+}: {
+  section: RunningCardSection
+  actions: Actions
+}) {
   const [closed, setClosed] = useState(false)
   const s = useThemedStyles(runningDeviceStyles)
   const c = useMobileColors()
-  const first = trees[0]?.parent
-  if (!first) {
+  if (section.trees.length === 0) {
     return null
   }
-  const Icon = first.platform === 'win' ? Monitor : first.platform === 'mac' ? Laptop : Server
-  const platform = first.platform === 'win' ? 'Windows' : first.platform === 'mac' ? 'Mac' : ''
+  const Icon =
+    section.kind === 'win'
+      ? Monitor
+      : section.kind === 'bot'
+        ? Bot
+        : section.kind === 'mac'
+          ? Laptop
+          : Server
+  const iconColor = section.kind === 'bot' ? c.skillToken : c.textSecondary
   const Arrow = closed ? ChevronRight : ChevronDown
   return (
     <View>
@@ -319,19 +348,29 @@ export function RunningDevice({ trees, actions }: { trees: readonly Tree[]; acti
         onPress={() => setClosed((v) => !v)}
         style={s.device}
       >
-        <Icon size={17} color={c.textSecondary} />
+        <Icon size={17} color={iconColor} />
         <Text style={s.deviceTitle} numberOfLines={1}>
-          {platform || first.deviceName}
+          {section.title}
         </Text>
         <Text style={[s.meta, s.flex]} numberOfLines={1}>
-          {platform && first.deviceName !== platform ? first.deviceName : ''}
+          {section.subtitle}
         </Text>
         <Arrow size={16} color={c.textMuted} />
       </Pressable>
       <View style={[s.groups, closed && { display: 'none' }]}>
-        {trees.map((tree) => (
-          <RunningBranch key={tree.groupKey} tree={tree} actions={actions} />
-        ))}
+        <View style={s.group}>
+          {section.trees.map((tree, index) => (
+            <View key={tree.groupKey}>
+              {index > 0 && <View style={s.branchDivider} />}
+              <RunningBranch
+                tree={tree}
+                actions={actions}
+                embedded
+                sourceTag={section.showSourceTag ? runningSourceTag(tree.parent) : undefined}
+              />
+            </View>
+          ))}
+        </View>
       </View>
     </View>
   )

@@ -6,10 +6,13 @@ import {
   ChevronRight,
   Folder,
   FolderOpen,
+  FolderPlus,
   Pencil,
+  Plus,
   Trash2
 } from 'lucide-react'
 import { cn } from '@/lib/class-names'
+import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   ContextMenu,
@@ -50,6 +53,7 @@ export const CodexProjectGroupRowItem = React.memo(function CodexProjectGroupRow
   onDeleteGroup,
   onMoveGroup,
   onDropProjectToGroup,
+  onAddProjectToGroup,
   children
 }: {
   section: CodexProjectGroupSection
@@ -61,6 +65,7 @@ export const CodexProjectGroupRowItem = React.memo(function CodexProjectGroupRow
   onDeleteGroup: (hostId: ExecutionHostId, groupId: string) => void
   onMoveGroup: (hostId: ExecutionHostId, groupId: string, offset: -1 | 1) => void
   onDropProjectToGroup: (hostId: ExecutionHostId, projectKey: string, groupId: string) => void
+  onAddProjectToGroup?: (hostId: ExecutionHostId, groupId: string) => void
   children: React.ReactNode
 }): React.JSX.Element {
   const t = useTranslate()
@@ -104,10 +109,14 @@ export const CodexProjectGroupRowItem = React.memo(function CodexProjectGroupRow
 
   const collapsedTitle =
     section.threadCount > 0
-      ? t('sidebar.codexProjectGroups.collapsedSummary', '{{projects}} projects · {{threads}} threads', {
-          projects: section.projectCount,
-          threads: section.threadCount
-        })
+      ? t(
+          'sidebar.codexProjectGroups.collapsedSummary',
+          '{{projects}} projects · {{threads}} threads',
+          {
+            projects: section.projectCount,
+            threads: section.threadCount
+          }
+        )
       : t('sidebar.codexProjectGroups.collapsedProjectsOnly', '{{projects}} projects', {
           projects: section.projectCount
         })
@@ -174,6 +183,9 @@ export const CodexProjectGroupRowItem = React.memo(function CodexProjectGroupRow
                   onChange={(event) => setDraftName(event.target.value)}
                   onBlur={commitRename}
                   onKeyDown={(event) => {
+                    if (isImeOwnedKeyboardEvent(event)) {
+                      return
+                    }
                     if (event.key === 'Enter') {
                       event.preventDefault()
                       commitRename()
@@ -190,13 +202,18 @@ export const CodexProjectGroupRowItem = React.memo(function CodexProjectGroupRow
               <button
                 type="button"
                 onClick={() => onToggleExpand(section.collapseKey, isExpanded)}
-                title={!isExpanded ? `${section.group.name} (${collapsedTitle})` : section.group.name}
+                title={
+                  !isExpanded ? `${section.group.name} (${collapsedTitle})` : section.group.name
+                }
                 className="flex min-w-0 flex-1 items-center gap-1.5 text-left outline-none"
               >
                 {isExpanded ? (
                   <ChevronDown className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
                 ) : (
-                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden />
+                  <ChevronRight
+                    className="size-3.5 shrink-0 text-muted-foreground/70"
+                    aria-hidden
+                  />
                 )}
                 {isExpanded ? (
                   <FolderOpen className="size-3.5 shrink-0 text-muted-foreground/80" aria-hidden />
@@ -208,7 +225,24 @@ export const CodexProjectGroupRowItem = React.memo(function CodexProjectGroupRow
             )}
 
             {!renaming ? (
-              <div className="flex shrink-0 items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1">
+                {onAddProjectToGroup ? (
+                  <button
+                    type="button"
+                    title={t('sidebar.codexProjectGroups.addProjectToGroup', '添加项目到此目录')}
+                    aria-label={t(
+                      'sidebar.codexProjectGroups.addProjectToGroup',
+                      '添加项目到此目录'
+                    )}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onAddProjectToGroup(section.hostId, section.group.id)
+                    }}
+                    className="hidden size-5 items-center justify-center rounded text-muted-foreground/75 transition-colors hover:bg-worktree-sidebar-foreground/10 hover:text-foreground group-hover:inline-flex"
+                  >
+                    <Plus className="size-3" />
+                  </button>
+                ) : null}
                 {!isExpanded && section.statusTone !== 'idle' ? (
                   <CodexStatusDot tone={section.statusTone} />
                 ) : null}
@@ -224,6 +258,17 @@ export const CodexProjectGroupRowItem = React.memo(function CodexProjectGroupRow
         </ContextMenuTrigger>
         {menuOpen ? (
           <ContextMenuContent className="w-44">
+            {onAddProjectToGroup ? (
+              <>
+                <ContextMenuItem
+                  onSelect={() => onAddProjectToGroup(section.hostId, section.group.id)}
+                >
+                  <FolderPlus className="mr-2 size-3.5" />
+                  {t('sidebar.codexProjectGroups.addProjectToGroup', '添加项目到此目录')}
+                </ContextMenuItem>
+                <ContextMenuSeparator />
+              </>
+            ) : null}
             <ContextMenuItem onSelect={() => setTimeout(beginRename, 0)}>
               <Pencil className="mr-2 size-3.5" />
               {t('sidebar.codexProjectGroups.renameGroup', 'Rename group')}

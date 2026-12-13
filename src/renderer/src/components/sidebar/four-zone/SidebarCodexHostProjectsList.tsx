@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, FolderPlus } from 'lucide-react'
+import { ChevronDown, ChevronRight, FolderMinus, FolderPlus } from 'lucide-react'
 import { cn } from '@/lib/class-names'
+import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { useTranslate } from '@/i18n/use-translate'
 import {
   ContextMenu,
@@ -20,10 +21,7 @@ import {
   type CodexHostGroupedProjects,
   type CodexHostProjectGroupConfig
 } from './sidebar-codex-project-groups'
-import {
-  CodexProjectGroupRowItem,
-  isSameHostProjectDragEvent
-} from './SidebarCodexProjectGroupRow'
+import { CodexProjectGroupRowItem, isSameHostProjectDragEvent } from './SidebarCodexProjectGroupRow'
 
 const HOST_SECTION_STYLE: React.CSSProperties = { contain: 'layout style' }
 
@@ -72,6 +70,9 @@ const CodexNewProjectGroupInput = React.memo(function CodexNewProjectGroupInput(
         onChange={(event) => setName(event.target.value)}
         onBlur={() => finish(true)}
         onKeyDown={(event) => {
+          if (isImeOwnedKeyboardEvent(event)) {
+            return
+          }
           if (event.key === 'Enter') {
             event.preventDefault()
             finish(true)
@@ -169,6 +170,7 @@ export const CodexHostGroupedProjectsBody = React.memo(function CodexHostGrouped
   onMoveGroup,
   onAssignProjectToGroup,
   onUnassignProjectFromGroup,
+  onAddProjectToGroup,
   onCommitNewGroup,
   onCancelNewGroup
 }: {
@@ -183,6 +185,7 @@ export const CodexHostGroupedProjectsBody = React.memo(function CodexHostGrouped
   onMoveGroup: (hostId: ExecutionHostId, groupId: string, offset: -1 | 1) => void
   onAssignProjectToGroup: (hostId: ExecutionHostId, projectKey: string, groupId: string) => void
   onUnassignProjectFromGroup: (hostId: ExecutionHostId, projectKey: string) => void
+  onAddProjectToGroup?: (hostId: ExecutionHostId, groupId: string) => void
   onCommitNewGroup: (name: string) => void
   onCancelNewGroup: () => void
 }): React.JSX.Element {
@@ -209,6 +212,7 @@ export const CodexHostGroupedProjectsBody = React.memo(function CodexHostGrouped
             onDeleteGroup={onDeleteGroup}
             onMoveGroup={onMoveGroup}
             onDropProjectToGroup={onAssignProjectToGroup}
+            onAddProjectToGroup={onAddProjectToGroup}
           >
             {section.projects.map((project) => renderProjectRow(project, section.group.id))}
           </CodexProjectGroupRowItem>
@@ -230,16 +234,20 @@ export const CodexHostGroupedProjectsBody = React.memo(function CodexHostGrouped
 export const CodexHostSectionView = React.memo(function CodexHostSectionView({
   host,
   projectCount,
+  hasGroups = false,
   hostCollapsed,
   onToggleHostCollapsed,
   onRequestCreateGroup,
+  onClearHostGroups,
   children
 }: {
   host: CodexHostGroupInfo
   projectCount: number
+  hasGroups?: boolean
   hostCollapsed: boolean
   onToggleHostCollapsed: (hostId: ExecutionHostId) => void
   onRequestCreateGroup: (hostId: ExecutionHostId) => void
+  onClearHostGroups?: (hostId: ExecutionHostId) => void
   children: React.ReactNode
 }): React.JSX.Element {
   const t = useTranslate()
@@ -293,11 +301,19 @@ export const CodexHostSectionView = React.memo(function CodexHostSectionView({
           </div>
         </ContextMenuTrigger>
         {menuOpen ? (
-          <ContextMenuContent className="w-48">
-            <ContextMenuItem onSelect={() => setTimeout(() => onRequestCreateGroup(host.hostId), 0)}>
+          <ContextMenuContent className="w-52">
+            <ContextMenuItem
+              onSelect={() => setTimeout(() => onRequestCreateGroup(host.hostId), 0)}
+            >
               <FolderPlus className="mr-2 size-3.5" />
               {createLabel}
             </ContextMenuItem>
+            {hasGroups && onClearHostGroups ? (
+              <ContextMenuItem onSelect={() => setTimeout(() => onClearHostGroups(host.hostId), 0)}>
+                <FolderMinus className="mr-2 size-3.5" />
+                {t('sidebar.codexProjectGroups.clearAllGroups', '打散全部一级目录')}
+              </ContextMenuItem>
+            ) : null}
           </ContextMenuContent>
         ) : null}
       </ContextMenu>

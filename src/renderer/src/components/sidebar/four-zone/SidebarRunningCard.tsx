@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ChevronDown, FolderPen, Laptop, Monitor, Pencil, Pin, Server, X } from 'lucide-react'
+import { ChevronDown, FolderPen, Pencil, Pin, X } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -10,6 +10,7 @@ import {
 import { cn } from '@/lib/class-names'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
+import { RunningDeviceBadge } from './SidebarRunningExpiredList'
 import { formatDesktopRunningAge, type DesktopRunningWindowItem } from './sidebar-running-windows'
 
 const KIND_LABELS = { project: '项目', bot: 'Bot', team: '团队' } as const
@@ -26,37 +27,11 @@ function canRenameProject(item: DesktopRunningWindowItem): boolean {
   return parseWorkspaceKey(item.thread.worktree.id)?.type === 'folder'
 }
 
-function DeviceBadge({ item }: { item: DesktopRunningWindowItem }): React.JSX.Element {
-  const Icon = item.platform === 'win' ? Monitor : item.platform === 'mac' ? Laptop : Server
-  const badgeClass =
-    item.platform === 'win'
-      ? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
-      : item.platform === 'mac'
-        ? 'bg-purple-500/12 text-purple-600 dark:text-purple-400'
-        : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
-  const label =
-    item.platform === 'win'
-      ? `Win · ${item.deviceName}`
-      : item.platform === 'mac'
-        ? `Mac · ${item.deviceName}`
-        : item.deviceName
-  return (
-    <span
-      className={cn(
-        'inline-flex min-w-0 shrink items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium',
-        badgeClass
-      )}
-    >
-      <Icon className="size-2.5 shrink-0" />
-      <span className="truncate">{label}</span>
-    </span>
-  )
-}
-
 export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   item,
   now,
   showDeviceBadge,
+  embedded = false,
   selected,
   branchCount = 0,
   activeBranchCount = 0,
@@ -71,6 +46,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   item: DesktopRunningWindowItem
   now: number
   showDeviceBadge: boolean
+  embedded?: boolean
   selected: boolean
   branchCount?: number
   activeBranchCount?: number
@@ -142,6 +118,84 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
           ? 'bg-emerald-500'
           : 'bg-muted-foreground/60'
 
+  const statusActions = (
+    <div className="flex shrink-0 items-center gap-1">
+      <span
+        className={cn(
+          'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums',
+          statusChipClass
+        )}
+      >
+        <span className={cn('size-1.5 rounded-full', dotClass)} />
+        {formatDesktopRunningAge(item, now)}
+      </span>
+      <button
+        type="button"
+        title={item.pinned ? '取消置顶' : '置顶窗口'}
+        aria-label={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
+        onClick={(e) => {
+          e.stopPropagation()
+          onTogglePin(item)
+        }}
+        className={cn(
+          'size-4 items-center justify-center rounded transition-colors hover:bg-foreground/10',
+          item.pinned
+            ? 'inline-flex text-blue-600 dark:text-blue-400'
+            : 'hidden text-muted-foreground hover:text-foreground group-hover:inline-flex'
+        )}
+      >
+        <Pin className="size-3" />
+      </button>
+      {item.status === 'idle' && !item.pinned ? (
+        <button
+          type="button"
+          title="从列表中隐藏"
+          aria-label={`隐藏 ${item.title}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            onDismiss(item)
+          }}
+          className="hidden size-4 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground group-hover:inline-flex"
+        >
+          <X className="size-3" />
+        </button>
+      ) : null}
+    </div>
+  )
+
+  const renderRenameInput = (ariaLabel: string, className: string) => (
+    <input
+      ref={inputRef}
+      type="text"
+      value={draftName}
+      onChange={(e) => setDraftName(e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      onBlur={commitRename}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (isImeOwnedKeyboardEvent(e)) {
+          return
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          commitRename()
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          cancelRename()
+        }
+      }}
+      aria-label={ariaLabel}
+      className={className}
+    />
+  )
+
+  const question = item.question && item.question !== item.title ? item.question : ''
+  const showSubtitle =
+    Boolean(item.subtitle) &&
+    item.subtitle !== item.title &&
+    item.subtitle !== question &&
+    (item.kind === 'project' || !question)
+
   const cardBody = (
     <div
       role="button"
@@ -161,124 +215,106 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
         }
       }}
       className={cn(
-        'group relative flex cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        selected
-          ? 'border-ring/50 bg-worktree-sidebar-accent shadow-2xs'
-          : item.pinned
-            ? 'border-blue-500/35 bg-blue-500/[0.04] hover:bg-blue-500/[0.08]'
-            : 'border-foreground/[0.07] bg-foreground/[0.025] hover:bg-foreground/[0.055]'
+        'group relative flex cursor-pointer flex-col gap-1 px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        embedded
+          ? selected
+            ? 'bg-worktree-sidebar-accent'
+            : item.pinned
+              ? 'bg-blue-500/[0.04] hover:bg-blue-500/[0.08]'
+              : 'hover:bg-foreground/[0.04]'
+          : cn(
+              'rounded-lg border',
+              selected
+                ? 'border-ring/50 bg-worktree-sidebar-accent shadow-2xs'
+                : item.pinned
+                  ? 'border-blue-500/35 bg-blue-500/[0.04] hover:bg-blue-500/[0.08]'
+                  : 'border-foreground/[0.07] bg-foreground/[0.025] hover:bg-foreground/[0.055]'
+            )
       )}
     >
-      <div className="flex min-w-0 items-center justify-between gap-1.5">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-          {showDeviceBadge ? <DeviceBadge item={item} /> : null}
-          <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            {KIND_LABELS[item.kind]}
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <span
-            className={cn(
-              'inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium tabular-nums',
-              statusChipClass
+      {embedded ? (
+        <div className="flex min-w-0 items-center justify-between gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            {renameMode === 'window' ? (
+              renderRenameInput(
+                '修改窗口名称',
+                'h-5 w-full rounded bg-background px-1.5 text-xs font-medium text-foreground ring-1 ring-ring outline-none'
+              )
+            ) : (
+              <>
+                <span
+                  className={cn(
+                    'min-w-0 truncate text-xs text-foreground',
+                    (item.unread || item.status !== 'idle') && 'font-medium'
+                  )}
+                >
+                  {item.title}
+                </span>
+                {showDeviceBadge ? <RunningDeviceBadge item={item} compact /> : null}
+                {item.kind === 'team' ? (
+                  <span className="shrink-0 rounded bg-foreground/[0.06] px-1 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    团队
+                  </span>
+                ) : null}
+              </>
             )}
-          >
-            <span className={cn('size-1.5 rounded-full', dotClass)} />
-            {formatDesktopRunningAge(item, now)}
-          </span>
-          <button
-            type="button"
-            title={item.pinned ? '取消置顶' : '置顶窗口'}
-            aria-label={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
-            onClick={(e) => {
-              e.stopPropagation()
-              onTogglePin(item)
-            }}
-            className={cn(
-              'size-4 items-center justify-center rounded transition-colors hover:bg-foreground/10',
-              item.pinned
-                ? 'inline-flex text-blue-600 dark:text-blue-400'
-                : 'hidden text-muted-foreground hover:text-foreground group-hover:inline-flex'
-            )}
-          >
-            <Pin className="size-3" />
-          </button>
-          {item.status === 'idle' && !item.pinned ? (
-            <button
-              type="button"
-              title="从列表中隐藏"
-              aria-label={`隐藏 ${item.title}`}
-              onClick={(e) => {
-                e.stopPropagation()
-                onDismiss(item)
-              }}
-              className="hidden size-4 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground group-hover:inline-flex"
-            >
-              <X className="size-3" />
-            </button>
-          ) : null}
+          </div>
+          {statusActions}
         </div>
-      </div>
-      {renameMode === 'window' ? (
-        <input
-          ref={inputRef}
-          type="text"
-          value={draftName}
-          onChange={(e) => setDraftName(e.target.value)}
-          onClick={(e) => e.stopPropagation()}
-          onBlur={commitRename}
-          onKeyDown={(e) => {
-            e.stopPropagation()
-            if (isImeOwnedKeyboardEvent(e)) {
-              return
-            }
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              commitRename()
-            } else if (e.key === 'Escape') {
-              e.preventDefault()
-              cancelRename()
-            }
-          }}
-          aria-label="修改窗口名称"
-          className="h-5 w-full rounded bg-background px-1.5 text-xs font-medium text-foreground ring-1 ring-ring outline-none"
-        />
       ) : (
+        <>
+          <div className="flex min-w-0 items-center justify-between gap-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+              {showDeviceBadge ? <RunningDeviceBadge item={item} /> : null}
+              <span className="shrink-0 rounded bg-foreground/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                {KIND_LABELS[item.kind]}
+              </span>
+            </div>
+            {statusActions}
+          </div>
+          {renameMode === 'window' ? (
+            renderRenameInput(
+              '修改窗口名称',
+              'h-5 w-full rounded bg-background px-1.5 text-xs font-medium text-foreground ring-1 ring-ring outline-none'
+            )
+          ) : (
+            <div
+              className={cn(
+                'truncate text-xs text-foreground',
+                (item.unread || item.status !== 'idle') && 'font-medium'
+              )}
+            >
+              {item.title}
+            </div>
+          )}
+        </>
+      )}
+      {question ? (
         <div
           className={cn(
-            'truncate text-xs text-foreground',
-            (item.unread || item.status !== 'idle') && 'font-medium'
+            'text-[11px] leading-snug text-foreground/75',
+            item.status === 'attention' ? 'line-clamp-2' : 'truncate'
           )}
         >
-          {item.title}
+          {question}
         </div>
-      )}
+      ) : null}
       {renameMode === 'project' ? (
-        <input
-          ref={inputRef}
-          type="text"
-          value={draftName}
-          onChange={(e) => setDraftName(e.target.value)}
-          onClick={(e) => e.stopPropagation()}
-          onBlur={commitRename}
-          onKeyDown={(e) => {
-            e.stopPropagation()
-            if (isImeOwnedKeyboardEvent(e)) {
-              return
-            }
-            if (e.key === 'Enter') {
-              e.preventDefault()
-              commitRename()
-            } else if (e.key === 'Escape') {
-              e.preventDefault()
-              cancelRename()
-            }
-          }}
-          aria-label="修改项目名称"
-          className="h-5 w-full rounded bg-background px-1.5 text-[11px] text-foreground ring-1 ring-ring outline-none"
-        />
-      ) : item.subtitle && item.subtitle !== item.title ? (
-        <div className="truncate text-[11px] text-muted-foreground">{item.subtitle}</div>
+        renderRenameInput(
+          '修改项目名称',
+          'h-5 w-full rounded bg-background px-1.5 text-[11px] text-foreground ring-1 ring-ring outline-none'
+        )
+      ) : showSubtitle ? (
+        <div
+          className={cn(
+            'truncate',
+            question
+              ? 'text-[10.5px] text-muted-foreground/75'
+              : 'text-[11px] text-muted-foreground'
+          )}
+        >
+          {item.subtitle}
+        </div>
       ) : null}
       {branchCount > 0 && onToggleCollapse ? (
         <div className="mt-0.5 flex items-center">

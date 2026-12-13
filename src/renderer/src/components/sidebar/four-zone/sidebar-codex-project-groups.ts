@@ -11,6 +11,7 @@ import {
 } from '../../../../../shared/sidebar/codex-project-groups'
 import {
   assignProjectToGroupInState,
+  clearHostGroupsInState,
   createGroupInState,
   deleteGroupInState,
   moveGroupInState,
@@ -264,6 +265,13 @@ export function assignCodexProjectToGroup(
 
 export function unassignCodexProjectFromGroup(hostId: ExecutionHostId, projectKey: string): void {
   const next = unassignProjectFromGroupInState(currentState, hostId, projectKey)
+  if (next !== currentState) {
+    commitState(next)
+  }
+}
+
+export function clearCodexProjectGroupsForHost(hostId: ExecutionHostId): void {
+  const next = clearHostGroupsInState(currentState, hostId)
   if (next !== currentState) {
     commitState(next)
   }

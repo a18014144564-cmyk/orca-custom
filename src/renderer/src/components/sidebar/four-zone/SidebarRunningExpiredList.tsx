@@ -8,9 +8,7 @@ import {
   Laptop,
   Layers,
   Monitor,
-  Pin,
-  Server,
-  Zap
+  Server
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -101,7 +99,7 @@ export function SidebarRunningHeaderActions({
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label={groupByDevice ? '切换为按活跃混排' : '切换为按 Bot / Win / Mac 分组'}
+            aria-label={groupByDevice ? '切换为按活跃混排' : '切换为按 Win / Bot / Mac 合并卡片'}
             onClick={toggleDesktopRunningGroupByDevice}
             className={cn(
               'inline-flex size-6 items-center justify-center rounded-md transition-colors',
@@ -115,11 +113,49 @@ export function SidebarRunningHeaderActions({
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={4}>
           {groupByDevice
-            ? '当前：按 Bot / Win / Mac 分组（点击切回混排）'
-            : '按 Bot / Win / Mac 分组'}
+            ? '当前：Win / Bot / Mac 合并卡片（点击切回混排）'
+            : '按 Win / Bot / Mac 合并卡片'}
         </TooltipContent>
       </Tooltip>
     </div>
+  )
+}
+
+export function RunningDeviceBadge({
+  item,
+  compact = false
+}: {
+  item: DesktopRunningWindowItem
+  compact?: boolean
+}): React.JSX.Element {
+  const Icon = item.platform === 'win' ? Monitor : item.platform === 'mac' ? Laptop : Server
+  const badgeClass =
+    item.platform === 'win'
+      ? 'bg-blue-500/12 text-blue-600 dark:text-blue-400'
+      : item.platform === 'mac'
+        ? 'bg-purple-500/12 text-purple-600 dark:text-purple-400'
+        : 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400'
+  const label = compact
+    ? item.platform === 'win'
+      ? 'Win'
+      : item.platform === 'mac'
+        ? 'Mac'
+        : item.deviceName
+    : item.platform === 'win'
+      ? `Win · ${item.deviceName}`
+      : item.platform === 'mac'
+        ? `Mac · ${item.deviceName}`
+        : item.deviceName
+  return (
+    <span
+      className={cn(
+        'inline-flex min-w-0 shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium',
+        badgeClass
+      )}
+    >
+      {!compact ? <Icon className="size-2.5 shrink-0" /> : null}
+      <span className="truncate">{label}</span>
+    </span>
   )
 }
 
@@ -131,21 +167,11 @@ export function RunningSectionBadge({
   label: string
 }): React.JSX.Element {
   const Icon =
-    bucket === 'active'
-      ? Zap
-      : bucket === 'pinned'
-        ? Pin
-        : bucket === 'bot'
-          ? Bot
-          : bucket === 'win'
-            ? Monitor
-            : bucket === 'mac'
-              ? Laptop
-              : Server
+    bucket === 'bot' ? Bot : bucket === 'win' ? Monitor : bucket === 'mac' ? Laptop : Server
   const tone =
-    bucket === 'active' || bucket === 'bot'
+    bucket === 'bot'
       ? 'text-amber-600 dark:text-amber-400'
-      : bucket === 'pinned' || bucket === 'win'
+      : bucket === 'win'
         ? 'text-blue-600 dark:text-blue-400'
         : bucket === 'mac'
           ? 'text-purple-600 dark:text-purple-400'
@@ -257,7 +283,16 @@ export function SidebarRunningExpiredList({
                     </span>
                   </div>
                   <div className="truncate text-xs font-medium text-foreground">{item.title}</div>
-                  <div className="truncate text-[11px] text-muted-foreground">{item.subtitle}</div>
+                  {item.question && item.question !== item.title ? (
+                    <div className="truncate text-[11px] text-foreground/75">{item.question}</div>
+                  ) : null}
+                  {item.subtitle &&
+                  item.subtitle !== item.title &&
+                  item.subtitle !== item.question ? (
+                    <div className="truncate text-[10.5px] text-muted-foreground">
+                      {item.subtitle}
+                    </div>
+                  ) : null}
                 </button>
               )
             })}

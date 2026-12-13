@@ -50,6 +50,8 @@ export type HostWorktreeInfo = {
   workspaceLineage?: Readonly<Record<string, WorkspaceLineage>>
   /** Synced sidebar project groups from this desktop's codex-project-groups.json. */
   codexProjectGroups?: CodexProjectGroupsState
+  /** Repo ids hidden from desktop sidebar (`repo.hiddenAt !== undefined`). */
+  hiddenRepoIds?: readonly string[]
   /** This connection's unread rows, by worktree id. */
   unreadWorktreeIds?: readonly string[]
   /** The agents of a read the connection has since lost: what they were, not what they are. */
@@ -135,6 +137,7 @@ export function homeWorktreeInfo(
     ...(live && data.catalog?.codexProjectGroups
       ? { codexProjectGroups: data.catalog.codexProjectGroups }
       : {}),
+    ...(live && data.catalog?.hiddenRepoIds ? { hiddenRepoIds: data.catalog.hiddenRepoIds } : {}),
     ...(live && data.folderRecords?.records
       ? { workspaceLineage: data.folderRecords.records }
       : {}),

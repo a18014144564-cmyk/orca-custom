@@ -28,32 +28,8 @@ import { useMobileColors, useMobileColorScheme } from '../../theme/use-mobile-co
 import { RunningDevice } from './MobileRunningBranch'
 import { RunningLayoutSwitch } from './MobileRunningHeader'
 import type { RunningViewProps } from './MobileHomeRunningTab'
-import { runningDeviceId } from './mobile-running-display'
+import { bucketRunningSections, runningDeviceId } from './mobile-running-display'
 import { runningDeviceStyles } from './mobile-running-device-styles'
-import {
-  buildMobileRunningTrees,
-  type MobileRunningWindowItem as Item
-} from './mobile-running-tree'
-
-function bucketDevices(items: readonly Item[]) {
-  const groups = new Map<string, Item[]>()
-  for (const item of items) {
-    const id = runningDeviceId(item)
-    const group = groups.get(id)
-    if (group) {
-      group.push(item)
-    } else {
-      groups.set(id, [item])
-    }
-  }
-  const rank = { win: 0, mac: 1, other: 2 }
-  return Array.from(groups, ([id, rows]) => ({
-    rank: rank[rows[0]!.platform],
-    id,
-    name: rows[0]!.deviceName,
-    trees: buildMobileRunningTrees(rows)
-  })).sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
-}
 
 export function MobileRunningDeviceTree(props: RunningViewProps) {
   const { model } = props
@@ -77,14 +53,11 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
     },
     []
   )
-  const groups = useMemo(() => {
-    const rows = statusFilter
-      ? model.items.filter((item) => item.status === statusFilter)
-      : model.items
-    return bucketDevices(rows)
-  }, [model.items, statusFilter])
   const items = device ? model.items.filter((i) => runningDeviceId(i) === device) : model.items
-  const shown = groups.filter((group) => !device || group.id === device)
+  const shown = useMemo(() => {
+    const rows = statusFilter ? items.filter((item) => item.status === statusFilter) : items
+    return bucketRunningSections(rows)
+  }, [items, statusFilter])
   const recent = device
     ? model.recentItems.filter((i) => runningDeviceId(i) === device)
     : model.recentItems
@@ -224,8 +197,8 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
           onClear={props.handleClearIdle}
           items={statusFilter ? [] : clearable}
         />
-        {shown.map((group) => (
-          <RunningDevice key={group.id} trees={group.trees} actions={props} />
+        {shown.map((section) => (
+          <RunningDevice key={section.id} section={section} actions={props} />
         ))}
         {shown.length === 0 && (
           <Text style={s.empty}>

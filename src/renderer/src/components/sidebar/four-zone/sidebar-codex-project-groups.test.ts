@@ -15,6 +15,7 @@ import {
   assignCodexProjectToGroup,
   assignProjectToGroupInState,
   buildCodexHostGroupedProjects,
+  clearHostGroupsInState,
   codexProjectGroupCollapseKey,
   createCodexProjectGroup,
   createGroupInState,
@@ -568,5 +569,28 @@ describe('sidebar codex project groups desktop JSON persistence & hot-reload', (
     assignCodexProjectToGroup(WIN_HOST, 'repo:new:local', created!.id)
     expect(writes).toHaveLength(2)
     expect(writes[1].byHost[WIN_HOST]?.projectGroupMap['repo:new:local']).toBe(created!.id)
+  })
+
+  it('clears all Level-1 groups for one host while preserving other hosts', () => {
+    const initial: CodexProjectGroupsState = {
+      byHost: {
+        [WIN_HOST]: {
+          groups: [
+            { id: 'g-win-1', name: '01_业务' },
+            { id: 'g-win-2', name: '02_工具' }
+          ],
+          projectGroupMap: { 'repo:a:local': 'g-win-1', 'repo:b:local': 'g-win-2' }
+        },
+        [MAC_HOST]: {
+          groups: [{ id: 'g-mac-1', name: '01_运营' }],
+          projectGroupMap: { 'repo:c:mac': 'g-mac-1' }
+        }
+      }
+    }
+
+    const afterClearWin = clearHostGroupsInState(initial, WIN_HOST)
+    expect(afterClearWin.byHost[WIN_HOST]).toBeUndefined()
+    expect(afterClearWin.byHost[MAC_HOST]).toEqual(initial.byHost[MAC_HOST])
+    expect(clearHostGroupsInState(afterClearWin, WIN_HOST)).toBe(afterClearWin)
   })
 })

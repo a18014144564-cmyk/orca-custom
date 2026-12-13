@@ -71,13 +71,19 @@ export const WORKTREE_CATALOG_METHODS = [
       }
       // Why: pollers get activity at poll-friendly granularity so the id survives terminal output.
       const coarsened = coarsenWorktreePsActivity(result)
+      const hiddenRepoIds = context.runtime
+        .listVisibleRepos()
+        .filter((repo) => repo.hiddenAt !== undefined)
+        .map((repo) => repo.id)
+        .sort()
       const withProjectGroups = teammate
         ? coarsened
         : {
             ...coarsened,
             codexProjectGroups: await readActiveCodexProjectGroupsForRpc(
               getCanonicalUserDataPath()
-            ).catch(() => ({ byHost: {} }))
+            ).catch(() => ({ byHost: {} })),
+            ...(hiddenRepoIds.length > 0 ? { hiddenRepoIds } : {})
           }
       return resolveWorktreeCatalogSnapshot(withProjectGroups, params, worktreePsRowHashes)
     }

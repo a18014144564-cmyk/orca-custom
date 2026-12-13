@@ -329,13 +329,15 @@ export function MobileHomeProjectsTab(props: {
           onOpenAgent={props.onOpenAgent}
         />
         <View style={[styles.sectionHeaderRow, styles.sectionHeaderFirst]}>
-          <Text style={styles.sectionHeaderTitle}>{viewMode === 'tree' ? '线程' : '最近'}</Text>
+          <Text style={styles.sectionHeaderTitle}>
+            {viewMode === 'tree' ? '项目目录' : '最近任务'}
+          </Text>
           <View style={styles.headerActions}>
             {viewMode === 'tree' &&
             (collapsibleProjectKeys.length > 0 || visibleGroupCollapseKeys.length > 0) ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={anyCollapsibleExpanded ? '全部折叠项目' : '全部展开项目'}
+                accessibilityLabel={anyCollapsibleExpanded ? '全部折叠目录' : '全部展开目录'}
                 onPress={() =>
                   setMobileCodexAllProjectsExpanded(
                     collapsibleProjectKeys,
@@ -354,7 +356,9 @@ export function MobileHomeProjectsTab(props: {
             ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={viewMode === 'tree' ? '切换为按最近时间排序' : '切换为按项目分组'}
+              accessibilityLabel={
+                viewMode === 'tree' ? '切换为按最近任务查看' : '切换为按项目目录查看'
+              }
               onPress={() => setMobileCodexViewMode(viewMode === 'tree' ? 'recent' : 'tree')}
               style={styles.filterButton}
             >

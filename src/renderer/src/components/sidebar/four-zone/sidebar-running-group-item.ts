@@ -11,6 +11,7 @@ import {
 } from '@/store/slices/worktrees/session/workspace-activity-stamps'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
 import type { DesktopRunningWindowStatus, TeamDelegatedActivity } from './sidebar-running-filters'
+import { resolveDesktopRunningQuestion } from './sidebar-running-question'
 import type { DesktopRunningWindowItem } from './sidebar-running-tree'
 
 export function buildDesktopBotGroupItem(args: {
@@ -35,14 +36,23 @@ export function buildDesktopBotGroupItem(args: {
       ? delegated.status
       : baseStatus
   let memberAt = 0
+  let latestMemberPrompt = ''
   for (const room of botGroupRoomMembers(group)) {
     for (const m of room) {
       const e = agentStatusByPaneKey.get(chatPaneKey(m.sessionId))
       if (e) {
-        memberAt = Math.max(memberAt, e.updatedAt || e.stateStartedAt || 0)
+        const at = e.updatedAt || e.stateStartedAt || 0
+        if (at >= memberAt) {
+          const cleaned = resolveDesktopRunningQuestion(e.prompt)
+          if (cleaned) {
+            latestMemberPrompt = cleaned
+          }
+        }
+        memberAt = Math.max(memberAt, at)
       }
     }
   }
+  const teamQuestion = latestMemberPrompt || resolveDesktopRunningQuestion(group.latest?.text)
   const homeStamp = home
     ? selectWorkspaceLastActivityAt(
         folderActivityStamps,
@@ -65,6 +75,7 @@ export function buildDesktopBotGroupItem(args: {
       delegated && baseStatus === 'idle'
         ? `${delegated.memberName} 正在执行团队任务`
         : group.latest?.text?.trim() || 'Bot 团队',
+    ...(teamQuestion ? { question: teamQuestion } : {}),
     hostId: args.canonicalHost,
     deviceName: args.deviceName,
     platform: args.platform,

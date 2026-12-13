@@ -217,7 +217,11 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
 
   useTrackDesktopRunningCompletion(model.items, isSelected)
 
-  const renderTree = (tree: DesktopRunningWindowTree, showDeviceBadge: boolean) => {
+  const renderTree = (
+    tree: DesktopRunningWindowTree,
+    showDeviceBadge: boolean,
+    embedded = false
+  ) => {
     const collapsed = collapsedGroups.has(tree.groupKey)
     return (
       <div key={tree.groupKey} className="flex flex-col">
@@ -225,6 +229,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           item={tree.parent}
           now={now}
           showDeviceBadge={showDeviceBadge}
+          embedded={embedded}
           selected={isSelected(tree.parent)}
           branchCount={tree.children.length}
           activeBranchCount={tree.activeChildCount}
@@ -239,7 +244,14 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           onRenameProject={handleRenameProject}
         />
         {tree.children.length > 0 && !collapsed ? (
-          <div className="relative mt-1 ml-3.5 flex flex-col gap-1 pl-3.5 before:pointer-events-none before:absolute before:-top-1 before:bottom-3.5 before:left-0 before:w-[1.5px] before:rounded-full before:bg-foreground/15 before:content-['']">
+          <div
+            className={cn(
+              "relative flex flex-col gap-1 pl-3.5 before:pointer-events-none before:absolute before:left-0 before:w-[1.5px] before:rounded-full before:bg-foreground/15 before:content-['']",
+              embedded
+                ? 'mr-2.5 mb-2 ml-4 before:-top-0.5 before:bottom-3.5'
+                : 'mt-1 ml-3.5 before:-top-1 before:bottom-3.5'
+            )}
+          >
             {tree.children.map((child) => (
               <SidebarRunningBranchRow
                 key={child.key}
@@ -344,23 +356,30 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                           />
                           <RunningSectionBadge bucket={group.bucket} label={group.label} />
                         </span>
-                        <span className="text-[11px] tabular-nums text-muted-foreground">
-                          {group.activeCount > 0 && group.bucket !== 'active'
+                        <span
+                          className={cn(
+                            'text-[11px] tabular-nums',
+                            group.activeCount > 0
+                              ? 'font-medium text-amber-600 dark:text-amber-400'
+                              : 'text-muted-foreground'
+                          )}
+                        >
+                          {group.activeCount > 0
                             ? `${group.activeCount}/${group.items.length}`
                             : group.items.length}
                         </span>
                       </button>
-                      {!sectionCollapsed
-                        ? group.trees.map((tree) =>
+                      {!sectionCollapsed ? (
+                        <div className="divide-y divide-foreground/[0.07] overflow-hidden rounded-lg border border-foreground/[0.08] bg-foreground/[0.025]">
+                          {group.trees.map((tree) =>
                             renderTree(
                               tree,
-                              group.bucket === 'active' ||
-                                group.bucket === 'pinned' ||
-                                group.bucket === 'bot' ||
-                                group.distinctDeviceCount > 1
+                              group.bucket === 'bot' || group.distinctDeviceCount > 1,
+                              true
                             )
-                          )
-                        : null}
+                          )}
+                        </div>
+                      ) : null}
                     </div>
                   )
                 })}

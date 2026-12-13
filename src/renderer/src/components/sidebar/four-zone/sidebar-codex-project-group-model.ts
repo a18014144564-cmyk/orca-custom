@@ -2,6 +2,7 @@ import type { ExecutionHostId } from '../../../../../shared/execution-host/execu
 import {
   EMPTY_HOST_PROJECT_GROUP_CONFIG,
   EMPTY_PROJECT_GROUPS_STATE,
+  clearHostGroupsInState,
   type CodexHostProjectGroupConfig,
   type CodexProjectGroup,
   type CodexProjectGroupsState
@@ -16,6 +17,7 @@ import {
 export {
   EMPTY_HOST_PROJECT_GROUP_CONFIG,
   EMPTY_PROJECT_GROUPS_STATE,
+  clearHostGroupsInState,
   type CodexHostProjectGroupConfig,
   type CodexProjectGroup,
   type CodexProjectGroupsState

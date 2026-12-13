@@ -40,6 +40,10 @@ import {
 } from './sidebar-running-prefs'
 import { buildDesktopBotGroupItem } from './sidebar-running-group-item'
 import {
+  resolveDesktopRunningQuestion,
+  resolveDesktopThreadQuestion
+} from './sidebar-running-question'
+import {
   compareRunningTreeItems,
   getDesktopAutoExpiredAt,
   sortDesktopExpiredItems,
@@ -151,12 +155,14 @@ export function buildDesktopRunningWindows(args: {
         continue
       }
       const botGroupKey = `bot-home:${canonicalOf(ownerBot.hostId)}::${ownerBot.id}`
+      const sideQuestion = resolveDesktopThreadQuestion(thread, args.agentStatusByPaneKey)
       const sideItem: DesktopRunningWindowItem = {
         key: `bot-chat:${thread.paneKey}`,
         kind: 'bot',
         status: threadStatusForRunning(thread),
         title: thread.paneTitle.trim() || ownerBot.name,
         subtitle: `${ownerBot.name} · 子窗口`,
+        ...(sideQuestion ? { question: sideQuestion } : {}),
         hostId: canonicalHost,
         deviceName: labelOf(canonicalHost),
         platform: platformOf(canonicalHost),
@@ -188,12 +194,14 @@ export function buildDesktopRunningWindows(args: {
       continue
     }
     const projectName = repo?.displayName || thread.worktree.displayName || '项目'
+    const projectQuestion = resolveDesktopThreadQuestion(thread, args.agentStatusByPaneKey)
     const item: DesktopRunningWindowItem = {
       key: `proj:${thread.paneKey}`,
       kind: 'project',
       status: threadStatusForRunning(thread),
       title: thread.paneTitle.trim() || thread.worktree.displayName.trim() || projectName,
       subtitle: projectName,
+      ...(projectQuestion ? { question: projectQuestion } : {}),
       hostId: canonicalHost,
       deviceName: labelOf(canonicalHost),
       platform: platformOf(canonicalHost),
@@ -259,6 +267,7 @@ export function buildDesktopRunningWindows(args: {
         )
       : 0
     const directAt = directEntry ? directEntry.updatedAt || directEntry.stateStartedAt || 0 : 0
+    const botQuestion = resolveDesktopRunningQuestion(directEntry?.prompt)
     const item: DesktopRunningWindowItem = {
       key: `bot:${bot.hostId}::${bot.id}`,
       kind: 'bot',
@@ -270,6 +279,7 @@ export function buildDesktopRunningWindows(args: {
         (sideSummary && sideSummary.active > 0
           ? `${sideSummary.active} 个子标签正在运行`
           : '单独 Bot'),
+      ...(botQuestion ? { question: botQuestion } : {}),
       hostId: canonicalHost,
       deviceName: labelOf(canonicalHost),
       platform: platformOf(canonicalHost),

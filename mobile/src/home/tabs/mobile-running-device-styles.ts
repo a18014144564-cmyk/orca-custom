@@ -45,6 +45,22 @@ export const runningDeviceStyles = themedStyleSheet((c, scheme) => {
     deviceTitle: { ...type.button, color: c.textPrimary },
     groups: { gap: spacing.sm },
     group: { backgroundColor: card, borderRadius: radii.surface, overflow: 'hidden' },
+    branchDivider: {
+      height: StyleSheet.hairlineWidth,
+      backgroundColor: c.borderSubtle,
+      marginLeft: spacing.lg,
+      marginRight: spacing.md
+    },
+    sourceTag: {
+      fontSize: 11,
+      fontWeight: '500',
+      color: c.textMuted,
+      backgroundColor: c.bgRaised,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: radii.pill,
+      overflow: 'hidden'
+    },
     groupHead: { ...line, paddingRight: spacing.sm, backgroundColor: card, gap: spacing.xs },
     fold: { alignItems: 'center', justifyContent: 'center', width: 40, minHeight: 48 },
     parent: {

@@ -130,8 +130,22 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
             >
               {item.title}
             </div>
-            <div className="truncate text-[10px] text-muted-foreground">
-              {item.kind === 'bot' ? '子标签' : '同工作区标签'}
+            <div
+              className={cn(
+                'text-[10.5px] text-muted-foreground',
+                item.question && item.question !== item.title && item.status === 'attention'
+                  ? 'line-clamp-2 leading-snug text-foreground/75'
+                  : 'truncate',
+                item.question && item.question !== item.title && item.status !== 'attention'
+                  ? 'text-foreground/70'
+                  : null
+              )}
+            >
+              {item.question && item.question !== item.title
+                ? item.question
+                : item.kind === 'bot'
+                  ? '子标签'
+                  : '同工作区标签'}
             </div>
           </>
         )}

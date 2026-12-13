@@ -50,9 +50,7 @@ export async function loadMobileProjectsPlatform(): Promise<MobileProjectsPlatfo
   return null
 }
 
-export async function saveMobileProjectsPlatform(
-  platform: MobileProjectsPlatform
-): Promise<void> {
+export async function saveMobileProjectsPlatform(platform: MobileProjectsPlatform): Promise<void> {
   try {
     await AsyncStorage.setItem(MOBILE_PROJECTS_PLATFORM_STORAGE_KEY, platform)
   } catch {
@@ -249,10 +247,14 @@ export function buildPlatformProjectGroups(args: {
     const info = worktreeInfo[host.id]
     const rows = info?.rows
     const lineageById = info?.workspaceLineage
+    const hiddenRepoIds = info?.hiddenRepoIds?.length ? new Set(info.hiddenRepoIds) : null
     if (!rows || rows.length === 0) {
       continue
     }
     for (const row of rows) {
+      if (hiddenRepoIds && row.repoId && hiddenRepoIds.has(row.repoId)) {
+        continue
+      }
       const lineage = lineageById?.[row.worktreeId]
       const isBotOrWorkerLineage =
         lineage != null &&

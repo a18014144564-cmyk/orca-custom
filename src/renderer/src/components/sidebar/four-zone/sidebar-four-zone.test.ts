@@ -275,15 +275,16 @@ describe('sidebar-four-zone', () => {
     })
 
     expect(model.activeCount).toBe(3)
-    expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['active'])
-    const activeTrees = model.groupedByDevice[0]?.trees ?? []
-    const botTree = activeTrees.find((t) => t.parent.title === '大明白')
+    expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['win', 'bot'])
+    const winTrees = model.groupedByDevice[0]?.trees ?? []
+    const botTrees = model.groupedByDevice[1]?.trees ?? []
+    const botTree = botTrees.find((t) => t.parent.title === '大明白')
     expect(botTree?.activeChildCount).toBe(2)
     expect(botTree?.children.map((c) => c.title)).toEqual([
       '全国标准考核方案挂入数据更新菜单',
       '首次打开 进去加载好慢'
     ])
-    const winTree = activeTrees.find((t) => t.parent.title === 'Orca自用版')
+    const winTree = winTrees.find((t) => t.parent.title === 'Orca自用版')
     expect(winTree?.children.map((c) => c.title)).toEqual(['排查手机端思考回弹'])
   })
 })

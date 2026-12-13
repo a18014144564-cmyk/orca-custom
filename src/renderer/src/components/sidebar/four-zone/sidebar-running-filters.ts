@@ -21,7 +21,7 @@ export { formatDesktopRunningAge } from './sidebar-running-tree'
 
 export type DesktopRunningWindowKind = 'project' | 'bot' | 'team'
 export type DesktopRunningWindowStatus = 'attention' | 'working' | 'idle'
-export type DesktopRunningSectionBucket = 'active' | 'pinned' | 'bot' | 'win' | 'mac' | 'other'
+export type DesktopRunningSectionBucket = 'win' | 'bot' | 'mac' | 'other'
 
 export type TeamDelegatedActivity = Readonly<{
   status: 'attention' | 'working'
@@ -205,11 +205,10 @@ export function buildDesktopTeamContext(
   return { teamMemberKeys, delegatedByTeamKey }
 }
 
+/** Fixed visual order matching mobile Plan B: Win projects -> Bot (all devices) -> Mac projects -> Other. */
 const RUNNING_SECTION_ORDER: readonly { bucket: DesktopRunningSectionBucket; label: string }[] = [
-  { bucket: 'active', label: '正在运行' },
-  { bucket: 'pinned', label: '已置顶' },
-  { bucket: 'bot', label: 'Bot' },
   { bucket: 'win', label: 'Win' },
+  { bucket: 'bot', label: 'Bot' },
   { bucket: 'mac', label: 'Mac' },
   { bucket: 'other', label: '其他' }
 ]
@@ -257,15 +256,8 @@ export function groupDesktopRunningItemsBySection<
   >()
   for (const tree of allTrees) {
     const members = [tree.parent, ...tree.children]
-    const isRunning = tree.aggregateStatus === 'attention' || tree.aggregateStatus === 'working'
-    const isPinned = members.some((m) => m.pinned === true)
-    const bucketKey: DesktopRunningSectionBucket = isRunning
-      ? 'active'
-      : isPinned
-        ? 'pinned'
-        : tree.parent.kind === 'bot' || tree.parent.kind === 'team'
-          ? 'bot'
-          : tree.parent.platform
+    const bucketKey: DesktopRunningSectionBucket =
+      tree.parent.kind === 'bot' || tree.parent.kind === 'team' ? 'bot' : tree.parent.platform
     const treeActive = members.filter((m) => m.status !== 'idle').length
     const entry = byBucket.get(bucketKey)
     if (entry) {

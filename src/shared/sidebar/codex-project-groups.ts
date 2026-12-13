@@ -147,6 +147,19 @@ export function areCodexProjectGroupsStatesEqual(
   return true
 }
 
+export function clearHostGroupsInState(
+  state: CodexProjectGroupsState,
+  hostId: string
+): CodexProjectGroupsState {
+  const existing = state.byHost[hostId]
+  if (!existing || existing.groups.length === 0) {
+    return state
+  }
+  const nextByHost = { ...state.byHost }
+  delete nextByHost[hostId]
+  return { byHost: nextByHost }
+}
+
 export function serializeCodexProjectGroupsState(state: CodexProjectGroupsState): string {
   return `${JSON.stringify(state, null, 2)}\n`
 }
