@@ -9,10 +9,10 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const CHUNK_SIZE_BYTES = 4 * 1024 * 1024
-const DEFAULT_CONCURRENCY = 24
+const CHUNK_SIZE_BYTES = 1 * 1024 * 1024
+const DEFAULT_CONCURRENCY = 32
 const MAX_RETRIES = 6
-const CHUNK_TIMEOUT_MS = 45_000
+const IDLE_TIMEOUT_MS = 20_000
 
 function sha256File(filePath) {
   return new Promise((resolve, reject) => {
@@ -52,13 +52,14 @@ async function resolvePublicBaseUrl(explicit) {
   )
 }
 
-function fetchRangeChunk(urlString, start, end, agents) {
+function fetchRangeChunk(urlString, start, end, agents, onBytes) {
   return new Promise((resolve, reject) => {
     const parsedUrl = new URL(urlString)
     const isHttps = parsedUrl.protocol === 'https:'
     const transport = isHttps ? https : http
     const agent = isHttps ? agents.https : agents.http
     let settled = false
+    let timer = null
 
     const finish = (err, value) => {
       if (settled) {
@@ -91,7 +92,7 @@ function fetchRangeChunk(urlString, start, end, agents) {
         ) {
           res.resume()
           const nextUrl = new URL(res.headers.location, parsedUrl).toString()
-          fetchRangeChunk(nextUrl, start, end, agents).then(
+          fetchRangeChunk(nextUrl, start, end, agents, onBytes).then(
             (buf) => finish(null, buf),
             (err) => finish(err)
           )
@@ -105,8 +106,10 @@ function fetchRangeChunk(urlString, start, end, agents) {
         const chunks = []
         let received = 0
         res.on('data', (chunk) => {
+          resetTimer()
           chunks.push(chunk)
           received += chunk.length
+          onBytes(chunk.length)
         })
         res.on('error', (err) => finish(err))
         res.on('end', () => {
@@ -120,10 +123,15 @@ function fetchRangeChunk(urlString, start, end, agents) {
       }
     )
 
+    const resetTimer = () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        req.destroy(new Error(`Idle timeout downloading chunk ${start}-${end}`))
+      }, IDLE_TIMEOUT_MS)
+    }
+
     req.on('error', (err) => finish(err))
-    const timer = setTimeout(() => {
-      req.destroy(new Error(`Timeout downloading chunk ${start}-${end}`))
-    }, CHUNK_TIMEOUT_MS)
+    resetTimer()
   })
 }
 
@@ -171,10 +179,16 @@ async function downloadParallel({ url, size, destPath, concurrency }) {
         let lastErr = null
 
         for (let attempt = 1; attempt <= MAX_RETRIES; attempt += 1) {
+          let attemptBytes = 0
           try {
-            buffer = await fetchRangeChunk(url, start, end, agents)
+            buffer = await fetchRangeChunk(url, start, end, agents, (delta) => {
+              attemptBytes += delta
+              downloadedBytes += delta
+              reportProgress()
+            })
             break
           } catch (error) {
+            downloadedBytes = Math.max(0, downloadedBytes - attemptBytes)
             lastErr = error
             await new Promise((resolve) => setTimeout(resolve, Math.min(1000 * attempt, 5000)))
           }
@@ -183,7 +197,6 @@ async function downloadParallel({ url, size, destPath, concurrency }) {
           throw lastErr || new Error(`Failed chunk ${index}`)
         }
         await fh.write(buffer, 0, buffer.length, start)
-        downloadedBytes += buffer.length
         reportProgress()
       }
     }

@@ -117,7 +117,7 @@ function Download-PlatformAsset {
         '--json-out', $jsonTmp
       )
       if ($ForceDownload) { $nodeArgs += '--force' }
-      & $node.Source @nodeArgs
+      & $node.Source @nodeArgs | Out-Host
       if ($LASTEXITCODE -ne 0) {
         throw "Parallel R2 downloader failed with exit code $LASTEXITCODE"
       }
