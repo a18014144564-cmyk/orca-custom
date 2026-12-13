@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { Activity, ChevronDown, Trash2 } from 'lucide-react'
+import { Activity, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openBotFromSidebar } from '@/components/bots/BotRow'
@@ -20,20 +20,27 @@ import {
 import { useBotGroups } from '@/lib/bot-group-list'
 import { SidebarRunningBranchRow } from './SidebarRunningBranchRow'
 import { SidebarRunningCard } from './SidebarRunningCard'
+import { SidebarRunningExpiredList, SidebarRunningHeaderActions } from './SidebarRunningExpiredList'
 import {
-  RunningSectionBadge,
-  SidebarRunningExpiredList,
-  SidebarRunningHeaderActions
-} from './SidebarRunningExpiredList'
+  computeDesktopRunningFilterState,
+  SidebarRunningFilterPills,
+  SidebarRunningSection,
+  type DesktopRunningStatusFilter
+} from './SidebarRunningSection'
 import {
   dismissDesktopRunningWindows,
   formatDesktopIdleHideShortLabel,
   markDesktopRunningWindowSeen,
+  moveDesktopRunningSection,
+  moveDesktopRunningSectionToTop,
+  reorderDesktopRunningSection,
+  resetDesktopRunningSectionOrder,
   restoreDesktopRunningWindows,
   toggleDesktopRunningWindowPinned,
   useDesktopRunningWindowsPrefs,
   useTrackDesktopRunningCompletion
 } from './sidebar-running-prefs'
+import { isDefaultDesktopRunningSectionOrder } from './sidebar-running-section-order'
 import type {
   DesktopRunningSectionBucket,
   DesktopRunningWindowItem,
@@ -61,6 +68,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     : null
   const [selectedPaneKey, setSelectedPaneKey] = useState<string | null>(null)
   const [expiredOpen, setExpiredOpen] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<DesktopRunningStatusFilter>(null)
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
   const [collapsedSections, setCollapsedSections] = useState<
     ReadonlySet<DesktopRunningSectionBucket>
@@ -187,6 +195,10 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     () => model.items.filter((i) => i.status === 'idle' && !i.pinned),
     [model.items]
   )
+  const filtered = useMemo(
+    () => computeDesktopRunningFilterState(model, statusFilter, prefs.sectionOrder),
+    [model, prefs.sectionOrder, statusFilter]
+  )
 
   const handleClearIdle = useCallback(() => {
     if (clearableIdleItems.length > 0) {
@@ -312,9 +324,16 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
         />
       ) : (
         <>
+          <SidebarRunningFilterPills
+            filter={statusFilter}
+            workingCount={filtered.working}
+            attentionCount={filtered.attention}
+            completedCount={filtered.completed}
+            onChange={setStatusFilter}
+          />
           <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2 text-[11px] text-muted-foreground">
             <span className="truncate">{summaryText}</span>
-            {clearableIdleItems.length > 0 ? (
+            {clearableIdleItems.length > 0 && !statusFilter ? (
               <button
                 type="button"
                 onClick={handleClearIdle}
@@ -327,66 +346,59 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           </div>
 
           <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-            {model.items.length === 0 ? (
+            {filtered.count === 0 ? (
               <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center text-muted-foreground">
                 <Activity className="size-6 opacity-40" />
-                <div className="text-xs font-medium text-foreground/80">暂无进行中的窗口</div>
-                <div className="text-[11px] leading-relaxed">
-                  当 Win、Mac 上的项目或 Bot 正在运行、待确认或刚活跃时，会实时汇总在这里。
+                <div className="text-xs font-medium text-foreground/80">
+                  {statusFilter === 'completed'
+                    ? '暂无最新完成的窗口'
+                    : statusFilter
+                      ? '暂无符合条件的窗口'
+                      : '暂无进行中的窗口'}
                 </div>
+                {!statusFilter ? (
+                  <div className="text-[11px] leading-relaxed">
+                    当 Win、Mac 上的项目或 Bot 正在运行、待确认或刚活跃时，会实时汇总在这里。
+                  </div>
+                ) : null}
               </div>
             ) : prefs.groupByDevice ? (
               <div className="flex flex-col gap-3">
-                {model.groupedByDevice.map((group) => {
-                  const sectionCollapsed = collapsedSections.has(group.bucket)
-                  return (
-                    <div key={group.bucket} className="flex flex-col gap-1.5">
-                      <button
-                        type="button"
-                        aria-expanded={!sectionCollapsed}
-                        onClick={() => toggleSectionCollapsed(group.bucket)}
-                        className="flex w-full cursor-pointer items-center justify-between rounded-md px-1 py-0.5 text-left transition-colors hover:bg-foreground/[0.06]"
-                      >
-                        <span className="inline-flex items-center gap-1">
-                          <ChevronDown
-                            className={cn(
-                              'size-3 shrink-0 text-muted-foreground transition-transform',
-                              sectionCollapsed && '-rotate-90'
-                            )}
-                          />
-                          <RunningSectionBadge bucket={group.bucket} label={group.label} />
-                        </span>
-                        <span
-                          className={cn(
-                            'text-[11px] tabular-nums',
-                            group.activeCount > 0
-                              ? 'font-medium text-amber-600 dark:text-amber-400'
-                              : 'text-muted-foreground'
-                          )}
-                        >
-                          {group.activeCount > 0
-                            ? `${group.activeCount}/${group.items.length}`
-                            : group.items.length}
-                        </span>
-                      </button>
-                      {!sectionCollapsed ? (
-                        <div className="divide-y divide-foreground/[0.07] overflow-hidden rounded-lg border border-foreground/[0.08] bg-foreground/[0.025]">
-                          {group.trees.map((tree) =>
-                            renderTree(
-                              tree,
-                              group.bucket === 'bot' || group.distinctDeviceCount > 1,
-                              true
-                            )
-                          )}
-                        </div>
-                      ) : null}
-                    </div>
-                  )
-                })}
+                {(() => {
+                  const visibleBuckets = filtered.groupedByDevice.map((g) => g.bucket)
+                  const isDefaultOrder = isDefaultDesktopRunningSectionOrder(prefs.sectionOrder)
+                  return filtered.groupedByDevice.map((group, index) => (
+                    <SidebarRunningSection
+                      key={group.bucket}
+                      group={group}
+                      collapsed={collapsedSections.has(group.bucket)}
+                      canMoveUp={index > 0}
+                      canMoveDown={index < filtered.groupedByDevice.length - 1}
+                      canReorder={filtered.groupedByDevice.length > 1}
+                      isDefaultOrder={isDefaultOrder}
+                      onToggleCollapsed={() => toggleSectionCollapsed(group.bucket)}
+                      onMoveUp={() => moveDesktopRunningSection(group.bucket, -1, visibleBuckets)}
+                      onMoveDown={() => moveDesktopRunningSection(group.bucket, 1, visibleBuckets)}
+                      onMoveToTop={() => moveDesktopRunningSectionToTop(group.bucket)}
+                      onReorder={reorderDesktopRunningSection}
+                      onResetOrder={resetDesktopRunningSectionOrder}
+                    >
+                      <div className="divide-y divide-foreground/[0.07] overflow-hidden rounded-lg border border-foreground/[0.08] bg-foreground/[0.025]">
+                        {group.trees.map((tree) =>
+                          renderTree(
+                            tree,
+                            group.bucket === 'bot' || group.distinctDeviceCount > 1,
+                            true
+                          )
+                        )}
+                      </div>
+                    </SidebarRunningSection>
+                  ))
+                })()}
               </div>
             ) : (
               <div className="flex flex-col gap-1.5">
-                {model.trees.map((tree) => renderTree(tree, true))}
+                {filtered.trees.map((tree) => renderTree(tree, true))}
               </div>
             )}
           </div>

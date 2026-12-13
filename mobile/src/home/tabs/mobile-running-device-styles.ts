@@ -28,20 +28,31 @@ export const runningDeviceStyles = themedStyleSheet((c, scheme) => {
       overflow: 'hidden'
     },
     metric: {
-      ...line,
       flex: 1,
-      minHeight: 50,
+      minHeight: 56,
+      alignItems: 'center',
       justifyContent: 'center',
-      gap: spacing.xs,
-      paddingHorizontal: spacing.xs
+      gap: 3,
+      paddingHorizontal: spacing.xs,
+      paddingVertical: spacing.xs
     },
-    metricLabel: { ...type.footnote, color: c.textPrimary, flexShrink: 1 },
+    metricTop: { ...line, justifyContent: 'center', gap: spacing.xs },
+    metricLabel: { fontSize: 11, fontWeight: '500', color: c.textSecondary },
     metricCount: { ...type.navTitle, color: c.textPrimary },
-    historyMetric: { flex: 1.32 },
     divider: { height: 18, width: StyleSheet.hairlineWidth, backgroundColor: c.separator },
     content: { paddingHorizontal: spacing.lg },
     row: { ...line, gap: spacing.sm },
     device: { ...line, paddingHorizontal: spacing.xs, gap: spacing.xsm, minHeight: 44 },
+    deviceHead: { ...line, flex: 1, minWidth: 0, gap: spacing.xsm, minHeight: 44 },
+    orderControls: { ...line, gap: 2 },
+    orderBtn: {
+      width: 28,
+      height: 28,
+      borderRadius: radii.pill,
+      alignItems: 'center',
+      justifyContent: 'center'
+    },
+    orderBtnDisabled: { opacity: 0.25 },
     deviceTitle: { ...type.button, color: c.textPrimary },
     groups: { gap: spacing.sm },
     group: { backgroundColor: card, borderRadius: radii.surface, overflow: 'hidden' },

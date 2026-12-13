@@ -3,6 +3,10 @@ import {
   groupDesktopRunningItemsBySection,
   shouldKeepDesktopRunningWindow
 } from './sidebar-running-filters'
+import {
+  moveDesktopRunningSectionOrder,
+  reorderDesktopRunningSectionOrder
+} from './sidebar-running-section-order'
 import { resolveDesktopRunningQuestion } from './sidebar-running-question'
 import {
   formatDesktopDisappearedAgo,
@@ -128,5 +132,35 @@ describe('desktop running auto-expired windows sorting & filtering', () => {
       resolveDesktopRunningQuestion('──── From: Bot A\n---\n[Reply: orca orchestration reply]')
     ).toBe('')
     expect(resolveDesktopRunningQuestion('```json\n{"a":1}\n```')).toBe('')
+  })
+
+  it('reorders Win/Bot/Mac cards skipping hidden sections and drops empty cards when windows are dismissed', () => {
+    const movedUp = moveDesktopRunningSectionOrder(['win', 'bot', 'mac', 'other'], 'mac', -1, [
+      'bot',
+      'mac'
+    ])
+    expect(movedUp).toEqual(['win', 'mac', 'bot', 'other'])
+    const dragged = reorderDesktopRunningSectionOrder(movedUp, 'bot', 'win')
+    expect(dragged).toEqual(['bot', 'win', 'mac', 'other'])
+
+    const { groupedByDevice: ordered } = groupDesktopRunningItemsBySection(
+      [
+        { ...makeDesktopItem('m1', 'Mac任务', 'idle', now - 1_000), platform: 'mac' },
+        { ...makeDesktopItem('b1', '大明白', 'idle', now - 2_000), kind: 'bot' },
+        makeDesktopItem('w1', 'Win任务', 'idle', now - 3_000)
+      ],
+      dragged
+    )
+    expect(ordered.map((s) => s.bucket)).toEqual(['bot', 'win', 'mac'])
+
+    // Dismissing the only Win window removes both the project and the Win card.
+    const { groupedByDevice: afterWinDismissed } = groupDesktopRunningItemsBySection(
+      [
+        { ...makeDesktopItem('m1', 'Mac任务', 'idle', now - 1_000), platform: 'mac' },
+        { ...makeDesktopItem('b1', '大明白', 'idle', now - 2_000), kind: 'bot' }
+      ],
+      dragged
+    )
+    expect(afterWinDismissed.map((s) => s.bucket)).toEqual(['bot', 'mac'])
   })
 })

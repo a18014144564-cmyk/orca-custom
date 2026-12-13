@@ -29,6 +29,7 @@ import {
   groupDesktopRunningItemsBySection,
   isDesktopBotSideChatExcluded,
   isDesktopOrchestrationDispatchedPrompt,
+  isDesktopRunningWindowDismissed,
   resolveDesktopEffectiveActivityAt,
   shouldKeepDesktopRunningWindow,
   threadStatusForRunning,
@@ -289,13 +290,13 @@ export function buildDesktopRunningWindows(args: {
       isPrimaryInGroup: true,
       bot
     }
-    keepOrExpire(item, Boolean(sideSummary))
+    keepOrExpire(item, Boolean(sideSummary) && !isDesktopRunningWindowDismissed(item, args.prefs))
   }
 
   rawItems.sort(compareRunningTreeItems)
   return {
     items: rawItems,
     expiredItems: sortDesktopExpiredItems(expiredItems),
-    ...groupDesktopRunningItemsBySection(rawItems)
+    ...groupDesktopRunningItemsBySection(rawItems, args.prefs.sectionOrder)
   }
 }

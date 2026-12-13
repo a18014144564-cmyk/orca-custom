@@ -1,5 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useSyncExternalStore } from 'react'
+import {
+  DEFAULT_RUNNING_SECTION_ORDER,
+  moveRunningSectionOrder,
+  moveRunningSectionToTop,
+  normalizeRunningSectionOrder,
+  type RunningCardSectionKind
+} from './mobile-running-display'
 
 export {
   isMobileRunningWindowCompletedUnseen,
@@ -40,6 +47,8 @@ export type MobileRunningWindowsPrefs = Readonly<{
   seenAtByKey?: Readonly<Record<string, number>>
   /** Window key -> timestamp when pinned by user; stays pinned above idle and never auto-hides. */
   pinnedAtByKey?: Readonly<Record<string, number>>
+  /** User-defined display order of the Running card sections (Win / Bot / Mac / Other). */
+  sectionOrder?: readonly RunningCardSectionKind[]
 }>
 
 const listeners = new Set<() => void>()
@@ -51,7 +60,8 @@ let currentPrefs: MobileRunningWindowsPrefs = {
   restoredAtByKey: {},
   completedAtByKey: {},
   seenAtByKey: {},
-  pinnedAtByKey: {}
+  pinnedAtByKey: {},
+  sectionOrder: DEFAULT_RUNNING_SECTION_ORDER
 }
 
 function notify(): void {
@@ -111,7 +121,8 @@ function hydrateOnce(): void {
         restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey),
         completedAtByKey: normalizeDismissedMap(parsed.completedAtByKey),
         seenAtByKey: normalizeDismissedMap(parsed.seenAtByKey),
-        pinnedAtByKey: normalizeDismissedMap(parsed.pinnedAtByKey)
+        pinnedAtByKey: normalizeDismissedMap(parsed.pinnedAtByKey),
+        sectionOrder: normalizeRunningSectionOrder(parsed.sectionOrder)
       }
       notify()
     })
@@ -134,6 +145,32 @@ export function toggleMobileRunningGroupByDevice(): void {
   commitPrefs({ ...currentPrefs, groupByDevice: !currentPrefs.groupByDevice })
 }
 
+export function setMobileRunningSectionOrder(order: readonly RunningCardSectionKind[]): void {
+  commitPrefs({ ...currentPrefs, sectionOrder: normalizeRunningSectionOrder(order) })
+}
+
+export function moveMobileRunningSection(
+  bucket: RunningCardSectionKind,
+  delta: -1 | 1,
+  visibleBuckets?: readonly RunningCardSectionKind[]
+): void {
+  commitPrefs({
+    ...currentPrefs,
+    sectionOrder: moveRunningSectionOrder(currentPrefs.sectionOrder, bucket, delta, visibleBuckets)
+  })
+}
+
+export function moveMobileRunningSectionToTop(bucket: RunningCardSectionKind): void {
+  commitPrefs({
+    ...currentPrefs,
+    sectionOrder: moveRunningSectionToTop(currentPrefs.sectionOrder, bucket)
+  })
+}
+
+export function resetMobileRunningSectionOrder(): void {
+  commitPrefs({ ...currentPrefs, sectionOrder: [...DEFAULT_RUNNING_SECTION_ORDER] })
+}
+
 export function dismissMobileRunningWindows(
   items: readonly { readonly key: string; readonly lastActivityAt: number }[],
   now: number = Date.now()
@@ -145,7 +182,11 @@ export function dismissMobileRunningWindows(
   const nextRestored: Record<string, number> = { ...currentPrefs.restoredAtByKey }
   const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }
   for (const item of items) {
-    nextDismissed[item.key] = Math.max(now, item.lastActivityAt)
+    nextDismissed[item.key] = Math.max(
+      now,
+      item.lastActivityAt,
+      currentPrefs.seenAtByKey?.[item.key] ?? 0
+    )
     delete nextRestored[item.key]
     delete nextCompleted[item.key]
   }

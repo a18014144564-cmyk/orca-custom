@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/context-menu'
 import { cn } from '@/lib/class-names'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
+import { SidebarRunningSwipeRow } from './SidebarRunningSwipeRow'
 import { formatDesktopRunningAge, type DesktopRunningWindowItem } from './sidebar-running-windows'
 
 export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchRow({
@@ -180,8 +181,8 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
         {item.status === 'idle' && !item.pinned ? (
           <button
             type="button"
-            title="从列表中隐藏"
-            aria-label={`隐藏 ${item.title}`}
+            title="关闭窗口（也可右滑关闭）"
+            aria-label={`关闭 ${item.title}`}
             onClick={(e) => {
               e.stopPropagation()
               onDismiss(item)
@@ -195,9 +196,19 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
     </div>
   )
 
+  const clearable = item.status === 'idle' && !item.pinned && !renaming
+
   return (
     <ContextMenu onOpenChange={setMenuOpen}>
-      <ContextMenuTrigger asChild>{rowBody}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild>
+        <SidebarRunningSwipeRow
+          enabled={clearable}
+          onDismiss={() => onDismiss(item)}
+          className="rounded-md"
+        >
+          {rowBody}
+        </SidebarRunningSwipeRow>
+      </ContextMenuTrigger>
       {menuOpen ? (
         <ContextMenuContent className="w-40">
           <ContextMenuItem onSelect={() => onTogglePin(item)}>

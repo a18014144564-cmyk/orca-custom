@@ -12,6 +12,10 @@ import { isExcludedBotSessionTabId } from './sidebar-codex-bot-filter'
 import type { DesktopRunningWindowsPrefs } from './sidebar-running-prefs'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
 import {
+  DESKTOP_RUNNING_SECTION_LABELS,
+  normalizeDesktopRunningSectionOrder
+} from './sidebar-running-section-order'
+import {
   buildRunningWindowTrees,
   type RunningTreeItemLike,
   type RunningWindowTreeNode
@@ -79,6 +83,17 @@ export function isDesktopRestoredPastIdleHideZero(
   )
 }
 
+export function isDesktopRunningWindowDismissed(
+  item: { key: string; lastActivityAt: number },
+  prefs: DesktopRunningWindowsPrefs
+): boolean {
+  const dismissedAt = prefs.dismissedAtByKey[item.key]
+  if (dismissedAt === undefined) {
+    return false
+  }
+  return resolveDesktopEffectiveActivityAt(item, prefs) <= dismissedAt + 1000
+}
+
 export function shouldKeepDesktopRunningWindow(
   item: { key: string; status: DesktopRunningWindowStatus; lastActivityAt: number },
   prefs: DesktopRunningWindowsPrefs,
@@ -94,8 +109,7 @@ export function shouldKeepDesktopRunningWindow(
   if (!Number.isFinite(effectiveActivityAt) || effectiveActivityAt <= 0) {
     return false
   }
-  const dismissedAt = prefs.dismissedAtByKey[item.key]
-  if (dismissedAt !== undefined && effectiveActivityAt <= dismissedAt + 1000) {
+  if (isDesktopRunningWindowDismissed(item, prefs)) {
     return false
   }
   if (prefs.idleHideMs === null) {
@@ -205,14 +219,7 @@ export function buildDesktopTeamContext(
   return { teamMemberKeys, delegatedByTeamKey }
 }
 
-/** Fixed visual order matching mobile Plan B: Win projects -> Bot (all devices) -> Mac projects -> Other. */
-const RUNNING_SECTION_ORDER: readonly { bucket: DesktopRunningSectionBucket; label: string }[] = [
-  { bucket: 'win', label: 'Win' },
-  { bucket: 'bot', label: 'Bot' },
-  { bucket: 'mac', label: 'Mac' },
-  { bucket: 'other', label: '其他' }
-]
-
+/** Default visual order matching mobile Plan B: Win -> Bot -> Mac -> Other; user-reorderable. */
 export function groupDesktopRunningItemsBySection<
   T extends RunningTreeItemLike & {
     kind: DesktopRunningWindowKind
@@ -221,7 +228,8 @@ export function groupDesktopRunningItemsBySection<
     hostId: string
   }
 >(
-  items: readonly T[]
+  items: readonly T[],
+  sectionOrder?: readonly DesktopRunningSectionBucket[]
 ): {
   trees: readonly RunningWindowTreeNode<T>[]
   groupedByDevice: readonly {
@@ -282,12 +290,12 @@ export function groupDesktopRunningItemsBySection<
     readonly activeCount: number
     readonly distinctDeviceCount: number
   }[] = []
-  for (const { bucket, label } of RUNNING_SECTION_ORDER) {
+  for (const bucket of normalizeDesktopRunningSectionOrder(sectionOrder)) {
     const entry = byBucket.get(bucket)
     if (entry && entry.trees.length > 0) {
       groupedByDevice.push({
         bucket,
-        label,
+        label: DESKTOP_RUNNING_SECTION_LABELS[bucket],
         items: entry.items,
         trees: entry.trees,
         activeCount: entry.activeCount,

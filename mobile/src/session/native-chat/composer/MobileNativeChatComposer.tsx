@@ -33,6 +33,7 @@ import {
   MobileNativeChatContextLimitLine,
   mobileNativeChatContextNearLimit
 } from './commands/MobileNativeChatContextUsage'
+import { MobileNativeChatContextRingButton } from './commands/MobileNativeChatContextRingButton'
 import { mobileNativeChatComposerModes } from './commands/mobile-native-chat-composer-modes'
 import type { MobileNativeChatSendIntent } from './delivery/mobile-native-chat-send'
 import { MobileNativeChatComposerMic } from './dictation/MobileNativeChatComposerMic'
@@ -376,20 +377,13 @@ export function MobileNativeChatComposer({
                 />
               ) : (
                 <MobileNativeChatComposerSendSlot
-                  {...{
-                    fieldRef,
-                    value,
-                    draftScopeKey,
-                    attachmentCount,
-                    structured,
-                    agent,
-                    followUp,
-                    canSend,
-                    sending,
-                    stop,
-                    mic
-                  }}
-                  micLive={micLive}
+                  {...{ fieldRef, value, draftScopeKey, attachmentCount, structured, agent }}
+                  {...{ followUp, canSend, sending, stop, mic, micLive }}
+                  leading={
+                    !micLive && modes.context.usage ? (
+                      <MobileNativeChatContextRingButton {...modes.context} />
+                    ) : null
+                  }
                   snapshot={sessionOptions?.controller.snapshot}
                   steerHead={headChord}
                   pickerOpen={menu.rows.length > 0}

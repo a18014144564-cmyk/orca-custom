@@ -198,8 +198,14 @@ export function MobileHomeRunningTab(props: {
   }, [clearableIdleItems, model.expiredItems])
   const handleDismissItems = useCallback((items: readonly MobileRunningWindowItem[]) => {
     const available = new Map(eligible.current.map((item) => [item.key, item.lastActivityAt]))
-    if (items.length && items.every((item) => available.get(item.key) === item.lastActivityAt)) {
-      dismissMobileRunningWindows(items)
+    const dismissible = items
+      .filter((item) => available.has(item.key))
+      .map((item) => ({
+        key: item.key,
+        lastActivityAt: Math.max(item.lastActivityAt, available.get(item.key) ?? 0)
+      }))
+    if (dismissible.length > 0) {
+      dismissMobileRunningWindows(dismissible)
     }
   }, [])
   const handleClearIdle = useCallback(

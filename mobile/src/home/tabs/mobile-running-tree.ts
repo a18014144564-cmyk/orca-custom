@@ -151,16 +151,19 @@ export function buildMobileRunningTrees(
   return trees
 }
 
-const MOBILE_SECTION_ORDER: readonly { bucket: MobileRunningSectionBucket; label: string }[] = [
-  { bucket: 'active', label: '正在运行' },
-  { bucket: 'pinned', label: '已置顶' },
-  { bucket: 'bot', label: 'Bot' },
-  { bucket: 'win', label: 'Win' },
-  { bucket: 'mac', label: 'Mac' },
-  { bucket: 'other', label: '其他' }
-]
+const MOBILE_SECTION_LABELS: Record<MobileRunningSectionBucket, string> = {
+  active: '正在运行',
+  pinned: '已置顶',
+  bot: 'Bot',
+  win: 'Win',
+  mac: 'Mac',
+  other: '其他'
+}
 
-export function groupMobileRunningItemsBySection(items: readonly MobileRunningWindowItem[]): {
+export function groupMobileRunningItemsBySection(
+  items: readonly MobileRunningWindowItem[],
+  sectionOrder?: readonly ('win' | 'bot' | 'mac' | 'other')[]
+): {
   trees: readonly MobileRunningWindowTree[]
   groupedByDevice: readonly MobileRunningDeviceGroup[]
   activeCount: number
@@ -212,13 +215,15 @@ export function groupMobileRunningItemsBySection(items: readonly MobileRunningWi
       })
     }
   }
+  const tailOrder = sectionOrder?.length ? sectionOrder : (['bot', 'win', 'mac', 'other'] as const)
+  const orderedBuckets: MobileRunningSectionBucket[] = ['active', 'pinned', ...tailOrder]
   const groupedByDevice: MobileRunningDeviceGroup[] = []
-  for (const { bucket, label } of MOBILE_SECTION_ORDER) {
+  for (const bucket of orderedBuckets) {
     const entry = byBucket.get(bucket)
     if (entry && entry.trees.length > 0) {
       groupedByDevice.push({
         bucket,
-        label,
+        label: MOBILE_SECTION_LABELS[bucket],
         items: entry.items,
         trees: entry.trees,
         activeCount: entry.activeCount,

@@ -2,15 +2,20 @@ import { MobileRunningRecent } from './MobileRunningRecent'
 import { MobileRunningCleanupBar } from './MobileRunningCleanupBar'
 import { useFocusEffect } from 'expo-router'
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   AudioLines,
   BrushCleaning,
   ChevronLeft,
   ChevronRight,
+  CircleCheck,
   Clock,
   Ellipsis,
   History,
   MessageCircleMore,
   Moon,
+  RotateCcw,
   Settings,
   SlidersHorizontal,
   Sun
@@ -21,14 +26,26 @@ import { NavBarButton, NavBarButtonOnSheetContext } from '../../components/nav-b
 import { ActionSheetModal } from '../../components/sheets/ActionSheetModal'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
+import { triggerSelection } from '../../platform/haptics/haptics'
 import { setMobileAppearancePreference } from '../../theme/mobile-appearance'
 import { pressedStyle } from '../../theme/mobile-theme'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors, useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
-import { RunningDevice } from './MobileRunningBranch'
+import { RunningDevice } from './MobileRunningDeviceSection'
 import { RunningLayoutSwitch } from './MobileRunningHeader'
 import type { RunningViewProps } from './MobileHomeRunningTab'
-import { bucketRunningSections, runningDeviceId } from './mobile-running-display'
+import {
+  bucketRunningSections,
+  isCompleted,
+  isDefaultRunningSectionOrder,
+  runningDeviceId,
+  type RunningCardSectionKind
+} from './mobile-running-display'
+import {
+  moveMobileRunningSection,
+  moveMobileRunningSectionToTop,
+  resetMobileRunningSectionOrder
+} from './mobile-running-prefs'
 import { runningDeviceStyles } from './mobile-running-device-styles'
 
 export function MobileRunningDeviceTree(props: RunningViewProps) {
@@ -43,8 +60,14 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
     : undefined
   const [device, setDevice] = useState<string | null>(null)
   const [sheet, setSheet] = useState<'manage' | 'device' | null>(null)
+  const [reorderSection, setReorderSection] = useState<{
+    kind: RunningCardSectionKind
+    title: string
+  } | null>(null)
   const [recentOpen, setRecentOpen] = useState(false)
-  const [statusFilter, setStatusFilter] = useState<'working' | 'attention' | null>(null)
+  const [statusFilter, setStatusFilter] = useState<'working' | 'attention' | 'completed' | null>(
+    null
+  )
   useImperativeHandle(
     props.runningHomeRef,
     () => () => {
@@ -55,9 +78,22 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
   )
   const items = device ? model.items.filter((i) => runningDeviceId(i) === device) : model.items
   const shown = useMemo(() => {
-    const rows = statusFilter ? items.filter((item) => item.status === statusFilter) : items
-    return bucketRunningSections(rows)
-  }, [items, statusFilter])
+    const rows =
+      statusFilter === 'completed'
+        ? items.filter(isCompleted)
+        : statusFilter
+          ? items.filter((item) => item.status === statusFilter)
+          : items
+    return bucketRunningSections(rows, props.prefs.sectionOrder)
+  }, [items, props.prefs.sectionOrder, statusFilter])
+  const visibleSectionKinds = useMemo(() => shown.map((section) => section.kind), [shown])
+  const handleMoveSection = useCallback(
+    (kind: RunningCardSectionKind, delta: -1 | 1) => {
+      triggerSelection()
+      moveMobileRunningSection(kind, delta, visibleSectionKinds)
+    },
+    [visibleSectionKinds]
+  )
   const recent = device
     ? model.recentItems.filter((i) => runningDeviceId(i) === device)
     : model.recentItems
@@ -69,8 +105,11 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
   const clearable = device
     ? props.clearableIdleItems.filter((item) => runningDeviceId(item) === device)
     : props.clearableIdleItems
-  const counts = { working: 0, attention: 0, idle: 0 }
+  const counts = { working: 0, attention: 0, completed: 0, idle: 0 }
   for (const item of items) {
+    if (isCompleted(item)) {
+      counts.completed += 1
+    }
     counts[item.status] +=
       item.status === 'attention' && item.botRow?.kind === 'bot'
         ? item.botRow.pendingItemCount || 1
@@ -89,6 +128,12 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
       label: t('runningPanel.replyDue', 'Reply'),
       icon: MessageCircleMore,
       color: c.agentQuestionText
+    },
+    {
+      id: 'completed',
+      label: '最新完成',
+      icon: CircleCheck,
+      color: c.statusGreen
     },
     {
       id: 'idle',
@@ -123,7 +168,7 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
                 onPress={back}
               />
               <Text accessibilityRole="header" style={s.heading} numberOfLines={1}>
-                {metrics[2].label}
+                {metrics[3].label}
               </Text>
             </>
           ) : (
@@ -168,7 +213,6 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
               style={({ pressed }) => [
                 s.metric,
                 statusFilter === id && s.selected,
-                id === 'idle' && s.historyMetric,
                 pressed && pressedStyle
               ]}
               onPress={() => {
@@ -179,12 +223,14 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
                 }
               }}
             >
-              <Icon size={16} color={color} />
-              <Text style={s.metricCount}>{counts[id]}</Text>
+              <View style={s.metricTop}>
+                <Icon size={15} color={color} />
+                <Text style={s.metricCount}>{counts[id]}</Text>
+                {id === 'idle' && <ChevronRight size={13} color={c.textMuted} />}
+              </View>
               <Text style={s.metricLabel} numberOfLines={1} adjustsFontSizeToFit>
                 {label}
               </Text>
-              {id === 'idle' && <ChevronRight size={14} color={c.textMuted} />}
             </Pressable>
           ))}
         </View>
@@ -197,8 +243,24 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
           onClear={props.handleClearIdle}
           items={statusFilter ? [] : clearable}
         />
-        {shown.map((section) => (
-          <RunningDevice key={section.id} section={section} actions={props} />
+        {shown.map((section, index) => (
+          <RunningDevice
+            key={section.id}
+            section={section}
+            actions={props}
+            canMoveUp={index > 0}
+            canMoveDown={index < shown.length - 1}
+            onMoveUp={shown.length > 1 ? () => handleMoveSection(section.kind, -1) : undefined}
+            onMoveDown={shown.length > 1 ? () => handleMoveSection(section.kind, 1) : undefined}
+            onLongPressHeader={
+              shown.length > 1
+                ? () => {
+                    triggerSelection()
+                    setReorderSection({ kind: section.kind, title: section.title })
+                  }
+                : undefined
+            }
+          />
         ))}
         {shown.length === 0 && (
           <Text style={s.empty}>
@@ -241,6 +303,18 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
             closeBeforePress: true,
             onPress: props.onTimeout
           },
+          ...(!isDefaultRunningSectionOrder(props.prefs.sectionOrder)
+            ? [
+                {
+                  label: '恢复默认卡片顺序',
+                  icon: RotateCcw,
+                  onPress: () => {
+                    triggerSelection()
+                    resetMobileRunningSectionOrder()
+                  }
+                }
+              ]
+            : []),
           ...(recentOpen || statusFilter
             ? []
             : [
@@ -267,6 +341,52 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
             onPress: props.onOpenSettings
           }
         ]}
+      />
+      <ActionSheetModal
+        visible={reorderSection !== null}
+        title={reorderSection ? `调整「${reorderSection.title}」卡片位置` : undefined}
+        onClose={() => setReorderSection(null)}
+        actions={
+          reorderSection
+            ? (() => {
+                const idx = visibleSectionKinds.indexOf(reorderSection.kind)
+                const acts: { label: string; icon?: typeof ArrowUp; onPress: () => void }[] = []
+                if (idx > 0) {
+                  acts.push({
+                    label: '移到最顶部',
+                    icon: ArrowUpDown,
+                    onPress: () => {
+                      triggerSelection()
+                      moveMobileRunningSectionToTop(reorderSection.kind)
+                    }
+                  })
+                  acts.push({
+                    label: '上移一位',
+                    icon: ArrowUp,
+                    onPress: () => handleMoveSection(reorderSection.kind, -1)
+                  })
+                }
+                if (idx !== -1 && idx < visibleSectionKinds.length - 1) {
+                  acts.push({
+                    label: '下移一位',
+                    icon: ArrowDown,
+                    onPress: () => handleMoveSection(reorderSection.kind, 1)
+                  })
+                }
+                if (!isDefaultRunningSectionOrder(props.prefs.sectionOrder)) {
+                  acts.push({
+                    label: '恢复默认顺序 (Win → Bot → Mac)',
+                    icon: RotateCcw,
+                    onPress: () => {
+                      triggerSelection()
+                      resetMobileRunningSectionOrder()
+                    }
+                  })
+                }
+                return acts
+              })()
+            : []
+        }
       />
     </View>
   )

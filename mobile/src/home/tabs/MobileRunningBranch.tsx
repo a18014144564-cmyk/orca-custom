@@ -6,11 +6,8 @@ import {
   Circle,
   CircleCheck,
   Folder,
-  Laptop,
   MessageCircleMore,
-  Monitor,
   Pin,
-  Server,
   Users
 } from 'lucide-react-native'
 import { RunningPendingItems } from './RunningPendingItems'
@@ -27,9 +24,7 @@ import {
   isCompleted,
   runningGroupName,
   runningQuestion,
-  runningSourceTag,
-  runningTitle,
-  type RunningCardSection
+  runningTitle
 } from './mobile-running-display'
 import { runningDeviceStyles } from './mobile-running-device-styles'
 import type {
@@ -40,7 +35,7 @@ import { getDismissibleRunningTreeItems } from './mobile-running-tree'
 import { MobileRunningSwipeClearRow } from './MobileRunningSwipeClearRow'
 import type { RunningViewProps } from './MobileHomeRunningTab'
 
-type Actions = Pick<
+export type RunningBranchActions = Pick<
   RunningViewProps,
   | 'clients'
   | 'now'
@@ -49,6 +44,8 @@ type Actions = Pick<
   | 'handleLongPressItems'
   | 'handleDismissItems'
 >
+
+type Actions = RunningBranchActions
 
 export function RunningSessionRow({
   item,
@@ -157,7 +154,7 @@ export function RunningSessionRow({
   )
 }
 
-function RunningBranch({
+export function RunningBranch({
   tree,
   actions,
   embedded = false,
@@ -313,65 +310,6 @@ function RunningBranch({
           onAfterClose={() => setChoice(null)}
         />
       )}
-    </View>
-  )
-}
-
-export function RunningDevice({
-  section,
-  actions
-}: {
-  section: RunningCardSection
-  actions: Actions
-}) {
-  const [closed, setClosed] = useState(false)
-  const s = useThemedStyles(runningDeviceStyles)
-  const c = useMobileColors()
-  if (section.trees.length === 0) {
-    return null
-  }
-  const Icon =
-    section.kind === 'win'
-      ? Monitor
-      : section.kind === 'bot'
-        ? Bot
-        : section.kind === 'mac'
-          ? Laptop
-          : Server
-  const iconColor = section.kind === 'bot' ? c.skillToken : c.textSecondary
-  const Arrow = closed ? ChevronRight : ChevronDown
-  return (
-    <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: !closed }}
-        onPress={() => setClosed((v) => !v)}
-        style={s.device}
-      >
-        <Icon size={17} color={iconColor} />
-        <Text style={s.deviceTitle} numberOfLines={1}>
-          {section.title}
-        </Text>
-        <Text style={[s.meta, s.flex]} numberOfLines={1}>
-          {section.subtitle}
-        </Text>
-        <Arrow size={16} color={c.textMuted} />
-      </Pressable>
-      <View style={[s.groups, closed && { display: 'none' }]}>
-        <View style={s.group}>
-          {section.trees.map((tree, index) => (
-            <View key={tree.groupKey}>
-              {index > 0 && <View style={s.branchDivider} />}
-              <RunningBranch
-                tree={tree}
-                actions={actions}
-                embedded
-                sourceTag={section.showSourceTag ? runningSourceTag(tree.parent) : undefined}
-              />
-            </View>
-          ))}
-        </View>
-      </View>
     </View>
   )
 }

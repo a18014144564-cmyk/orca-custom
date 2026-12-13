@@ -1,4 +1,13 @@
 import { useSyncExternalStore } from 'react'
+import type { DesktopRunningSectionBucket } from './sidebar-running-filters'
+import {
+  DEFAULT_DESKTOP_RUNNING_SECTION_ORDER,
+  formatDesktopIdleHideShortLabelFromPresets,
+  moveDesktopRunningSectionOrder,
+  moveDesktopRunningSectionToTopOrder,
+  normalizeDesktopRunningSectionOrder,
+  reorderDesktopRunningSectionOrder
+} from './sidebar-running-section-order'
 
 export { useTrackDesktopRunningCompletion } from './sidebar-running-tree'
 
@@ -35,6 +44,8 @@ export type DesktopRunningWindowsPrefs = Readonly<{
   seenAtByKey?: Readonly<Record<string, number>>
   /** Window key -> timestamp when pinned by user; stays pinned above idle and never auto-hides. */
   pinnedAtByKey?: Readonly<Record<string, number>>
+  /** User-defined display order of the Running card sections (Win / Bot / Mac / Other). */
+  sectionOrder?: readonly DesktopRunningSectionBucket[]
 }>
 
 const DEFAULT_PREFS: DesktopRunningWindowsPrefs = {
@@ -44,7 +55,8 @@ const DEFAULT_PREFS: DesktopRunningWindowsPrefs = {
   restoredAtByKey: {},
   completedAtByKey: {},
   seenAtByKey: {},
-  pinnedAtByKey: {}
+  pinnedAtByKey: {},
+  sectionOrder: DEFAULT_DESKTOP_RUNNING_SECTION_ORDER
 }
 
 const listeners = new Set<() => void>()
@@ -108,7 +120,8 @@ function loadOnce(): void {
       restoredAtByKey: normalizeDismissedMap(parsed.restoredAtByKey),
       completedAtByKey: normalizeDismissedMap(parsed.completedAtByKey),
       seenAtByKey: normalizeDismissedMap(parsed.seenAtByKey),
-      pinnedAtByKey: normalizeDismissedMap(parsed.pinnedAtByKey)
+      pinnedAtByKey: normalizeDismissedMap(parsed.pinnedAtByKey),
+      sectionOrder: normalizeDesktopRunningSectionOrder(parsed.sectionOrder)
     }
   } catch {
     // Ignore storage read failures in restricted environments.
@@ -144,6 +157,47 @@ export function setDesktopRunningIdleHideMs(idleHideMs: number | null): void {
 export function toggleDesktopRunningGroupByDevice(): void {
   loadOnce()
   commitPrefs({ ...currentPrefs, groupByDevice: !currentPrefs.groupByDevice })
+}
+
+export function moveDesktopRunningSection(
+  bucket: DesktopRunningSectionBucket,
+  delta: -1 | 1,
+  visibleBuckets?: readonly DesktopRunningSectionBucket[]
+): void {
+  loadOnce()
+  commitPrefs({
+    ...currentPrefs,
+    sectionOrder: moveDesktopRunningSectionOrder(
+      currentPrefs.sectionOrder,
+      bucket,
+      delta,
+      visibleBuckets
+    )
+  })
+}
+
+export function moveDesktopRunningSectionToTop(bucket: DesktopRunningSectionBucket): void {
+  loadOnce()
+  commitPrefs({
+    ...currentPrefs,
+    sectionOrder: moveDesktopRunningSectionToTopOrder(currentPrefs.sectionOrder, bucket)
+  })
+}
+
+export function reorderDesktopRunningSection(
+  fromBucket: DesktopRunningSectionBucket,
+  toBucket: DesktopRunningSectionBucket
+): void {
+  loadOnce()
+  commitPrefs({
+    ...currentPrefs,
+    sectionOrder: reorderDesktopRunningSectionOrder(currentPrefs.sectionOrder, fromBucket, toBucket)
+  })
+}
+
+export function resetDesktopRunningSectionOrder(): void {
+  loadOnce()
+  commitPrefs({ ...currentPrefs, sectionOrder: [...DEFAULT_DESKTOP_RUNNING_SECTION_ORDER] })
 }
 
 export function dismissDesktopRunningWindows(
@@ -274,16 +328,5 @@ export function useDesktopRunningWindowsPrefs(): DesktopRunningWindowsPrefs {
 }
 
 export function formatDesktopIdleHideShortLabel(ms: number | null): string {
-  const preset = DESKTOP_IDLE_HIDE_PRESETS.find((p) => p.ms === ms)
-  if (preset) {
-    return preset.shortLabel
-  }
-  if (ms === null) {
-    return '常驻'
-  }
-  if (ms === 0) {
-    return '跑完即隐'
-  }
-  const mins = Math.round(ms / 60_000)
-  return mins >= 60 ? `${Math.round(mins / 60)}h` : `${mins}m`
+  return formatDesktopIdleHideShortLabelFromPresets(ms, DESKTOP_IDLE_HIDE_PRESETS)
 }

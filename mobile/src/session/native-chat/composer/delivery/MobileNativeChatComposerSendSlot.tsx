@@ -38,6 +38,7 @@ export function MobileNativeChatComposerSendSlot({
   sendDisabled,
   attaching,
   stop,
+  leading,
   mic,
   micLive,
   onSend,
@@ -59,6 +60,8 @@ export function MobileNativeChatComposerSendSlot({
   /** An attachment or dictation still on its way. */
   attaching: boolean
   stop: { onStop?: () => void; held: boolean } | null
+  /** Optional control placed immediately to the left of the mic (e.g. context usage ring). */
+  leading?: ReactNode
   /** The composer's mic; null where the chat has no dictation. */
   mic: ReactNode
   /** Dictation is starting, recording or transcribing: the mic keeps the slot. */
@@ -117,7 +120,8 @@ export function MobileNativeChatComposerSendSlot({
       style={styles.trailingControls}
       onLayout={(event) => onWidth(event.nativeEvent.layout.width)}
     >
-      {/* Always first, so a held mic is never remounted when Send, Stop or a preview comes or goes mid-hold. */}
+      {leading}
+      {/* Always before Send/Stop, so a held mic is never remounted when Send, Stop or a preview comes or goes mid-hold. */}
       {mic}
       {preview && steerChord.preview ? (
         // As desktop, the preview takes Send's slot at once, with no ease.

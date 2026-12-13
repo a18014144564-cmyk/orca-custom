@@ -11,6 +11,7 @@ import { cn } from '@/lib/class-names'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import { RunningDeviceBadge } from './SidebarRunningExpiredList'
+import { SidebarRunningSwipeRow } from './SidebarRunningSwipeRow'
 import { formatDesktopRunningAge, type DesktopRunningWindowItem } from './sidebar-running-windows'
 
 const KIND_LABELS = { project: '项目', bot: 'Bot', team: '团队' } as const
@@ -149,8 +150,8 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
       {item.status === 'idle' && !item.pinned ? (
         <button
           type="button"
-          title="从列表中隐藏"
-          aria-label={`隐藏 ${item.title}`}
+          title="关闭窗口（也可右滑关闭）"
+          aria-label={`关闭 ${item.title}`}
           onClick={(e) => {
             e.stopPropagation()
             onDismiss(item)
@@ -344,9 +345,19 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
     </div>
   )
 
+  const clearable = item.status === 'idle' && !item.pinned && !renameMode
+
   return (
     <ContextMenu onOpenChange={setMenuOpen}>
-      <ContextMenuTrigger asChild>{cardBody}</ContextMenuTrigger>
+      <ContextMenuTrigger asChild>
+        <SidebarRunningSwipeRow
+          enabled={clearable}
+          onDismiss={() => onDismiss(item)}
+          className={embedded ? undefined : 'rounded-lg'}
+        >
+          {cardBody}
+        </SidebarRunningSwipeRow>
+      </ContextMenuTrigger>
       {menuOpen ? (
         <ContextMenuContent className="w-40">
           <ContextMenuItem onSelect={() => onTogglePin(item)}>

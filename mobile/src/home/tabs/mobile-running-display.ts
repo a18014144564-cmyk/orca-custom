@@ -91,6 +91,82 @@ export function directRunningTarget(items: readonly Item[]): Item | undefined {
 
 export type RunningCardSectionKind = 'win' | 'bot' | 'mac' | 'other'
 
+export const DEFAULT_RUNNING_SECTION_ORDER: readonly RunningCardSectionKind[] = [
+  'win',
+  'bot',
+  'mac',
+  'other'
+]
+
+export function normalizeRunningSectionOrder(value: unknown): RunningCardSectionKind[] {
+  const out: RunningCardSectionKind[] = []
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (
+        (item === 'win' || item === 'bot' || item === 'mac' || item === 'other') &&
+        !out.includes(item)
+      ) {
+        out.push(item)
+      }
+    }
+  }
+  for (const kind of DEFAULT_RUNNING_SECTION_ORDER) {
+    if (!out.includes(kind)) {
+      out.push(kind)
+    }
+  }
+  return out
+}
+
+export function isDefaultRunningSectionOrder(
+  order: readonly RunningCardSectionKind[] | undefined
+): boolean {
+  const normalized = normalizeRunningSectionOrder(order)
+  return DEFAULT_RUNNING_SECTION_ORDER.every((kind, index) => normalized[index] === kind)
+}
+
+export function moveRunningSectionOrder(
+  order: readonly RunningCardSectionKind[] | undefined,
+  bucket: RunningCardSectionKind,
+  delta: -1 | 1,
+  visibleBuckets?: readonly RunningCardSectionKind[]
+): RunningCardSectionKind[] {
+  const next = normalizeRunningSectionOrder(order)
+  const fromIdx = next.indexOf(bucket)
+  if (fromIdx === -1) {
+    return next
+  }
+  let targetIdx = fromIdx + delta
+  if (visibleBuckets && visibleBuckets.length > 0) {
+    const visible = new Set(visibleBuckets)
+    let cursor = fromIdx + delta
+    while (cursor >= 0 && cursor < next.length && !visible.has(next[cursor]!)) {
+      cursor += delta
+    }
+    targetIdx = cursor
+  }
+  if (targetIdx < 0 || targetIdx >= next.length) {
+    return next
+  }
+  const [moved] = next.splice(fromIdx, 1)
+  next.splice(targetIdx, 0, moved!)
+  return next
+}
+
+export function moveRunningSectionToTop(
+  order: readonly RunningCardSectionKind[] | undefined,
+  bucket: RunningCardSectionKind
+): RunningCardSectionKind[] {
+  const next = normalizeRunningSectionOrder(order)
+  const idx = next.indexOf(bucket)
+  if (idx <= 0) {
+    return next
+  }
+  const [moved] = next.splice(idx, 1)
+  next.unshift(moved!)
+  return next
+}
+
 export type RunningCardSection = Readonly<{
   id: RunningCardSectionKind
   kind: RunningCardSectionKind
@@ -125,8 +201,11 @@ function projectSectionSubtitle(
   return { subtitle: sole !== platformTitle ? sole : '', multiDevice: false }
 }
 
-/** Fixed visual order: Win projects card -> Bot card (all devices) -> Mac projects card -> Other. */
-export function bucketRunningSections(items: readonly Item[]): RunningCardSection[] {
+/** Default visual order: Win projects -> Bot (all devices) -> Mac projects -> Other; user-reorderable. */
+export function bucketRunningSections(
+  items: readonly Item[],
+  sectionOrder?: readonly RunningCardSectionKind[]
+): RunningCardSection[] {
   const winProjects: Item[] = []
   const bots: Item[] = []
   const macProjects: Item[] = []
@@ -142,10 +221,10 @@ export function bucketRunningSections(items: readonly Item[]): RunningCardSectio
       otherProjects.push(item)
     }
   }
-  const sections: RunningCardSection[] = []
+  const byKind = new Map<RunningCardSectionKind, RunningCardSection>()
   if (winProjects.length > 0) {
     const info = projectSectionSubtitle(winProjects, 'Windows')
-    sections.push({
+    byKind.set('win', {
       id: 'win',
       kind: 'win',
       title: 'Windows',
@@ -156,7 +235,7 @@ export function bucketRunningSections(items: readonly Item[]): RunningCardSectio
   }
   if (bots.length > 0) {
     const trees = buildMobileRunningTrees(bots)
-    sections.push({
+    byKind.set('bot', {
       id: 'bot',
       kind: 'bot',
       title: 'Bot',
@@ -167,7 +246,7 @@ export function bucketRunningSections(items: readonly Item[]): RunningCardSectio
   }
   if (macProjects.length > 0) {
     const info = projectSectionSubtitle(macProjects, 'Mac')
-    sections.push({
+    byKind.set('mac', {
       id: 'mac',
       kind: 'mac',
       title: 'Mac',
@@ -178,7 +257,7 @@ export function bucketRunningSections(items: readonly Item[]): RunningCardSectio
   }
   if (otherProjects.length > 0) {
     const names = Array.from(new Set(otherProjects.map((item) => item.deviceName).filter(Boolean)))
-    sections.push({
+    byKind.set('other', {
       id: 'other',
       kind: 'other',
       title: names.length === 1 ? names[0]! : '其他设备',
@@ -186,6 +265,13 @@ export function bucketRunningSections(items: readonly Item[]): RunningCardSectio
       showSourceTag: names.length > 1,
       trees: buildMobileRunningTrees(otherProjects)
     })
+  }
+  const sections: RunningCardSection[] = []
+  for (const kind of normalizeRunningSectionOrder(sectionOrder)) {
+    const section = byKind.get(kind)
+    if (section) {
+      sections.push(section)
+    }
   }
   return sections
 }

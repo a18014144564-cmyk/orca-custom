@@ -1,5 +1,5 @@
-import { Trash2 } from 'lucide-react-native'
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { X } from 'lucide-react-native'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Dimensions, Pressable, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
@@ -24,12 +24,13 @@ import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 
 const REVEAL_WIDTH = 80
-const DIRECT_CLEAR_OFFSET = -124
-const DIRECT_CLEAR_FLICK_MIN_OFFSET = -32
-const DIRECT_CLEAR_VELOCITY = -650
+const DIRECT_CLEAR_DIST = 104
+const DIRECT_CLEAR_FLICK_MIN_DIST = 28
+const DIRECT_CLEAR_VELOCITY = 600
 const ROW_SETTLE = { ...SETTLE_SPRING, duration: 280, overshootClamping: true }
 const ROW_FLICK = { ...FLICK_SPRING, duration: 260 }
 const DRAG_CLICK_WINDOW_MS = 400
+const DISMISS_RECOVERY_MS = 180
 
 type SwipeHandle = { shut: () => void }
 let activeSwipeHandle: SwipeHandle | null = null
@@ -59,12 +60,14 @@ export function MobileRunningSwipeClearRow({
   enabled,
   borderRadius,
   accessibilityLabel,
+  actionLabel = '关闭',
   onClear,
   children
 }: {
   enabled: boolean
   borderRadius: number
   accessibilityLabel: string
+  actionLabel?: string
   onClear: () => void
   children: (guardPress: (onPress: () => void) => () => void) => ReactNode
 }) {
@@ -75,6 +78,7 @@ export function MobileRunningSwipeClearRow({
     <MobileRunningSwipeClearRowInner
       borderRadius={borderRadius}
       accessibilityLabel={accessibilityLabel}
+      actionLabel={actionLabel}
       onClear={onClear}
     >
       {children}
@@ -85,11 +89,13 @@ export function MobileRunningSwipeClearRow({
 function MobileRunningSwipeClearRowInner({
   borderRadius,
   accessibilityLabel,
+  actionLabel,
   onClear,
   children
 }: {
   borderRadius: number
   accessibilityLabel: string
+  actionLabel: string
   onClear: () => void
   children: (guardPress: (onPress: () => void) => () => void) => ReactNode
 }) {
@@ -102,6 +108,7 @@ function MobileRunningSwipeClearRowInner({
   const dismissing = useSharedValue(false)
   const dragEndedAt = useSharedValue(0)
   const reduced = useSharedValue(reducedMotion)
+  const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const rowWidth = Dimensions.get('window').width
 
   useEffect(() => {
@@ -129,34 +136,54 @@ function MobileRunningSwipeClearRowInner({
   }))
 
   const claim = useCallback(() => claimSwipeHandle(handle), [handle])
-  useEffect(() => () => releaseSwipeHandle(handle), [handle])
+  useEffect(
+    () => () => {
+      if (recoveryTimerRef.current) {
+        clearTimeout(recoveryTimerRef.current)
+      }
+      releaseSwipeHandle(handle)
+    },
+    [handle]
+  )
 
   const triggerClear = useCallback(() => {
     releaseSwipeHandle(handle)
     triggerMediumImpact()
     onClear()
-  }, [handle, onClear])
+    // If the task resumed or got pinned mid-swipe and stayed mounted, bounce back instead of stranding a blank row.
+    if (recoveryTimerRef.current) {
+      clearTimeout(recoveryTimerRef.current)
+    }
+    recoveryTimerRef.current = setTimeout(() => {
+      recoveryTimerRef.current = null
+      dismissing.value = false
+      offset.value = settle(0)
+    }, DISMISS_RECOVERY_MS)
+  }, [dismissing, handle, offset, onClear, settle])
 
-  const runDirectClear = useCallback(() => {
-    'worklet'
-    if (dismissing.value) {
-      return
-    }
-    dismissing.value = true
-    if (reduced.value) {
-      runOnJS(triggerClear)()
-      return
-    }
-    offset.value = withTiming(
-      -rowWidth,
-      { duration: 170, reduceMotion: ReduceMotion.Never },
-      (finished) => {
-        if (finished) {
-          runOnJS(triggerClear)()
-        }
+  const runDirectClear = useCallback(
+    (direction: 1 | -1) => {
+      'worklet'
+      if (dismissing.value) {
+        return
       }
-    )
-  }, [dismissing, offset, reduced, rowWidth, triggerClear])
+      dismissing.value = true
+      if (reduced.value) {
+        runOnJS(triggerClear)()
+        return
+      }
+      offset.value = withTiming(
+        direction * rowWidth,
+        { duration: 170, reduceMotion: ReduceMotion.Never },
+        (finished) => {
+          if (finished) {
+            runOnJS(triggerClear)()
+          }
+        }
+      )
+    },
+    [dismissing, offset, reduced, rowWidth, triggerClear]
+  )
 
   const pan = useMemo(
     () =>
@@ -168,7 +195,7 @@ function MobileRunningSwipeClearRowInner({
             return
           }
           start.value = offset.value
-          pastCommit.value = offset.value <= DIRECT_CLEAR_OFFSET
+          pastCommit.value = Math.abs(offset.value) >= DIRECT_CLEAR_DIST
           runOnJS(claim)()
         })
         .onUpdate((event) => {
@@ -176,14 +203,14 @@ function MobileRunningSwipeClearRowInner({
             return
           }
           const raw = start.value + event.translationX
-          if (raw >= 0) {
-            offset.value = 0
-          } else if (raw < DIRECT_CLEAR_OFFSET) {
-            offset.value = DIRECT_CLEAR_OFFSET - rubberBand(DIRECT_CLEAR_OFFSET - raw, rowWidth)
+          if (raw > DIRECT_CLEAR_DIST) {
+            offset.value = DIRECT_CLEAR_DIST + rubberBand(raw - DIRECT_CLEAR_DIST, rowWidth)
+          } else if (raw < -DIRECT_CLEAR_DIST) {
+            offset.value = -DIRECT_CLEAR_DIST - rubberBand(-DIRECT_CLEAR_DIST - raw, rowWidth)
           } else {
             offset.value = raw
           }
-          const committed = offset.value <= DIRECT_CLEAR_OFFSET
+          const committed = Math.abs(offset.value) >= DIRECT_CLEAR_DIST
           if (committed !== pastCommit.value) {
             pastCommit.value = committed
             if (committed) {
@@ -198,53 +225,76 @@ function MobileRunningSwipeClearRowInner({
           // oxlint-disable-next-line react/purity -- runs when gesture ends, not during render.
           dragEndedAt.value = Date.now()
           const velocity = event.velocityX
-          const shouldDirectClear =
-            offset.value <= DIRECT_CLEAR_OFFSET ||
-            (velocity < DIRECT_CLEAR_VELOCITY && offset.value <= DIRECT_CLEAR_FLICK_MIN_OFFSET)
-          if (shouldDirectClear) {
-            runDirectClear()
+          const shouldDirectRight =
+            offset.value >= DIRECT_CLEAR_DIST ||
+            (velocity > DIRECT_CLEAR_VELOCITY && offset.value >= DIRECT_CLEAR_FLICK_MIN_DIST)
+          if (shouldDirectRight) {
+            runDirectClear(1)
+            return
+          }
+          const shouldDirectLeft =
+            offset.value <= -DIRECT_CLEAR_DIST ||
+            (velocity < -DIRECT_CLEAR_VELOCITY && offset.value <= -DIRECT_CLEAR_FLICK_MIN_DIST)
+          if (shouldDirectLeft) {
+            runDirectClear(-1)
             return
           }
           const flicked = Math.abs(velocity) > COMMIT_VELOCITY.row
           const projected = projectedRelease(offset.value, velocity)
-          const openReveal = flicked ? velocity < 0 : projected < -REVEAL_WIDTH / 2
-          offset.value = settle(openReveal ? -REVEAL_WIDTH : 0, velocity, flicked)
+          if (offset.value > 0) {
+            const openRight = flicked ? velocity > 0 : projected > REVEAL_WIDTH / 2
+            offset.value = settle(openRight ? REVEAL_WIDTH : 0, velocity, flicked)
+          } else if (offset.value < 0) {
+            const openLeft = flicked ? velocity < 0 : projected < -REVEAL_WIDTH / 2
+            offset.value = settle(openLeft ? -REVEAL_WIDTH : 0, velocity, flicked)
+          } else {
+            offset.value = settle(0, velocity, flicked)
+          }
         }),
     [claim, dismissing, dragEndedAt, offset, pastCommit, rowWidth, runDirectClear, settle, start]
   )
 
   const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }), [offset])
-  const railStyle = useAnimatedStyle(() => ({ opacity: offset.value < -1 ? 1 : 0 }), [offset])
-  const stretchStyle = useAnimatedStyle(
+  const rightRailStyle = useAnimatedStyle(() => ({ opacity: offset.value < -1 ? 1 : 0 }), [offset])
+  const leftRailStyle = useAnimatedStyle(() => ({ opacity: offset.value > 1 ? 1 : 0 }), [offset])
+  const rightStretchStyle = useAnimatedStyle(
     () => ({ width: Math.max(0, -offset.value - REVEAL_WIDTH + 2) }),
     [offset]
   )
+  const leftStretchStyle = useAnimatedStyle(
+    () => ({ width: Math.max(0, offset.value - REVEAL_WIDTH + 2) }),
+    [offset]
+  )
 
-  const handleActionPress = useCallback(() => {
-    if (dismissing.value) {
-      return
-    }
-    dismissing.value = true
-    if (reducedMotion) {
-      triggerClear()
-      return
-    }
-    offset.value = withTiming(
-      -rowWidth,
-      { duration: 170, reduceMotion: ReduceMotion.Never },
-      (finished) => {
-        if (finished) {
-          runOnJS(triggerClear)()
-        }
+  const dismissToSide = useCallback(
+    (direction: 1 | -1) => {
+      if (dismissing.value) {
+        return
       }
-    )
-  }, [dismissing, offset, reducedMotion, rowWidth, triggerClear])
+      dismissing.value = true
+      if (reducedMotion) {
+        triggerClear()
+        return
+      }
+      offset.value = withTiming(
+        direction * rowWidth,
+        { duration: 170, reduceMotion: ReduceMotion.Never },
+        (finished) => {
+          if (finished) {
+            runOnJS(triggerClear)()
+          }
+        }
+      )
+    },
+    [dismissing, offset, reducedMotion, rowWidth, triggerClear]
+  )
+
   const guardPress = useCallback(
     (onPress: () => void) => () => {
       if (dismissing.value || Date.now() - dragEndedAt.value < DRAG_CLICK_WINDOW_MS) {
         return
       }
-      if (offset.value < -1) {
+      if (Math.abs(offset.value) > 1) {
         handle.shut()
         return
       }
@@ -255,23 +305,42 @@ function MobileRunningSwipeClearRowInner({
 
   return (
     <View style={[styles.clip, { borderRadius }]}>
-      <Animated.View pointerEvents="box-none" style={[styles.rail, railStyle]}>
+      <Animated.View pointerEvents="box-none" style={[styles.rail, leftRailStyle]}>
         <Animated.View
           pointerEvents="none"
-          style={[styles.stretch, { backgroundColor: colors.statusRed }, stretchStyle]}
+          style={[styles.leftStretch, { backgroundColor: colors.statusRed }, leftStretchStyle]}
         />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={accessibilityLabel}
-          onPress={handleActionPress}
+          onPress={() => dismissToSide(1)}
+          style={({ pressed }) => [
+            styles.leftClearAction,
+            { backgroundColor: colors.statusRed },
+            pressed && styles.actionPressed
+          ]}
+        >
+          <X size={16} color="#ffffff" strokeWidth={2.4} />
+          <Text style={styles.clearText}>{actionLabel}</Text>
+        </Pressable>
+      </Animated.View>
+      <Animated.View pointerEvents="box-none" style={[styles.rail, rightRailStyle]}>
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.stretch, { backgroundColor: colors.statusRed }, rightStretchStyle]}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          onPress={() => dismissToSide(-1)}
           style={({ pressed }) => [
             styles.clearAction,
             { backgroundColor: colors.statusRed },
             pressed && styles.actionPressed
           ]}
         >
-          <Trash2 size={16} color="#ffffff" strokeWidth={2.2} />
-          <Text style={styles.clearText}>清理</Text>
+          <X size={16} color="#ffffff" strokeWidth={2.4} />
+          <Text style={styles.clearText}>{actionLabel}</Text>
         </Pressable>
       </Animated.View>
       <GestureDetector gesture={pan} touchAction="pan-y">
@@ -285,10 +354,21 @@ const stylesSheet = themedStyleSheet(() => ({
   clip: { overflow: 'hidden' },
   rail: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   stretch: { position: 'absolute', top: 0, right: REVEAL_WIDTH - 1, bottom: 0 },
+  leftStretch: { position: 'absolute', top: 0, left: REVEAL_WIDTH - 1, bottom: 0 },
   clearAction: {
     position: 'absolute',
     top: 0,
     right: 0,
+    bottom: 0,
+    width: REVEAL_WIDTH,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3
+  },
+  leftClearAction: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
     bottom: 0,
     width: REVEAL_WIDTH,
     alignItems: 'center',

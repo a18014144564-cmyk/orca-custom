@@ -262,7 +262,7 @@ export function buildMobileRunningWindows(args: {
     items: rawItems,
     expiredItems: sortMobileExpiredItems(expiredItems),
     recentItems: [...history.values()].sort((a, b) => b.lastActivityAt - a.lastActivityAt),
-    ...groupMobileRunningItemsBySection(rawItems)
+    ...groupMobileRunningItemsBySection(rawItems, args.prefs.sectionOrder)
   }
 }
 

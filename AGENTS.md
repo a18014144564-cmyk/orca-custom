@@ -50,3 +50,11 @@ Every change must consider these areas:
 ## Git / GitHub
 
 If changing code around `git`, `gh`, source-control, or review behavior read [`docs/agents-md-refs/git-workflow.md`](./docs/agents-md-refs/git-workflow.md).
+
+# Custom Release Delivery
+
+- Whenever a custom release build finishes (Windows / macOS / Android / iOS), always include the 4 fixed Cloudflare R2 `/latest/` download URLs directly in the reply so the user never has to bookmark or look them up:
+  - Windows: `https://orca-dl.paiban.pw/latest/orca-reset-windows-latest.exe`
+  - macOS: `https://orca-dl.paiban.pw/latest/orca-reset-macos-latest.dmg`
+  - Android: `https://orca-dl.paiban.pw/latest/orca-reset-android-latest.apk`
+  - iOS: `https://orca-dl.paiban.pw/latest/orca-reset-ios-latest.ipa`
