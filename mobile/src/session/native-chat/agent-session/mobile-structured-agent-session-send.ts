@@ -3,7 +3,8 @@ import type { AgentJournalCursor } from '../../../../../src/shared/agent-session
 import type { AgentJournalSkillRef } from '../../../../../src/shared/agent-session/journal/agent-session-journal-types'
 import {
   structuredAgentSessionSendBody,
-  type StructuredAgentSessionAttachment
+  type StructuredAgentSessionAttachment,
+  type StructuredAgentSessionTargetSelection
 } from '../../../../../src/shared/agent-session/requests/structured-agent-session-send-mutation'
 import { structuredAgentSessionBlocksTooLarge } from '../../../../../src/shared/rpc-contract/structured-agent-session/structured-agent-session-message-params'
 import { AGENT_SESSION_MESSAGE_TOO_LARGE_PARTS } from '../../../../../src/shared/agent-session/failures/agent-session-refusal-notice'
@@ -21,6 +22,8 @@ import { translate } from '../../../i18n/mobile-i18n'
 export async function sendMobileStructuredAgentSessionMessage(input: {
   client: RpcClient
   sessionId: string
+  targetSelection?: StructuredAgentSessionTargetSelection
+  optionsAgent?: string
   /** Null only for a host that takes no fence (`sendsWithoutFence`). */
   expectedRuntimeFence: number | null
   text: string
@@ -64,6 +67,9 @@ export async function sendMobileStructuredAgentSessionMessage(input: {
     expectedRuntimeFence: input.expectedRuntimeFence,
     fields: {
       body,
+      ...(input.targetSelection && input.optionsAgent
+        ? { targetSelection: input.targetSelection, optionsAgent: input.optionsAgent }
+        : {}),
       ...(input.delivery ? { delivery: input.delivery } : {}),
       ...(input.options ? { options: input.options } : {}),
       ...(input.selection !== undefined ? { selection: input.selection } : {}),

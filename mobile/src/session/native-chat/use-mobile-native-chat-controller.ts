@@ -1,3 +1,4 @@
+import { useMobileAgentSwitch } from './input/session-options/use-mobile-agent-switch'
 import { asyncQuestionSourceScope } from '../../../../src/shared/native-chat/input/native-chat-ask'
 import { useCallback, useLayoutEffect, useMemo, useRef, type MutableRefObject } from 'react'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -6,7 +7,10 @@ import type { StructuredAgentSessionHostSupport } from './agent-session/mobile-s
 import { useMobileNativeChatDrafts } from './composer/drafts/use-mobile-native-chat-drafts'
 import { useMobileNativeChatWorkspaceCatalog } from './composer/attachments/use-mobile-native-chat-workspace-catalog'
 import { useMobileNativeChatMessageSend } from './transcript/sending/use-mobile-native-chat-message-send'
-import { useMobileNativeChatSessionOptionController } from './input/session-options/use-mobile-native-chat-session-option-controller'
+import {
+  mobileOptionControls,
+  useMobileNativeChatSessionOptionController
+} from './input/session-options/use-mobile-native-chat-session-option-controller'
 import { useMobileNativeChatSessionLane } from './conversation/use-mobile-native-chat-session-lane'
 import { useMobileStructuredNativeChatSendBridge } from './composer/delivery/use-mobile-structured-native-chat-send-bridge'
 import { useMobileNativeChatTerminalTurn } from './transcript/ingestion/use-mobile-native-chat-terminal-turn'
@@ -203,10 +207,20 @@ export function useMobileNativeChatController(args: ControllerArgs): MobileNativ
     onSendError
   })
 
+  const { picker, sendToAgent } = useMobileAgentSwitch({
+    agent: activeChatStructured ? activeChatResolution?.agent : undefined,
+    sessionId: activeChatSessionId,
+    hostId,
+    worktreeId,
+    client,
+    connState,
+    hostSupport: agentSessionHostSupport,
+    send: structuredNativeChat.sendWithOutcome
+  })
   const structuredSend = useMobileStructuredNativeChatSendBridge({
     agent: activeChatResolution?.agent,
     sessionCommands: nativeChatLane.sessionCommands.commands,
-    sendStructured: structuredNativeChat.sendWithOutcome,
+    sendStructured: sendToAgent,
     captureSendOrigin,
     clearDraftForSend,
     restoreRejectedDraft,
@@ -225,18 +239,7 @@ export function useMobileNativeChatController(args: ControllerArgs): MobileNativ
       isTabChatView,
       isWorking: activeTurn.isWorking,
       reportedStatus: activeSessionTab?.agentStatus,
-      structured: {
-        optionPickerRequest: structuredNativeChat.optionPickerRequest,
-        optionSurface: structuredNativeChat.optionSurface,
-        conversationCommands: structuredNativeChat.conversationCommands,
-        compactInstructions: structuredNativeChat.compactInstructions,
-        snapshot: structuredNativeChat.optionSnapshot,
-        pendingId: structuredNativeChat.pendingOptionId,
-        appliesOnAttach: structuredNativeChat.appliesOnAttach,
-        heldPick: structuredNativeChat.heldPick,
-        setOption: structuredNativeChat.setStructuredOption,
-        invokeAction: structuredNativeChat.invokeStructuredOption
-      },
+      structured: mobileOptionControls(structuredNativeChat),
       toggleTabChatView,
       worktreeId
     })
@@ -303,7 +306,10 @@ export function useMobileNativeChatController(args: ControllerArgs): MobileNativ
       ? structuredSend.sendWithOutcome
       : handleNativeChatSendWithOutcome,
     readSeededLaunchDraft,
-    nativeChatSessionOptions,
+    nativeChatSessionOptions:
+      nativeChatSessionOptions && picker
+        ? { ...nativeChatSessionOptions, agentPicker: picker }
+        : nativeChatSessionOptions,
     ...nativeChatLane.controllerFields,
     nativeChatAcceptsImages: !activeChatStructured || structuredNativeChat.acceptsImages,
     // Unknown (an older host, or not yet read) keeps Steer.

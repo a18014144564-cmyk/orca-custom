@@ -16,6 +16,7 @@ import {
 } from '../../../../../../src/shared/agent-launch/startup/agent-tui-input-clear'
 
 import type { AgentJournalSkillRef } from '../../../../../../src/shared/agent-session/journal/agent-session-journal-types'
+import type { StructuredAgentSessionTargetSelection } from '../../../../../../src/shared/agent-session/requests/structured-agent-session-send-mutation'
 
 export type MobileNativeChatRpcSender = Parameters<typeof nativeChatTerminalWrite.request>[0]
 
@@ -43,6 +44,7 @@ export type MobileNativeChatSendOutcome = 'accepted' | 'rejected' | 'unknown' | 
 
 /** How one send goes: `alternate` does the other thing than the host's follow-up setting; `goal` sends the draft as the chat's goal objective. */
 export type MobileNativeChatSendIntent = {
+  targetSelection?: StructuredAgentSessionTargetSelection
   alternate?: true
   goal?: true
   /** Words as typed, never read as a command (an approval's reply). */

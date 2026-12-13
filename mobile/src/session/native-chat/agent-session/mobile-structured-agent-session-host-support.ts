@@ -11,6 +11,7 @@ import {
 } from '../../../../../src/shared/agent-session/lifecycle/stopping/agent-session-stop-capabilities'
 import {
   AGENT_SESSION_ITEM_DETAIL_RUNTIME_CAPABILITY,
+  AGENT_SESSION_SWITCH_PROVIDER_CAPABILITY,
   AGENT_SESSION_SEND_RECORDED_RUNTIME_CAPABILITY,
   AGENT_SESSION_QUESTION_ANSWERS_RUNTIME_CAPABILITY,
   AGENT_SESSION_QUEUED_COMMANDS_RUNTIME_CAPABILITY,
@@ -54,6 +55,7 @@ export type StructuredAgentSessionHostSupport = {
    *  opened while the host is away needs no read first (the phone holds the send). Hosts admit sends
    *  without checking the fence (`admitAgentSessionMutation`); only hosts older than sharing did. */
   sendsWithoutFence?: boolean
+  switchCapabilities?: readonly string[]
   commandsOnRequest?: boolean
   coherentModelCatalog?: boolean
   modelEffortDiscovery?: boolean
@@ -123,6 +125,9 @@ export function structuredAgentSessionHostSupport(
   capabilities: readonly string[]
 ): StructuredAgentSessionHostSupport {
   return {
+    ...(capabilities.includes(AGENT_SESSION_SWITCH_PROVIDER_CAPABILITY)
+      ? { switchCapabilities: capabilities }
+      : {}),
     commandsOnRequest: capabilities.includes(AGENT_SESSION_COMMANDS_ON_REQUEST_CAPABILITY),
     coherentModelCatalog: capabilities.includes(AGENT_SESSION_COHERENT_MODEL_CATALOG_CAPABILITY),
     modelEffortDiscovery: capabilities.includes(AGENT_SESSION_MODEL_EFFORT_DISCOVERY_CAPABILITY),

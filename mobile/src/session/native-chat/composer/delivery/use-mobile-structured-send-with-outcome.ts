@@ -254,7 +254,10 @@ export function useMobileStructuredSendWithOutcome(args: {
         attachments: imageAttachments,
         skills,
         // Resolved from the chat as it is now: a hold-menu choice made mid-turn may land after it.
-        ...(mobileStructuredSendQueues(queueCapable, queueFollowUps, stateRef.current, {
+        targetSelection: intent?.targetSelection,
+        optionsAgent: agent ?? undefined,
+        ...((intent?.targetSelection && queueCapable) ||
+        mobileStructuredSendQueues(queueCapable, queueFollowUps, stateRef.current, {
           alternate: intent?.alternate,
           isWorking: mobileStructuredAgentSessionWorking(stateRef.current) || queueSendsNext,
           stopping

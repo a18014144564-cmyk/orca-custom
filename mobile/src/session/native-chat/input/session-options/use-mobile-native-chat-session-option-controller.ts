@@ -1,3 +1,4 @@
+import type { StructuredMobileSession } from '../../agent-session/mobile-structured-agent-session-contract'
 import type { RpcClient } from '../../../../transport/rpc/rpc-client-contract'
 import { useMobileNativeChatModelDiscovery } from './use-mobile-native-chat-model-discovery'
 import { getAgentSessionOptionCatalog } from '../../../../../../src/shared/agent-session/options/agent-session-option-catalog'
@@ -146,4 +147,19 @@ export function useMobileNativeChatSessionOptionController(args: {
   )
 
   return { nativeChatSessionOptions, recordCommand: sessionOptions.recordCommand }
+}
+
+export function mobileOptionControls(structuredNativeChat: StructuredMobileSession) {
+  return {
+    optionPickerRequest: structuredNativeChat.optionPickerRequest,
+    optionSurface: structuredNativeChat.optionSurface,
+    conversationCommands: structuredNativeChat.conversationCommands,
+    compactInstructions: structuredNativeChat.compactInstructions,
+    snapshot: structuredNativeChat.optionSnapshot,
+    pendingId: structuredNativeChat.pendingOptionId,
+    appliesOnAttach: structuredNativeChat.appliesOnAttach,
+    heldPick: structuredNativeChat.heldPick,
+    setOption: structuredNativeChat.setStructuredOption,
+    invokeAction: structuredNativeChat.invokeStructuredOption
+  }
 }

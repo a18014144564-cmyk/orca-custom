@@ -19,5 +19,8 @@ export const sessionOptionPickerStylesSheet = themedStyleSheet(() => ({
   },
   pageTop: {
     height: spacing.sm
+  },
+  sectionGap: {
+    height: spacing.md
   }
 }))
