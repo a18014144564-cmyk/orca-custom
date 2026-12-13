@@ -38,7 +38,8 @@ async function resolvePublicBaseUrl(explicit) {
   ]
   for (const candidate of candidates) {
     try {
-      const parsed = JSON.parse(await readFile(candidate, 'utf8'))
+      const raw = (await readFile(candidate, 'utf8')).replace(/^\uFEFF/, '')
+      const parsed = JSON.parse(raw)
       if (parsed?.publicBaseUrl && String(parsed.publicBaseUrl).trim()) {
         return String(parsed.publicBaseUrl).trim().replace(/\/+$/, '')
       }
@@ -207,6 +208,7 @@ function parseArgs(argv) {
     platform: 'windows',
     outDir: '',
     baseUrl: '',
+    jsonOut: '',
     concurrency: DEFAULT_CONCURRENCY,
     force: false
   }
@@ -220,6 +222,8 @@ function parseArgs(argv) {
       args.outDir = argv[++i]
     } else if (token === '--base-url') {
       args.baseUrl = argv[++i]
+    } else if (token === '--json-out') {
+      args.jsonOut = argv[++i]
     } else if (token === '--concurrency') {
       args.concurrency = Math.max(1, Math.min(64, Number(argv[++i]) || DEFAULT_CONCURRENCY))
     } else {
@@ -292,6 +296,12 @@ export async function downloadCustomR2(options) {
     const avgMb = (manifest.size / 1024 / 1024 / Math.max(0.1, Number(elapsedSec))).toFixed(2)
     console.log(`[r2] verified OK (${manifest.tag}) in ${elapsedSec}s (${avgMb} MB/s): ${destPath}`)
     results.push({ platform: target, tag: manifest.tag, path: destPath, sha256: actualHash })
+  }
+
+  if (options.jsonOut) {
+    const { writeFile } = await import('node:fs/promises')
+    await mkdir(dirname(options.jsonOut), { recursive: true })
+    await writeFile(options.jsonOut, `${JSON.stringify(results, null, 2)}\n`, 'utf8')
   }
 
   return results

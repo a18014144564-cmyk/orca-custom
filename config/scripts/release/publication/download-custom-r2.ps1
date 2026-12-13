@@ -21,6 +21,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 function Resolve-PublicBaseUrl {
   param([string]$Explicit)
@@ -99,9 +100,43 @@ function Download-PlatformAsset {
     [string]$ResolvedOutDir,
     [bool]$ForceDownload
   )
+  $node = Get-Command node -ErrorAction SilentlyContinue
+  $nodeDownloader = @(
+    (Join-Path $PSScriptRoot 'download-custom-r2.mjs'),
+    'D:\orca\releases\download-custom-r2.mjs'
+  ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+
+  if ($node -and $nodeDownloader) {
+    $jsonTmp = Join-Path $env:TEMP ("orca-r2-" + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
+    try {
+      $nodeArgs = @(
+        $nodeDownloader,
+        '--platform', $TargetPlatform,
+        '--base-url', $ResolvedBaseUrl,
+        '--out-dir', $ResolvedOutDir,
+        '--json-out', $jsonTmp
+      )
+      if ($ForceDownload) { $nodeArgs += '--force' }
+      & $node.Source @nodeArgs
+      if ($LASTEXITCODE -ne 0) {
+        throw "Parallel R2 downloader failed with exit code $LASTEXITCODE"
+      }
+      $items = Get-Content -LiteralPath $jsonTmp -Raw -Encoding UTF8 | ConvertFrom-Json
+      $item = if ($items -is [System.Array]) { $items[0] } else { $items }
+      return [pscustomobject]@{
+        Platform = $item.platform
+        Tag      = $item.tag
+        Path     = $item.path
+        Sha256   = $item.sha256
+      }
+    } finally {
+      Remove-Item -LiteralPath $jsonTmp -Force -ErrorAction SilentlyContinue
+    }
+  }
+
   $manifestUrl = "$ResolvedBaseUrl/latest/$TargetPlatform.json"
   Write-Host "[r2] fetching manifest: $manifestUrl"
-  $manifest = Invoke-RestMethod -Uri $manifestUrl -UseBasicParsing
+  $manifest = Invoke-RestMethod -Uri $manifestUrl -TimeoutSec 20 -UseBasicParsing
   if (-not $manifest.url -or -not $manifest.filename -or -not $manifest.sha256) {
     throw "Invalid manifest returned by $manifestUrl"
   }
@@ -125,32 +160,6 @@ function Download-PlatformAsset {
       }
     }
     Write-Host "[r2] local file hash differs, re-downloading: $destPath"
-  }
-
-  $node = Get-Command node -ErrorAction SilentlyContinue
-  $nodeDownloader = @(
-    (Join-Path $PSScriptRoot 'download-custom-r2.mjs'),
-    'D:\orca\releases\download-custom-r2.mjs'
-  ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-
-  if ($node -and $nodeDownloader) {
-    $nodeArgs = @(
-      $nodeDownloader,
-      '--platform', $TargetPlatform,
-      '--base-url', $ResolvedBaseUrl,
-      '--out-dir', $ResolvedOutDir
-    )
-    if ($ForceDownload) { $nodeArgs += '--force' }
-    & $node.Source @nodeArgs
-    if ($LASTEXITCODE -ne 0) {
-      throw "Parallel R2 downloader failed with exit code $LASTEXITCODE"
-    }
-    return [pscustomobject]@{
-      Platform = $TargetPlatform
-      Tag      = $manifest.tag
-      Path     = $destPath
-      Sha256   = $expectedHash
-    }
   }
 
   Invoke-FastDownload -Url $manifest.url -DestPath $destPath
