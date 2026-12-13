@@ -1,10 +1,19 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { chatReadKey, recordViewedChat, useChatReadMarks } from '../../bots/mobile-chat-read-marks'
+import { useCallback, useMemo, useState } from 'react'
+import { useFocusEffect } from 'expo-router'
 import type { BotChatTreeChat } from '../../../../src/shared/bots/bot-chat-tree'
 import { isAnyBotGroupMemberSession } from '../../../../src/shared/bots/bot-group'
 import type { PhoneBot } from '../../bots/host-bots-operations'
 import { botHomeWorktreeId } from '../../bots/host-bots-read'
-import { botChatTreeRead } from '../../bots/use-phone-bot-chat-tree'
-import { readHostMethodReply } from '../../host-screen/sidebar-feed/host-sidebar-feed-operations'
+import { AppState } from 'react-native'
+import {
+  BOT_WORK_KINDS,
+  botChangeConcerns,
+  readBotChangeScope
+} from '../../../../src/shared/bots/bot-change-scope'
+import { LOCAL_EXECUTION_HOST_ID } from '../../../../src/shared/execution-host/execution-host'
+import { startBotChatTreeReads, type HostBotChatTrees } from '../../bots/bot-chat-tree-reads'
+import { subscribeSharedClientEvents } from '../../transport/connection/shared-client-events'
 import {
   mobileStructuredSessionHref,
   openMobileStructuredSession
@@ -20,47 +29,17 @@ export type MobileHomeBotChatItem = {
   unread: boolean
   archived: boolean
   timestamp: number
+  turnAt: number
 }
 
-const CHAT_TREE_TTL_MS = 30_000
 const EMPTY_CHATS: readonly MobileHomeBotChatItem[] = []
-
-const cacheByKey = new Map<string, readonly MobileHomeBotChatItem[]>()
-const fetchedAtByKey = new Map<string, number>()
-const inFlightKeys = new Set<string>()
-const listeners = new Set<() => void>()
-
-function emitChange(): void {
-  for (const listener of listeners) {
-    listener()
-  }
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
-function botChatCacheKey(pairedHostId: string, botId: string): string {
-  return `${pairedHostId}::${botId}`
-}
+const EMPTY_TREES: HostBotChatTrees = new Map()
 
 function chatPriorityRank(item: MobileHomeBotChatItem): number {
-  if (!item.archived) {
-    if (item.statusTone === 'attention') {
-      return 0
-    }
-    if (item.statusTone === 'working') {
-      return 1
-    }
-    if (item.unread) {
-      return 2
-    }
-    return 3
+  if (item.statusTone === 'attention') {
+    return 0
   }
-  return 4
+  return item.statusTone === 'working' ? 1 : 2
 }
 
 export function selectMobileBotTreeChats(
@@ -71,6 +50,9 @@ export function selectMobileBotTreeChats(
   for (const chat of chats) {
     if (
       !chat.chatId ||
+      !chat.unread ||
+      chat.closed ||
+      chat.tab === false ||
       chat.origin === 'home' ||
       isAnyBotGroupMemberSession(chat.chatId) ||
       seen.has(chat.chatId)
@@ -78,24 +60,16 @@ export function selectMobileBotTreeChats(
       continue
     }
     seen.add(chat.chatId)
-    const archived = chat.closed || chat.tab === false
-    const statusTone: MobileHomeBotChatTone = archived
-      ? 'idle'
-      : chat.live === 'needs-you'
-        ? 'attention'
-        : chat.live === 'replying'
-          ? 'working'
-          : 'active'
-    const timestamp = archived
-      ? Math.max(chat.closedAt ?? 0, chat.lastActiveAt || 0)
-      : chat.lastActiveAt || 0
+    const statusTone =
+      chat.live === 'needs-you' ? 'attention' : chat.live === 'replying' ? 'working' : 'active'
     items.push({
       chatId: chat.chatId,
       title: chat.title.trim() || chat.chatId,
       statusTone,
-      unread: !archived && chat.unread,
-      archived,
-      timestamp
+      unread: chat.unread,
+      archived: false,
+      turnAt: chat.turnDone?.at ?? chat.lastActiveAt,
+      timestamp: chat.lastActiveAt || 0
     })
   }
   items.sort(
@@ -107,10 +81,6 @@ export function selectMobileBotTreeChats(
   return items
 }
 
-export function invalidateMobileHomeBotChats(pairedHostId: string, botId: string): void {
-  fetchedAtByKey.delete(botChatCacheKey(pairedHostId, botId))
-}
-
 export function useMobileHomeBotChats(args: {
   client: RpcClient | null
   pairedHostId: string | null
@@ -118,40 +88,58 @@ export function useMobileHomeBotChats(args: {
   enabled: boolean
 }): readonly MobileHomeBotChatItem[] {
   const { client, pairedHostId, botId, enabled } = args
-  const cacheKey = pairedHostId && botId ? botChatCacheKey(pairedHostId, botId) : null
-
-  const chats = useSyncExternalStore(
-    subscribe,
-    () => (cacheKey ? (cacheByKey.get(cacheKey) ?? EMPTY_CHATS) : EMPTY_CHATS),
-    () => EMPTY_CHATS
-  )
-
-  useEffect(() => {
-    if (!enabled || !cacheKey || !botId || !client || client.getState() !== 'connected') {
-      return
-    }
-    const lastFetched = fetchedAtByKey.get(cacheKey) ?? 0
-    if (inFlightKeys.has(cacheKey) || Date.now() - lastFetched < CHAT_TREE_TTL_MS) {
-      return
-    }
-    inFlightKeys.add(cacheKey)
-    void botChatTreeRead
-      .request(client, { botId })
-      .then((reply) => {
-        const answer = readHostMethodReply(reply, botChatTreeRead.interpret)
-        if (answer.kind === 'answered') {
-          fetchedAtByKey.set(cacheKey, Date.now())
-          cacheByKey.set(cacheKey, selectMobileBotTreeChats(answer.value.chats))
-          emitChange()
+  const key = JSON.stringify([pairedHostId, botId])
+  const [trees, setTrees] = useState(EMPTY_TREES)
+  useFocusEffect(
+    useCallback(() => {
+      if (!enabled || !pairedHostId || !botId || !client) {
+        return
+      }
+      const reads = startBotChatTreeReads(setTrees)
+      reads.want(new Map([[key, { hostId: LOCAL_EXECUTION_HOST_ID, botId, client }]]))
+      const refresh = () => reads.readWhere(() => true)
+      const foreground = AppState.addEventListener('change', (state) => {
+        if (state === 'active') {
+          refresh()
         }
       })
-      .catch(() => undefined)
-      .finally(() => {
-        inFlightKeys.delete(cacheKey)
+      const unsubscribe = subscribeSharedClientEvents(client, (event) => {
+        if (AppState.currentState !== 'active') {
+          return
+        }
+        if (event.type === 'ready' && 'replayed' in event) {
+          refresh()
+        } else if (
+          event.type === 'botsChanged' &&
+          botChangeConcerns(readBotChangeScope(event), { botId, kinds: BOT_WORK_KINDS })
+        ) {
+          refresh()
+        }
       })
-  }, [botId, cacheKey, client, enabled])
-
-  return enabled ? chats : EMPTY_CHATS
+      return () => {
+        reads.stop()
+        foreground.remove()
+        unsubscribe()
+        setTrees(EMPTY_TREES)
+      }
+    }, [enabled, pairedHostId, botId, client, key])
+  )
+  const tree = trees.get(key)
+  const marks = useChatReadMarks()
+  return useMemo(() => {
+    if (!enabled || !pairedHostId || !tree || tree === 'loading') {
+      return EMPTY_CHATS
+    }
+    return selectMobileBotTreeChats(
+      tree.chats.filter((chat) => {
+        const seen = marks.get(chatReadKey(pairedHostId, chat.chatId)) ?? 0
+        const liveSeen = chat.liveSessionId
+          ? (marks.get(chatReadKey(pairedHostId, chat.liveSessionId)) ?? 0)
+          : 0
+        return (chat.turnDone?.at ?? chat.lastActiveAt) > Math.max(seen, liveSeen)
+      })
+    )
+  }, [enabled, pairedHostId, tree, marks])
 }
 
 export async function openMobileHomeBotChat(args: {
@@ -159,6 +147,7 @@ export async function openMobileHomeBotChat(args: {
   hostId: string
   bot: PhoneBot
   chatId: string
+  turnAt: number
   onNavigate: (href: string) => void
   onFallbackBot: () => void
 }): Promise<boolean> {
@@ -178,8 +167,8 @@ export async function openMobileHomeBotChat(args: {
       current: () => client.getState() === 'connected'
     })
     if (result.kind === 'opened') {
-      invalidateMobileHomeBotChats(hostId, bot.id)
       onNavigate(mobileStructuredSessionHref(hostId, result.target))
+      recordViewedChat(hostId, chatId, args.turnAt)
       return true
     }
   } catch {

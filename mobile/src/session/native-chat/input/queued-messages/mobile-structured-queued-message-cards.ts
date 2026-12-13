@@ -10,6 +10,7 @@ import {
 } from '../../../../../../src/shared/agent-session/requests/agent-session-queued-message-wire'
 import {
   projectQueuedMessageCards,
+  queuedMessageSteersIn,
   queuedMessageCardLine,
   queuedMessageCardNeedsAttention,
   queuedMessageReturnedNotice,
@@ -18,6 +19,7 @@ import {
 // The shared projection decides each card's hold; this layer words it for the phone.
 
 export type MobileQueuedMessageCard = QueuedMessageCard & {
+  submittedToTurn?: boolean
   /** The text, or for a card of images alone, the image's name or their count. */
   line: string
   needsAttention: boolean
@@ -77,8 +79,14 @@ export function mobileQueuedMessageCards(
     hostUpdate?: string
   } = {}
 ): MobileQueuedMessageCard[] {
+  const submitted = new Set(
+    queuedMessages
+      ?.filter((message) => queuedMessageSteersIn(message, facts))
+      .map((message) => message.messageId)
+  )
   return projectQueuedMessageCards(queuedMessages, submissions, facts).map((card) => ({
     ...card,
+    submittedToTurn: submitted.has(card.messageId),
     line: queuedMessageCardLine({
       ...card,
       displayText: stripSentImagePromptMarkers(

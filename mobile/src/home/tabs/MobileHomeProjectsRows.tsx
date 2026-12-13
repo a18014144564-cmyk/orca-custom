@@ -17,6 +17,8 @@ import type { Worktree } from '../../worktree/workspace-list/workspace-list-type
 import { homeListStylesSheet } from '../home-list-styles'
 import {
   formatMobileRelativeTime,
+  projectIsWorking,
+  projectItemTone,
   type MobileCodexProjectRow,
   type MobileCodexRecentRow,
   type MobileCodexTone
@@ -37,14 +39,29 @@ function cleanBranchName(branch: string | null | undefined): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
-function toneColor(tone: MobileCodexTone, colors: MobilePalette): string | null {
-  if (tone === 'working' || tone === 'attention') {
+function toneColor(tone: MobileCodexTone, colors: MobilePalette, unread: boolean): string | null {
+  if (tone === 'attention') {
     return colors.statusAmber
   }
-  if (tone === 'active') {
+  if (tone === 'working') {
     return colors.statusGreen
   }
-  return null
+  return unread ? colors.accentBlue : null
+}
+
+export function ProjectActivityDots(props: { working: boolean; attention: boolean }) {
+  const colors = useMobileColors()
+  const styles = useThemedStyles(mobileHomeProjectsStyles)
+  return (
+    <>
+      {props.working ? (
+        <View style={[styles.treeDot, { backgroundColor: colors.statusGreen }]} />
+      ) : null}
+      {props.attention ? (
+        <View style={[styles.treeDot, { backgroundColor: colors.statusAmber }]} />
+      ) : null}
+    </>
+  )
 }
 
 function isLiveThread(item: MobileCodexRecentRow): boolean {
@@ -87,7 +104,6 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
     ? filteredThreads
     : filteredThreads.slice(0, INITIAL_PROJECT_THREADS)
   const hiddenThreadCount = filteredThreads.length - visibleThreads.length
-  const collapsedDot = !childrenVisible ? toneColor(project.statusTone, colors) : null
 
   return (
     <View>
@@ -116,9 +132,10 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
           {label}
         </Text>
         <View style={styles.codexTrailing}>
-          {collapsedDot ? (
-            <View style={[styles.treeDot, { backgroundColor: collapsedDot }]} />
-          ) : null}
+          <ProjectActivityDots
+            working={projectIsWorking(project)}
+            attention={project.statusTone === 'attention'}
+          />
           {!childrenVisible && project.unread ? <View style={styles.unreadDot} /> : null}
           {!childrenVisible && filteredThreads.length + extraItems.length > 0 ? (
             <Text style={styles.hostGroupCount}>{filteredThreads.length + extraItems.length}</Text>
@@ -130,7 +147,7 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
         <View style={styles.treeThreadList}>
           {visibleThreads.map((thread) => {
             const relTime = formatMobileRelativeTime(thread.timestamp)
-            const dot = toneColor(thread.statusTone, colors)
+            const dot = toneColor(thread.statusTone, colors, thread.unread)
             return (
               <MobileRunningSwipeClearRow
                 key={thread.key}
@@ -187,7 +204,7 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
           {extraItems.map((item) => {
             const branch = cleanBranchName(item.row.branch)
             const name = item.row.displayName?.trim() || branch || project.repo
-            const dot = item.working ? colors.statusAmber : item.active ? colors.statusGreen : null
+            const dot = toneColor(projectItemTone(item), colors, item.unread)
             return (
               <Pressable
                 key={item.key}
@@ -240,7 +257,7 @@ export const MobileCodexRecentRowView = memo(function MobileCodexRecentRowView(p
   const homeListStyles = useThemedStyles(homeListStylesSheet)
   const { item } = props
   const relTime = formatMobileRelativeTime(item.timestamp)
-  const dot = toneColor(item.statusTone, colors)
+  const dot = toneColor(item.statusTone, colors, item.unread)
 
   return (
     <View>

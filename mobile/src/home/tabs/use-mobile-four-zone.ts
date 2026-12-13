@@ -47,7 +47,8 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
   const hostDescriptors = useAllHostDescriptors()
 
   const activeTabs: readonly HomeTabId[] = useMemo(
-    () => (layoutMode === 'four-zone' ? buildFiveSlotMobileTabs(fourZoneTabOrder) : CLASSIC_HOME_TABS),
+    () =>
+      layoutMode === 'four-zone' ? buildFiveSlotMobileTabs(fourZoneTabOrder) : CLASSIC_HOME_TABS,
     [fourZoneTabOrder, layoutMode]
   )
   const defaultTab: HomeTabId = layoutMode === 'four-zone' ? fourZoneTabOrder[0]! : 'feed'
@@ -88,11 +89,18 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     macBadge: 0
   })
 
+  const runningHomeRef = useRef<(() => void) | null>(null)
   const selectTab = useCallback((next: HomeTabId) => {
     userPickedTabRef.current = true
+    if (next === 'running') {
+      runningHomeRef.current?.()
+    }
     if (next === 'projects') {
-      const { platform: curPlatform, winBadge: curWin, macBadge: curMac } =
-        projectsSwitchStateRef.current
+      const {
+        platform: curPlatform,
+        winBadge: curWin,
+        macBadge: curMac
+      } = projectsSwitchStateRef.current
       if (curPlatform === 'win' && curWin === 0 && curMac > 0) {
         setProjectsPlatform('mac')
         void saveMobileProjectsPlatform('mac')
@@ -191,16 +199,17 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
   )
   const projectsBadge = winBadge + macBadge
   projectsSwitchStateRef.current = { platform: projectsPlatform, winBadge, macBadge }
+  const { sortedHostCatalog, hostStates, worktreeInfo, runningBotRows } = data
   const runningSummary = useMemo(
     () =>
       summarizeActiveMobileRunningWindows({
-        hosts: data.sortedHostCatalog,
-        hostStates: data.hostStates,
-        worktreeInfo: data.worktreeInfo,
-        botRows: data.bots.rows,
+        hosts: sortedHostCatalog,
+        hostStates,
+        worktreeInfo,
+        botRows: runningBotRows,
         botHomeWorktreeIds
       }),
-    [botHomeWorktreeIds, data.bots.rows, data.hostStates, data.sortedHostCatalog, data.worktreeInfo]
+    [sortedHostCatalog, hostStates, worktreeInfo, runningBotRows, botHomeWorktreeIds]
   )
   const runningBadge = runningSummary.activeCount
 
@@ -250,8 +259,7 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     if (tab === 'projects') {
       const targetCatalog =
         projectsPlatform === 'win' ? partitionedCatalog.winHosts : partitionedCatalog.macHosts
-      const targetConnected =
-        projectsPlatform === 'win' ? connectedWinHosts : connectedMacHosts
+      const targetConnected = projectsPlatform === 'win' ? connectedWinHosts : connectedMacHosts
       if (targetCatalog.length > 0) {
         return {
           label: args.newWorkspaceLabel,
@@ -288,6 +296,7 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     tab,
     visitedTabs,
     selectTab,
+    runningHomeRef,
     toggleLayoutMode,
     projectsPlatform,
     selectProjectsPlatform,

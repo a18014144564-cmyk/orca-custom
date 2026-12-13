@@ -13,7 +13,7 @@ import {
 } from './mobile-native-chat-queued-message-styles'
 
 export function MobileQueuedCardHeader({
-  count,
+  cards,
   paused,
   open,
   foldable,
@@ -22,7 +22,7 @@ export function MobileQueuedCardHeader({
   sendAll,
   onToggle
 }: {
-  count: number
+  cards: readonly { submittedToTurn?: boolean }[]
   paused: boolean
   open: boolean
   /** An inline editor, or an empty paused queue, keeps the card as it is. */
@@ -57,13 +57,26 @@ export function MobileQueuedCardHeader({
   const stateStyle = [styles.headerLabel, paused && styles.headerLabelPaused, { flexShrink: 1 }]
   const reasonStyle = [styles.headerLabel, { paddingHorizontal: spacing.md }]
   const reason = sendAll?.accessibilityHint
+  const submitted = paused ? 0 : cards.filter((card) => card.submittedToTurn).length
+  const waiting = cards.length - submitted
+  const submittedLabel = t('chat.queuedMessages.submittedToTurn', 'Submitted · {{count}}', {
+    count: submitted
+  })
   const state = paused
     ? t('chat.queuedMessages.pausedState', 'Paused')
-    : t('chat.queuedMessages.queuedState', 'Queued')
+    : submitted === 0
+      ? t('chat.queuedMessages.queuedState', 'Queued')
+      : waiting === 0
+        ? submittedLabel
+        : submittedLabel + '   ' + t('chat.queuedMessages.queuedState', 'Queued')
   const countLabel =
-    count === 1
-      ? t('chat.queuedMessages.queuedCount_one', '{{count}} queued message', { count })
-      : t('chat.queuedMessages.queuedCount_other', '{{count}} queued messages', { count })
+    submitted > 0 && waiting === 0
+      ? submittedLabel
+      : waiting === 1
+        ? t('chat.queuedMessages.queuedCount_one', '{{count}} queued message', { count: waiting })
+        : t('chat.queuedMessages.queuedCount_other', '{{count}} queued messages', {
+            count: waiting
+          })
   const summary = `${paused ? `${state}, ` : ''}${
     !open && attention
       ? t('chat.queuedMessages.foldNeedsAttention', '{{more}}, a message needs attention', {
@@ -79,7 +92,7 @@ export function MobileQueuedCardHeader({
           testID="queued-fold-toggle"
           disabled={!foldable}
           accessibilityRole={foldable ? 'button' : undefined}
-          accessibilityLabel={summary}
+          accessibilityLabel={submitted && waiting ? submittedLabel + ', ' + summary : summary}
           accessibilityState={foldable ? { expanded: open } : undefined}
           // react-native-web maps aria-expanded but not accessibilityState.expanded.
           aria-expanded={foldable ? open : undefined}
@@ -90,10 +103,10 @@ export function MobileQueuedCardHeader({
           <Text numberOfLines={1} style={stateStyle}>
             {state}
           </Text>
-          {count > 0 ? (
+          {waiting > 0 ? (
             <>
               <Text style={styles.headerCount}>·</Text>
-              <Text style={styles.headerCount}>{count}</Text>
+              <Text style={styles.headerCount}>{waiting}</Text>
             </>
           ) : null}
         </Pressable>

@@ -1,3 +1,4 @@
+import { useRunningBotWorkers } from './bots/use-running-bot-workers'
 import { useRouter, useFocusEffect } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -284,7 +285,9 @@ export function useMobileHomeData() {
     subscribed: homeFocused
   })
 
+  const runningBotRows = useRunningBotWorkers(bots.rows, homeHosts, homeFocused)
   return {
+    runningBotRows,
     ...connections,
     accountsByHost,
     applyAgentActivity: agentActivity.apply,

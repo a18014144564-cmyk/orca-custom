@@ -1,6 +1,6 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { ActionSheetModal } from '../../components/sheets/ActionSheetModal'
 import {
-  dismissMobileRunningWindows,
   IDLE_HIDE_PRESETS,
   setMobileRunningIdleHideMs,
   toggleMobileRunningWindowPinned,
@@ -11,20 +11,25 @@ import { MobileRunningExpiredModal } from './MobileRunningExpiredModal'
 
 export function MobileRunningSheets(props: {
   expiredModalOpen: boolean
+  timeoutSheetOpen: boolean
+  onCloseExpired: () => void
+  onCloseTimeout: () => void
   expiredItems: readonly MobileExpiredRunningWindowItem[]
   idleHideMs: number | null
   timeoutLabel: string
   now: number
-  timeoutSheetOpen: boolean
+
   menuTarget: {
     primary: MobileRunningWindowItem
     dismissItems: readonly MobileRunningWindowItem[]
   } | null
-  onCloseExpired: () => void
+
   onOpenExpiredItem: (item: MobileRunningWindowItem) => void
-  onCloseTimeout: () => void
+
+  onDismiss: (items: readonly MobileRunningWindowItem[]) => void
   onCloseMenu: () => void
 }) {
+  const t = useMobileTranslation()
   return (
     <>
       <MobileRunningExpiredModal
@@ -39,8 +44,11 @@ export function MobileRunningSheets(props: {
 
       <ActionSheetModal
         visible={props.timeoutSheetOpen}
-        title="不聊天多久后自动消失"
-        message="仅从「运行中」快捷列表隐藏，不会删除原项目或聊天记录；运行中或已置顶的窗口不受影响。"
+        title={t('runningPanel.autoHide', 'Hide when idle')}
+        message={t(
+          'runningPanel.hideInfo',
+          'Only idle windows are hidden. Chats and projects are kept. Pinned windows stay visible.'
+        )}
         actions={IDLE_HIDE_PRESETS.map((preset) => ({
           label: `${props.idleHideMs === preset.ms ? '✓ ' : ''}${preset.label}`,
           onPress: () => setMobileRunningIdleHideMs(preset.ms)
@@ -51,19 +59,27 @@ export function MobileRunningSheets(props: {
       <ActionSheetModal
         visible={props.menuTarget != null}
         title={props.menuTarget?.primary.title}
-        message="置顶后将固定在「正在运行」下方且不随空闲自动消失。"
+        message={t('runningPanel.pinInfo', 'Pinned windows stay visible even when idle.')}
         actions={
           props.menuTarget
             ? [
                 {
-                  label: props.menuTarget.primary.pinned ? '取消置顶' : '置顶窗口',
+                  label: props.menuTarget.primary.pinned
+                    ? t('runningPanel.unpin', 'Unpin')
+                    : t('runningPanel.pin', 'Pin window'),
                   onPress: () => toggleMobileRunningWindowPinned(props.menuTarget!.primary.key)
                 },
                 ...(props.menuTarget.dismissItems.length > 0
                   ? [
                       {
-                        label: '从运行中列表移出',
-                        onPress: () => dismissMobileRunningWindows(props.menuTarget!.dismissItems)
+                        label:
+                          props.menuTarget.dismissItems.length > 1
+                            ? t('runningPanel.clearGroup', 'Clear group') +
+                              ' (' +
+                              props.menuTarget.dismissItems.length +
+                              ')'
+                            : t('runningPanel.hideOne', 'Hide from Running'),
+                        onPress: () => props.onDismiss(props.menuTarget!.dismissItems)
                       }
                     ]
                   : [])

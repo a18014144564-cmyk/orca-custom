@@ -1,3 +1,4 @@
+import { chatPaneKey } from '../../../../src/shared/agent-session/view/chat-pane-address'
 // One Home row per bot or room: drawn live from its computer's answer, or kept from its last one.
 import {
   isAnyBotGroupMemberSession,
@@ -74,6 +75,10 @@ export type HomeBotRow =
       dot: BotRowStatus | null
       /** What `preview` says, which a usage-limit stop takes the place of while it is quiet. */
       line: BotRowLine | null
+      chatWorkers?: ReadonlyMap<string, import('./use-running-bot-workers').ChatWorkers>
+      pendingItemCount?: number
+      ownChats?: readonly BotRowLineChat[]
+      homePrompt?: string
       /** `preview` lists what waits on the owner. */
       asking: boolean
     })
@@ -88,9 +93,7 @@ export type HomeBotRow =
 export const NO_AGENTS: readonly HomeAgentEntry[] = []
 
 /** One home by the host it runs on: a relayed host's worktree id can equal one of the computer's own. */
-export function homeAgentsKey(executionHost: ExecutionHostId, worktreeId: string): string {
-  return composeWorktreeHostIdentity(executionHost, worktreeId)
-}
+export const homeAgentsKey = composeWorktreeHostIdentity
 
 /** One paired computer's live agents by home (`homeAgentsKey`); a relayed host's bot homes are among them. */
 export function agentsByHome(info: HostWorktreeInfo | undefined): Map<string, HomeAgentEntry[]> {
@@ -205,22 +208,26 @@ export function botRow(
       readersRows([agent], othersWork).length > 0
   )
   const rows = ownAgents.map((entry) => entry.agent)
+  const homeId = bot.chatSessionId
+  const homePrompt = homeId
+    ? rows.find((agent) => agent.orcaSessionId === homeId || agent.paneKey === chatPaneKey(homeId))
+        ?.prompt
+    : undefined
   const line = mobileBotRowLine(facts, rows, now, t)
   const lineAt = line?.kind === 'activity' ? line.at : null
   const needsYou = mobileBotRowNeedsYou(facts.line, rows, now)
   // One question says itself; a count of several, or one the line can't name, says what makes it up.
   const asking = line?.kind !== 'paused' && (needsYou > 1 || line?.kind === 'needYouElsewhere')
   return {
+    ...place,
     kind: 'bot',
     key: `${place.placeKey}\nbot:${bot.id}`,
-    placeKey: place.placeKey,
-    computerKey: place.computerKey,
-    pairedHostId: place.pairedHostId,
-    executionHost: place.executionHost,
-    hostLabel: place.hostLabel,
     title: bot.name,
     bot,
     dot: botDot(ownAgents, bot.paused, now),
+    pendingItemCount: answer.needsYou[bot.id] ?? 0,
+    ...(asks.own?.chats?.length ? { ownChats: asks.own.chats } : {}),
+    ...(homePrompt ? { homePrompt } : {}),
     line,
     asking,
     preview: asking
@@ -259,13 +266,9 @@ export function groupRow(
   }))
   const line = mobileBotGroupLine(group, faces.length + (group.remoteMembers?.length ?? 0), t)
   return {
+    ...place,
     kind: 'group',
     key: `${place.placeKey}\ngroup:${group.id}`,
-    placeKey: place.placeKey,
-    computerKey: place.computerKey,
-    pairedHostId: place.pairedHostId,
-    executionHost: place.executionHost,
-    hostLabel: place.hostLabel,
     title: group.name,
     group,
     faces,

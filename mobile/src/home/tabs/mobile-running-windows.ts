@@ -1,3 +1,6 @@
+import { collectMobileBotHomeSideChats } from './mobile-running-side-chats'
+import { splitWorktreeId } from '../../../../src/shared/worktree/id'
+import { resolveRunningHomeChat, runningWorktreeInfo } from './mobile-running-summary'
 import { agentStatusGroup, hostAgents } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import type { ConnectionState } from '../../transport/connection/connection-state'
@@ -8,8 +11,7 @@ import {
   collectTeamBotFilterContext,
   collectTeamDelegatedActivity,
   indexBotHomeRows,
-  isDispatchedOrTeamWorkerRow,
-  resolveBotRowForRunning
+  isDispatchedOrTeamWorkerRow
 } from './mobile-running-filters'
 import {
   isMobileRunningWindowCompletedUnseen,
@@ -23,7 +25,6 @@ import {
   type MobileExpiredRunningWindowItem
 } from './mobile-running-expired'
 import {
-  collectMobileBotHomeSideChats,
   compareMobileRunningItems,
   groupMobileRunningItemsBySection,
   type MobileRunningDevicePlatform,
@@ -66,27 +67,21 @@ export function buildMobileRunningWindows(args: {
   now?: number
 }): MobileRunningWindowsModel {
   const now = args.now ?? Date.now()
+  const safeWorktreeInfo = runningWorktreeInfo(args)
   const teamCtx = collectTeamBotFilterContext(args.botRows)
   const { botSessionIds, teamMemberKeys } = teamCtx
   const botRowByHome = indexBotHomeRows(args.botRows)
-  const delegatedByTeam = collectTeamDelegatedActivity(
-    args.botRows,
-    args.worktreeInfo,
-    teamCtx,
-    now
-  )
+  const delegatedByTeam = collectTeamDelegatedActivity(args.botRows, safeWorktreeInfo, teamCtx, now)
   const platformOf = (hostId: string): MobileRunningDevicePlatform =>
     args.winHostIds.has(hostId) ? 'win' : args.macHostIds.has(hostId) ? 'mac' : 'other'
 
-  const safeWorktreeInfo: Record<string, HostWorktreeInfo> = {}
-  for (const host of args.hosts) {
-    const info = args.worktreeInfo[host.id]
-    if (info) {
-      safeWorktreeInfo[host.id] = info
+  const rawItems: MobileRunningWindowItem[] = []
+  const history = new Map<string, MobileRunningWindowItem>()
+  const remember = (item: MobileRunningWindowItem) => {
+    if (item.status === 'idle' && Number.isFinite(item.lastActivityAt) && item.lastActivityAt > 0) {
+      history.set(item.key, item)
     }
   }
-
-  const rawItems: MobileRunningWindowItem[] = []
   const expiredItems: MobileExpiredRunningWindowItem[] = []
   const botsWithKeptSideChats = new Map<string, { total: number; active: number }>()
   const pushKept = (candidate: MobileRunningWindowItem) => {
@@ -98,18 +93,26 @@ export function buildMobileRunningWindows(args: {
         ? { ...candidate, lastActivityAt: effectiveActivityAt, completedUnseen, pinned }
         : { ...candidate, completedUnseen, pinned }
     rawItems.push(next)
+    remember({ ...candidate, pinned, completedUnseen })
   }
   const recordIfExpired = (candidate: MobileRunningWindowItem) => {
+    remember(candidate)
     const disappearedAt = getMobileAutoExpiredAt(candidate, args.prefs, now)
     if (disappearedAt !== null) {
-      expiredItems.push({ item: candidate, disappearedAt })
+      expiredItems.push({
+        item: {
+          ...candidate,
+          completedUnseen: isMobileRunningWindowCompletedUnseen(candidate, args.prefs)
+        },
+        disappearedAt
+      })
     }
   }
 
   for (const host of args.hosts) {
-    const info = args.worktreeInfo[host.id]
+    const info = safeWorktreeInfo[host.id]
     const seenSideChatKeys = new Set<string>()
-    for (const { ownerBot, agentRow } of collectMobileBotHomeSideChats({
+    for (const { ownerBot, agentRow, workerCount } of collectMobileBotHomeSideChats({
       hostId: host.id,
       connected: args.hostStates[host.id] === 'connected',
       info,
@@ -129,11 +132,18 @@ export function buildMobileRunningWindows(args: {
         key: `bot-chat:${agentRow.key}`,
         kind: 'bot',
         status,
+        workerCount,
         title: agentRow.title,
-        subtitle: `${ownerBot.title} · 子窗口`,
+        tabTitle:
+          ownerBot.kind === 'bot' &&
+          (ownerBot.executionHost ?? 'local') === (agentRow.entry.executionHost?.id ?? 'local')
+            ? ownerBot.ownChats?.find((chat) => chat.paneKey === agentRow.entry.agent.paneKey)
+                ?.title
+            : undefined,
+        subtitle: ownerBot.title,
         hostId: host.id,
-        deviceName: host.name,
-        platform: platformOf(host.id),
+        deviceName: agentRow.entry.executionHost?.label ?? host.name,
+        platform: agentRow.entry.executionHost ? 'other' : platformOf(host.id),
         lastActivityAt: agentRow.timeAt,
         unread: agentRow.unread === true,
         parentGroupKey: botGroupKey,
@@ -167,6 +177,8 @@ export function buildMobileRunningWindows(args: {
       const group = agentRow.stale ? 'done' : agentStatusGroup(agentRow.dotState)
       const status: MobileRunningWindowStatus =
         group === 'needs-you' ? 'attention' : group === 'working' ? 'working' : 'idle'
+      const { worktreeId, executionHost } = agentRow.entry
+      const repoId = splitWorktreeId(worktreeId)?.repoId
       const item: MobileRunningWindowItem = {
         key: `proj:${agentRow.key}`,
         kind: 'project',
@@ -174,11 +186,16 @@ export function buildMobileRunningWindows(args: {
         title: agentRow.title,
         subtitle: agentRow.entry.repo || agentRow.entry.workspaceName || '项目',
         hostId: host.id,
-        deviceName: host.name,
-        platform: platformOf(host.id),
+        deviceName: agentRow.entry.executionHost?.label ?? host.name,
+        platform: agentRow.entry.executionHost ? 'other' : platformOf(host.id),
         lastActivityAt: agentRow.timeAt,
         unread: agentRow.unread === true,
-        parentGroupKey: `workspace:${host.id}::${agentRow.entry.worktreeId}`,
+        parentGroupKey: JSON.stringify([
+          host.id,
+          executionHost?.id ?? 'local',
+          repoId ? 'project' : 'workspace',
+          repoId || worktreeId
+        ]),
         isPrimaryInGroup: false,
         agentRow
       }
@@ -194,22 +211,31 @@ export function buildMobileRunningWindows(args: {
     const botGroupKey =
       row.kind === 'bot' && row.bot?.id ? `bot-home:${row.pairedHostId}::${row.bot.id}` : undefined
     const sideSummary = botGroupKey ? botsWithKeptSideChats.get(botGroupKey) : undefined
-    const resolved = resolveBotRowForRunning(
+    const resolved = resolveRunningHomeChat(
+      !!sideSummary?.active,
       row,
-      args.worktreeInfo,
+      safeWorktreeInfo,
       teamMemberKeys,
       now,
       delegatedByTeam
     )
-    if (!resolved && !sideSummary) {
+    const key = `bot:${row.key}`
+    const aggregateOnly =
+      sideSummary?.active &&
+      row.kind === 'bot' &&
+      row.dot === 'working' &&
+      !args.prefs.pinnedAtByKey?.[key]
+    if (!resolved && (!sideSummary || aggregateOnly)) {
       continue
     }
     const status: MobileRunningWindowStatus = resolved?.status ?? 'idle'
     const item: MobileRunningWindowItem = {
-      key: `bot:${row.key}`,
+      key,
       kind: row.kind === 'group' ? 'team' : 'bot',
       status,
+      workerCount: resolved?.workerCount,
       title: row.title,
+      homePrompt: row.kind === 'bot' ? row.homePrompt : undefined,
       subtitle:
         resolved?.subtitle ||
         (sideSummary && sideSummary.active > 0
@@ -224,7 +250,7 @@ export function buildMobileRunningWindows(args: {
       isPrimaryInGroup: row.kind === 'bot',
       botRow: row
     }
-    if (sideSummary || shouldKeepMobileRunningWindow(item, args.prefs, now)) {
+    if (shouldKeepMobileRunningWindow(item, args.prefs, now)) {
       pushKept(item)
     } else {
       recordIfExpired(item)
@@ -235,6 +261,7 @@ export function buildMobileRunningWindows(args: {
   return {
     items: rawItems,
     expiredItems: sortMobileExpiredItems(expiredItems),
+    recentItems: [...history.values()].sort((a, b) => b.lastActivityAt - a.lastActivityAt),
     ...groupMobileRunningItemsBySection(rawItems)
   }
 }

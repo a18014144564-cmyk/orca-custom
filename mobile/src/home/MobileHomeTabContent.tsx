@@ -30,6 +30,7 @@ import type { HomeTabId } from './tabs/home-tabs'
 import type { MobileProjectsPlatform } from './tabs/mobile-four-zone'
 
 export function MobileHomeTabContent(props: {
+  runningHomeRef: React.RefObject<(() => void) | null>
   id: HomeTabId
   active: boolean
   layoutMode: 'four-zone' | 'classic'
@@ -79,6 +80,7 @@ export function MobileHomeTabContent(props: {
   if (id === 'running') {
     return (
       <MobileHomeRunningTab
+        runningHomeRef={props.runningHomeRef}
         data={data}
         winHosts={props.winHosts}
         macHosts={props.macHosts}

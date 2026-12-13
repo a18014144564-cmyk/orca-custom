@@ -292,6 +292,7 @@ export function MobileHomeScreen() {
             stageTarget={stageTarget}
             onChangeStageTarget={setStageTarget}
             clientOf={clientOf}
+            runningHomeRef={zone.runningHomeRef}
             onSelectTab={selectTab}
             onLongPressTab={(target) => {
               triggerMediumImpact()
@@ -313,6 +314,7 @@ export function MobileHomeScreen() {
                 visitedTabs.has(id) ? (
                   <HomeTabPane key={id} visible={id === tab} spinnerActive={focused && id === tab}>
                     <MobileHomeTabContent
+                      runningHomeRef={zone.runningHomeRef}
                       id={id}
                       active={id === tab}
                       layoutMode={layoutMode}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HostWorktreeInfo } from '../../worktrees/host-worktrees-store'
+import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 import {
   formatMobileDisappearedAgo,
@@ -40,6 +40,18 @@ function makeMobileItem(
 describe('mobile running auto-expired windows sorting & filtering', () => {
   const now = 10_000_000
   const idleHideMs = 15 * 60_000
+
+  it('keeps unseen completions until opened and starts the full idle interval on viewing', () => {
+    const item = makeMobileItem('tab', 'Tab', 'idle', now - 2 * idleHideMs)
+    const prefs = { groupByDevice: true, dismissedAtByKey: {}, idleHideMs }
+    const completed = { ...prefs, completedAtByKey: { tab: item.lastActivityAt } }
+    expect(shouldKeepMobileRunningWindow(item, completed, now)).toBe(true)
+    expect(getMobileAutoExpiredAt(item, completed, now)).toBeNull()
+    const seen = { ...prefs, seenAtByKey: { tab: now } }
+    expect(shouldKeepMobileRunningWindow(item, seen, now + idleHideMs - 1)).toBe(true)
+    expect(shouldKeepMobileRunningWindow(item, seen, now + idleHideMs)).toBe(false)
+    expect(getMobileAutoExpiredAt(item, seen, now + idleHideMs)).toBe(now + idleHideMs)
+  })
 
   it('orders auto-expired mobile windows newest-disappeared first and skips active/dismissed/never-hide', () => {
     const prefs = {
@@ -96,6 +108,84 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
     expect(getMobileAutoExpiredAt(item, zeroPrefs, now)).toBeNull()
   })
 
+  it('keeps manually hidden and expired sessions in the same time-ordered history across restore', () => {
+    const now = 10_000_000
+    const sessions = [
+      { id: 'old', at: now - 3_600_000 },
+      { id: 'cleared', at: now - 360_000 },
+      { id: 'recent', at: now - 60_000 }
+    ]
+    const host = {
+      id: 'win',
+      name: 'Windows',
+      credentialStatus: 'ready' as const,
+      profile: null,
+      endpoint: '',
+      publicKeyB64: '',
+      lastConnected: now
+    }
+    const input = {
+      now,
+      hosts: [host],
+      winHostIds: new Set(['win']),
+      macHostIds: new Set<string>(),
+      hostStates: { win: 'connected' as const },
+      botRows: [],
+      botHomeWorktreeIds: new Set<string>(),
+      worktreeInfo: {
+        win: {
+          hostId: 'win',
+          totalWorktrees: 1,
+          activeCount: 0,
+          agents: sessions.map(({ id, at }) => ({
+            worktreeId: 'shared',
+            repo: 'Project',
+            branch: 'main',
+            workspaceName: 'Project',
+            agent: {
+              paneKey: 'chat:' + id,
+              orcaSessionId: id,
+              parentPaneKey: null,
+              state: 'idle' as const,
+              agentType: null,
+              prompt: 'question',
+              taskTitle: id,
+              displayName: null,
+              lastAssistantMessage: null,
+              toolName: null,
+              toolInput: null,
+              interrupted: false,
+              stateStartedAt: at,
+              updatedAt: at
+            }
+          }))
+        }
+      },
+      prefs: { idleHideMs, groupByDevice: true, dismissedAtByKey: {} }
+    }
+    const model = buildMobileRunningWindows(input)
+    const key = model.items.find((i) => i.agentRow?.entry.agent.orcaSessionId === 'cleared')!.key
+    const hidden = buildMobileRunningWindows({
+      ...input,
+      prefs: { ...input.prefs, dismissedAtByKey: { [key]: now } }
+    })
+    expect(hidden.items.map((i) => i.agentRow?.entry.agent.orcaSessionId)).toEqual(['recent'])
+    expect(hidden.recentItems.map((i) => i.agentRow?.entry.agent.orcaSessionId)).toEqual([
+      'recent',
+      'cleared',
+      'old'
+    ])
+    const restored = buildMobileRunningWindows({
+      ...input,
+      prefs: { ...input.prefs, restoredAtByKey: { [key]: now } }
+    })
+    expect(restored.recentItems.map((i) => i.agentRow?.entry.agent.orcaSessionId)).toEqual([
+      'recent',
+      'cleared',
+      'old'
+    ])
+  })
+
   it('collects idle parent and idle children together for swipe-clear, and blocks clearing active trees', () => {
     const idleParent = makeMobileItem('bot:1', '大明白', 'idle', now - 60_000)
     const idleChild = makeMobileItem('bot-chat:1', '子标签', 'idle', now - 60_000)
@@ -150,6 +240,77 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
     expect(sections.map((s) => s.bucket)).toEqual(['active', 'pinned', 'bot', 'win'])
     expect(sections[0]?.trees.map((t) => t.parent.key)).toEqual(['m-mac-run'])
     expect(sections[1]?.trees.map((t) => t.parent.key)).toEqual(['m-pin'])
+  })
+
+  it('uses one live route per mirrored session without merging independent panes on the same project', () => {
+    const host = (id: string) =>
+      ({
+        id,
+        name: id,
+        credentialStatus: 'ready',
+        profile: null,
+        endpoint: '',
+        publicKeyB64: '',
+        lastConnected: now
+      }) as const
+    const entry = (id: string) => ({
+      worktreeId: 'repo::shared',
+      repo: 'Shared',
+      branch: 'main',
+      workspaceName: 'Shared',
+      agent: {
+        paneKey: 'chat:' + id,
+        orcaSessionId: id,
+        parentPaneKey: null,
+        state: 'working' as const,
+        prompt: 'same task',
+        taskTitle: 'same task',
+        displayName: null,
+        stateStartedAt: now - 5000,
+        updatedAt: now - 2000,
+        lastAssistantMessage: null,
+        toolName: null,
+        toolInput: null,
+        interrupted: false,
+        agentType: null
+      }
+    })
+    const relay = {
+      ...entry('mac-session'),
+      executionHost: { id: 'runtime:mac' as const, label: 'Mac mini' }
+    }
+    const args = {
+      hosts: [host('win'), host('mac')],
+      winHostIds: new Set(['win']),
+      macHostIds: new Set(['mac']),
+      hostStates: { win: 'connected', mac: 'connected' } as const,
+      worktreeInfo: {
+        win: {
+          hostId: 'win',
+          totalWorktrees: 1,
+          activeCount: 2,
+          agents: [relay, entry('win-session')]
+        },
+        mac: { hostId: 'mac', totalWorktrees: 1, activeCount: 1, agents: [entry('mac-session')] }
+      },
+      botRows: [],
+      botHomeWorktreeIds: new Set<string>(),
+      prefs: { idleHideMs, groupByDevice: true, dismissedAtByKey: {} },
+      now
+    }
+    const routes = (input: Parameters<typeof buildMobileRunningWindows>[0]) =>
+      buildMobileRunningWindows(input)
+        .items.map((i) => [i.agentRow?.entry.agent.orcaSessionId, i.hostId, i.deviceName])
+        .sort()
+    expect(routes(args)).toEqual([
+      ['mac-session', 'mac', 'mac'],
+      ['win-session', 'win', 'win']
+    ])
+    expect(countActiveMobileRunningWindows(args)).toBe(2)
+    expect(routes({ ...args, hostStates: { win: 'connected' } })).toEqual([
+      ['mac-session', 'win', 'Mac mini'],
+      ['win-session', 'win', 'win']
+    ])
   })
 
   it('includes running Bot side chats under the active section even when the Bot Home Chat is idle', () => {
@@ -215,14 +376,67 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
       now
     }
     expect(countActiveMobileRunningWindows(common)).toBe(1)
-    const model = buildMobileRunningWindows({
+    const modelArgs = {
       ...common,
       winHostIds: new Set(['win-1']),
       macHostIds: new Set(),
       prefs: { idleHideMs: 15 * 60_000, groupByDevice: true, dismissedAtByKey: {} }
-    })
+    }
+    const model = buildMobileRunningWindows(modelArgs)
     expect(model.groupedByDevice.map((g) => g.bucket)).toEqual(['active'])
     const botTree = model.groupedByDevice[0]?.trees[0]
+    const mirrored = {
+      ...modelArgs,
+      botRows: botRows.map((row) =>
+        row.kind === 'bot' ? { ...row, dot: 'working' as const } : row
+      )
+    }
+    expect(countActiveMobileRunningWindows(mirrored)).toBe(1)
+    expect(
+      buildMobileRunningWindows(mirrored).items.map(
+        (item) => item.agentRow?.entry.agent.orcaSessionId
+      )
+    ).toEqual(['side-1'])
+    const side = worktreeInfo['win-1']!.agents![0]!
+    const idleSide = { ...side, agent: { ...side.agent, state: 'done' as const } }
+    const withWorkers = (waiting: boolean) => ({
+      ...modelArgs,
+      worktreeInfo: { 'win-1': { ...worktreeInfo['win-1']!, agents: [idleSide] } },
+      botRows: botRows.map((row) => ({
+        ...row,
+        chatWorkers: new Map([['side-1', { count: 2, waiting }]])
+      }))
+    })
+    for (const waiting of [false, true]) {
+      const delegated = withWorkers(waiting)
+      const active = buildMobileRunningWindows(delegated).items.filter(
+        (item) => item.status !== 'idle'
+      )
+      expect(active).toHaveLength(1)
+      expect(active[0]).toMatchObject({
+        status: waiting ? 'attention' : 'working',
+        workerCount: 2,
+        agentRow: { entry: { agent: { orcaSessionId: 'side-1' } } }
+      })
+      expect(countActiveMobileRunningWindows(delegated)).toBe(1)
+    }
+    expect(countActiveMobileRunningWindows({ ...withWorkers(false), botRows })).toBe(0)
+    const main = {
+      ...side,
+      agent: {
+        ...side.agent,
+        orcaSessionId: 'session-home',
+        paneKey: 'chat:session-home',
+        parentPaneKey: null,
+        prompt: '独立任务'
+      }
+    }
+    expect(
+      countActiveMobileRunningWindows({
+        ...mirrored,
+        worktreeInfo: { 'win-1': { ...worktreeInfo['win-1']!, agents: [side, main] } }
+      })
+    ).toBe(2)
     expect(botTree?.parent.title).toBe('大明白')
     expect(botTree?.activeChildCount).toBe(1)
     expect(botTree?.children.map((c) => `${c.status}:${c.title}`)).toEqual([

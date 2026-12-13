@@ -77,14 +77,23 @@ function worktreeOpenCount(row: Worktree): number {
   return Math.max(agentCount, row.liveTerminalCount ?? 0)
 }
 
-function itemTone(item: PlatformProjectItem): MobileCodexTone {
-  if (item.row.status === 'permission') {
+export function projectItemTone(item: PlatformProjectItem): MobileCodexTone {
+  if (item.working && item.row.status === 'permission') {
     return 'attention'
   }
   if (item.working) {
     return 'working'
   }
   return item.unread || item.active ? 'active' : 'idle'
+}
+
+export function projectIsWorking(project: MobileCodexProjectRow): boolean {
+  return (
+    project.statusTone === 'working' ||
+    (project.statusTone === 'attention' &&
+      (project.threads.some((thread) => thread.statusTone === 'working') ||
+        project.items.some((item) => projectItemTone(item) === 'working')))
+  )
 }
 
 function agentTone(row: AgentListRow): MobileCodexTone {
@@ -120,17 +129,39 @@ export function buildMobileCodexProjectsModel(args: {
   const markByWorktreeKey = new Map<string, { icon: RepoIcon; color: string; repo: string }>()
   const validWorktreeKeys = new Set<string>()
   const hostById = new Map<string, HostCatalogEntry>(args.hosts.map((host) => [host.id, host]))
+  const safeWorktreeInfo: Record<string, HostWorktreeInfo> = {}
+  const worktreesWithDetails = new Set<string>()
+  for (const host of args.hosts) {
+    const info = args.worktreeInfo[host.id]
+    if (!info) {
+      continue
+    }
+    safeWorktreeInfo[host.id] = info
+    for (const entry of info.agents ?? info.lastSeenAgents ?? []) {
+      worktreesWithDetails.add(`${host.id}::${entry.worktreeId}`)
+    }
+  }
 
   const projects: MobileCodexProjectRow[] = groups.map((group) => {
     const mark = marksByGroupKey.get(group.key)!
+    const info = args.worktreeInfo[group.host.id]
+    const live = args.hostStates[group.host.id] === 'connected' && !info?.catalogUnavailable
+    // Prefer the same agent verdicts as Running over the workspace's coarse status.
+    const items = group.items.map((item) => {
+      const working =
+        live &&
+        !worktreesWithDetails.has(item.key) &&
+        (item.row.status === 'working' || item.row.status === 'permission')
+      return working === item.working ? item : { ...item, working }
+    })
     let openCount = 0
     let statusTone: MobileCodexTone = 'idle'
     let unread = false
-    for (const item of group.items) {
+    for (const item of items) {
       validWorktreeKeys.add(item.key)
       markByWorktreeKey.set(item.key, { icon: mark.icon, color: mark.color, repo: group.repo })
       openCount += worktreeOpenCount(item.row)
-      statusTone = higherTone(statusTone, itemTone(item))
+      statusTone = higherTone(statusTone, projectItemTone(item))
       unread = unread || item.unread
     }
     return {
@@ -139,8 +170,8 @@ export function buildMobileCodexProjectsModel(args: {
       repo: group.repo,
       markIcon: mark.icon,
       markColor: mark.color,
-      primaryItem: group.items[0]!,
-      items: group.items,
+      primaryItem: items[0]!,
+      items,
       threads: [],
       openCount,
       statusTone,
@@ -150,15 +181,7 @@ export function buildMobileCodexProjectsModel(args: {
   })
 
   const allRecentRows: MobileCodexRecentRow[] = []
-  const worktreeKeysWithAgent = new Set<string>()
   const threadsByWorktreeKey = new Map<string, MobileCodexRecentRow[]>()
-  const safeWorktreeInfo: Record<string, HostWorktreeInfo> = {}
-  for (const host of args.hosts) {
-    const info = args.worktreeInfo[host.id]
-    if (info) {
-      safeWorktreeInfo[host.id] = info
-    }
-  }
 
   for (const host of args.hosts) {
     const hostAgentList = hostAgents(
@@ -184,7 +207,6 @@ export function buildMobileCodexProjectsModel(args: {
       ) {
         continue
       }
-      worktreeKeysWithAgent.add(wtKey)
       const mark = markByWorktreeKey.get(wtKey) ?? {
         icon: {
           type: 'letters' as const,
@@ -236,7 +258,8 @@ export function buildMobileCodexProjectsModel(args: {
         (acc, thread) => higherTone(acc, thread.statusTone),
         project.statusTone
       )
-      return { ...project, threads, statusTone }
+      const unread = project.unread || liveThreads.some((thread) => thread.unread)
+      return { ...project, threads, statusTone, unread }
     })
     .sort(
       (a, b) =>
@@ -248,7 +271,7 @@ export function buildMobileCodexProjectsModel(args: {
   for (const project of projects) {
     for (const item of project.items) {
       if (
-        worktreeKeysWithAgent.has(item.key) ||
+        threadsByWorktreeKey.has(item.key) ||
         (!item.active && !item.working && !item.unread && item.lastActivityAt <= 0)
       ) {
         continue
@@ -264,7 +287,7 @@ export function buildMobileCodexProjectsModel(args: {
         agentRow: null,
         markIcon: project.markIcon,
         markColor: project.markColor,
-        statusTone: itemTone(item),
+        statusTone: projectItemTone(item),
         unread: item.unread,
         timestamp: item.lastActivityAt
       })

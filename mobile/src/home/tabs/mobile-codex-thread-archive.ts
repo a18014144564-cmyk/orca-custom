@@ -6,6 +6,7 @@ import {
 } from '../../../../src/shared/agent-session/view/structured-agent-session-host-tab-id'
 import { structuredAgentSessionIdOfTab } from '../../../../src/shared/agent-session/view/structured-agent-session-tab'
 import type { AiVaultSession } from '../../../../src/shared/ai-vault/contracts/ai-vault-types'
+import { areStructurallyEqual } from '../../worktree/catalog/structural-equality'
 import { normalizeMobilePathKey, toMobileEpochMs } from './mobile-codex-helpers'
 import type { MobileCodexProjectRow, MobileCodexRecentRow } from './mobile-codex-projects'
 
@@ -56,6 +57,10 @@ function commitState(
   nextDismissed: Set<string>,
   immediate = false
 ): void {
+  // Publishing the archive rebuilds the live rows, so compare after deduplication and truncation.
+  if (nextDismissed === dismissedSet && areStructurallyEqual(nextThreads, archivedThreads)) {
+    return
+  }
   archivedThreads = nextThreads
   dismissedSet = nextDismissed
   if (immediate) {
@@ -147,6 +152,7 @@ export function extractMobileStructuredSessionId(
 export function rememberLiveMobileCodexThreads(rows: readonly MobileCodexRecentRow[]): void {
   hydrateOnce()
   const byKey = new Map(archivedThreads.map((item) => [item.key, item]))
+  const seen = new Set<string>()
   let changed = false
   let nextDismissed = dismissedSet
 
@@ -157,6 +163,11 @@ export function rememberLiveMobileCodexThreads(rows: readonly MobileCodexRecentR
     const { agent } = row.agentRow.entry
     const sessionId = extractMobileStructuredSessionId(agent.paneKey, agent.orcaSessionId)
     const key = sessionId ? `archived:${row.host.id}:${sessionId}` : row.key
+    // The project list puts the highest-priority pane for each session first.
+    if (seen.has(key)) {
+      continue
+    }
+    seen.add(key)
     if (
       nextDismissed.has(key) ||
       (sessionId && nextDismissed.has(`sid:${row.host.id}:${sessionId}`))
@@ -169,13 +180,14 @@ export function rememberLiveMobileCodexThreads(rows: readonly MobileCodexRecentR
       changed = true
     }
     const existing = byKey.get(key)
+    const timestamp = Number.isFinite(row.timestamp) ? row.timestamp : (existing?.timestamp ?? 0)
     const nextAgentType = agent.agentType ?? existing?.agentType ?? null
     if (
       existing &&
       existing.title === row.title &&
       existing.worktreeId === row.worktreeId &&
       existing.sessionId === sessionId &&
-      Math.abs(existing.timestamp - row.timestamp) < 60_000
+      Math.abs(existing.timestamp - timestamp) < 60_000
     ) {
       continue
     }
@@ -187,7 +199,7 @@ export function rememberLiveMobileCodexThreads(rows: readonly MobileCodexRecentR
       hostId: row.host.id,
       sessionId,
       agentType: nextAgentType,
-      timestamp: row.timestamp
+      timestamp
     })
     changed = true
   }

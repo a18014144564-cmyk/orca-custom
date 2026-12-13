@@ -94,7 +94,7 @@ export function MobileHomeBotsTab(props: {
     },
     [router]
   )
-  const enableChatTree = rowKind === 'bot'
+  const enableChatTree = active && rowKind === 'bot'
   const newGroup = useHomeNewGroup({
     hosts: data.sortedHosts,
     bots: data.bots,

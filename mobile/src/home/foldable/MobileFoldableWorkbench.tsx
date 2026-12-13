@@ -33,6 +33,7 @@ export function MobileFoldableWorkbench(props: {
   foldable: FoldablePostureMetrics
   data: MobileHomeData
   fourZoneTabOrder: readonly FourZoneHomeTabId[]
+  runningHomeRef: React.RefObject<(() => void) | null>
   activeTab: HomeTabId
   projectsPlatform: MobileProjectsPlatform
   winHosts: HostCatalogEntry[]
@@ -323,7 +324,9 @@ export function MobileFoldableWorkbench(props: {
 
       {/* Keep visited mid-pane tabs and the live stage WebView mounted to avoid cold reloads and jank on tab switches. */}
       <View style={isUsageTab ? styles.hidden : [styles.fill, { flexDirection: 'row' }]}>
-        <View style={showMidPane ? [styles.midPane, { width: foldable.midPaneWidth }] : styles.hidden}>
+        <View
+          style={showMidPane ? [styles.midPane, { width: foldable.midPaneWidth }] : styles.hidden}
+        >
           {visitedMidTabs.has('teams') ? (
             <View style={props.activeTab === 'teams' ? styles.fill : styles.hidden}>
               <MobileHomeTeamsTab
@@ -339,6 +342,7 @@ export function MobileFoldableWorkbench(props: {
           {visitedMidTabs.has('running') ? (
             <View style={props.activeTab === 'running' ? styles.fill : styles.hidden}>
               <MobileHomeRunningTab
+                runningHomeRef={props.runningHomeRef}
                 data={data}
                 winHosts={props.winHosts}
                 macHosts={props.macHosts}
@@ -363,7 +367,9 @@ export function MobileFoldableWorkbench(props: {
             </View>
           ) : null}
           {visitedMidTabs.has('projects') ||
-          (props.activeTab !== 'teams' && props.activeTab !== 'bots' && props.activeTab !== 'running') ? (
+          (props.activeTab !== 'teams' &&
+            props.activeTab !== 'bots' &&
+            props.activeTab !== 'running') ? (
             <View
               style={
                 props.activeTab !== 'teams' &&

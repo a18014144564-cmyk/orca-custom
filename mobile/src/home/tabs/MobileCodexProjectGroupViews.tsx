@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react-native'
 import { memo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
-import { spacing, type MobilePalette } from '../../theme/mobile-theme'
+import { spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { ConnectionState } from '../../transport/connection/connection-state'
@@ -18,16 +18,17 @@ import type {
   MobileHostGroupedEntry,
   MobileHostGroupedProjects
 } from './mobile-codex-project-groups'
-import type {
-  MobileCodexProjectRow,
-  MobileCodexRecentRow,
-  MobileCodexTone
+import {
+  projectIsWorking,
+  type MobileCodexProjectRow,
+  type MobileCodexRecentRow
 } from './mobile-codex-projects'
 import { mobileHomeProjectsStyles } from './mobile-home-projects-styles'
 import {
   MobileCodexHostGroupView,
   MobileCodexProjectRowView,
-  MobileCodexRecentRowView
+  MobileCodexRecentRowView,
+  ProjectActivityDots
 } from './MobileHomeProjectsRows'
 
 const categoryGroupStyles = themedStyleSheet((colors) => ({
@@ -67,16 +68,6 @@ const categoryGroupStyles = themedStyleSheet((colors) => ({
   }
 }))
 
-function categoryToneColor(tone: MobileCodexTone, colors: MobilePalette): string | null {
-  if (tone === 'working' || tone === 'attention') {
-    return colors.statusAmber
-  }
-  if (tone === 'active') {
-    return colors.statusGreen
-  }
-  return null
-}
-
 const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroupSectionView(props: {
   section: MobileCodexProjectGroupSection
   clientOf?: (hostId: string) => RpcClient | null
@@ -94,7 +85,6 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
   const groupStyles = useThemedStyles(categoryGroupStyles)
   const homeListStyles = useThemedStyles(homeListStylesSheet)
   const { section, expanded } = props
-  const collapsedDot = !expanded ? categoryToneColor(section.statusTone, colors) : null
 
   return (
     <View>
@@ -115,8 +105,11 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
           {section.group.name}
         </Text>
         <View style={styles.codexTrailing}>
-          {collapsedDot ? (
-            <View style={[styles.treeDot, { backgroundColor: collapsedDot }]} />
+          {!expanded ? (
+            <ProjectActivityDots
+              working={section.projects.some(projectIsWorking)}
+              attention={section.statusTone === 'attention'}
+            />
           ) : null}
           {!expanded && section.unread ? <View style={styles.unreadDot} /> : null}
           <Text style={styles.hostGroupCount}>{section.projectCount}</Text>

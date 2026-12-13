@@ -1,27 +1,12 @@
-import {
-  Activity,
-  BrushCleaning,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  History,
-  Layers,
-  Settings
-} from 'lucide-react-native'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useOpenRunningBotItem } from './use-open-running-bot-item'
 import type { AgentListRow } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
-import { useMobileTranslation } from '../../i18n/use-mobile-translation'
-import { useResponsiveLayout } from '../../layout/responsive-layout'
 import { triggerMediumImpact } from '../../platform/haptics/haptics'
-import { useThemedStyles } from '../../theme/themed-styles'
-import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 import type { FoldableStageTarget } from '../foldable/foldable-stage-types'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { collectBotHomeWorktreeIds } from './mobile-four-zone'
-import { mobileRunningStyles } from './mobile-running-styles'
 import {
   buildMobileRunningWindows,
   dismissMobileRunningWindows,
@@ -29,21 +14,44 @@ import {
   isMobileRunningItemSelected,
   markMobileRunningWindowSeen,
   restoreMobileRunningWindows,
-  toggleMobileRunningGroupByDevice,
   toggleMobileRunningWindowPinned,
-  toggleRunningSetItem,
   useMobileRunningWindowsPrefs,
   useTrackMobileRunningCompletion,
-  type MobileRunningSectionBucket,
-  type MobileRunningWindowItem
+  type MobileRunningWindowItem,
+  type MobileRunningWindowsModel
 } from './mobile-running-windows'
-import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
-import { MobileHomeTabHeader, MobileHomeTabHeaderButton } from './MobileHomeTabHeader'
+import { MobileRunningClassic } from './MobileRunningClassic'
+import { MobileRunningDeviceTree } from './MobileRunningDeviceTree'
+import { useRunningLayout } from './MobileRunningHeader'
 import { MobileRunningSheets } from './MobileRunningSheets'
-import { MobileRunningTreeGroup } from './MobileRunningTreeGroup'
 
-/** Center "运行中" live windows hub across all Win / Mac / remote devices with auto-hide and 1-tap clear. */
+export type RunningViewProps = {
+  clients: MobileHomeData['allClients']
+  runningHomeRef: React.RefObject<(() => void) | null>
+  model: MobileRunningWindowsModel
+  prefs: ReturnType<typeof useMobileRunningWindowsPrefs>
+  now: number
+  timeoutLabel: string
+  bottomInset: number
+  isSelected: (item: MobileRunningWindowItem) => boolean
+  handleOpenItem: (item: MobileRunningWindowItem) => void
+  handleTogglePin: (item: MobileRunningWindowItem) => void
+  handleLongPressItems: (
+    primary: MobileRunningWindowItem,
+    dismissItems: readonly MobileRunningWindowItem[]
+  ) => void
+  handleDismissItems: (items: readonly MobileRunningWindowItem[]) => void
+  clearableIdleItems: readonly MobileRunningWindowItem[]
+  handleClearIdle: (items: readonly MobileRunningWindowItem[]) => void
+  onExpired: () => void
+  onRestore: (item: MobileRunningWindowItem) => void
+  onTimeout: () => void
+  onOpenSettings: () => void
+  onSwitch: () => void
+}
+
 export function MobileHomeRunningTab(props: {
+  runningHomeRef: RunningViewProps['runningHomeRef']
   data: MobileHomeData
   winHosts: readonly HostCatalogEntry[]
   macHosts: readonly HostCatalogEntry[]
@@ -53,10 +61,7 @@ export function MobileHomeRunningTab(props: {
   onOpenBot: (row: HomeBotRow) => void
   onOpenSettings: () => void
 }) {
-  const t = useMobileTranslation()
-  const colors = useMobileColors()
-  const styles = useThemedStyles(mobileRunningStyles)
-  const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
+  const { classic, onSwitch } = useRunningLayout()
   const prefs = useMobileRunningWindowsPrefs()
   const [now, setNow] = useState(() => Date.now())
   const [expiredModalOpen, setExpiredModalOpen] = useState(false)
@@ -65,21 +70,6 @@ export function MobileHomeRunningTab(props: {
     primary: MobileRunningWindowItem
     dismissItems: readonly MobileRunningWindowItem[]
   } | null>(null)
-  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
-  const [collapsedSections, setCollapsedSections] = useState<
-    ReadonlySet<MobileRunningSectionBucket>
-  >(() => new Set())
-
-  const toggleGroupCollapsed = useCallback(
-    (groupKey: string) => setCollapsedGroups((prev) => toggleRunningSetItem(prev, groupKey)),
-    []
-  )
-  const toggleSectionCollapsed = useCallback(
-    (bucket: MobileRunningSectionBucket) =>
-      setCollapsedSections((prev) => toggleRunningSetItem(prev, bucket)),
-    []
-  )
-
   const isSelected = useCallback(
     (item: MobileRunningWindowItem) => isMobileRunningItemSelected(item, props.selectedTarget),
     [props.selectedTarget]
@@ -100,7 +90,7 @@ export function MobileHomeRunningTab(props: {
         macHostIds,
         hostStates: props.data.hostStates,
         worktreeInfo: props.data.worktreeInfo,
-        botRows: props.data.bots.rows,
+        botRows: props.data.runningBotRows,
         botHomeWorktreeIds,
         prefs,
         now
@@ -110,7 +100,7 @@ export function MobileHomeRunningTab(props: {
       macHostIds,
       now,
       prefs,
-      props.data.bots.rows,
+      props.data.runningBotRows,
       props.data.hostStates,
       props.data.sortedHostCatalog,
       props.data.worktreeInfo,
@@ -118,14 +108,14 @@ export function MobileHomeRunningTab(props: {
     ]
   )
 
-  // Refresh every 15s while idle windows exist so auto-hide timeouts and relative ages stay accurate.
+  const hasRows = model.items.length > 0 || model.expiredItems.length > 0
   useEffect(() => {
-    if (model.idleCount === 0) {
+    if (!hasRows) {
       return undefined
     }
     const timer = setInterval(() => setNow(Date.now()), 15_000)
     return () => clearInterval(timer)
-  }, [model.idleCount])
+  }, [hasRows])
 
   // Keep windows that resume running in the Running list even if their upstream timestamp lags behind idleHideMs.
   useEffect(() => {
@@ -146,10 +136,24 @@ export function MobileHomeRunningTab(props: {
     }
   }, [model.items, now, prefs.idleHideMs])
 
-  useTrackMobileRunningCompletion(model.items)
+  const tracked = useMemo(
+    () => [...model.items, ...model.expiredItems.map((entry) => entry.item)],
+    [model]
+  )
+  useTrackMobileRunningCompletion(tracked)
 
+  const openPending = useOpenRunningBotItem(props.data.allClients)
   const handleOpenItem = useCallback(
     (item: MobileRunningWindowItem) => {
+      openPending.cancel()
+      if (
+        item.status === 'attention' &&
+        item.botRow?.kind === 'bot' &&
+        item.botRow.pendingItemCount
+      ) {
+        void openPending.open(item.botRow)
+        return
+      }
       markMobileRunningWindowSeen(item)
       if (item.agentRow) {
         props.onOpenAgent(item.agentRow)
@@ -157,7 +161,7 @@ export function MobileHomeRunningTab(props: {
         props.onOpenBot(item.botRow)
       }
     },
-    [props]
+    [props, openPending]
   )
 
   const handleOpenExpiredItem = useCallback(
@@ -183,215 +187,56 @@ export function MobileHomeRunningTab(props: {
     []
   )
 
-  const handleDismissItems = useCallback((items: readonly MobileRunningWindowItem[]) => {
-    if (items.length > 0) {
-      dismissMobileRunningWindows(items)
-    }
-  }, [])
-
   const clearableIdleItems = useMemo(
     () => model.items.filter((item) => item.status === 'idle' && !item.pinned),
     [model.items]
   )
-
-  const handleClearIdle = useCallback(() => {
-    if (clearableIdleItems.length === 0) {
-      return
+  // A swipe animation or long-press menu may finish after a task resumes or is pinned.
+  const eligible = useRef<readonly MobileRunningWindowItem[]>([])
+  useLayoutEffect(() => {
+    eligible.current = [...clearableIdleItems, ...model.expiredItems.map((entry) => entry.item)]
+  }, [clearableIdleItems, model.expiredItems])
+  const handleDismissItems = useCallback((items: readonly MobileRunningWindowItem[]) => {
+    const available = new Map(eligible.current.map((item) => [item.key, item.lastActivityAt]))
+    if (items.length && items.every((item) => available.get(item.key) === item.lastActivityAt)) {
+      dismissMobileRunningWindows(items)
     }
-    triggerMediumImpact()
-    dismissMobileRunningWindows(clearableIdleItems)
-  }, [clearableIdleItems])
-
+  }, [])
+  const handleClearIdle = useCallback(
+    (items: readonly MobileRunningWindowItem[]) => {
+      triggerMediumImpact()
+      handleDismissItems(items)
+    },
+    [handleDismissItems]
+  )
   const timeoutLabel = formatIdleHideShortLabel(prefs.idleHideMs)
-  const expiredCount = model.expiredItems.length
-  const summaryText =
-    model.activeCount > 0 && model.idleCount > 0
-      ? `${model.activeCount} 运行中 · ${model.idleCount} 最近活跃`
-      : model.activeCount > 0
-        ? `${model.activeCount} 个窗口运行中`
-        : model.idleCount > 0
-          ? `${model.idleCount} 个最近活跃`
-          : '全部设备当前均空闲'
 
+  const Panel = classic ? MobileRunningClassic : MobileRunningDeviceTree
   return (
-    <View style={styles.screen}>
-      <MobileHomeTabHeader
-        title="运行中"
-        subtitle={summaryText}
-        trailing={
-          <>
-            <MobileHomeTabHeaderButton
-              icon={Layers}
-              active={prefs.groupByDevice}
-              accessibilityLabel={
-                prefs.groupByDevice ? '切换为按活跃混排' : '切换为按 Bot / Win / Mac 分组'
-              }
-              onPress={toggleMobileRunningGroupByDevice}
-            />
-            <MobileHomeTabHeaderButton
-              icon={Settings}
-              accessibilityLabel={t('common.settings', 'Settings')}
-              onPress={props.onOpenSettings}
-            />
-          </>
-        }
+    <>
+      <Panel
+        clients={props.data.allClients}
+        runningHomeRef={props.runningHomeRef}
+        {...{
+          model,
+          prefs,
+          now,
+          timeoutLabel,
+          isSelected,
+          handleOpenItem,
+          handleTogglePin,
+          handleLongPressItems,
+          handleDismissItems,
+          clearableIdleItems,
+          handleClearIdle,
+          onSwitch
+        }}
+        bottomInset={props.bottomInset}
+        onRestore={handleOpenExpiredItem}
+        onExpired={() => setExpiredModalOpen(true)}
+        onTimeout={() => setTimeoutSheetOpen(true)}
+        onOpenSettings={props.onOpenSettings}
       />
-
-      <View
-        style={[
-          styles.statusBar,
-          isWideLayout && { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' }
-        ]}
-      >
-        <View style={styles.actionGroup}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`已自动消失窗口（${expiredCount}）`}
-            onPress={() => setExpiredModalOpen(true)}
-            style={({ pressed }) => [
-              styles.expiredPill,
-              expiredCount > 0 && styles.expiredPillActive,
-              pressed && styles.clearBtnPressed
-            ]}
-          >
-            <History
-              size={13}
-              color={expiredCount > 0 ? colors.textPrimary : colors.textSecondary}
-            />
-            <Text
-              style={[styles.expiredPillText, expiredCount > 0 && styles.expiredPillTextActive]}
-              numberOfLines={1}
-            >
-              已消失
-            </Text>
-            {expiredCount > 0 ? (
-              <View style={styles.expiredCountBadge}>
-                <Text style={styles.expiredCountText}>{expiredCount}</Text>
-              </View>
-            ) : null}
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`空闲消失时间：${timeoutLabel}`}
-            onPress={() => setTimeoutSheetOpen(true)}
-            style={({ pressed }) => [styles.timeoutPill, pressed && styles.clearBtnPressed]}
-          >
-            <Clock size={13} color={colors.textSecondary} />
-            <Text style={styles.timeoutPillText} numberOfLines={1}>
-              {timeoutLabel}
-            </Text>
-          </Pressable>
-        </View>
-        {clearableIdleItems.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`一键清理 ${clearableIdleItems.length} 个不聊的窗口`}
-            onPress={handleClearIdle}
-            style={({ pressed }) => [styles.clearBtn, pressed && styles.clearBtnPressed]}
-          >
-            <BrushCleaning size={13} color={colors.textPrimary} />
-            <Text style={styles.clearBtnText} numberOfLines={1}>
-              清理 ({clearableIdleItems.length})
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
-
-      {model.items.length === 0 ? (
-        <View style={styles.emptyWrap}>
-          <MobileHomeTabEmpty
-            icon={Activity}
-            title="当前没有在运行的窗口"
-            message="任意已连接电脑（Win / Mac）上的项目、Bot 或团队一旦开始跑任务或产生新对话，都会自动出现在这里。"
-          />
-        </View>
-      ) : (
-        <ScrollView
-          removeClippedSubviews
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[
-            styles.content,
-            { paddingBottom: props.bottomInset },
-            isWideLayout && { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' }
-          ]}
-        >
-          {prefs.groupByDevice
-            ? model.groupedByDevice.map((group) => {
-                const sectionCollapsed = collapsedSections.has(group.bucket)
-                const SectionChevron = sectionCollapsed ? ChevronRight : ChevronDown
-                return (
-                  <View key={group.bucket} style={styles.deviceSection}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityState={{ expanded: !sectionCollapsed }}
-                      accessibilityLabel={`${group.label}，${sectionCollapsed ? '展开' : '收起'}`}
-                      onPress={() => toggleSectionCollapsed(group.bucket)}
-                      style={({ pressed }) => [
-                        styles.deviceSectionHeader,
-                        pressed && styles.clearBtnPressed
-                      ]}
-                    >
-                      <View style={styles.deviceSectionTitleRow}>
-                        <SectionChevron size={14} color={colors.textMuted} />
-                        <Text
-                          style={[
-                            styles.deviceSectionTitle,
-                            group.bucket === 'active' && styles.deviceSectionTitleActive,
-                            group.bucket === 'pinned' && styles.deviceSectionTitlePinned
-                          ]}
-                        >
-                          {group.label}
-                        </Text>
-                      </View>
-                      <Text style={styles.deviceSectionCount}>
-                        {group.activeCount > 0 && group.bucket !== 'active'
-                          ? `${group.activeCount}/${group.items.length}`
-                          : group.items.length}
-                      </Text>
-                    </Pressable>
-                    {!sectionCollapsed
-                      ? group.trees.map((tree) => (
-                          <MobileRunningTreeGroup
-                            key={tree.groupKey}
-                            tree={tree}
-                            now={now}
-                            showDeviceBadge={
-                              group.bucket === 'active' ||
-                              group.bucket === 'pinned' ||
-                              group.bucket === 'bot' ||
-                              group.distinctDeviceCount > 1
-                            }
-                            collapsed={collapsedGroups.has(tree.groupKey)}
-                            isSelected={isSelected}
-                            onToggleCollapse={toggleGroupCollapsed}
-                            onTogglePin={handleTogglePin}
-                            onPress={handleOpenItem}
-                            onLongPressItems={handleLongPressItems}
-                            onDismissItems={handleDismissItems}
-                          />
-                        ))
-                      : null}
-                  </View>
-                )
-              })
-            : model.trees.map((tree) => (
-                <MobileRunningTreeGroup
-                  key={tree.groupKey}
-                  tree={tree}
-                  now={now}
-                  showDeviceBadge
-                  collapsed={collapsedGroups.has(tree.groupKey)}
-                  isSelected={isSelected}
-                  onToggleCollapse={toggleGroupCollapsed}
-                  onTogglePin={handleTogglePin}
-                  onPress={handleOpenItem}
-                  onLongPressItems={handleLongPressItems}
-                  onDismissItems={handleDismissItems}
-                />
-              ))}
-        </ScrollView>
-      )}
-
       <MobileRunningSheets
         expiredModalOpen={expiredModalOpen}
         expiredItems={model.expiredItems}
@@ -400,11 +245,12 @@ export function MobileHomeRunningTab(props: {
         now={now}
         timeoutSheetOpen={timeoutSheetOpen}
         menuTarget={menuTarget}
+        onDismiss={handleDismissItems}
         onCloseExpired={() => setExpiredModalOpen(false)}
         onOpenExpiredItem={handleOpenExpiredItem}
         onCloseTimeout={() => setTimeoutSheetOpen(false)}
         onCloseMenu={() => setMenuTarget(null)}
       />
-    </View>
+    </>
   )
 }

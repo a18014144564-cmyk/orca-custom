@@ -156,6 +156,7 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
                 hostId: row.pairedHostId,
                 bot: row.bot,
                 chatId: chat.chatId,
+                turnAt: chat.turnAt,
                 onNavigate: props.onNavigateHref,
                 onFallbackBot: () => props.onOpen(row)
               })

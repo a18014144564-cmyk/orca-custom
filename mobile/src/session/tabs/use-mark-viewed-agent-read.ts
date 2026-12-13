@@ -1,3 +1,4 @@
+import { recordViewedChat } from '../../bots/mobile-chat-read-marks'
 import { useCallback } from 'react'
 import { AppState } from 'react-native'
 import { useFocusEffect } from 'expo-router'
@@ -9,6 +10,7 @@ import type { MobileSessionTab } from './mobile-session-tabs'
 
 /** Like the desktop's on-screen read: the active tab's unread agent is read while the screen is focused and the app is in front. */
 export function useMarkViewedAgentRead(
+  hostId: string,
   client: RpcClient | null,
   connState: ConnectionState,
   activeTab: MobileSessionTab | null | undefined
@@ -21,9 +23,12 @@ export function useMarkViewedAgentRead(
     activeTab?.type === 'terminal' || activeTab?.type === 'agent-session'
       ? activeTab.unreadAt
       : undefined
+  const sessionId = activeTab?.type === 'agent-session' ? activeTab.sessionId : undefined
+  const viewedAt =
+    unreadAt ?? (activeTab?.type === 'agent-session' ? activeTab.chatStatus?.updatedAt : undefined)
   useFocusEffect(
     useCallback(() => {
-      if (!unread || !client || !paneKey || connState !== 'connected') {
+      if (!client || !paneKey || connState !== 'connected') {
         return
       }
       // One view of one unread turn: a new tab, focus, connection or turn starts a new one.
@@ -31,6 +36,12 @@ export function useMarkViewedAgentRead(
       let inFlight: AbortController | null = null
       const markRead = (): void => {
         if (read || inFlight || AppState.currentState !== 'active') {
+          return
+        }
+        if (sessionId && viewedAt) {
+          recordViewedChat(hostId, sessionId, viewedAt)
+        }
+        if (!unread) {
           return
         }
         const attempt = new AbortController()
@@ -66,6 +77,6 @@ export function useMarkViewedAgentRead(
         appStateSubscription.remove()
         stopViewing()
       }
-    }, [client, connState, paneKey, unread, unreadAt])
+    }, [client, connState, paneKey, unread, unreadAt, hostId, sessionId, viewedAt])
   )
 }

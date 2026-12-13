@@ -16,11 +16,11 @@ export function resolveMobileEffectiveActivityAt(
   item: Pick<MobileRunningWindowItem, 'key' | 'lastActivityAt'>,
   prefs: MobileRunningWindowsPrefs
 ): number {
-  const restoredAt = prefs.restoredAtByKey?.[item.key]
-  if (restoredAt !== undefined && Number.isFinite(restoredAt) && restoredAt > item.lastActivityAt) {
-    return restoredAt
-  }
-  return item.lastActivityAt
+  return Math.max(
+    item.lastActivityAt,
+    prefs.restoredAtByKey?.[item.key] ?? 0,
+    prefs.seenAtByKey?.[item.key] ?? 0
+  )
 }
 
 function isMobileRestoredPastIdleHideZero(
@@ -34,7 +34,7 @@ function isMobileRestoredPastIdleHideZero(
 }
 
 export function shouldKeepMobileRunningWindow(
-  item: Pick<MobileRunningWindowItem, 'key' | 'status' | 'lastActivityAt'>,
+  item: Pick<MobileRunningWindowItem, 'key' | 'status' | 'lastActivityAt' | 'unread'>,
   prefs: MobileRunningWindowsPrefs,
   now: number
 ): boolean {
@@ -52,7 +52,7 @@ export function shouldKeepMobileRunningWindow(
   if (dismissedAt !== undefined && effectiveActivityAt <= dismissedAt + 1000) {
     return false
   }
-  if (prefs.idleHideMs === null) {
+  if (prefs.idleHideMs === null || isMobileRunningWindowCompletedUnseen(item, prefs)) {
     return true
   }
   if (prefs.idleHideMs === 0) {
@@ -63,7 +63,7 @@ export function shouldKeepMobileRunningWindow(
 
 /** Returns when an idle window auto-expired past `idleHideMs`, or null if active, dismissed, or never auto-hidden. */
 export function getMobileAutoExpiredAt(
-  item: Pick<MobileRunningWindowItem, 'key' | 'status' | 'lastActivityAt'>,
+  item: Pick<MobileRunningWindowItem, 'key' | 'status' | 'lastActivityAt' | 'unread'>,
   prefs: MobileRunningWindowsPrefs,
   now: number
 ): number | null {
@@ -81,7 +81,7 @@ export function getMobileAutoExpiredAt(
   if (dismissedAt !== undefined && effectiveActivityAt <= dismissedAt + 1000) {
     return null
   }
-  if (prefs.idleHideMs === null) {
+  if (prefs.idleHideMs === null || isMobileRunningWindowCompletedUnseen(item, prefs)) {
     return null
   }
   if (prefs.idleHideMs === 0) {
