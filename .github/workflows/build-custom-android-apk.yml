@@ -81,13 +81,28 @@ jobs:
           path: mobile/orca-reset-android-${{ steps.meta.outputs.build_tag }}.apk
           retention-days: 14
 
-      - name: Publish to GitHub Release (direct APK download)
+      - name: Upload Android APK to R2 and Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
         run: |
           TAG="android-${{ steps.meta.outputs.build_tag }}"
+          APK="mobile/orca-reset-android-${{ steps.meta.outputs.build_tag }}.apk"
+          NOTES_FILE="mobile/release-notes-android.md"
+          node config/scripts/release/publication/upload-custom-release-r2.mjs \
+            --file "$APK" \
+            --tag "$TAG" \
+            --platform android \
+            --repo "${{ github.repository }}" \
+            --commit "${{ github.sha }}" \
+            --extra-notes "Version: ${{ steps.meta.outputs.version_name }} (code ${{ steps.meta.outputs.version_code }})" \
+            --notes-file "$NOTES_FILE"
           gh release create "$TAG" \
-            "mobile/orca-reset-android-${{ steps.meta.outputs.build_tag }}.apk" \
+            "$APK" \
             --title "Android APK ${{ steps.meta.outputs.build_tag }}" \
-            --notes "Commit: ${{ github.sha }} | Version: ${{ steps.meta.outputs.version_name }} (code ${{ steps.meta.outputs.version_code }})" \
+            --notes-file "$NOTES_FILE" \
             --prerelease

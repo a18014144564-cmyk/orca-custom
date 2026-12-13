@@ -97,13 +97,28 @@ jobs:
           path: mobile/orca-reset-ios-${{ steps.meta.outputs.build_tag }}.ipa
           retention-days: 14
 
-      - name: Publish iOS IPA to GitHub Release
+      - name: Upload iOS IPA to R2 and Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
         run: |
           TAG="ios-${{ steps.meta.outputs.build_tag }}"
+          IPA="mobile/orca-reset-ios-${{ steps.meta.outputs.build_tag }}.ipa"
+          NOTES_FILE="mobile/release-notes-ios.md"
+          node config/scripts/release/publication/upload-custom-release-r2.mjs \
+            --file "$IPA" \
+            --tag "$TAG" \
+            --platform ios \
+            --repo "${{ github.repository }}" \
+            --commit "${{ github.sha }}" \
+            --extra-notes "Build: ${{ steps.meta.outputs.version_code }}" \
+            --notes-file "$NOTES_FILE"
           gh release create "$TAG" \
-            "mobile/orca-reset-ios-${{ steps.meta.outputs.build_tag }}.ipa" \
+            "$IPA" \
             --title "iOS IPA ${{ steps.meta.outputs.build_tag }}" \
-            --notes "Commit: ${{ github.sha }} | Build: ${{ steps.meta.outputs.version_code }}" \
+            --notes-file "$NOTES_FILE" \
             --prerelease
