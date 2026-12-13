@@ -1,0 +1,101 @@
+name: Sync Existing Releases to Cloudflare R2
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'Comma-separated release tags to sync (leave empty to sync latest Windows, macOS, Android, iOS)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  sync-r2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Mirror releases to R2 and update Release Notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
+          INPUT_TAGS: ${{ inputs.tags }}
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+
+          detect_platform() {
+            case "$1" in
+              desktop-win-*|*.exe) echo "windows" ;;
+              desktop-mac-*|*.dmg) echo "macos" ;;
+              android-*|*.apk) echo "android" ;;
+              ios-*|*.ipa) echo "ios" ;;
+              *) echo "" ;;
+            esac
+          }
+
+          declare -a TAGS=()
+          if [[ -n "${INPUT_TAGS// /}" ]]; then
+            IFS=',' read -r -a RAW_TAGS <<< "$INPUT_TAGS"
+            for item in "${RAW_TAGS[@]}"; do
+              trimmed="$(echo "$item" | xargs)"
+              [[ -n "$trimmed" ]] && TAGS+=("$trimmed")
+            done
+          else
+            RELEASES_JSON="$(gh api "repos/${{ github.repository }}/releases?per_page=30")"
+            for prefix in "desktop-win-" "desktop-mac-" "android-" "ios-"; do
+              tag="$(jq -r --arg p "$prefix" '[.[] | select(.tag_name | startswith($p))][0].tag_name // empty' <<< "$RELEASES_JSON")"
+              [[ -n "$tag" ]] && TAGS+=("$tag")
+            done
+          fi
+
+          if (( ${#TAGS[@]} == 0 )); then
+            echo "No matching releases found."
+            exit 1
+          fi
+
+          for TAG in "${TAGS[@]}"; do
+            echo "=== Syncing release: $TAG ==="
+            RELEASE_DIR="$WORK_DIR/$TAG"
+            mkdir -p "$RELEASE_DIR"
+            ASSET_NAME="$(gh release view "$TAG" --repo "${{ github.repository }}" --json assets --jq '.assets[] | select(.name | test("\\.(exe|dmg|apk|ipa)$")) | .name' | head -n 1)"
+            if [[ -z "$ASSET_NAME" ]]; then
+              echo "Skipping $TAG: no .exe/.dmg/.apk/.ipa asset found"
+              continue
+            fi
+
+            PLATFORM="$(detect_platform "$TAG")"
+            if [[ -z "$PLATFORM" ]]; then
+              PLATFORM="$(detect_platform "$ASSET_NAME")"
+            fi
+            if [[ -z "$PLATFORM" ]]; then
+              echo "Skipping $TAG ($ASSET_NAME): cannot determine platform"
+              continue
+            fi
+
+            gh release download "$TAG" --repo "${{ github.repository }}" --pattern "$ASSET_NAME" --dir "$RELEASE_DIR"
+            NOTES_FILE="$RELEASE_DIR/release-notes.md"
+            node config/scripts/release/publication/upload-custom-release-r2.mjs \
+              --file "$RELEASE_DIR/$ASSET_NAME" \
+              --tag "$TAG" \
+              --platform "$PLATFORM" \
+              --repo "${{ github.repository }}" \
+              --notes-file "$NOTES_FILE" \
+              --require-r2
+
+            gh release edit "$TAG" --repo "${{ github.repository }}" --notes-file "$NOTES_FILE"
+            rm -rf "$RELEASE_DIR"
+          done
