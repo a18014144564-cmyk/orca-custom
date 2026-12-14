@@ -3,11 +3,11 @@
 const APS_ENVIRONMENT =
   process.env.ORCA_IOS_APS_ENVIRONMENT === 'production' ? 'production' : 'development'
 
-const DISABLE_ANDROID_GOOGLE_SERVICES =
-  process.env.ORCA_ANDROID_DISABLE_GOOGLE_SERVICES === 'true'
+const DISABLE_ANDROID_GOOGLE_SERVICES = process.env.ORCA_ANDROID_DISABLE_GOOGLE_SERVICES === 'true'
 
 module.exports = ({ config }) => {
   const androidVersionName = process.env.ORCA_ANDROID_VERSION_NAME?.trim() || ''
+  const customBuildTag = process.env.ORCA_CUSTOM_BUILD_TAG?.trim() || ''
   const buildVersionCode = Number.parseInt(process.env.ORCA_BUILD_VERSION_CODE ?? '', 10)
   const androidConfig = config.android ? { ...config.android } : undefined
   if (androidConfig && DISABLE_ANDROID_GOOGLE_SERVICES) {
@@ -19,6 +19,7 @@ module.exports = ({ config }) => {
   return {
     ...config,
     ...(androidVersionName ? { version: androidVersionName } : {}),
+    ...(customBuildTag ? { extra: { ...config.extra, customBuildTag } } : {}),
     // `expo run` installs a dev-client build cached for the current native fingerprint instead of
     // rebuilding; scripts/native-client.mjs populates the cache.
     buildCacheProvider: { plugin: './scripts/native-build-cache.cjs' },

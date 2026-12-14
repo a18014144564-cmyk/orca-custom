@@ -2,7 +2,7 @@ import { memo, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { ChevronDown, ChevronRight, Users } from 'lucide-react-native'
 import { botHomeWorktreeId } from '../../bots/host-bots-read'
-import { mobileBotRowLimitText } from '../../bots/mobile-bot-row-line'
+import { mobileBotRowLimitAndPane } from '../../bots/mobile-bot-row-line'
 import { useMobileBotUsageLimitStop } from '../../bots/use-mobile-bot-usage-limit-stop'
 import { useSharedNowSnapshot } from '../../hooks/use-now'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../src/shared/execution-host/execution-host'
@@ -38,7 +38,7 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
   enableChatTree?: boolean
   clientOf?: (hostId: string) => RpcClient | null
   onNavigateHref?: (href: string) => void
-  onOpen: (row: HomeBotRow) => void
+  onOpen: (row: HomeBotRow, paneKey?: string) => void
 }) {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
@@ -64,17 +64,18 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
   const homeId = row.kind === 'bot' ? botHomeWorktreeId(row.bot) : null
   const workspaceIds = useMemo(() => (homeId ? [homeId] : []), [homeId])
   const stop = useMobileBotUsageLimitStop(live ? row.pairedHostId : null, workspaceIds, now)
-  const limitText =
+  const { limitText, previewPaneKey } =
     row.kind === 'bot'
-      ? mobileBotRowLimitText(
+      ? mobileBotRowLimitAndPane(
           stop,
           row.line,
           { dot: row.dot, chatSessionId: row.bot.chatSessionId },
           now,
           t,
-          intlLocale
+          intlLocale,
+          { asking: row.asking }
         )
-      : null
+      : { limitText: null, previewPaneKey: undefined }
   const Chevron = treeCollapsed ? ChevronRight : ChevronDown
   const rowView = (
     <MobileBotRowView
@@ -107,7 +108,7 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
       age={row.age}
       dimmed={row.offline === true || (row.kind === 'bot' && row.bot.paused)}
       divider={props.divider}
-      onPress={() => props.onOpen(row)}
+      onPress={() => props.onOpen(row, previewPaneKey)}
       titleMark={
         row.kind === 'shared' ? (
           <Users size={14} color={colors.textSecondary} accessibilityLabel={row.preview} />
@@ -179,7 +180,7 @@ export const MobileHomeBotRows = memo(function MobileHomeBotRows(props: {
   enableChatTree?: boolean
   clientOf?: (hostId: string) => RpcClient | null
   onNavigateHref?: (href: string) => void
-  onOpen: (row: HomeBotRow) => void
+  onOpen: (row: HomeBotRow, paneKey?: string) => void
 }) {
   return props.rows.map((row, index) => (
     <MobileHomeBotRow

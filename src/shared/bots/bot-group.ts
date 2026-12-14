@@ -124,12 +124,27 @@ export function botGroupRoomMembers(
   return [group.members, ...(group.threads ?? []).map((thread) => thread.members)]
 }
 
-export {
+import {
   isAnyBotGroupMemberSession,
   isBotGroupMemberSession,
   isRemoteBotGroupMemberSession,
   REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX
 } from './bot-group-session-id'
+
+export {
+  isAnyBotGroupMemberSession,
+  isBotGroupMemberSession,
+  isRemoteBotGroupMemberSession,
+  REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX
+}
+
+/** The group room seat an automation's bot target runs in, if it runs in one. */
+export function botGroupRoomSeatOfTarget(
+  target: { runsIn: string; chat?: { sessionId: string } } | undefined
+): string | undefined {
+  const seat = target?.runsIn === 'chat' ? target.chat?.sessionId : undefined
+  return isBotGroupMemberSession(seat) ? seat : undefined
+}
 
 /** A remote member's id in mentions and reply audiences: bot ids are unique only per computer. */
 export const botGroupRemoteKey = remoteMemberKey

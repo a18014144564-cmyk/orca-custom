@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react'
-import { useShallow } from 'zustand/react/shallow'
+import { useShallow } from '@/store/shallow'
 import { AttachedWorktreeCards } from '@/components/sidebar/AttachedWorktreeCards'
 import { useIntlLocale, useTranslate, type Translate } from '@/i18n/use-translate'
 import { formatUiShortTimeAgo } from '@/i18n/short-time-ago'
@@ -13,7 +13,8 @@ import {
 } from '../../../../shared/bots/bot-chat-tree'
 import {
   botLiveWorkspaceIds,
-  botSidebarListedChats
+  botSidebarListedChats,
+  type BotLineLive
 } from '../../../../shared/bots/bot-sidebar-chat-groups'
 import {
   botSidebarWorkerPagingLabel,
@@ -40,6 +41,7 @@ import {
   useBotSidebarOlderChats,
   useListHold
 } from './use-bot-sidebar-older-chats'
+import { appStoreActions } from '@/store/actions'
 
 /** The bot's open chat tabs in the panel's order, each with the workspaces its workers have, nested by
  *  indent; settled ones a day old fold under one "Show N older" link. */
@@ -50,6 +52,7 @@ export function BotSidebarChats({
   allWorkspaces,
   lineageChildrenByParentIdentity,
   activeLine,
+  lineLive,
   steps,
   onStep,
   showOlder,
@@ -64,6 +67,8 @@ export function BotSidebarChats({
   allWorkspaces: readonly Worktree[]
   lineageChildrenByParentIdentity: ReadonlyMap<string, Worktree[]>
   activeLine: Worktree | undefined
+  /** The viewer's own live lines; one whose chat is not listed shows under Home Chat. */
+  lineLive?: BotLineLive
   steps: Readonly<Record<string, number>>
   onStep: (chatId: string, steps: number) => void
   showOlder: boolean
@@ -88,15 +93,16 @@ export function BotSidebarChats({
       workspaceChats,
       foldOf: (chatId) => foldById.get(chatId),
       stepsOf: (chatId) => steps[chatId] ?? 0,
-      activeLineId: activeLine?.id ?? null
+      activeLineId: activeLine?.id ?? null,
+      lineLive
     })
-  }, [chats, listed, workspaceChats, workspaces, folds, steps, activeLine])
+  }, [chats, listed, workspaceChats, workspaces, folds, steps, activeLine, lineLive])
   // A reveal of a worker line under a folded chat opens that chat, once per request.
   const reveal = useBotsRevealRequest(botSidebarEntryKey(bot))
   const revealWorker = reveal?.target.hostDown ? undefined : reveal?.target.worker
   const revealLineId = revealWorker ? (revealWorker.ancestors[0]?.id ?? revealWorker.id) : null
   const revealNonce = reveal?.nonce ?? null
-  const setBotChatFold = useAppStore((s) => s.setBotChatFold)
+  const setBotChatFold = appStoreActions.setBotChatFold
   const foldedHolder = revealLineId
     ? view.chats.find(
         (chatView) =>
@@ -112,7 +118,7 @@ export function BotSidebarChats({
   }, [revealNonce, foldedHolder, setBotChatFold, bot.hostId, bot.id])
   const { held, ref: holdRef, handlers: holdHandlers } = useListHold()
   const front = useBotHomeFrontTab(bot.folderWorkspaceId)
-  const liveLineIds = useMemo(() => botLiveWorkspaceIds(chats), [chats])
+  const liveLineIds = useMemo(() => botLiveWorkspaceIds(chats, lineLive), [chats, lineLive])
   const nonHomeViews = useMemo(
     () => view.chats.filter((chatView) => chatView.chat.origin !== 'home'),
     [view.chats]

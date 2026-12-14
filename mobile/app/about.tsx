@@ -1,11 +1,16 @@
 import { Linking, Platform } from 'react-native'
 import { useRouter } from 'expo-router'
 import Constants from 'expo-constants'
+import { getMobileCustomBuildInfo } from '../src/app-update/custom-build-badge'
 import AboutScreen from '../src/settings/about-screen'
 import { SettingsAppUpdateSection } from '../src/settings/settings-app-update-section'
 
 // Read version and native build id from expo-constants to match app.json: iOS buildNumber and Android versionCode.
 function getVersionLabel(): string {
+  const customBuild = getMobileCustomBuildInfo()
+  if (customBuild) {
+    return customBuild.fullLabel
+  }
   const version = Constants.expoConfig?.version ?? '?.?.?'
   const build =
     Platform.OS === 'ios'

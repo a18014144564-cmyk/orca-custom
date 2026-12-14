@@ -4,6 +4,7 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '../../ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../ui/tooltip'
 import { uiNumberFormat } from '@/i18n/ui-intl-formatters'
+import { CustomBuildInlineBadge } from '@/components/status-bar/CustomBuildTagSegment'
 import { useIntlLocale, useTranslate, type Translate } from '@/i18n/use-translate'
 import {
   getUpdateCheckClickOptions,
@@ -164,6 +165,7 @@ export function UpdateStatusRow({
             {t('settings.general.about.version', 'Orca {{version}}', { version: version.semver })}
           </span>
           {version.suffix ? <span className="min-w-0 truncate">{version.suffix}</span> : null}
+          <CustomBuildInlineBadge />
         </div>
         <div
           className={cn(

@@ -56,6 +56,8 @@ jobs:
           ORCA_ANDROID_DISABLE_GOOGLE_SERVICES: 'true'
           ORCA_ANDROID_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           ORCA_BUILD_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
+          EXPO_PUBLIC_ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
           NODE_OPTIONS: --max-old-space-size=4096
         run: npx expo prebuild --platform android --clean --no-install
 
@@ -65,6 +67,8 @@ jobs:
           ORCA_ANDROID_DISABLE_GOOGLE_SERVICES: 'true'
           ORCA_ANDROID_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
           ORCA_BUILD_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
+          EXPO_PUBLIC_ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
           NODE_OPTIONS: --max-old-space-size=4096
           GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m
         run: |

@@ -27,13 +27,7 @@ export function SidebarBotGroupsEmptyCard({
     <div className="mx-2 rounded-[10px] bg-foreground/[0.03] p-3 text-xs text-muted-foreground ring-1 ring-foreground/[0.06] ring-inset">
       <div className="font-medium text-foreground">暂无 Bot 团队</div>
       <p className="mt-1 leading-relaxed">将至少 2 个 Bot 组成团队群聊，统一分工协作。</p>
-      <Button
-        type="button"
-        size="xs"
-        className="mt-2.5"
-        disabled={disabled}
-        onClick={onNewGroup}
-      >
+      <Button type="button" size="xs" className="mt-2.5" disabled={disabled} onClick={onNewGroup}>
         <Users className="size-3.5" />
         {t('bots.groups.newGroup', 'New group')}
       </Button>
@@ -48,6 +42,8 @@ export function SidebarBotsListContent({
   draggable,
   activeGroupId,
   activeWorkspaceId,
+  keyboardPreviewEntryKey,
+  isActiveHome,
   pendingRenameKey,
   revealEntryKey,
   dragState,
@@ -63,6 +59,8 @@ export function SidebarBotsListContent({
   draggable: boolean
   activeGroupId: string | null | undefined
   activeWorkspaceId: string | null
+  keyboardPreviewEntryKey?: string
+  isActiveHome?: (bot: Bot, homeId: string) => boolean
   pendingRenameKey: string | null
   revealEntryKey: string | undefined
   dragState: {
@@ -92,7 +90,7 @@ export function SidebarBotsListContent({
           group={entry.group}
           home={entry.home}
           members={botGroupMemberBots(entry.group, bots)}
-          isActive={activeGroupId === entry.group.id}
+          isActive={!keyboardPreviewEntryKey && activeGroupId === entry.group.id}
           onOpen={onOpenBot}
           onManageMembers={() => onManageGroup(entry.group)}
           onDelete={() => onDeleteGroup(entry.group)}
@@ -103,7 +101,11 @@ export function SidebarBotsListContent({
       <BotSidebarEntry
         bot={entry.bot}
         home={entry.home}
-        isActive={activeWorkspaceId === folderWorkspaceKey(entry.home.id)}
+        isActive={
+          isActiveHome
+            ? isActiveHome(entry.bot, entry.home.id)
+            : activeWorkspaceId === folderWorkspaceKey(entry.home.id)
+        }
         onOpen={onOpenBot}
         drag={entryDrag}
         beginRename={pendingRenameKey === entry.id}
@@ -123,6 +125,7 @@ export function SidebarBotsListContent({
         entries={entries}
         draggingId={dragState.draggingGroupId}
         revealId={pendingRenameKey ?? revealEntryKey}
+        previewId={keyboardPreviewEntryKey}
         renderEntry={renderEntry}
       />
       {dragState.draggingGroupId !== null && dragState.dropIndicatorY !== null ? (

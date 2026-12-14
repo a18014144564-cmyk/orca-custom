@@ -193,6 +193,7 @@ export function botRow(
     ...(othersWork ? { othersWork } : {}),
     line: {
       chatSessionId: bot.chatSessionId ?? null,
+      chatStartedAt: bot.chatStartedAt,
       links: [],
       ...(asks.own?.chats ? { chats: asks.own.chats } : {}),
       waits: answer.waits[bot.id] ?? [],
@@ -312,10 +313,9 @@ export function keptRows(
       ...(offline ? { offline: true as const } : {})
     }
   }
-  const bots = answer.bots
-  const botsById = groups.length > 0 ? new Map(bots.map((bot) => [bot.id, bot])) : undefined
+  const botsById = groups.length > 0 ? new Map(answer.bots.map((bot) => [bot.id, bot])) : undefined
   return [
-    ...bots.map((bot): HomeBotRow => ({
+    ...answer.bots.map((bot): HomeBotRow => ({
       ...kept(`${place.placeKey}\nbot:${bot.id}`, bot.name),
       kind: 'bot',
       bot,
@@ -327,7 +327,7 @@ export function keptRows(
       ...kept(`${place.placeKey}\ngroup:${group.id}`, group.name),
       kind: 'group',
       group,
-      faces: botGroupMemberBots(group, botsById ?? bots).map((bot) => ({
+      faces: botGroupMemberBots(group, botsById ?? answer.bots).map((bot) => ({
         id: bot.id,
         name: bot.name,
         avatar: mobileBotAvatarSource(bot)

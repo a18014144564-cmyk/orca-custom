@@ -3,8 +3,6 @@ import {
   ChevronsUpDown,
   Clock,
   FolderTree,
-  LayoutGrid,
-  Settings,
   SlidersHorizontal
 } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -51,7 +49,8 @@ import { mobileHomeProjectsStyles } from './mobile-home-projects-styles'
 import { MobileCodexProjectsContentBody } from './MobileCodexProjectGroupViews'
 import { PlatformSegmentButton } from './MobileHomeProjectsRows'
 import { MobileProjectsEmptyBody } from './MobileProjectsEmptyBody'
-import { MobileHomeTabHeader, MobileHomeTabHeaderButton } from './MobileHomeTabHeader'
+import { MobileFourZoneTrailing } from '../MobileHomeTabContent'
+import { MobileHomeTabHeader } from './MobileHomeTabHeader'
 import { MobileProjectsAttentionSection } from './MobileProjectsAttentionSection'
 import { partitionProjectAttentionRows } from './mobile-project-attention'
 
@@ -241,18 +240,11 @@ export function MobileHomeProjectsTab(props: {
     <MobileHomeTabHeader
       title="项目"
       trailing={
-        <>
-          <MobileHomeTabHeaderButton
-            icon={LayoutGrid}
-            accessibilityLabel="切换经典视图"
-            onPress={props.onToggleClassicLayout}
-          />
-          <MobileHomeTabHeaderButton
-            icon={Settings}
-            accessibilityLabel={t('common.settings', 'Settings')}
-            onPress={props.onOpenSettings}
-          />
-        </>
+        <MobileFourZoneTrailing
+          onToggleLayoutMode={props.onToggleClassicLayout}
+          onOpenSettings={props.onOpenSettings}
+          settingsLabel={t('common.settings', 'Settings')}
+        />
       }
     />
   )

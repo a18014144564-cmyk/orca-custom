@@ -313,6 +313,9 @@ export function MobileFoldableWorkbench(props: {
           <MobileHomeUsageTab
             hosts={data.sortedHosts}
             connectedHosts={data.connectedHosts}
+            hostCatalog={data.hostCatalog}
+            hostCatalogLoaded={data.hostCatalogLoaded}
+            hostCatalogAuthoritative={data.hostCatalogAuthoritative}
             hostStates={data.hostStates}
             accountsByHost={data.accountsByHost}
             stats={data.stats}

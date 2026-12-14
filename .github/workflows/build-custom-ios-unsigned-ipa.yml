@@ -60,6 +60,8 @@ jobs:
         env:
           ORCA_IOS_APS_ENVIRONMENT: development
           ORCA_BUILD_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
+          EXPO_PUBLIC_ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
           NODE_OPTIONS: --max-old-space-size=4096
         run: npx expo prebuild --platform ios --clean --no-install
 
@@ -70,6 +72,8 @@ jobs:
       - name: Build unsigned Release .app
         working-directory: mobile/ios
         env:
+          ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
+          EXPO_PUBLIC_ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
           NODE_OPTIONS: --max-old-space-size=4096
         run: |
           xcodebuild \

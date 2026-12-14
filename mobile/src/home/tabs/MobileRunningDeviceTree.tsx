@@ -23,6 +23,7 @@ import {
 import { useCallback, useImperativeHandle, useMemo, useState } from 'react'
 import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native'
 import { NavBarButton, NavBarButtonOnSheetContext } from '../../components/nav-bar/NavBarButton'
+import { MobileCustomBuildBadge } from '../../app-update/custom-build-badge'
 import { ActionSheetModal } from '../../components/sheets/ActionSheetModal'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
@@ -181,6 +182,7 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
               >
                 {t('chat.eventRow.running', 'Running')}
               </Text>
+              <MobileCustomBuildBadge onPress={props.onOpenSettings} />
               <RunningLayoutSwitch classic={false} onSwitch={props.onSwitch} />
             </>
           )}

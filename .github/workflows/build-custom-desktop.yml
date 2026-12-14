@@ -56,6 +56,10 @@ jobs:
 
       - name: Build Windows Desktop Installer
         shell: pwsh
+        env:
+          VITE_ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
+          ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
+          EXPO_PUBLIC_ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
         run: |
           pnpm run build:desktop
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -135,6 +139,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build macOS Desktop Installer
+        env:
+          VITE_ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
+          ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
+          EXPO_PUBLIC_ORCA_CUSTOM_BUILD_TAG: ${{ steps.meta.outputs.build_tag }}
         run: |
           pnpm run build:desktop
           pnpm run build:native

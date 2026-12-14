@@ -16,6 +16,7 @@ import { resolveHomeHostConnectionState } from '../transport/hosts/home-host-aut
 import { hostEndpointLabel } from '../transport/hosts/host-endpoint-label'
 import type { Worktree } from '../worktree/workspace-list/workspace-list-types'
 import type { HomeBotRow } from './bots/home-bot-rows'
+import { MobileCustomBuildBadge } from '../app-update/custom-build-badge'
 import type { MobileHomeData } from './use-mobile-home-data'
 import { MobileHomeAgentsTab } from './tabs/MobileHomeAgentsTab'
 import { MobileHomeAutomationsTab } from './tabs/MobileHomeAutomationsTab'
@@ -171,6 +172,9 @@ export function MobileHomeTabContent(props: {
         active={active}
         hosts={data.sortedHosts}
         connectedHosts={data.connectedHosts}
+        hostCatalog={data.hostCatalog}
+        hostCatalogLoaded={data.hostCatalogLoaded}
+        hostCatalogAuthoritative={data.hostCatalogAuthoritative}
         hostStates={data.hostStates}
         accountsByHost={data.accountsByHost}
         stats={data.stats}
@@ -185,6 +189,9 @@ export function MobileHomeTabContent(props: {
       active={active}
       hosts={data.sortedHosts}
       connectedHosts={data.connectedHosts}
+      hostCatalog={data.hostCatalog}
+      hostCatalogLoaded={data.hostCatalogLoaded}
+      hostCatalogAuthoritative={data.hostCatalogAuthoritative}
       hostStates={data.hostStates}
       bottomInset={contentBottom}
       onOpenAutomations={props.onOpenAutomations}
@@ -200,6 +207,7 @@ export function MobileFourZoneTrailing(props: {
 }) {
   return (
     <>
+      <MobileCustomBuildBadge onPress={props.onOpenSettings} />
       <MobileHomeTabHeaderButton
         icon={LayoutGrid}
         accessibilityLabel="切换经典视图"
