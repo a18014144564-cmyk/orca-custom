@@ -64,13 +64,11 @@ let initialized = false
 let currentPrefs: DesktopRunningWindowsPrefs = DEFAULT_PREFS
 
 function normalizeIdleHideMs(value: unknown): number | null {
-  if (value === null) {
-    return null
-  }
-  if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
-    return value
-  }
-  return DEFAULT_DESKTOP_IDLE_HIDE_MS
+  return value === null
+    ? null
+    : typeof value === 'number' && Number.isFinite(value) && value >= 0
+      ? value
+      : DEFAULT_DESKTOP_IDLE_HIDE_MS
 }
 
 function normalizeDismissedMap(value: unknown): Readonly<Record<string, number>> {
@@ -165,15 +163,13 @@ export function moveDesktopRunningSection(
   visibleBuckets?: readonly DesktopRunningSectionBucket[]
 ): void {
   loadOnce()
-  commitPrefs({
-    ...currentPrefs,
-    sectionOrder: moveDesktopRunningSectionOrder(
-      currentPrefs.sectionOrder,
-      bucket,
-      delta,
-      visibleBuckets
-    )
-  })
+  const sectionOrder = moveDesktopRunningSectionOrder(
+    currentPrefs.sectionOrder,
+    bucket,
+    delta,
+    visibleBuckets
+  )
+  commitPrefs({ ...currentPrefs, sectionOrder })
 }
 
 export function moveDesktopRunningSectionToTop(bucket: DesktopRunningSectionBucket): void {
@@ -202,7 +198,8 @@ export function resetDesktopRunningSectionOrder(): void {
 
 export function dismissDesktopRunningWindows(
   items: readonly { readonly key: string; readonly lastActivityAt: number }[],
-  now: number = Date.now()
+  now: number = Date.now(),
+  opts?: { readonly unpin?: boolean }
 ): void {
   loadOnce()
   if (items.length === 0) {
@@ -211,16 +208,23 @@ export function dismissDesktopRunningWindows(
   const nextDismissed: Record<string, number> = { ...currentPrefs.dismissedAtByKey }
   const nextRestored: Record<string, number> = { ...currentPrefs.restoredAtByKey }
   const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }
+  const nextPinned: Record<string, number> | null = opts?.unpin
+    ? { ...currentPrefs.pinnedAtByKey }
+    : null
   for (const item of items) {
     nextDismissed[item.key] = Math.max(now, item.lastActivityAt)
     delete nextRestored[item.key]
     delete nextCompleted[item.key]
+    if (nextPinned) {
+      delete nextPinned[item.key]
+    }
   }
   commitPrefs({
     ...currentPrefs,
     dismissedAtByKey: normalizeDismissedMap(nextDismissed),
     restoredAtByKey: normalizeDismissedMap(nextRestored),
-    completedAtByKey: normalizeDismissedMap(nextCompleted)
+    completedAtByKey: normalizeDismissedMap(nextCompleted),
+    ...(nextPinned ? { pinnedAtByKey: normalizeDismissedMap(nextPinned) } : {})
   })
 }
 
@@ -318,9 +322,7 @@ export function restoreDesktopRunningWindows(
 function subscribe(listener: () => void): () => void {
   loadOnce()
   listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
+  return () => listeners.delete(listener)
 }
 
 export function useDesktopRunningWindowsPrefs(): DesktopRunningWindowsPrefs {

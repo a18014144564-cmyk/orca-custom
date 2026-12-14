@@ -3,9 +3,11 @@ import { Activity, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openBotFromSidebar } from '@/components/bots/BotRow'
+import { isBotChatTab } from '@/components/bots/bot-workspace'
 import { openBotGroup, selectActiveBotGroupRoomId } from '@/lib/bot-group-catalog'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
+import { appStoreActions } from '@/store/actions'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import { findBotGroupRoom } from '../../../../../shared/bots/bot-group'
 import {
@@ -41,6 +43,7 @@ import {
   useTrackDesktopRunningCompletion
 } from './sidebar-running-prefs'
 import { isDefaultDesktopRunningSectionOrder } from './sidebar-running-section-order'
+import { closeDesktopChatTabsForDismissedRunningItems } from './sidebar-running-tab-sync'
 import type {
   DesktopRunningSectionBucket,
   DesktopRunningWindowItem,
@@ -55,11 +58,13 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
 }): React.JSX.Element {
   const { model, now } = useDesktopRunningWindows()
   const prefs = useDesktopRunningWindowsPrefs()
-  const acknowledgeAgents = useAppStore((s) => s.acknowledgeAgents)
-  const unacknowledgeAgents = useAppStore((s) => s.unacknowledgeAgents)
-  const setTabCustomTitle = useAppStore((s) => s.setTabCustomTitle)
-  const updateRepo = useAppStore((s) => s.updateRepo)
-  const updateFolderWorkspace = useAppStore((s) => s.updateFolderWorkspace)
+  const {
+    acknowledgeAgents,
+    unacknowledgeAgents,
+    setTabCustomTitle,
+    updateRepo,
+    updateFolderWorkspace
+  } = appStoreActions
   const activeWorktreeId = useAppStore((s) => s.activeWorktreeId)
   const activeRoomId = useAppStore(selectActiveBotGroupRoomId)
   const groups = useBotGroups()
@@ -74,29 +79,26 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     ReadonlySet<DesktopRunningSectionBucket>
   >(() => new Set())
 
-  const toggleGroupCollapsed = useCallback((groupKey: string) => {
-    setCollapsedGroups((prev) => {
-      const next = new Set(prev)
-      if (next.has(groupKey)) {
-        next.delete(groupKey)
-      } else {
-        next.add(groupKey)
-      }
-      return next
-    })
-  }, [])
+  const toggleKeyInSet = <T,>(prev: ReadonlySet<T>, key: T): ReadonlySet<T> => {
+    const next = new Set(prev)
+    if (next.has(key)) {
+      next.delete(key)
+    } else {
+      next.add(key)
+    }
+    return next
+  }
 
-  const toggleSectionCollapsed = useCallback((bucket: DesktopRunningSectionBucket) => {
-    setCollapsedSections((prev) => {
-      const next = new Set(prev)
-      if (next.has(bucket)) {
-        next.delete(bucket)
-      } else {
-        next.add(bucket)
-      }
-      return next
-    })
-  }, [])
+  const toggleGroupCollapsed = useCallback(
+    (groupKey: string) => setCollapsedGroups((prev) => toggleKeyInSet(prev, groupKey)),
+    []
+  )
+
+  const toggleSectionCollapsed = useCallback(
+    (bucket: DesktopRunningSectionBucket) =>
+      setCollapsedSections((prev) => toggleKeyInSet(prev, bucket)),
+    []
+  )
 
   const threadsRef = useRef(model.items.flatMap((i) => (i.thread ? [i.thread] : [])))
   threadsRef.current = model.items.flatMap((i) => (i.thread ? [i.thread] : []))
@@ -133,9 +135,19 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     [onOpen, threadActions]
   )
 
-  const handleDismissOne = useCallback((item: DesktopRunningWindowItem) => {
-    dismissDesktopRunningWindows([item])
+  const dismissRunningItems = useCallback((items: readonly DesktopRunningWindowItem[]) => {
+    if (items.length === 0) {
+      return
+    }
+    dismissDesktopRunningWindows(items)
+    const state = useAppStore.getState()
+    closeDesktopChatTabsForDismissedRunningItems(items, state, (tab) => !isBotChatTab(tab, state))
   }, [])
+
+  const handleDismissOne = useCallback(
+    (item: DesktopRunningWindowItem) => dismissRunningItems([item]),
+    [dismissRunningItems]
+  )
 
   const handleTogglePin = useCallback((item: DesktopRunningWindowItem) => {
     toggleDesktopRunningWindowPinned(item.key)
@@ -200,11 +212,10 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     [model, prefs.sectionOrder, statusFilter]
   )
 
-  const handleClearIdle = useCallback(() => {
-    if (clearableIdleItems.length > 0) {
-      dismissDesktopRunningWindows(clearableIdleItems)
-    }
-  }, [clearableIdleItems])
+  const handleClearIdle = useCallback(
+    () => dismissRunningItems(clearableIdleItems),
+    [clearableIdleItems, dismissRunningItems]
+  )
 
   const isSelected = (item: DesktopRunningWindowItem): boolean => {
     if (item.kind === 'team' && item.group) {

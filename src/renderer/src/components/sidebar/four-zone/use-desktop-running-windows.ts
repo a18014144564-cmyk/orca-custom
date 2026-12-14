@@ -24,6 +24,7 @@ import {
   restoreDesktopRunningWindows,
   useDesktopRunningWindowsPrefs
 } from './sidebar-running-prefs'
+import { publishDesktopRunningTabIndex } from './sidebar-running-tab-sync'
 import {
   buildDesktopRunningWindows,
   type DesktopRunningWindowsModel
@@ -41,6 +42,7 @@ export function useDesktopRunningWindows(): {
   const worktreeLineageById = useAppStore((s) => s.worktreeLineageById)
   const agentStatusByPaneKey = useAppStore((s) => s.agentStatusByPaneKey)
   const folderActivityStamps = useAppStore((s) => s.folderActivityStamps)
+  const unifiedTabsByWorktree = useAppStore((s) => s.unifiedTabsByWorktree)
   const defaultHostId = useAppStore((s) => getSettingsFocusedExecutionHostId(s.settings))
   const runtimeStatusByEnvironmentId = useRuntimeStatusByEnvironmentId()
   const sshConnectionStates = useAppStore((s) => s.sshConnectionStates)
@@ -158,6 +160,10 @@ export function useDesktopRunningWindows(): {
       restoreDesktopRunningWindows(staleActiveKeys, Date.now())
     }
   }, [model.items, now, prefs.idleHideMs])
+
+  useEffect(() => {
+    publishDesktopRunningTabIndex(model.items, unifiedTabsByWorktree)
+  }, [model.items, unifiedTabsByWorktree])
 
   useEffect(() => {
     if (model.idleCount === 0) {

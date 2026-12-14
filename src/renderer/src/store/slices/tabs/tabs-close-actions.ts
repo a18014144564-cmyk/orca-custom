@@ -38,6 +38,10 @@ import { isTuiAgent } from '../../../../../shared/agent-launch/catalog/tui-agent
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
 import { forgetDesktopCreatedServerTab } from '@/store/workspace-layout/frames/desktop-created-server-tabs'
 import {
+  dismissDesktopRunningForClosedTab,
+  pickNextRunningTabId
+} from '@/components/sidebar/four-zone/sidebar-running-tab-sync'
+import {
   replaceRecordEntries,
   replaceTabBuckets
 } from '../../record-transitions/keyed-record-transitions'
@@ -68,6 +72,7 @@ export function createTabsCloseActions(
         const dedupedGroupOrder = dedupeTabOrder(groupOrder)
         const wasLastTab =
           dedupeTabOrder(dedupedGroupOrder.filter((id) => id !== tabId)).length === 0
+        dismissDesktopRunningForClosedTab(worktreeId, tab)
         // Why: unified-only hydrated tabs still own provider sessions without a legacy row, so retire every terminal close by entity id.
         get().closeTab(tab.entityId, { recordInteraction: opts?.recordInteraction })
         return { closedTabId: tabId, wasLastTab, worktreeId }
@@ -122,17 +127,20 @@ export function createTabsCloseActions(
         }
         // The unsent draft stays: it belongs to the conversation, which can be reopened from history.
       }
+      const worktreeTabs = state.unifiedTabsByWorktree[worktreeId]
       const nextActiveTabId =
         group?.activeTabId === tabId
           ? wasLastTab
             ? null
-            : pickNextActiveTab(
+            : (pickNextRunningTabId(
+                worktreeId,
+                tabId,
                 dedupedGroupOrder,
                 group.recentTabIds,
-                tabId,
-                state.unifiedTabsByWorktree[worktreeId]
-              )
+                worktreeTabs
+              ) ?? pickNextActiveTab(dedupedGroupOrder, group.recentTabIds, tabId, worktreeTabs))
           : (group?.activeTabId ?? null)
+      dismissDesktopRunningForClosedTab(worktreeId, tab)
       const nextRecentTabIds = sanitizeRecentTabIds(
         (group?.recentTabIds ?? []).filter((id) => id !== tabId),
         remainingOrder
