@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { useAppStore } from '@/store'
 import {
   isStructuredAgentSessionHostTabId,
@@ -14,7 +14,7 @@ import {
 import type { CodexProjectRow, CodexRecentRow } from './sidebar-codex-types'
 
 const HOST_TAB_PREFIX = structuredAgentSessionHostTabId('')
-const VAULT_SYNC_TTL_MS = 60_000
+const VAULT_SYNC_TTL_MS = 15 * 60_000
 const lastSyncedByProject = new Map<string, number>()
 const inFlightProjects = new Set<string>()
 
@@ -66,22 +66,25 @@ function toEpochMs(value: string | number | null | undefined): number {
 
 /** Lazily loads closed AI Vault sessions for an expanded desktop project folder and merges them into the project archive. */
 export function useDesktopProjectVaultSync(project: CodexProjectRow, enabled: boolean): void {
+  const readProject = useEffectEvent(() => project)
+  const { hostId, key } = project
   useEffect(() => {
     if (!enabled || typeof window === 'undefined' || !window.api?.aiVault?.listSessions) {
       return
     }
-    const cacheKey = `${project.hostId}::${project.key}`
+    const cacheKey = `${hostId}::${key}`
     const last = lastSyncedByProject.get(cacheKey) ?? 0
     if (inFlightProjects.has(cacheKey) || Date.now() - last < VAULT_SYNC_TTL_MS) {
       return
     }
+    const current = readProject()
     const store = useAppStore.getState()
     const worktreeIds = new Set<string>()
     const worktreeIdByPath = new Map<string, string>()
     const scopePaths: string[] = []
-    for (const wt of project.worktrees) {
+    for (const wt of current.worktrees) {
       worktreeIds.add(wt.id)
-      const full = store.getKnownWorktreeById?.(wt.id, project.hostId)
+      const full = store.getKnownWorktreeById?.(wt.id, current.hostId)
       const path = full?.path
       if (path) {
         scopePaths.push(path)
@@ -99,14 +102,14 @@ export function useDesktopProjectVaultSync(project: CodexProjectRow, enabled: bo
         limit: 60,
         scopePaths: uniquePaths,
         scopeOnly: true,
-        executionHostScope: project.hostId,
-        requestToken: `codex-folder:${cacheKey}:${Date.now()}`
+        executionHostScope: current.hostId,
+        requestToken: `codex-folder:${cacheKey}`
       })
       .then((listed) => {
+        lastSyncedByProject.set(cacheKey, Date.now())
         if (listed.unchanged || !Array.isArray(listed.sessions)) {
           return
         }
-        lastSyncedByProject.set(cacheKey, Date.now())
         const incoming: ArchivedCodexThread[] = []
         for (const session of listed.sessions) {
           const structured = session.structuredSession
@@ -120,13 +123,13 @@ export function useDesktopProjectVaultSync(project: CodexProjectRow, enabled: bo
           const matchedWorktreeId =
             (structured.workspaceId && worktreeIds.has(structured.workspaceId)
               ? structured.workspaceId
-              : worktreeIdByPath.get(normalizePath(session.cwd))) ?? project.primaryWorktree.id
+              : worktreeIdByPath.get(normalizePath(session.cwd))) ?? current.primaryWorktree.id
           incoming.push({
-            key: `vault:${project.hostId}:${structured.sessionId}`,
+            key: `vault:${current.hostId}:${structured.sessionId}`,
             title,
-            projectName: project.name,
+            projectName: current.name,
             worktreeId: matchedWorktreeId,
-            hostId: project.hostId,
+            hostId: current.hostId,
             sessionId: structured.sessionId,
             agentType: session.agent ?? null,
             timestamp: toEpochMs(session.updatedAt) || toEpochMs(session.createdAt)
@@ -138,7 +141,7 @@ export function useDesktopProjectVaultSync(project: CodexProjectRow, enabled: bo
       .finally(() => {
         inFlightProjects.delete(cacheKey)
       })
-  }, [enabled, project])
+  }, [enabled, hostId, key])
 }
 
 /** Merges previously seen threads (whose top tab was closed) back into their project tree so closing a tab never deletes sidebar history. */

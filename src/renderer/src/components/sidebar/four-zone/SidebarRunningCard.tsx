@@ -37,6 +37,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   branchCount = 0,
   activeBranchCount = 0,
   collapsed = false,
+  groupKey,
   onToggleCollapse,
   onTogglePin,
   onSelect,
@@ -52,7 +53,8 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   branchCount?: number
   activeBranchCount?: number
   collapsed?: boolean
-  onToggleCollapse?: () => void
+  groupKey: string
+  onToggleCollapse?: (key: string) => void
   onTogglePin: (item: DesktopRunningWindowItem) => void
   onSelect: (item: DesktopRunningWindowItem) => void
   onDismiss: (item: DesktopRunningWindowItem) => void
@@ -114,7 +116,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
     item.status === 'attention'
       ? 'bg-red-500'
       : item.status === 'working'
-        ? 'bg-amber-500 animate-pulse'
+        ? 'bg-agent-working'
         : completed
           ? 'bg-emerald-500'
           : 'bg-muted-foreground/60'
@@ -323,7 +325,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
             type="button"
             onClick={(e) => {
               e.stopPropagation()
-              onToggleCollapse()
+              onToggleCollapse(groupKey)
             }}
             title={collapsed ? '展开子分支' : '折叠子分支'}
             className={cn(

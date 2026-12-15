@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useFocusEffect } from 'expo-router'
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import { useOpenRunningBotItem } from './use-open-running-bot-item'
 import type { AgentListRow } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
@@ -62,7 +71,7 @@ export function MobileHomeRunningTab(props: {
   onOpenSettings: () => void
 }) {
   const { classic, onSwitch } = useRunningLayout()
-  const prefs = useMobileRunningWindowsPrefs()
+  const prefs = useDeferredValue(useMobileRunningWindowsPrefs())
   const [now, setNow] = useState(() => Date.now())
   const [expiredModalOpen, setExpiredModalOpen] = useState(false)
   const [timeoutSheetOpen, setTimeoutSheetOpen] = useState(false)
@@ -109,13 +118,16 @@ export function MobileHomeRunningTab(props: {
   )
 
   const hasRows = model.items.length > 0 || model.expiredItems.length > 0
-  useEffect(() => {
-    if (!hasRows) {
-      return undefined
-    }
-    const timer = setInterval(() => setNow(Date.now()), 15_000)
-    return () => clearInterval(timer)
-  }, [hasRows])
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasRows) {
+        return undefined
+      }
+      setNow(Date.now())
+      const timer = setInterval(() => setNow(Date.now()), 15_000)
+      return () => clearInterval(timer)
+    }, [hasRows])
+  )
 
   // Keep windows that resume running in the Running list even if their upstream timestamp lags behind idleHideMs.
   useEffect(() => {
@@ -142,26 +154,27 @@ export function MobileHomeRunningTab(props: {
   )
   useTrackMobileRunningCompletion(tracked)
 
-  const openPending = useOpenRunningBotItem(props.data.allClients)
+  const { onOpenAgent, onOpenBot } = props
+  const { open, cancel } = useOpenRunningBotItem(props.data.allClients)
   const handleOpenItem = useCallback(
     (item: MobileRunningWindowItem) => {
-      openPending.cancel()
+      cancel()
       if (
         item.status === 'attention' &&
         item.botRow?.kind === 'bot' &&
         item.botRow.pendingItemCount
       ) {
-        void openPending.open(item.botRow)
+        void open(item.botRow)
         return
       }
       markMobileRunningWindowSeen(item)
       if (item.agentRow) {
-        props.onOpenAgent(item.agentRow)
+        onOpenAgent(item.agentRow)
       } else if (item.botRow) {
-        props.onOpenBot(item.botRow)
+        onOpenBot(item.botRow)
       }
     },
-    [props, openPending]
+    [onOpenAgent, onOpenBot, open, cancel]
   )
 
   const handleOpenExpiredItem = useCallback(

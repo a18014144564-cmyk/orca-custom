@@ -1,3 +1,7 @@
+import {
+  findDroppedDuplicateWorkspaces,
+  withoutAbandonedBrowserShells
+} from './workspace-session-browser-records'
 import type { BrowserWorkspace } from '../browser/workspaces/browser-workspace-types'
 import type { Tab, TabGroup, TabGroupLayoutNode } from '../workspace-layout/tab-groups/tab-types'
 import type { PersistedBrowserPage, WorkspaceSessionState } from './workspace-session-state-types'
@@ -15,74 +19,6 @@ function pruneLayoutToGroupIds(
   const first = pruneLayoutToGroupIds(layout.first, validGroupIds)
   const second = pruneLayoutToGroupIds(layout.second, validGroupIds)
   return first && second ? { ...layout, first, second } : (first ?? second)
-}
-
-function isSubsetOf(subset: ReadonlySet<string>, superset: ReadonlySet<string>): boolean {
-  if (subset.size > superset.size) {
-    return false
-  }
-  for (const id of subset) {
-    if (!superset.has(id)) {
-      return false
-    }
-  }
-  return true
-}
-
-/**
- * Finds duplicate workspaces whose saved page records are a subset of a surviving workspace's
- * page records. Rows without page records are left untouched so no record is ever dropped.
- */
-function findDroppedDuplicateWorkspaces(
-  workspaces: readonly BrowserWorkspace[],
-  pagesByWorkspace: Record<string, PersistedBrowserPage[]> | undefined
-): Map<string, string> {
-  const droppedToWinner = new Map<string, string>()
-  if (!pagesByWorkspace) {
-    return droppedToWinner
-  }
-  const seenPageIds = new Set<string>()
-  let hasOverlap = false
-  const entries = workspaces.flatMap((ws, index) => {
-    const pages = pagesByWorkspace[ws.id]
-    if (!pages?.length) {
-      return []
-    }
-    const pageIds = new Set(pages.map((page) => page.id))
-    for (const id of pageIds) {
-      hasOverlap ||= seenPageIds.has(id)
-      seenPageIds.add(id)
-    }
-    return [
-      {
-        ws,
-        pageIds,
-        hostNamed: pageIds.has(ws.id),
-        hasRemoteEnv: pages.some((page) => Boolean(page.browserRuntimeEnvironmentId?.trim())),
-        index
-      }
-    ]
-  })
-  if (!hasOverlap || entries.length < 2) {
-    return droppedToWinner
-  }
-  entries.sort(
-    (a, b) =>
-      b.pageIds.size - a.pageIds.size ||
-      Number(b.hostNamed) - Number(a.hostNamed) ||
-      Number(b.hasRemoteEnv) - Number(a.hasRemoteEnv) ||
-      a.index - b.index
-  )
-  const kept: typeof entries = []
-  for (const entry of entries) {
-    const winner = kept.find((candidate) => isSubsetOf(entry.pageIds, candidate.pageIds))
-    if (winner) {
-      droppedToWinner.set(entry.ws.id, winner.ws.id)
-    } else {
-      kept.push(entry)
-    }
-  }
-  return droppedToWinner
 }
 
 function dedupeWorktreeUnifiedTabs(
@@ -233,8 +169,21 @@ export function dedupeWorkspaceSessionBrowserWorkspaces(
   let nextLayouts: Record<string, TabGroupLayoutNode> | undefined
   let nextActiveGroup: Record<string, string> | undefined
 
-  for (const [worktreeId, workspaces] of Object.entries(tabsByWorktree)) {
-    if (!Array.isArray(workspaces) || workspaces.length < 2) {
+  for (const [worktreeId, records] of Object.entries(tabsByWorktree)) {
+    if (!Array.isArray(records) || !records.length) {
+      continue
+    }
+    const workspaces = withoutAbandonedBrowserShells(session, worktreeId, records)
+    if (workspaces !== records) {
+      nextTabs ??= { ...tabsByWorktree }
+      nextTabs[worktreeId] = workspaces
+      const active = session.activeBrowserTabIdByWorktree?.[worktreeId]
+      if (active && !workspaces.some((tab) => tab.id === active)) {
+        nextActiveBrowser ??= { ...session.activeBrowserTabIdByWorktree }
+        nextActiveBrowser[worktreeId] = null
+      }
+    }
+    if (workspaces.length < 2) {
       continue
     }
     const droppedToWinner = findDroppedDuplicateWorkspaces(

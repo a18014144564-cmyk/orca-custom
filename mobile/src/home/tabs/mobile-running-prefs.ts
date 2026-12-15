@@ -216,6 +216,12 @@ export function markMobileRunningWindowSeen(
   item: { readonly key: string; readonly lastActivityAt: number },
   now: number = Date.now()
 ): void {
+  if (
+    (currentPrefs.seenAtByKey?.[item.key] ?? -1) >= item.lastActivityAt &&
+    currentPrefs.completedAtByKey?.[item.key] === undefined
+  ) {
+    return
+  }
   const seenAt = Math.max(now, item.lastActivityAt)
   const nextSeen: Record<string, number> = { ...currentPrefs.seenAtByKey, [item.key]: seenAt }
   const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }

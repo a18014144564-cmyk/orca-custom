@@ -16,30 +16,33 @@ export function useOpenRunningBotItem(clients: MobileHomeData['allClients']) {
     sequence.current++
   }, [])
   useFocusEffect(useCallback(() => cancel, [cancel]))
-  const open = async (row: Extract<HomeBotRow, { kind: 'bot' }>) => {
-    const current = ++sequence.current
-    const client = clients.find((entry) => entry.hostId === row.pairedHostId)?.client
-    let paneKey = BOT_ITEMS_OPEN_PANE_KEY
-    if (client && row.pendingItemCount === 1) {
-      const result = await readBotItems(botPlaceClient(client, row), row.bot.id)
-      if (current !== sequence.current) {
-        return
-      }
-      if (result.kind === 'read') {
-        const pending = result.value.items.filter((item) => item.status === 'needs_you')
-        if (pending.length === 1) {
-          paneKey = botItemPaneKey(pending[0]!.uid)
+  const open = useCallback(
+    async (row: Extract<HomeBotRow, { kind: 'bot' }>) => {
+      const current = ++sequence.current
+      const client = clients.find((entry) => entry.hostId === row.pairedHostId)?.client
+      let paneKey = BOT_ITEMS_OPEN_PANE_KEY
+      if (client && row.pendingItemCount === 1) {
+        const result = await readBotItems(botPlaceClient(client, row), row.bot.id)
+        if (current !== sequence.current) {
+          return
+        }
+        if (result.kind === 'read') {
+          const pending = result.value.items.filter((item) => item.status === 'needs_you')
+          if (pending.length === 1) {
+            paneKey = botItemPaneKey(pending[0]!.uid)
+          }
         }
       }
-    }
-    navigate({
-      hostId: row.pairedHostId,
-      worktreeId: botHomeWorktreeId(row.bot),
-      name: row.bot.name,
-      standalone: true,
-      paneKey,
-      ...(row.executionHost === 'local' ? {} : { executionHost: row.executionHost })
-    })
-  }
+      navigate({
+        hostId: row.pairedHostId,
+        worktreeId: botHomeWorktreeId(row.bot),
+        name: row.bot.name,
+        standalone: true,
+        paneKey,
+        ...(row.executionHost === 'local' ? {} : { executionHost: row.executionHost })
+      })
+    },
+    [clients, navigate]
+  )
   return { open, cancel }
 }

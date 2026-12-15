@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import { Activity, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
@@ -8,6 +8,7 @@ import { openBotGroup, selectActiveBotGroupRoomId } from '@/lib/bot-group-catalo
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
 import { appStoreActions } from '@/store/actions'
+import { useLatestHandler } from '@/lib/use-latest-handler'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import { findBotGroupRoom } from '../../../../../shared/bots/bot-group'
 import {
@@ -21,6 +22,7 @@ import {
 } from '../../../../../shared/workspace/identity/workspace-scope'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { SidebarRunningBranchRow } from './SidebarRunningBranchRow'
+import { usePublishRunningCounts } from './sidebar-running-badge'
 import { SidebarRunningCard } from './SidebarRunningCard'
 import { SidebarRunningExpiredList, SidebarRunningHeaderActions } from './SidebarRunningExpiredList'
 import {
@@ -39,7 +41,6 @@ import {
   resetDesktopRunningSectionOrder,
   restoreDesktopRunningWindows,
   toggleDesktopRunningWindowPinned,
-  useDesktopRunningWindowsPrefs,
   useTrackDesktopRunningCompletion
 } from './sidebar-running-prefs'
 import { isDefaultDesktopRunningSectionOrder } from './sidebar-running-section-order'
@@ -56,8 +57,8 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
 }: {
   onOpen: () => void
 }): React.JSX.Element {
-  const { model, now } = useDesktopRunningWindows()
-  const prefs = useDesktopRunningWindowsPrefs()
+  const { model, now, prefs } = useDesktopRunningWindows()
+  usePublishRunningCounts(model)
   const {
     acknowledgeAgents,
     unacknowledgeAgents,
@@ -100,18 +101,18 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     []
   )
 
-  const threadsRef = useRef(model.items.flatMap((i) => (i.thread ? [i.thread] : [])))
-  threadsRef.current = model.items.flatMap((i) => (i.thread ? [i.thread] : []))
-
+  const getMarkAllReadThreads = useLatestHandler(() =>
+    model.items.flatMap((item) => (item.thread ? [item.thread] : []))
+  )
   const threadActions = useMemo(
     () =>
       createActivityThreadActions({
-        getMarkAllReadThreads: () => threadsRef.current,
+        getMarkAllReadThreads,
         acknowledgeAgents,
         unacknowledgeAgents,
         setSelectedPaneKey
       }),
-    [acknowledgeAgents, unacknowledgeAgents]
+    [acknowledgeAgents, unacknowledgeAgents, getMarkAllReadThreads]
   )
 
   const handleSelect = useCallback(
@@ -257,9 +258,8 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           branchCount={tree.children.length}
           activeBranchCount={tree.activeChildCount}
           collapsed={collapsed}
-          onToggleCollapse={
-            tree.children.length > 0 ? () => toggleGroupCollapsed(tree.groupKey) : undefined
-          }
+          groupKey={tree.groupKey}
+          onToggleCollapse={toggleGroupCollapsed}
           onTogglePin={handleTogglePin}
           onSelect={handleSelect}
           onDismiss={handleDismissOne}

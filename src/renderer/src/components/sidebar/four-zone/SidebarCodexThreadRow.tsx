@@ -33,7 +33,7 @@ export const CodexStatusDot = React.memo(function CodexStatusDot({
       aria-hidden
       className={cn(
         'size-1.5 shrink-0 rounded-full',
-        tone === 'working' && 'bg-amber-500 animate-pulse',
+        tone === 'working' && 'bg-agent-working',
         tone === 'attention' && 'bg-amber-500',
         tone === 'active' && 'bg-emerald-500'
       )}
@@ -113,7 +113,7 @@ export const CodexThreadRowItem = React.memo(function CodexThreadRowItem({
               <FolderInput className="mr-2 size-3.5" />
               移动到项目
             </ContextMenuSubTrigger>
-            <ContextMenuSubContent className="max-h-64 w-48 overflow-y-auto">
+            <ContextMenuSubContent className="scrollbar-sleek max-h-64 w-48 overflow-y-auto">
               {moveTargets.map((target) => (
                 <ContextMenuItem
                   key={target.key}
@@ -185,7 +185,9 @@ export const CodexRecentRowItem = React.memo(function CodexRecentRowItem({
         </span>
       ) : null}
       {relTime ? (
-        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/60">{relTime}</span>
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/60">
+          {relTime}
+        </span>
       ) : null}
     </button>
   )
@@ -224,7 +226,9 @@ export const CodexRecentListView = React.memo(function CodexRecentListView({
       {visibleItems.map((item) => {
         const hostInfo = multiHost ? hostInfoById.get(item.hostId) : undefined
         const hostTag = hostInfo ? (hostInfo.isLocal ? '本地' : hostInfo.label) : undefined
-        return <CodexRecentRowItem key={item.key} item={item} hostTag={hostTag} onSelect={onSelect} />
+        return (
+          <CodexRecentRowItem key={item.key} item={item} hostTag={hostTag} onSelect={onSelect} />
+        )
       })}
       {hiddenCount > 0 ? (
         <button

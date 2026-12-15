@@ -1,3 +1,4 @@
+import { createSidebarStorageWriter } from './sidebar-storage-write'
 import { useSyncExternalStore } from 'react'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
@@ -75,19 +76,20 @@ function resolveLiveRowSessionId(
     }
   }
   const tabs = unifiedTabsByWorktree?.[row.worktreeId] ?? []
+  const sid = extractStructuredSessionIdFromTabId(thread.tab.id)
   const matchedUnifiedTab = tabs.find(
     (tab) =>
       tab.contentType === 'agent-session' &&
       Boolean(tab.entityId) &&
       (tab.id === thread.tab.id ||
-        extractStructuredSessionIdFromTabId(thread.tab.id) === tab.entityId ||
+        sid === tab.entityId ||
         chatPaneKey(tab.entityId!) === thread.paneKey)
   )
   const tabWithEntity = thread.tab as { id?: string; entityId?: string }
   const sessionId =
     matchedUnifiedTab?.entityId ??
     extractStructuredSessionIdFromKey(thread.paneKey) ??
-    extractStructuredSessionIdFromTabId(thread.tab.id) ??
+    sid ??
     tabWithEntity.entityId ??
     thread.paneEntry?.orcaSessionId ??
     thread.currentAgentEntry?.orcaSessionId ??
@@ -147,32 +149,14 @@ function readStoredArchive(): readonly ArchivedCodexThread[] {
   }
 }
 
-let pendingWriteTimer: ReturnType<typeof setTimeout> | null = null
-
-function flushArchiveToStorage(): void {
-  pendingWriteTimer = null
-  if (typeof window === 'undefined') {
-    return
-  }
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(archivedList))
-  } catch {
-    /* ignore quota */
-  }
-}
+const writeArchive = createSidebarStorageWriter(STORAGE_KEY, () => archivedList, 1500)
 
 function commitArchive(next: readonly ArchivedCodexThread[], immediate = false): void {
-  archivedList = next
-  if (typeof window !== 'undefined') {
-    if (immediate) {
-      if (pendingWriteTimer !== null) {
-        clearTimeout(pendingWriteTimer)
-      }
-      flushArchiveToStorage()
-    } else if (pendingWriteTimer === null) {
-      pendingWriteTimer = setTimeout(flushArchiveToStorage, 1500)
-    }
+  if (next.length === archivedList.length && next.every((entry, i) => archivedList[i] === entry)) {
+    return
   }
+  archivedList = next
+  writeArchive(immediate)
   for (const listener of listeners) {
     listener()
   }

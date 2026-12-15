@@ -1,3 +1,4 @@
+import { createSidebarStorageWriter } from './sidebar-storage-write'
 import { useSyncExternalStore } from 'react'
 import type { DesktopRunningSectionBucket } from './sidebar-running-filters'
 import {
@@ -126,15 +127,11 @@ function loadOnce(): void {
   }
 }
 
+const writePrefs = createSidebarStorageWriter(STORAGE_KEY, () => currentPrefs, 100)
+
 function commitPrefs(next: DesktopRunningWindowsPrefs): void {
   currentPrefs = next
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-    } catch {
-      // Ignore storage write failures.
-    }
-  }
+  writePrefs()
   for (const listener of listeners) {
     listener()
   }
@@ -222,9 +219,9 @@ export function dismissDesktopRunningWindows(
   commitPrefs({
     ...currentPrefs,
     dismissedAtByKey: normalizeDismissedMap(nextDismissed),
-    restoredAtByKey: normalizeDismissedMap(nextRestored),
-    completedAtByKey: normalizeDismissedMap(nextCompleted),
-    ...(nextPinned ? { pinnedAtByKey: normalizeDismissedMap(nextPinned) } : {})
+    restoredAtByKey: nextRestored,
+    completedAtByKey: nextCompleted,
+    ...(nextPinned ? { pinnedAtByKey: nextPinned } : {})
   })
 }
 
@@ -248,14 +245,19 @@ export function markDesktopRunningWindowSeen(
   now: number = Date.now()
 ): void {
   loadOnce()
-  const seenAt = Math.max(now, item.lastActivityAt)
-  const nextSeen: Record<string, number> = { ...currentPrefs.seenAtByKey, [item.key]: seenAt }
+  if (
+    (currentPrefs.seenAtByKey?.[item.key] ?? -1) >= item.lastActivityAt &&
+    currentPrefs.completedAtByKey?.[item.key] === undefined
+  ) {
+    return
+  }
+  const nextSeen = { ...currentPrefs.seenAtByKey, [item.key]: Math.max(now, item.lastActivityAt) }
   const nextCompleted: Record<string, number> = { ...currentPrefs.completedAtByKey }
   delete nextCompleted[item.key]
   commitPrefs({
     ...currentPrefs,
     seenAtByKey: normalizeDismissedMap(nextSeen),
-    completedAtByKey: normalizeDismissedMap(nextCompleted)
+    completedAtByKey: nextCompleted
   })
 }
 

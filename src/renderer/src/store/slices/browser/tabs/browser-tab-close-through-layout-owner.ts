@@ -16,6 +16,34 @@ import {
 import { closeContentTabThroughLayoutOwner } from '../../tabs/content-tab-close-through-layout-owner'
 import type { BrowserSliceGet, RemoteBrowserPageHandle } from '../browser-slice-contract'
 
+/** A direct unified close must retire the backing local pages before the next layout can recover them. */
+export function closeLocalBrowserRecord(
+  state: AppState,
+  worktreeId: string,
+  tab: { id: string; entityId: string },
+  options?: { preserveWorktreeSelection?: boolean; recordInteraction?: boolean }
+): boolean {
+  const id = tab.entityId
+  const pages = state.browserPagesByWorkspace[id]
+  if (
+    !pages?.length ||
+    !pages.every(
+      (page) =>
+        page.browserRuntimeEnvironmentId === null &&
+        !page.remoteBrowserPageId &&
+        !state.remoteBrowserPageHandlesByPageId[page.id]
+    ) ||
+    !state.browserTabsByWorktree[worktreeId]?.some((tab) => tab.id === id && !tab.clientHost)
+  ) {
+    return false
+  }
+  state.closeBrowserTab(id, {
+    preserveWorktreeSelection: options?.preserveWorktreeSelection,
+    ...(options?.recordInteraction === false ? { reason: 'cleanup' } : {})
+  })
+  return true
+}
+
 /** A browser tab as the window drew it when it asked main to close it. */
 export type DrawnBrowserTab = {
   worktreeId: string

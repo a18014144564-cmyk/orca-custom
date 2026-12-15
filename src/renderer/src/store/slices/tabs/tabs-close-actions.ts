@@ -1,3 +1,4 @@
+import { closeLocalBrowserRecord } from '../browser/tabs/browser-tab-close-through-layout-owner'
 import { editorTabRetirement } from '../editor/tabs/editor-tab-retirement'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import type { AppState } from '../../types'
@@ -67,19 +68,19 @@ export function createTabsCloseActions(
       const groupOrder =
         group?.tabOrder ?? (state.unifiedTabsByWorktree[worktreeId] ?? []).map((item) => item.id)
 
+      const dedupedGroupOrder = dedupeTabOrder(groupOrder)
+      const remainingOrder = dedupedGroupOrder.filter((id) => id !== tabId)
+      const wasLastTab = remainingOrder.length === 0
+      if (tab.contentType === 'browser' && closeLocalBrowserRecord(state, worktreeId, tab, opts)) {
+        return { closedTabId: tabId, wasLastTab, worktreeId }
+      }
       if (tab.contentType === 'terminal' && !opts?.terminalRetirementHandled) {
-        const dedupedGroupOrder = dedupeTabOrder(groupOrder)
-        const wasLastTab =
-          dedupeTabOrder(dedupedGroupOrder.filter((id) => id !== tabId)).length === 0
         dismissDesktopRunningForClosedTab(worktreeId, tab)
         // Why: unified-only hydrated tabs still own provider sessions without a legacy row, so retire every terminal close by entity id.
         get().closeTab(tab.entityId, { recordInteraction: opts?.recordInteraction })
         return { closedTabId: tabId, wasLastTab, worktreeId }
       }
 
-      const dedupedGroupOrder = dedupeTabOrder(groupOrder)
-      const remainingOrder = dedupeTabOrder(dedupedGroupOrder.filter((id) => id !== tabId))
-      const wasLastTab = remainingOrder.length === 0
       const retainedChatView =
         tab.contentType === 'agent-session' &&
         opts?.preserveAgentSession &&

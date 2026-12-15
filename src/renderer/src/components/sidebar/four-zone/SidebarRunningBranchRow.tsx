@@ -64,7 +64,7 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
     item.status === 'attention'
       ? 'bg-red-500'
       : item.status === 'working'
-        ? 'bg-amber-500 animate-pulse'
+        ? 'bg-agent-working'
         : completed
           ? 'bg-emerald-500'
           : 'bg-muted-foreground/60'

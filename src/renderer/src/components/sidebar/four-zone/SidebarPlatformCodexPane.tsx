@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react'
-import { useAppStore } from '@/store'
+import { appStoreActions } from '@/store/actions'
 import { activateAndRevealWorkspace } from '@/lib/workspace/activation/worktree-activation'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openHeaderCreateComposer } from '../worktree-list/rows/header-create-workspace-target'
@@ -65,11 +65,8 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
   onWorktreeClick,
   onSwitchClassicList
 }: SidebarPlatformCodexPaneProps): React.JSX.Element {
-  const openModal = useAppStore((s) => s.openModal)
-  const updateRepo = useAppStore((s) => s.updateRepo)
-  const updateFolderWorkspace = useAppStore((s) => s.updateFolderWorkspace)
-  const acknowledgeAgents = useAppStore((s) => s.acknowledgeAgents)
-  const unacknowledgeAgents = useAppStore((s) => s.unacknowledgeAgents)
+  const { openModal, updateRepo, updateFolderWorkspace, acknowledgeAgents, unacknowledgeAgents } =
+    appStoreActions
 
   const { viewMode, projectExpandOverrides, groupExpandOverrides, collapsedHosts, onlyActive } =
     useCodexCollapseState()

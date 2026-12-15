@@ -6,6 +6,7 @@ import { pickNextActiveTab } from '@/store/slices/tabs/tab-selection-history'
 import { mergeExternalArchivedCodexThreads } from './sidebar-codex-thread-archive'
 import { dismissDesktopRunningWindows } from './sidebar-running-prefs'
 import type { DesktopRunningWindowItem } from './sidebar-running-tree'
+import { matchingTabs } from './sidebar-running-tab-lookup'
 import { getSidebarZoneMode } from './sidebar-zone-store'
 
 type RunningKeyRef = Readonly<{ key: string; lastActivityAt: number }>
@@ -13,14 +14,12 @@ type SyncTabLike = Pick<Tab, 'id' | 'entityId' | 'contentType' | 'agentSessionAg
 
 type RunningTabSyncSnapshot = Readonly<{
   published: boolean
-  signature: string
   tabIdsByWorktree: ReadonlyMap<string, ReadonlySet<string>>
   entriesByToken: ReadonlyMap<string, readonly RunningKeyRef[]>
 }>
 
 const EMPTY_SNAPSHOT: RunningTabSyncSnapshot = {
   published: false,
-  signature: '',
   tabIdsByWorktree: new Map(),
   entriesByToken: new Map()
 }
@@ -63,34 +62,6 @@ function addWorktreeToken(
   addTokenRef(entriesByToken, `${worktreeId}::${token}`, ref)
 }
 
-function findMatchingUnifiedTabsForItem(
-  item: DesktopRunningWindowItem,
-  worktreeTabs: readonly SyncTabLike[]
-): readonly SyncTabLike[] {
-  if (item.thread) {
-    const { tab: threadTab, paneKey } = item.thread
-    return worktreeTabs.filter(
-      (tab) =>
-        tab.id === threadTab.id ||
-        tab.entityId === threadTab.id ||
-        (tab.contentType === 'agent-session' && chatPaneKey(tab.entityId) === paneKey)
-    )
-  }
-  const sid = item.bot?.chatSessionId
-  return sid
-    ? worktreeTabs.filter(
-        (tab) => tab.contentType === 'agent-session' && (tab.entityId === sid || tab.id === sid)
-      )
-    : []
-}
-
-function buildSignature(tabIdsByWorktree: ReadonlyMap<string, ReadonlySet<string>>): string {
-  return [...tabIdsByWorktree.entries()]
-    .map(([worktreeId, tokens]) => `${worktreeId}=${[...tokens].sort().join(',')}`)
-    .sort()
-    .join('|')
-}
-
 export function publishDesktopRunningTabIndex(
   items: readonly DesktopRunningWindowItem[],
   unifiedTabsByWorktree: Readonly<Record<string, readonly SyncTabLike[] | undefined>>
@@ -113,20 +84,27 @@ export function publishDesktopRunningTabIndex(
     } else if (item.bot?.chatSessionId) {
       addWorktreeToken(tabIdsByWorktree, entriesByToken, worktreeId, item.bot.chatSessionId, ref)
     }
-    for (const tab of findMatchingUnifiedTabsForItem(
-      item,
-      unifiedTabsByWorktree[worktreeId] ?? []
-    )) {
+    for (const tab of matchingTabs(item, unifiedTabsByWorktree[worktreeId] ?? [])) {
       addWorktreeToken(tabIdsByWorktree, entriesByToken, worktreeId, tab.id, ref)
       addWorktreeToken(tabIdsByWorktree, entriesByToken, worktreeId, tab.entityId, ref)
     }
   }
-  const signature = buildSignature(tabIdsByWorktree)
-  if (snapshot.published && snapshot.signature === signature) {
+  const stable = new Map<string, ReadonlySet<string>>()
+  let changed = !snapshot.published || snapshot.tabIdsByWorktree.size !== tabIdsByWorktree.size
+  for (const [id, tokens] of tabIdsByWorktree) {
+    const previous = snapshot.tabIdsByWorktree.get(id)
+    if (previous?.size === tokens.size && [...tokens].every((token) => previous.has(token))) {
+      stable.set(id, previous)
+    } else {
+      stable.set(id, tokens)
+      changed = true
+    }
+  }
+  if (!changed) {
     snapshot = { ...snapshot, entriesByToken }
     return
   }
-  emitSnapshot({ published: true, signature, tabIdsByWorktree, entriesByToken })
+  emitSnapshot({ published: true, tabIdsByWorktree: stable, entriesByToken })
 }
 
 export function resetDesktopRunningTabIndexForTests(): void {
@@ -138,16 +116,19 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-export function useRunningWorktreeTabIndex(worktreeId: string): {
+export function useRunningWorktreeTabIndex(worktreeId: string | null): {
   published: boolean
   tabIds: ReadonlySet<string> | null
 } {
-  const current = useSyncExternalStore(
+  const tabIds = useSyncExternalStore(
     subscribe,
-    () => snapshot,
-    () => EMPTY_SNAPSHOT
+    () =>
+      worktreeId && snapshot.published
+        ? (snapshot.tabIdsByWorktree.get(worktreeId) ?? null)
+        : undefined,
+    () => undefined
   )
-  return { published: current.published, tabIds: current.tabIdsByWorktree.get(worktreeId) ?? null }
+  return { published: tabIds !== undefined, tabIds: tabIds ?? null }
 }
 
 export function filterTabBarItemsForRunningMode<
@@ -265,7 +246,7 @@ export function dismissDesktopRunningForClosedTab(
     } else {
       nextMap.delete(worktreeId)
     }
-    emitSnapshot({ ...snapshot, signature: buildSignature(nextMap), tabIdsByWorktree: nextMap })
+    emitSnapshot({ ...snapshot, tabIdsByWorktree: nextMap })
   }
 }
 

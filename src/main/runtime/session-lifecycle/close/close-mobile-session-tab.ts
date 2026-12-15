@@ -54,7 +54,11 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
     const worktreeId =
       explicitWorktreeId ?? (await this.resolveWorkspaceSelector(worktreeSelector)).id
     this.hydrateHeadlessMobileSessionTabsFromWorkspaceSession(worktreeId)
-    const observedPtyIds = await this.refreshMobileSessionPtyRecords()
+    const rows = this.mobileSessionTabsByWorktree.get(worktreeId)?.tabs
+    const user = options.reason === 'user' && !options.expectedPtyCloseAuthority
+    const chat = user && findAddressedSessionTab(rows, tabId)?.type === 'agent-session'
+    const scope = chat ? worktreeId : null
+    const observedPtyIds = await this.refreshMobileSessionPtyRecords(scope)
     if (graphFence !== undefined) {
       this.assertRendererGraphFence(graphFence)
     }

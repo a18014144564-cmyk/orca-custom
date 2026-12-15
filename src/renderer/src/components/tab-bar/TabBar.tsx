@@ -97,7 +97,9 @@ function TabBarInner(props: TabBarProps): React.JSX.Element {
     [projectedItems.orderedItems, homeBotFor]
   )
   const sidebarZoneMode = useSidebarZoneMode()
-  const runningTabIndex = useRunningWorktreeTabIndex(worktreeId)
+  const runningTabIndex = useRunningWorktreeTabIndex(
+    sidebarZoneMode === 'running' ? worktreeId : null
+  )
   const runningAligned = useMemo(
     () =>
       filterTabBarItemsForRunningMode({

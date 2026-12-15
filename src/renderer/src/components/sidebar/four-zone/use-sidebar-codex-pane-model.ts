@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo } from 'react'
 import { useAppStore } from '@/store'
+import { appStoreActions } from '@/store/actions'
 import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import {
   selectFolderWorkspaces,
@@ -57,7 +58,7 @@ export function useSidebarCodexPaneModel({
   hostIds,
   alwaysGroupByHost,
   onlyActive,
-  selectedPaneKey,
+  selectedPaneKey: liveSelectedPaneKey,
   projectGroupsState,
   projectExpandOverrides,
   groupExpandOverrides,
@@ -68,9 +69,10 @@ export function useSidebarCodexPaneModel({
   const worktreesByRepo = useAppStore(selectWorktreesByRepo)
   const folderWorkspaces = useAppStore(selectFolderWorkspaces)
   const worktreeLineageById = useAppStore((s) => s.worktreeLineageById)
-  const activeWorktreeId = useAppStore((s) => s.activeWorktreeId)
+  const activeWorktreeId = useDeferredValue(useAppStore((s) => s.activeWorktreeId))
+  const selectedPaneKey = useDeferredValue(liveSelectedPaneKey)
   const pendingRevealWorktree = useAppStore((s) => s.pendingRevealWorktree)
-  const clearPendingRevealWorktreeId = useAppStore((s) => s.clearPendingRevealWorktreeId)
+  const { clearPendingRevealWorktreeId } = appStoreActions
   const defaultHostId = useAppStore((s) => getSettingsFocusedExecutionHostId(s.settings))
 
   const botsEnabled = useBotsEnabled()

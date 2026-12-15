@@ -256,7 +256,7 @@ export const CodexHostSectionView = React.memo(function CodexHostSectionView({
     host.health === 'local' || host.health === 'available'
       ? 'bg-emerald-500'
       : host.health === 'connecting' || host.health === 'waking' || host.health === 'provisioning'
-        ? 'bg-amber-500 animate-pulse'
+        ? 'bg-agent-working'
         : 'bg-muted-foreground/45'
   const createLabel = t('sidebar.codexProjectGroups.newGroupOnHost', 'New group on {{host}}', {
     host: host.label

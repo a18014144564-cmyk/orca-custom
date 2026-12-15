@@ -38,6 +38,7 @@ import {
   resetSidebarZoneOrder,
   setSidebarZoneOrder
 } from '@/components/sidebar/four-zone/sidebar-zone-store'
+import { useRunningPaneCounts } from '@/components/sidebar/four-zone/sidebar-running-badge'
 import { useDesktopRunningWindows } from '@/components/sidebar/four-zone/use-desktop-running-windows'
 
 export type ZoneRailItemId =
@@ -50,7 +51,20 @@ export type ZoneRailItemId =
 
 /** Isolated badge leaf so live running-count updates never re-render the rest of the App Rail. */
 const RunningZoneRailBadge = React.memo(function RunningZoneRailBadge(): React.JSX.Element | null {
+  const counts = useRunningPaneCounts()
+  return counts ? <RunningBadge model={counts} /> : <StandaloneRunningBadge />
+})
+
+function StandaloneRunningBadge(): React.JSX.Element {
   const { model } = useDesktopRunningWindows()
+  return <RunningBadge model={model} />
+}
+
+function RunningBadge({
+  model
+}: {
+  model: { activeCount: number; attentionCount: number }
+}): React.JSX.Element | null {
   if (model.activeCount <= 0) {
     return null
   }
@@ -67,7 +81,7 @@ const RunningZoneRailBadge = React.memo(function RunningZoneRailBadge(): React.J
       {badgeText}
     </span>
   )
-})
+}
 
 type ZoneRailItemSpec = {
   itemId: ZoneRailItemId
