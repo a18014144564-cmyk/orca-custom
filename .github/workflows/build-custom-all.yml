@@ -1,0 +1,83 @@
+name: Build Custom All 4 Platforms (Unified Version)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_windows:
+        description: 'Build Windows installer (.exe)'
+        type: boolean
+        default: true
+      build_macos:
+        description: 'Build macOS installer (.dmg)'
+        type: boolean
+        default: true
+      build_android:
+        description: 'Build Android APK (.apk)'
+        type: boolean
+        default: true
+      build_ios:
+        description: 'Build iOS Unsigned IPA (.ipa)'
+        type: boolean
+        default: true
+      build_number:
+        description: 'Optional unified build number override (e.g. 51); leave empty to auto-increment from 51'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build_number: ${{ steps.meta.outputs.build_number }}
+      build_tag: ${{ steps.meta.outputs.build_tag }}
+    steps:
+      - name: Compute unified build number and tag
+        id: meta
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          if [[ -n "${INPUT_BUILD_NUMBER// /}" ]]; then
+            BUILD_NUMBER="${INPUT_BUILD_NUMBER// /}"
+          else
+            BUILD_NUMBER=$((50 + GITHUB_RUN_NUMBER))
+          fi
+          STAMP=$(TZ='Asia/Shanghai' date +%m%d-%H%M)
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_TAG="b${BUILD_NUMBER}-${STAMP}-${SHORT_SHA}"
+          echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "build_tag=${BUILD_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Unified 4-platform build: b${BUILD_NUMBER} (${BUILD_TAG})"
+
+  desktop:
+    needs: prepare
+    if: ${{ inputs.build_windows || inputs.build_macos }}
+    uses: ./.github/workflows/build-custom-desktop.yml
+    with:
+      build_windows: ${{ inputs.build_windows }}
+      build_macos: ${{ inputs.build_macos }}
+      build_number: ${{ needs.prepare.outputs.build_number }}
+      build_tag: ${{ needs.prepare.outputs.build_tag }}
+    secrets: inherit
+
+  android:
+    needs: prepare
+    if: ${{ inputs.build_android }}
+    uses: ./.github/workflows/build-custom-android-apk.yml
+    with:
+      build_number: ${{ needs.prepare.outputs.build_number }}
+      build_tag: ${{ needs.prepare.outputs.build_tag }}
+    secrets: inherit
+
+  ios:
+    needs: prepare
+    if: ${{ inputs.build_ios }}
+    uses: ./.github/workflows/build-custom-ios-unsigned-ipa.yml
+    with:
+      build_number: ${{ needs.prepare.outputs.build_number }}
+      build_tag: ${{ needs.prepare.outputs.build_tag }}
+    secrets: inherit

@@ -2,6 +2,22 @@ name: Build Custom Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'Optional unified build number (e.g. 51)'
+        type: string
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      build_number:
+        type: string
+        required: false
+        default: ''
+      build_tag:
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -16,16 +32,26 @@ jobs:
 
       - name: Compute unique build tag
         id: meta
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          INPUT_BUILD_TAG: ${{ inputs.build_tag }}
         run: |
           STAMP=$(TZ='Asia/Shanghai' date +%m%d-%H%M)
           SHORT_SHA="${GITHUB_SHA::7}"
-          BUILD_TAG="b${GITHUB_RUN_NUMBER}-${STAMP}-${SHORT_SHA}"
-          VERSION_CODE=$((35 + GITHUB_RUN_NUMBER))
+          BUILD_NUM="${INPUT_BUILD_NUMBER// /}"
+          [[ -z "$BUILD_NUM" ]] && BUILD_NUM=$((GITHUB_RUN_NUMBER + 6))
+          BUILD_TAG="${INPUT_BUILD_TAG// /}"
+          [[ -z "$BUILD_TAG" ]] && BUILD_TAG="b${BUILD_NUM}-${STAMP}-${SHORT_SHA}"
+          VERSION_CODE=$((35 + BUILD_NUM))
+          APP_VERSION=$(node -p "require('./package.json').version")
           BASE_VERSION=$(node -p "require('./mobile/app.json').expo.version")
+          APK_NAME="orca-reset-android-v${APP_VERSION}-${BUILD_TAG}.apk"
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "build_tag=${BUILD_TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
           echo "version_name=${BASE_VERSION}-${BUILD_TAG}" >> "$GITHUB_OUTPUT"
-          echo "APK build tag: ${BUILD_TAG} (versionName=${BASE_VERSION}-${BUILD_TAG}, versionCode=${VERSION_CODE})"
+          echo "APK build tag: ${BUILD_TAG} (v${APP_VERSION}, versionName=${BASE_VERSION}-${BUILD_TAG}, versionCode=${VERSION_CODE}, apk=${APK_NAME})"
 
       - name: Setup JDK 17
         uses: actions/setup-java@v4
@@ -74,15 +100,15 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
-          OUT_APK="../orca-reset-android-${{ steps.meta.outputs.build_tag }}.apk"
+          OUT_APK="../${{ steps.meta.outputs.apk_name }}"
           cp app/build/outputs/apk/release/app-release.apk "$OUT_APK"
           ls -lh "$OUT_APK"
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Orca-Reset-Android-${{ steps.meta.outputs.build_tag }}
-          path: mobile/orca-reset-android-${{ steps.meta.outputs.build_tag }}.apk
+          name: Orca-Reset-Android-v${{ steps.meta.outputs.app_version }}-${{ steps.meta.outputs.build_tag }}
+          path: mobile/${{ steps.meta.outputs.apk_name }}
           retention-days: 14
 
       - name: Upload Android APK to R2 and Publish GitHub Release
@@ -95,7 +121,7 @@ jobs:
           R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
         run: |
           TAG="android-${{ steps.meta.outputs.build_tag }}"
-          APK="mobile/orca-reset-android-${{ steps.meta.outputs.build_tag }}.apk"
+          APK="mobile/${{ steps.meta.outputs.apk_name }}"
           NOTES_FILE="mobile/release-notes-android.md"
           node config/scripts/release/publication/upload-custom-release-r2.mjs \
             --file "$APK" \
@@ -103,10 +129,10 @@ jobs:
             --platform android \
             --repo "${{ github.repository }}" \
             --commit "${{ github.sha }}" \
-            --extra-notes "Version: ${{ steps.meta.outputs.version_name }} (code ${{ steps.meta.outputs.version_code }})" \
+            --extra-notes "Version: v${{ steps.meta.outputs.app_version }} / ${{ steps.meta.outputs.version_name }} (code ${{ steps.meta.outputs.version_code }})" \
             --notes-file "$NOTES_FILE"
           gh release create "$TAG" \
             "$APK" \
-            --title "Android APK ${{ steps.meta.outputs.build_tag }}" \
+            --title "Android APK v${{ steps.meta.outputs.app_version }} ${{ steps.meta.outputs.build_tag }}" \
             --notes-file "$NOTES_FILE" \
             --prerelease

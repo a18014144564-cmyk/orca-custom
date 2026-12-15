@@ -7,6 +7,25 @@ on:
         description: 'Optional iOS Bundle Identifier for self-signing'
         required: false
         default: 'com.stably.orca.mobile.reset'
+      build_number:
+        description: 'Optional unified build number (e.g. 51)'
+        type: string
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      bundle_id:
+        type: string
+        required: false
+        default: 'com.stably.orca.mobile.reset'
+      build_number:
+        type: string
+        required: false
+        default: ''
+      build_tag:
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -21,14 +40,20 @@ jobs:
 
       - name: Compute unique build tag
         id: meta
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          INPUT_BUILD_TAG: ${{ inputs.build_tag }}
         run: |
           STAMP=$(TZ='Asia/Shanghai' date +%m%d-%H%M)
           SHORT_SHA="${GITHUB_SHA::7}"
           APP_VERSION=$(node -p "require('./package.json').version")
           MOBILE_VERSION=$(node -p "require('./mobile/app.json').expo.version")
-          BUILD_TAG="b${GITHUB_RUN_NUMBER}-${STAMP}-${SHORT_SHA}"
+          BUILD_NUM="${INPUT_BUILD_NUMBER// /}"
+          [[ -z "$BUILD_NUM" ]] && BUILD_NUM=$((GITHUB_RUN_NUMBER + 6))
+          BUILD_TAG="${INPUT_BUILD_TAG// /}"
+          [[ -z "$BUILD_TAG" ]] && BUILD_TAG="b${BUILD_NUM}-${STAMP}-${SHORT_SHA}"
           IPA_NAME="orca-reset-ios-v${APP_VERSION}-${BUILD_TAG}.ipa"
-          VERSION_CODE=$((35 + GITHUB_RUN_NUMBER))
+          VERSION_CODE=$((35 + BUILD_NUM))
           echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "mobile_version=${MOBILE_VERSION}" >> "$GITHUB_OUTPUT"
           echo "build_tag=${BUILD_TAG}" >> "$GITHUB_OUTPUT"

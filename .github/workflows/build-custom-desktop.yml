@@ -11,13 +11,36 @@ on:
         description: 'Build macOS installer (.dmg)'
         type: boolean
         default: true
+      build_number:
+        description: 'Optional unified build number (e.g. 51)'
+        type: string
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      build_windows:
+        type: boolean
+        required: false
+        default: true
+      build_macos:
+        type: boolean
+        required: false
+        default: true
+      build_number:
+        type: string
+        required: false
+        default: ''
+      build_tag:
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: write
 
 jobs:
   build-windows:
-    if: ${{ inputs.build_windows }}
+    if: ${{ inputs.build_windows != false }}
     runs-on: windows-2022
     timeout-minutes: 90
     env:
@@ -30,12 +53,20 @@ jobs:
       - name: Compute unique build tag
         id: meta
         shell: pwsh
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          INPUT_BUILD_TAG: ${{ inputs.build_tag }}
         run: |
+          $appVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $buildNum = if ($env:INPUT_BUILD_NUMBER -and $env:INPUT_BUILD_NUMBER.Trim()) { $env:INPUT_BUILD_NUMBER.Trim() } else { $env:GITHUB_RUN_NUMBER }
           $stamp = [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromHours(8)).ToString('MMdd-HHmm')
           $shortSha = $env:GITHUB_SHA.Substring(0, 7)
-          $tag = "b$($env:GITHUB_RUN_NUMBER)-$stamp-$shortSha"
+          $tag = if ($env:INPUT_BUILD_TAG -and $env:INPUT_BUILD_TAG.Trim()) { $env:INPUT_BUILD_TAG.Trim() } else { "b$buildNum-$stamp-$shortSha" }
+          $exeName = "orca-reset-windows-v$appVersion-$tag.exe"
+          "app_version=$appVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "build_tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          Write-Host "Windows build tag: $tag"
+          "exe_name=$exeName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Windows build tag: $tag (v$appVersion, file=$exeName)"
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
@@ -89,7 +120,7 @@ jobs:
         run: |
           $tag = "desktop-win-${{ steps.meta.outputs.build_tag }}"
           $exe = (Get-ChildItem dist\*.exe | Select-Object -First 1).FullName
-          $named = "dist\orca-reset-windows-${{ steps.meta.outputs.build_tag }}.exe"
+          $named = "dist\${{ steps.meta.outputs.exe_name }}"
           $notesFile = "dist\release-notes-win.md"
           Copy-Item $exe $named
           node config/scripts/release/publication/upload-custom-release-r2.mjs `
@@ -98,12 +129,13 @@ jobs:
             --platform windows `
             --repo "${{ github.repository }}" `
             --commit "${{ github.sha }}" `
+            --extra-notes "Version: v${{ steps.meta.outputs.app_version }}" `
             --notes-file $notesFile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release create $tag $named --title "Windows ${{ steps.meta.outputs.build_tag }}" --notes-file $notesFile --prerelease
+          gh release create $tag $named --title "Windows v${{ steps.meta.outputs.app_version }} ${{ steps.meta.outputs.build_tag }}" --notes-file $notesFile --prerelease
 
   build-macos:
-    if: ${{ inputs.build_macos }}
+    if: ${{ inputs.build_macos != false }}
     runs-on: macos-15
     timeout-minutes: 90
     env:
@@ -116,12 +148,22 @@ jobs:
 
       - name: Compute unique build tag
         id: meta
+        env:
+          INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+          INPUT_BUILD_TAG: ${{ inputs.build_tag }}
         run: |
+          APP_VERSION=$(node -p "require('./package.json').version")
+          BUILD_NUM="${INPUT_BUILD_NUMBER// /}"
+          [[ -z "$BUILD_NUM" ]] && BUILD_NUM="${GITHUB_RUN_NUMBER}"
           STAMP=$(TZ='Asia/Shanghai' date +%m%d-%H%M)
           SHORT_SHA="${GITHUB_SHA::7}"
-          BUILD_TAG="b${GITHUB_RUN_NUMBER}-${STAMP}-${SHORT_SHA}"
+          BUILD_TAG="${INPUT_BUILD_TAG// /}"
+          [[ -z "$BUILD_TAG" ]] && BUILD_TAG="b${BUILD_NUM}-${STAMP}-${SHORT_SHA}"
+          DMG_NAME="orca-reset-macos-v${APP_VERSION}-${BUILD_TAG}.dmg"
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
           echo "build_tag=${BUILD_TAG}" >> "$GITHUB_OUTPUT"
-          echo "macOS build tag: ${BUILD_TAG}"
+          echo "dmg_name=${DMG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "macOS build tag: ${BUILD_TAG} (v${APP_VERSION}, file=${DMG_NAME})"
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
@@ -169,7 +211,7 @@ jobs:
         run: |
           TAG="desktop-mac-${{ steps.meta.outputs.build_tag }}"
           DMG=$(ls dist/*.dmg | head -n 1)
-          NAMED="dist/orca-reset-macos-${{ steps.meta.outputs.build_tag }}.dmg"
+          NAMED="dist/${{ steps.meta.outputs.dmg_name }}"
           NOTES_FILE="dist/release-notes-mac.md"
           cp "$DMG" "$NAMED"
           node config/scripts/release/publication/upload-custom-release-r2.mjs \
@@ -178,5 +220,6 @@ jobs:
             --platform macos \
             --repo "${{ github.repository }}" \
             --commit "${{ github.sha }}" \
+            --extra-notes "Version: v${{ steps.meta.outputs.app_version }}" \
             --notes-file "$NOTES_FILE"
-          gh release create "$TAG" "$NAMED" --title "macOS ${{ steps.meta.outputs.build_tag }}" --notes-file "$NOTES_FILE" --prerelease
+          gh release create "$TAG" "$NAMED" --title "macOS v${{ steps.meta.outputs.app_version }} ${{ steps.meta.outputs.build_tag }}" --notes-file "$NOTES_FILE" --prerelease

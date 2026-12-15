@@ -54,6 +54,7 @@ If changing code around `git`, `gh`, source-control, or review behavior read [`d
 
 # Custom Release Delivery
 
+- Always trigger unified 4-platform builds via `.github/workflows/build-custom-all.yml` (`gh workflow run build-custom-all.yml -R a18014144564-cmyk/orca-custom --ref feat/four-zone-ui`) so Windows, macOS, Android, and iOS share the exact same `bXX` build tag and versioned filenames (`orca-reset-<platform>-v<appVersion>-b<N>-<stamp>-<sha>.<ext>`).
 - Whenever a custom release build finishes (Windows / macOS / Android / iOS), always include the 4 fixed Cloudflare R2 `/latest/` download URLs directly in the reply so the user never has to bookmark or look them up:
   - Windows: `https://orca-dl.paiban.pw/latest/orca-reset-windows-latest.exe`
   - macOS: `https://orca-dl.paiban.pw/latest/orca-reset-macos-latest.dmg`
