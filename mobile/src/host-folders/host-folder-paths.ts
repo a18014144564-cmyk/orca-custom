@@ -3,6 +3,8 @@ import {
   relativePathInsideRoot
 } from '../../../src/shared/file-access/cross-platform-path'
 import {
+  driveRootOf,
+  isDrivePath,
   joinHostBrowsePath,
   parentHostBrowsePath
 } from '../../../src/shared/file-access/host-browse-paths'
@@ -23,6 +25,14 @@ export function hostFolderName(directory: HostDirectory): string {
 /** A Windows host's `/` is its drive list, not a folder: nothing there can be picked. */
 export function isHostDriveList(directory: HostDirectory): boolean {
   return directory.pathFlavor === 'win32' && directory.resolvedPath === '/'
+}
+
+/** Active Windows drive root (e.g. `C:\`) for quick drive switching, or null on POSIX / drive list. */
+export function hostDriveRootOf(directory: HostDirectory): string | null {
+  if (directory.pathFlavor !== 'win32' || !isDrivePath(directory.resolvedPath)) {
+    return null
+  }
+  return driveRootOf(directory.resolvedPath)
 }
 
 /** The folder above, or null at a root; a Windows drive root's parent is the drive list. */

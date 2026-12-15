@@ -15,11 +15,13 @@ import { readHostDirectory, type HostDirectory } from './host-directory-read'
 import { useBackClaim } from '../navigation/use-back-claim'
 import {
   hostChildPath,
+  hostDriveRootOf,
   hostFolderName,
   hostHomeRelativePath,
   hostParentPath,
   isHostDriveList
 } from './host-folder-paths'
+import { HostFolderDriveBar } from './HostFolderDriveBar'
 
 /** A folder picked on the computer: its path there, how it reads with `~`, and what's in it. */
 export type HostFolder = {
@@ -63,6 +65,7 @@ export function HostFolderBrowserPage(props: {
   // The start first, so Back from a deeper folder reaches it; the last one shows.
   const [stack, setStack] = useState<HostDirectory[]>([])
   const [home, setHome] = useState<string | null>(null)
+  const [drives, setDrives] = useState<string[]>([])
   // `folder` is the path that failed to open, which Retry opens again.
   const [failure, setFailure] = useState<{
     error: unknown
@@ -82,13 +85,23 @@ export function HostFolderBrowserPage(props: {
     const read = (path: string) => readHostDirectory(client, path, { markGitRepos })
     read('~').then(
       async (homeDirectory) => {
-        const start = startPath
-          ? await read(startPath).catch(() => null)
-          : openChild
-            ? await read(hostChildPath(homeDirectory, openChild)).catch(() => null)
-            : null
+        const [start, driveList] = await Promise.all([
+          startPath
+            ? read(startPath).catch(() => null)
+            : openChild
+              ? read(hostChildPath(homeDirectory, openChild)).catch(() => null)
+              : Promise.resolve(null),
+          homeDirectory.pathFlavor === 'win32'
+            ? readHostDirectory(client, '/').catch(() => null)
+            : Promise.resolve(null)
+        ])
         if (live) {
           setHome(homeDirectory.resolvedPath)
+          setDrives(
+            driveList && isHostDriveList(driveList)
+              ? driveList.entries.filter((entry) => entry.isDirectory).map((entry) => entry.name)
+              : []
+          )
           // A start under home keeps home below it, so Back walks up to it.
           setStack(
             start && start.resolvedPath !== homeDirectory.resolvedPath
@@ -201,10 +214,39 @@ export function HostFolderBrowserPage(props: {
         <MobileStateView loading title={t('hostFolders.loadingFolders', 'Loading folders…')} />
       ) : (
         <>
+          {current.pathFlavor === 'win32' ? (
+            <HostFolderDriveBar
+              drives={drives}
+              activeDriveRoot={hostDriveRootOf(current)}
+              atHome={home !== null && current.resolvedPath === home}
+              atDriveList={isHostDriveList(current)}
+              openingKey={opening}
+              busy={busy}
+              onOpenHome={() => {
+                if (home && current.resolvedPath !== home) {
+                  void open(home, 'drive-bar:home', 'replace')
+                }
+              }}
+              onOpenDrive={(driveRoot) => {
+                if (current.resolvedPath !== driveRoot) {
+                  void open(driveRoot, `drive-bar:${driveRoot}`, 'replace')
+                }
+              }}
+              onOpenDriveList={() => {
+                if (!isHostDriveList(current)) {
+                  void open('/', 'drive-bar:list', 'replace')
+                }
+              }}
+            />
+          ) : null}
           <SectionHeader
-            first
+            first={current.pathFlavor !== 'win32'}
             clipMiddle
-            title={folder?.shown ?? t('hostFolders.computer', 'Computer')}
+            title={
+              current.pathFlavor === 'win32' && !isHostDriveList(current)
+                ? current.resolvedPath
+                : (folder?.shown ?? t('hostFolders.computer', 'Computer'))
+            }
             trailing={
               parent !== null ? (
                 <Pressable
