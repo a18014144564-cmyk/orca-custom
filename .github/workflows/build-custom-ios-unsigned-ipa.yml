@@ -24,11 +24,17 @@ jobs:
         run: |
           STAMP=$(TZ='Asia/Shanghai' date +%m%d-%H%M)
           SHORT_SHA="${GITHUB_SHA::7}"
+          APP_VERSION=$(node -p "require('./package.json').version")
+          MOBILE_VERSION=$(node -p "require('./mobile/app.json').expo.version")
           BUILD_TAG="b${GITHUB_RUN_NUMBER}-${STAMP}-${SHORT_SHA}"
+          IPA_NAME="orca-reset-ios-v${APP_VERSION}-${BUILD_TAG}.ipa"
           VERSION_CODE=$((35 + GITHUB_RUN_NUMBER))
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "mobile_version=${MOBILE_VERSION}" >> "$GITHUB_OUTPUT"
           echo "build_tag=${BUILD_TAG}" >> "$GITHUB_OUTPUT"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-          echo "iOS build tag: ${BUILD_TAG} (buildNumber=${VERSION_CODE})"
+          echo "iOS build tag: ${BUILD_TAG} (v${APP_VERSION} / mobile ${MOBILE_VERSION}, buildNumber=${VERSION_CODE}, ipa=${IPA_NAME})"
 
       - name: Select newest available Xcode
         run: |
@@ -92,13 +98,13 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Orca.app Payload/
-          zip -r -y ../orca-reset-ios-${{ steps.meta.outputs.build_tag }}.ipa Payload
+          zip -r -y "../${{ steps.meta.outputs.ipa_name }}" Payload
 
       - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Orca-Reset-iOS-${{ steps.meta.outputs.build_tag }}
-          path: mobile/orca-reset-ios-${{ steps.meta.outputs.build_tag }}.ipa
+          name: Orca-Reset-iOS-v${{ steps.meta.outputs.app_version }}-${{ steps.meta.outputs.build_tag }}
+          path: mobile/${{ steps.meta.outputs.ipa_name }}
           retention-days: 14
 
       - name: Upload iOS IPA to R2 and Publish GitHub Release
@@ -111,7 +117,7 @@ jobs:
           R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
         run: |
           TAG="ios-${{ steps.meta.outputs.build_tag }}"
-          IPA="mobile/orca-reset-ios-${{ steps.meta.outputs.build_tag }}.ipa"
+          IPA="mobile/${{ steps.meta.outputs.ipa_name }}"
           NOTES_FILE="mobile/release-notes-ios.md"
           node config/scripts/release/publication/upload-custom-release-r2.mjs \
             --file "$IPA" \
@@ -119,10 +125,10 @@ jobs:
             --platform ios \
             --repo "${{ github.repository }}" \
             --commit "${{ github.sha }}" \
-            --extra-notes "Build: ${{ steps.meta.outputs.version_code }}" \
+            --extra-notes "Version: v${{ steps.meta.outputs.app_version }} / mobile ${{ steps.meta.outputs.mobile_version }} (Build ${{ steps.meta.outputs.version_code }})" \
             --notes-file "$NOTES_FILE"
           gh release create "$TAG" \
             "$IPA" \
-            --title "iOS IPA ${{ steps.meta.outputs.build_tag }}" \
+            --title "iOS IPA v${{ steps.meta.outputs.app_version }} ${{ steps.meta.outputs.build_tag }}" \
             --notes-file "$NOTES_FILE" \
             --prerelease

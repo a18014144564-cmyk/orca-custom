@@ -325,7 +325,7 @@ export async function runUploadCustomReleaseR2(options, env = process.env) {
       dstKey: latestKey,
       contentType,
       cacheControl: 'public, max-age=300',
-      contentDisposition: `attachment; filename="${latestFilename}"`
+      contentDisposition: `attachment; filename="${filename}"`
     })
 
     r2Url = `${r2Config.publicBaseUrl}/${encodeS3Key(versionedKey)}`
