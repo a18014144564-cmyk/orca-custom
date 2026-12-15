@@ -9,8 +9,29 @@ import { SidebarBotsSplit, SidebarProjectsListSlot } from '../SidebarBotsSplit'
 import WorktreeList from '../worktree-list/listing/WorktreeList'
 import { SidebarPlatformCodexPane } from './SidebarPlatformCodexPane'
 import { SidebarRunningPane } from './SidebarRunningPane'
+import { SidebarZoneSwitcher } from './SidebarZoneSwitcher'
 import { useSidebarFourZone } from './sidebar-four-zone'
 import type { SidebarZoneMode } from './sidebar-four-zone-model'
+
+export function useAgentsCollapseState() {
+  const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<ReadonlySet<string>>(() => new Set())
+  return useMemo(
+    () => ({
+      collapsedGroupKeys,
+      onToggleGroupCollapse: (groupKey: string) =>
+        setCollapsedGroupKeys((prev) => {
+          const next = new Set(prev)
+          if (next.has(groupKey)) {
+            next.delete(groupKey)
+          } else {
+            next.add(groupKey)
+          }
+          return next
+        })
+    }),
+    [collapsedGroupKeys]
+  )
+}
 
 export function useSidebarFourZoneView(sidebarBody: string) {
   const botsEnabled = useAppStore((s) => s.settings?.botsEnabled ?? false)
@@ -78,7 +99,7 @@ export function resolveSidebarFourZoneView(args: {
   }
 }
 
-const SidebarBotsSection = lazyWithRetry(() =>
+export const SidebarBotsSection = lazyWithRetry(() =>
   import('@/components/bots/SidebarBotsSection').then((m) => ({ default: m.SidebarBotsSection }))
 )
 
@@ -124,17 +145,30 @@ export function SidebarFourZoneBotsArea({
   return null
 }
 
+export type SidebarFourZoneView = ReturnType<typeof useSidebarFourZoneView>
+
+export function SidebarFourZoneSwitcherBar({
+  zone
+}: {
+  zone: SidebarFourZoneView
+}): React.JSX.Element {
+  return (
+    <SidebarZoneSwitcher
+      mode={zone.zoneMode}
+      onChange={zone.setZoneMode}
+      botsEnabled={zone.botsEnabled}
+      teamCount={zone.teamCount}
+      botCount={zone.botCount}
+      winHostCount={zone.classifiedHosts.winHostCount}
+      macHostCount={zone.classifiedHosts.macHostCount}
+    />
+  )
+}
+
 export function SidebarFourZoneProjectsBody({
   botsShown,
   projectsCollapsed,
-  useCodexPane,
-  zoneMode,
-  classicMode,
-  legacyClassicList,
-  setLegacyClassicList,
-  allZoneHostIds,
-  hostIdsOverride,
-  zoneEmptyMessage,
+  zone,
   closeWorkspaceBoard,
   worktreeScrollOffsetRef,
   worktreeScrollAnchorRef,
@@ -147,14 +181,7 @@ export function SidebarFourZoneProjectsBody({
 }: {
   botsShown: boolean
   projectsCollapsed: boolean
-  useCodexPane: boolean
-  zoneMode: SidebarZoneMode
-  classicMode: boolean
-  legacyClassicList: boolean
-  setLegacyClassicList: (next: boolean) => void
-  allZoneHostIds: readonly ExecutionHostId[]
-  hostIdsOverride: readonly ExecutionHostId[] | null
-  zoneEmptyMessage: string | undefined
+  zone: SidebarFourZoneView
   closeWorkspaceBoard: () => void
   worktreeScrollOffsetRef: React.MutableRefObject<number>
   worktreeScrollAnchorRef: React.MutableRefObject<VirtualizedScrollAnchor | null>
@@ -165,6 +192,16 @@ export function SidebarFourZoneProjectsBody({
   cancelWorkspaceBoardDragPreview: () => void
   projectsCollapseTarget: HTMLDivElement | null
 }): React.JSX.Element {
+  const {
+    useCodexPane,
+    zoneMode,
+    classicMode,
+    legacyClassicList,
+    setLegacyClassicList,
+    allZoneHostIds,
+    hostIdsOverride,
+    zoneEmptyMessage
+  } = zone
   return (
     <SidebarProjectsListSlot botsShown={botsShown} collapsed={projectsCollapsed}>
       {useCodexPane ? (
