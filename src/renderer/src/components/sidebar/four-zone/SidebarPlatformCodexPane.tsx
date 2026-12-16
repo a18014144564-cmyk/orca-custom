@@ -30,6 +30,8 @@ import {
   type CodexHostProjectGroupConfig
 } from './sidebar-codex-project-groups'
 import { dismissCodexArchivedThread, useCodexArchivedThreads } from './sidebar-codex-thread-archive'
+import { archiveAndCloseIdleCodexChatTabs } from './sidebar-codex-idle-cleanup'
+import { extractStructuredSessionIdFromKey } from './sidebar-codex-vault-sync'
 import { reopenArchivedCodexThread } from './sidebar-codex-reopen'
 import {
   moveCodexThreadToProject,
@@ -124,6 +126,7 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
         revealInSidebar: false,
         clearSidebarFilters: false
       })
+      archiveAndCloseIdleCodexChatTabs({ worktreeId, hostId })
       onWorktreeClick?.()
     },
     [onWorktreeClick]
@@ -163,14 +166,29 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
     (item: CodexRecentRow) => {
       if (item.thread) {
         threadActions.selectThread(item.thread)
+        archiveAndCloseIdleCodexChatTabs({
+          worktreeId: item.worktreeId,
+          hostId: item.hostId,
+          projectName: item.projectName,
+          keepTabId: item.thread.tab.id,
+          keepPaneKey: item.thread.paneKey
+        })
         onWorktreeClick?.()
         return
       }
       setSelectedPaneKey(item.key)
       setReopeningThreadKey(item.key)
+      const keepSessionId = item.archivedSessionId ?? extractStructuredSessionIdFromKey(item.key)
       void reopenArchivedCodexThread(item)
         .then((opened) => {
-          if (!opened) {
+          if (opened) {
+            archiveAndCloseIdleCodexChatTabs({
+              worktreeId: item.worktreeId,
+              hostId: item.hostId,
+              projectName: item.projectName,
+              keepSessionId
+            })
+          } else {
             handleActivateWorktree(item.worktreeId, item.hostId)
           }
         })

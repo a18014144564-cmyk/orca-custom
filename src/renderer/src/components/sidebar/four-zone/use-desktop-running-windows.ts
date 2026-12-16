@@ -23,6 +23,7 @@ import {
 import type { Worktree } from '../../../../../shared/worktree/types'
 import { useSidebarHostScopeOptions } from '../worktree-list/controls/use-sidebar-host-scope-options'
 import { collectExcludedBotSessionIds } from './sidebar-codex-bot-filter'
+import { closeExpiredDesktopRunningChatTabs } from './sidebar-codex-idle-cleanup'
 import { resolveCodexZoneHostMeta } from './sidebar-codex-host-groups'
 import { classifySidebarHostsByPlatform } from './sidebar-four-zone-model'
 import {
@@ -228,6 +229,13 @@ export function useDesktopRunningWindows(): {
   useEffect(() => {
     publishDesktopRunningTabIndex(model.items, unifiedTabsByWorktree)
   }, [model.items, unifiedTabsByWorktree])
+
+  useEffect(() => {
+    if (prefs.idleHideMs === null || model.expiredItems.length === 0) {
+      return
+    }
+    closeExpiredDesktopRunningChatTabs(model.expiredItems, now)
+  }, [model.expiredItems, now, prefs.idleHideMs])
 
   useEffect(() => {
     if (model.idleCount === 0) {
