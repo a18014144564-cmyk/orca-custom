@@ -44,7 +44,6 @@ export type MobileNativeChatSendOutcome = 'accepted' | 'rejected' | 'unknown' | 
 
 /** How one send goes: `alternate` does the other thing than the host's follow-up setting; `goal` sends the draft as the chat's goal objective. */
 export type MobileNativeChatSendIntent = {
-  targetSelection?: StructuredAgentSessionTargetSelection
   alternate?: true
   goal?: true
   /** Words as typed, never read as a command (an approval's reply). */
@@ -63,6 +62,8 @@ export type MobileNativeChatSendIntent = {
     images: readonly PendingNativeChatImage[]
     files: readonly PendingNativeChatFile[]
   }
+  /** A cross-agent target snapshotted for this send (e.g. from the offline queue). */
+  targetSelection?: StructuredAgentSessionTargetSelection
   /** A message the phone queued offline: it carries its own inputs and the send never touches the composer. */
   // Spelled out, not taken from the queue module: this type is read by programs that must not load the page's storage.
   queued?: {
@@ -71,6 +72,7 @@ export type MobileNativeChatSendIntent = {
     files: readonly PendingNativeChatFile[]
     skills: readonly AgentJournalSkillRef[]
     skillOrigin: string | null
+    targetSelection?: StructuredAgentSessionTargetSelection
   }
 }
 

@@ -263,7 +263,7 @@ export function groupRow(
   const faces = botGroupMemberBots(group, bots).map((bot) => ({
     id: bot.id,
     name: bot.name,
-    avatar: mobileBotAvatarSource(bot)
+    avatar: mobileBotAvatarSource(bot, place.computerKey)
   }))
   const line = mobileBotGroupLine(group, faces.length + (group.remoteMembers?.length ?? 0), t)
   return {
@@ -330,7 +330,7 @@ export function keptRows(
       faces: botGroupMemberBots(group, botsById ?? answer.bots).map((bot) => ({
         id: bot.id,
         name: bot.name,
-        avatar: mobileBotAvatarSource(bot)
+        avatar: mobileBotAvatarSource(bot, place.computerKey)
       })),
       dot: null
     }))

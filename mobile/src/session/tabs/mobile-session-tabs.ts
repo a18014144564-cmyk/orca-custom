@@ -15,7 +15,11 @@ import {
 } from '../../../../src/shared/bots/bot-group'
 import type { MobileNativeChatIdentity } from '../native-chat/conversation/mobile-native-chat-eligibility'
 
-export function isTeamGroupMemberTab(tab: { type: string; id: string; sessionId?: string }): boolean {
+export function isTeamGroupMemberTab(tab: {
+  type: string
+  id: string
+  sessionId?: string
+}): boolean {
   return (
     tab.type === 'agent-session' &&
     (isAnyBotGroupMemberSession(tab.sessionId) ||
@@ -69,6 +73,7 @@ export type MobileSessionTab =
           | 'launchAgent'
           | 'launchDraft'
           | 'launchDraftCreatedAt'
+          | 'appliedSessionOptions'
           | 'terminalTheme'
           | 'unread'
           | 'unreadAt'

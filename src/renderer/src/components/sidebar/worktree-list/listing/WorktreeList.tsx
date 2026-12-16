@@ -3,6 +3,7 @@ import { getProjectGroupingSettings } from '../../../../../../shared/project/gro
 import React, { useCallback, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { useAppStore } from '@/store'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { selectSidebarChildrenByParentIdentity } from '@/store/slices/worktrees/metadata/cross-store-lineage-parents'
 import { useShallow } from '@/store/shallow'
 import {
@@ -11,11 +12,8 @@ import {
 } from '@/store/slices/worktrees/listing/use-worktree-catalog'
 import { useProjectHostSetupProjection } from '@/store/projects/use-project-host-setup-projection'
 import { useRepoMap } from '@/store/repos/use-repository-catalog'
-import type { ProjectGroup } from '../../../../../../shared/project/groups/project-group-types'
-import type { Repo } from '../../../../../../shared/repository/repo-types'
 import { openHeaderCreateComposer } from '../rows/header-create-workspace-target'
 import {
-  getRepoExecutionHostId,
   getSettingsFocusedExecutionHostId,
   type ExecutionHostId
 } from '../../../../../../shared/execution-host/execution-host'
@@ -32,7 +30,13 @@ import { SidebarWorktreeListDialogs } from '../rows/ProjectGroupDialogs'
 import { SidebarWorktreeListEmptyState } from './EmptyState'
 import { VirtualizedWorktreeViewport } from '../viewport/VirtualizedWorktreeViewport'
 import { selectSidebarCycleOrigin } from '../navigation/sidebar-keyboard-cycle-state'
-import { markSidebarWorktreeActiveImmediately } from '../rows/option-dom'
+import {
+  handleCreateFolderWorkspace,
+  handleImmediateWorktreeActivate,
+  handleOpenRepoSettings,
+  handleOpenWorktreeVisibility,
+  handleRemoveProject
+} from './worktree-list-actions'
 import { EMPTY_PROJECT_GROUPS } from '../viewport/viewport-props'
 import { NOOP_WORKSPACE_BOARD_DRAG_PREVIEW_CALLBACK } from '../drag/drop-commit-context'
 import { useAgentSendTargetWorktreeId } from './use-agent-send-target'
@@ -70,39 +74,6 @@ type WorktreeListProps = {
   emptyStateMessage?: string
 }
 
-const getAppStoreState = (): ReturnType<typeof useAppStore.getState> => useAppStore.getState()
-
-const handleImmediateWorktreeActivate = (worktreeId: string, rowKey?: string): void => {
-  // Update the active row directly on pointer input to avoid virtualized rerender latency; store state reconciles afterward.
-  markSidebarWorktreeActiveImmediately(worktreeId, rowKey)
-}
-const handleOpenRepoSettings = (projectId: string, sectionId?: string): void => {
-  const state = getAppStoreState()
-  state.openSettingsTarget({ pane: 'repo', repoId: projectId, ...(sectionId ? { sectionId } : {}) })
-  state.openSettingsPage()
-}
-const handleOpenWorktreeVisibility = (repo: Repo): void => {
-  getAppStoreState().openModal('worktree-visibility', {
-    repoId: repo.id,
-    hostId: getRepoExecutionHostId(repo)
-  })
-}
-const handleRemoveProject = (repo: Repo): void => {
-  getAppStoreState().openModal('confirm-remove-folder', {
-    repoId: repo.id,
-    displayName: repo.displayName,
-    hostId: getRepoExecutionHostId(repo)
-  })
-}
-const handleCreateFolderWorkspace = (projectGroup: ProjectGroup): void => {
-  if (projectGroup.parentPath) {
-    getAppStoreState().openModal('new-workspace-composer', {
-      initialProjectGroupId: projectGroup.id,
-      telemetrySource: 'sidebar'
-    })
-  }
-}
-
 // Desktop windows consume main’s sidebar inputs; paired web clients derive their own view.
 const useSidebarListModel =
   ORCA_SIDEBAR_INPUTS_IS_MAIN && !isPairedWebClientWindow()
@@ -124,34 +95,34 @@ const WorktreeList = React.memo(function WorktreeList({
   const allWorktrees = useAllWorktrees()
   const repoMap = useRepoMap()
   const worktreeMap = useWorktreeMap()
-  const repos = useAppStore((s) => s.repos)
-  const worktreeLineageById = useAppStore((s) => s.worktreeLineageById)
+  const repos = useAppStoreKey('repos')
+  const worktreeLineageById = useAppStoreKey('worktreeLineageById')
   const childrenByParentIdentity = useAppStoreWithHostStatuses(
     selectSidebarChildrenByParentIdentity
   )
   const detectedWorktreesByRepo = useAppStore((s) => selectDetectedWorktreesByRepo(s))
-  const activeWorktreeId = useAppStore((s) => s.activeWorktreeId)
-  const activeWorkspaceExecutionHostId = useAppStore((s) => s.activeWorkspaceExecutionHostId)
-  const activeWorkspaceKey = useAppStore((s) => s.activeWorkspaceKey)
+  const activeWorktreeId = useAppStoreKey('activeWorktreeId')
+  const activeWorkspaceExecutionHostId = useAppStoreKey('activeWorkspaceExecutionHostId')
+  const activeWorkspaceKey = useAppStoreKey('activeWorkspaceKey')
   const currentSidebarWorktreeId = getActiveSidebarWorkspaceId(activeWorkspaceKey, activeWorktreeId)
-  const groupBy = useAppStore((s) => s.groupBy)
+  const groupBy = useAppStoreKey('groupBy')
   const boardStatuses = useWorkspaceBoardStatuses()
-  const sortBy = useAppStore((s) => s.sortBy)
-  const projectOrderBy = useAppStore((s) => s.projectOrderBy)
+  const sortBy = useAppStoreKey('sortBy')
+  const projectOrderBy = useAppStoreKey('projectOrderBy')
   const {
     clearPendingRevealWorktreeId,
     clearPendingRevealSidebarRow,
     toggleCollapsedGroup: toggleGroup,
     setCollapsedGroups
-  } = getAppStoreState()
-  const activeModal = useAppStore((s) => s.activeModal)
-  const pendingRevealWorktree = useAppStore((s) => s.pendingRevealWorktree)
-  const pendingRevealSidebarRow = useAppStore((s) => s.pendingRevealSidebarRow)
-  const collapsedGroups = useAppStore((s) => s.collapsedGroups)
-  const projectGroups = useAppStore((s) => s.projectGroups ?? EMPTY_PROJECT_GROUPS)
+  } = useAppStore.getState()
+  const activeModal = useAppStoreKey('activeModal')
+  const pendingRevealWorktree = useAppStoreKey('pendingRevealWorktree')
+  const pendingRevealSidebarRow = useAppStoreKey('pendingRevealSidebarRow')
+  const collapsedGroups = useAppStoreKey('collapsedGroups')
+  const projectGroups = useAppStoreKey('projectGroups') ?? EMPTY_PROJECT_GROUPS
   const folderWorkspaces = useAppStore((s) => selectFolderWorkspaces(s))
-  const settings = useAppStore((s) => s.settings)
-  const cardProps = useAppStore((s) => s.worktreeCardProperties)
+  const settings = useAppStoreKey('settings')
+  const cardProps = useAppStoreKey('worktreeCardProperties')
   const { prCache, hostedReviewCache } = useAppStore(
     useShallow((s) => selectWorktreeListReviewCacheInputs(s, groupBy, cardProps))
   )

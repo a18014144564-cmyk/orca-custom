@@ -47,6 +47,7 @@ export function SidebarBotsListContent({
   tabScoped = false,
   singleBotExpanded = false,
   draggable,
+  windowDrag = false,
   activeGroupId,
   activeWorkspaceId,
   keyboardPreviewEntryKey,
@@ -54,6 +55,7 @@ export function SidebarBotsListContent({
   pendingRenameKey,
   revealEntryKey,
   dragState,
+  dragOffsets,
   selectionForEntry,
   unresolvedClaims = EMPTY_UNRESOLVED_CLAIMS,
   onShortcutWorkersChange,
@@ -70,6 +72,7 @@ export function SidebarBotsListContent({
   tabScoped?: boolean
   singleBotExpanded?: boolean
   draggable: boolean
+  windowDrag?: boolean
   activeGroupId: string | null | undefined
   activeWorkspaceId: string | null
   keyboardPreviewEntryKey?: string
@@ -81,6 +84,7 @@ export function SidebarBotsListContent({
     previewOffsetsById?: ReadonlyMap<string, number> | null
     dropIndicatorY: number | null
   }
+  dragOffsets?: ReadonlyMap<string, number> | null
   selectionForEntry?: ReturnType<typeof useBotSidebarSelection>
   unresolvedClaims?: ReturnType<typeof collectUnresolvedBotWindowClaims>
   onShortcutWorkersChange?: React.ComponentProps<typeof BotSidebarEntry>['onShortcutWorkersChange']
@@ -91,15 +95,16 @@ export function SidebarBotsListContent({
   onConsumeRename: (id: string) => void
 }): React.JSX.Element {
   const renderEntry = (entry: SidebarEntry, index: number) => {
-    const entryDrag: BotSidebarEntryDrag | undefined = draggable
-      ? {
-          index,
-          dragging: dragState.draggingGroupId === entry.id,
-          settling: dragState.draggingGroupId !== null,
-          offset: dragState.previewOffsetsById?.get(entry.id) ?? 0,
-          onPointerDown: (event) => onDragPointerDown(event, entry.id)
-        }
-      : undefined
+    const entryDrag: BotSidebarEntryDrag | undefined =
+      draggable || (windowDrag && entry.kind === 'bot')
+        ? {
+            index,
+            dragging: dragState.draggingGroupId === entry.id,
+            settling: dragState.draggingGroupId !== null,
+            offset: (dragOffsets ?? dragState.previewOffsetsById)?.get(entry.id) ?? 0,
+            onPointerDown: (event) => onDragPointerDown(event, entry.id)
+          }
+        : undefined
     const entrySelection = selectionForEntry?.(entry)
     const rename = {
       beginRename: pendingRenameKey === entry.id,

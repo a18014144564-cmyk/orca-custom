@@ -132,7 +132,6 @@ export function MobileHomePlatformHostsTab(props: {
               footer="workspace"
               nameDesktop={profiles.length > 1}
               hosts={profiles}
-              now={data.agentList.now}
               handlers={props.agentHandlers}
             />
           </>
