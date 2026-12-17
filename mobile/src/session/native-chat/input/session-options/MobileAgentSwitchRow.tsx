@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { useState } from 'react'
 import { tuiAgentDisplayName } from '../../../../../../src/shared/agent-launch/catalog/tui-agent-display-names'
 import { ListGroup, ListRow } from '../../../../components/list/ListGroup'
@@ -23,6 +24,8 @@ export function MobileAgentSwitchRow({
   catalogLoading?: boolean
   onAgentChosen?: () => void
 }) {
+  const t = useMobileTranslation()
+
   const [open, setOpen] = useState(false)
   const isSharedWorktree = picker.source.worktreeId.startsWith('shared:')
   const rowDisabled = disabled || picker.unavailable !== undefined
@@ -71,7 +74,7 @@ export function MobileAgentSwitchRow({
     <>
       <ListGroup>
         <ListRow
-          title="智能体"
+          title={t('fourZone.agent', 'Agent')}
           value={selected.label}
           navigates={!rowDisabled}
           disabled={rowDisabled}
@@ -94,28 +97,49 @@ export function MobileAgentSwitchRow({
       </ListGroup>
       {picker.unavailable === 'host-unsupported' && (
         <SessionOptionCaption>
-          当前主机版本暂不支持对话内切换智能体，请更新主机端 Orca。
+          {t(
+            'fourZone.updateOrcaOnTheHostToSwitchAgents',
+            'Update Orca on the host to switch agents in this chat.'
+          )}
         </SessionOptionCaption>
       )}
       {picker.unavailable === 'host-unreachable' && (
-        <SessionOptionCaption>主机未连接，暂无法切换智能体。</SessionOptionCaption>
+        <SessionOptionCaption>
+          {t('fourZone.connectToTheHostToSwitchAgents', 'Connect to the host to switch agents.')}
+        </SessionOptionCaption>
       )}
       {probeOpen && choices.length === 1 && (
         <SessionOptionCaption>
           {stillLoading
-            ? '正在读取主机智能体…'
+            ? t('fourZone.loadingAgentsFromTheHost', 'Loading agents from the host…')
             : loadState === 'loaded' || registeredAgents !== undefined
-              ? '当前主机没有其他可用的聊天智能体'
-              : '暂时无法获取智能体，请检查主机连接'}
+              ? t(
+                  'fourZone.noOtherChatAgentsAreAvailableOnThis',
+                  'No other chat agents are available on this host.'
+                )
+              : t(
+                  'fourZone.cannotLoadAgentsCheckTheHostConnection',
+                  'Cannot load agents. Check the host connection.'
+                )}
         </SessionOptionCaption>
       )}
       {picker.target && (
         <SessionOptionCaption>
           {catalogLoading
-            ? `正在读取 ${picker.target.label} 的可用模型…`
-            : `${working ? '当前回复结束后，' : ''}下一条消息将由 ${picker.target.label}${
-                modelLabel ? `（${modelLabel}）` : ''
-              } 接续本对话。`}
+            ? t(
+                'fourZone.loadingAvailableModelsForValue',
+                'Loading available models for {{label}}…',
+                { label: picker.target.label }
+              )
+            : t(
+                'fourZone.valueTheNextMessageWillUseValueValue',
+                '{{value0}}The next message will use {{label}}{{value2}} in this chat.',
+                {
+                  value0: working ? t('fourZone.afterReply', 'After this reply, ') : '',
+                  label: picker.target.label,
+                  value2: modelLabel ? `（${modelLabel}）` : ''
+                }
+              )}
         </SessionOptionCaption>
       )}
     </>

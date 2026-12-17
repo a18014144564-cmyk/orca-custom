@@ -311,7 +311,7 @@ export const CodexHostSectionView = React.memo(function CodexHostSectionView({
             {hasGroups && onClearHostGroups ? (
               <ContextMenuItem onSelect={() => setTimeout(() => onClearHostGroups(host.hostId), 0)}>
                 <FolderMinus className="mr-2 size-3.5" />
-                {t('sidebar.codexProjectGroups.clearAllGroups', '打散全部一级目录')}
+                {t('sidebar.codexProjectGroups.clearAllGroups', 'Ungroup all projects')}
               </ContextMenuItem>
             ) : null}
           </ContextMenuContent>

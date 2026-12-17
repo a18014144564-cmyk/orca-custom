@@ -50,7 +50,7 @@ export function MobileHomePlatformHostsTab(props: {
         <>
           <MobileHomeTabHeaderButton
             icon={LayoutGrid}
-            accessibilityLabel="切换经典视图"
+            accessibilityLabel={t('fourZone.switchToClassicView', 'Switch to classic view')}
             onPress={props.onToggleClassicLayout}
           />
           <MobileHomeTabHeaderButton
@@ -74,11 +74,21 @@ export function MobileHomePlatformHostsTab(props: {
         <View style={styles.emptyWrap}>
           <MobileHomeTabEmpty
             icon={Icon}
-            title={isWin ? '暂无已配对的 Windows 主机' : '暂无已配对的 Mac 主机'}
+            title={
+              isWin
+                ? t('fourZone.noPairedWindowsHosts', 'No paired Windows hosts')
+                : t('fourZone.noPairedMacHosts', 'No paired Mac hosts')
+            }
             message={
               isWin
-                ? '配对你的 Windows 电脑后，可直接访问项目、代码、终端、浏览器与工作区。'
-                : '配对你的 Mac 电脑后，可直接访问项目、代码、终端、浏览器与工作区。'
+                ? t(
+                    'fourZone.pairYourWindowsPCToAccessProjectsCode',
+                    'Pair your Windows PC to access projects, code, terminals, browsers and workspaces.'
+                  )
+                : t(
+                    'fourZone.pairYourMacToAccessProjectsCodeTerminals',
+                    'Pair your Mac to access projects, code, terminals, browsers and workspaces.'
+                  )
             }
           />
           <Pressable
@@ -88,7 +98,9 @@ export function MobileHomePlatformHostsTab(props: {
           >
             <Plus size={16} color="#fff" />
             <Text style={styles.pairButtonText}>
-              {isWin ? '配对 Windows 主机' : '配对 Mac 主机'}
+              {isWin
+                ? t('fourZone.pairWindowsHost', 'Pair Windows host')
+                : t('fourZone.pairMacHost', 'Pair Mac host')}
             </Text>
           </Pressable>
         </View>
@@ -123,7 +135,11 @@ export function MobileHomePlatformHostsTab(props: {
         {platformAgents.length > 0 ? (
           <>
             <MobileHomeSectionHeading
-              title={isWin ? 'Win 活跃对话' : 'Mac 活跃对话'}
+              title={
+                isWin
+                  ? t('fourZone.activeWindowsChats', 'Active Windows chats')
+                  : t('fourZone.activeMacChats', 'Active Mac chats')
+              }
               count={platformAgents.length}
               first={false}
             />

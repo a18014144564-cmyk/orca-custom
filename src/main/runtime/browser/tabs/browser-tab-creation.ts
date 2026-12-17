@@ -17,6 +17,7 @@ import { BrowserError } from '../../../browser/browser-error'
 import { waitForTabRegistration } from '../../../ipc/browser/browser-tab-registration-wait'
 import type { RuntimeBrowserCommandHost } from '../commands/browser-command-contracts'
 import type { RuntimeBrowserCommandTargets } from '../commands/browser-command-targets'
+import { offscreenPageLinkAnchor } from '../commands/offscreen-browser-page-link'
 import {
   createBrowserClientPage,
   createBrowserPageOnPairedHost
@@ -51,6 +52,7 @@ type BrowserTabCreateCaller = {
   selectsHostList?: boolean
   agent?: true
   opensPageLink?: boolean
+  sourcePageId?: string
   /** Only screens showing this terminal tab follow the new tab; the rest just list it. */
   followsFromTabId?: string
   signal?: AbortSignal
@@ -243,6 +245,11 @@ export class RuntimeBrowserTabCreation {
         ...(browserPageId ? { browserPageId } : {})
       })
     const serveTabs = this.host.serveBrowserTabs
+    const anchor = offscreenPageLinkAnchor(serveTabs, worktreeId, caller?.sourcePageId)
+    if (anchor) {
+      params = { ...params, targetGroupId: anchor.groupId, afterTabId: anchor.afterTabId }
+      caller = { ...caller, followsFromTabId: anchor.afterTabId }
+    }
     // Main writes the tab under the page's id before the page starts.
     if (worktreeId && serveTabs) {
       const pageId = params.page ?? randomUUID()
@@ -262,16 +269,6 @@ export class RuntimeBrowserTabCreation {
       return this.publishOffscreenTab(created.browserPageId, params, caller, worktreeId, focus)
     }
     const created = await startPage(params.page)
-    if (worktreeId) {
-      serveTabs?.opened({
-        worktreeId,
-        pageId: created.browserPageId,
-        url,
-        title: '',
-        ...(params.profileId ? { profileId: params.profileId } : {}),
-        ...(params.targetGroupId ? { groupId: params.targetGroupId } : {})
-      })
-    }
     return this.publishOffscreenTab(created.browserPageId, params, caller, worktreeId, focus)
   }
 

@@ -1,3 +1,4 @@
+import { useTranslate } from '@/i18n/use-translate'
 import React from 'react'
 import { History } from 'lucide-react'
 import { formatUiShortTimeAgo } from '@/i18n/short-time-ago'
@@ -48,6 +49,8 @@ export function BotSidebarClosedChatRow({
   chat: BotChatTreeChat
   onOpen: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
+
   const intlLocale = useIntlLocale()
   const at = Math.max(chat.closedAt ?? 0, chat.lastActiveAt || 0)
   const trailing = at > 0 ? formatUiShortTimeAgo(at, intlLocale) : null
@@ -62,7 +65,9 @@ export function BotSidebarClosedChatRow({
       type="button"
       data-bot-sidebar-closed-chat={chat.chatId}
       aria-label={[title, trailing].filter(Boolean).join(' · ')}
-      title={`${title}（已关闭，点击重新打开）`}
+      title={t('fourZone.valueClosedClickToReopen', '{{title}} (closed, click to reopen)', {
+        title
+      })}
       className="group/bot-chat flex h-6 min-w-0 w-full cursor-pointer items-center gap-1.5 rounded-md pr-1.5 pl-1 text-left text-xs text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
       onClick={pressRow}
     >
@@ -90,6 +95,8 @@ export function BotSidebarChatExpandToggle({
   open: boolean
   onToggle: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
+
   return (
     <div className="flex min-w-0 items-center pr-2 pl-1 text-2xs text-muted-foreground">
       <button
@@ -99,7 +106,13 @@ export function BotSidebarChatExpandToggle({
         className="cursor-pointer rounded-sm py-0.5 whitespace-nowrap outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
         onClick={onToggle}
       >
-        {open ? '收起历史' : `展开全部 (${total} · 还有 ${hiddenCount} 条)`}
+        {open
+          ? t('fourZone.collapseHistory', 'Collapse history')
+          : t(
+              'fourZone.showAllValueTotalValueMore',
+              'Show all ({{total}} total, {{hiddenCount}} more)',
+              { total, hiddenCount }
+            )}
       </button>
     </div>
   )

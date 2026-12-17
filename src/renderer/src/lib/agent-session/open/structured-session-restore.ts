@@ -20,11 +20,16 @@ import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-
 import { isRuntimeCompatBlockError } from '@/runtime/rpc/compatibility/runtime-protocol-compat'
 import { answersAsTeammateDevice } from '@/runtime/hosts/teammate-views/teammate-view-environment'
 import { parseOrcaSessionAddress } from '../../../../../shared/agent-session/identity/orca-session-address'
+import { nextReceivedSessionTabsFrame } from '@/runtime/web-session-tabs-sync/state'
+import { isServerFrameDrawnWorkspace } from '@/runtime/web-session-tabs-sync/frame-drawn/frame-drawn-server-workspace-set'
+import { delayUnlessAborted } from '../../../../../shared/concurrency/abort-aware-delay'
+import type { StructuredSessionOpenAdapterDeps } from './open-existing-structured-session'
 
 export const STRUCTURED_SESSION_RESTORE_TIMEOUT_MS = 5_000
 
 export type StructuredSessionInventoryReadOptions = {
   minimumReceivedFrame?: number
+  timeoutMs?: number
   signal?: AbortSignal
   current?: () => boolean
 }
@@ -143,6 +148,47 @@ type AgentSessionRevealReply =
   | { ok: true; sessionId: string; workspaceId: string; agent: string }
   | { ok: false; refusal: { code?: string; message?: string; details?: unknown } }
 
+export async function refreshSessionInventory(
+  deps: StructuredSessionOpenAdapterDeps,
+  target: StructuredSessionOpenTarget,
+  owner: RuntimeClientTarget,
+  kind: StructuredSessionOpenSource['kind'],
+  minimumReceivedFrame?: number
+): Promise<void> {
+  const read = { current: deps.current, signal: deps.signal, minimumReceivedFrame }
+  if (kind !== 'history' || owner.kind !== 'environment' || minimumReceivedFrame === undefined) {
+    await deps.refresh(target, owner, read)
+    return
+  }
+
+  const signal = deps.signal ?? new AbortController().signal
+  const deadline = Date.now() + STRUCTURED_SESSION_RESTORE_TIMEOUT_MS
+  const wantsTab = () =>
+    !signal.aborted &&
+    deps.current?.() !== false &&
+    !deps.tabs(target, owner).some((tab) => tab.sessionId === target.sessionId)
+  let frame = minimumReceivedFrame
+  while (wantsTab() && Date.now() < deadline) {
+    if (!isServerFrameDrawnWorkspace(owner.environmentId, target.worktreeId)) {
+      try {
+        await deps.refresh(target, owner, {
+          ...read,
+          minimumReceivedFrame: frame,
+          timeoutMs: Math.min(1_250, deadline - Date.now())
+        })
+      } catch {
+        if (!wantsTab()) {
+          return
+        }
+      }
+      frame = nextReceivedSessionTabsFrame()
+    }
+    if (wantsTab()) {
+      await delayUnlessAborted(Math.max(0, Math.min(120, deadline - Date.now())), signal)
+    }
+  }
+}
+
 /** Materializes the chat's tab from the paired server's own list, within the restore deadline. */
 export async function refreshPairedStructuredSessionTab(
   environmentId: string,
@@ -151,6 +197,7 @@ export async function refreshPairedStructuredSessionTab(
   options: StructuredSessionInventoryReadOptions
 ): Promise<void> {
   const timeout = new AbortController()
+  const timeoutMs = options.timeoutMs ?? STRUCTURED_SESSION_RESTORE_TIMEOUT_MS
   await withStructuredSessionRestoreTimeout(
     import('@/runtime/web-session-tabs-sync/inventory/paired-chat-tab-reply').then(
       ({ readPairedChatTab }) =>
@@ -158,7 +205,7 @@ export async function refreshPairedStructuredSessionTab(
           environmentId,
           worktreeId,
           sessionId,
-          timeoutMs: STRUCTURED_SESSION_RESTORE_TIMEOUT_MS,
+          timeoutMs,
           minimumReceivedFrame: options.minimumReceivedFrame,
           signal: options.signal
             ? AbortSignal.any([options.signal, timeout.signal])
@@ -166,13 +213,13 @@ export async function refreshPairedStructuredSessionTab(
           current: options.current ?? (() => true)
         })
     ),
-    { onTimeout: () => timeout.abort() }
+    { timeoutMs, signal: options.signal, onTimeout: () => timeout.abort() }
   )
 }
 
 export async function withStructuredSessionRestoreTimeout<T>(
   promise: Promise<T>,
-  options?: { signal?: AbortSignal; onTimeout?: () => void }
+  options?: { signal?: AbortSignal; onTimeout?: () => void; timeoutMs?: number }
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -182,7 +229,7 @@ export async function withStructuredSessionRestoreTimeout<T>(
         timer = setTimeout(() => {
           options?.onTimeout?.()
           reject(new Error('structured_session_restore_timeout'))
-        }, STRUCTURED_SESSION_RESTORE_TIMEOUT_MS)
+        }, options?.timeoutMs ?? STRUCTURED_SESSION_RESTORE_TIMEOUT_MS)
       })
     ])
   } finally {

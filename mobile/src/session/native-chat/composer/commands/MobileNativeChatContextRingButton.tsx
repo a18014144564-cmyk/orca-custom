@@ -64,7 +64,11 @@ export const MobileNativeChatContextRingButton = memo(function MobileNativeChatC
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`上下文占用 ${percent}%${tokens ? `，${tokens.used}/${tokens.window}` : ''}`}
+        accessibilityLabel={t(
+          'fourZone.contextUsageValueValue',
+          'Context usage {{percent}}%{{value1}}',
+          { percent, value1: tokens ? `，${tokens.used}/${tokens.window}` : '' }
+        )}
         hitSlop={COMPOSER_CONTROL_HIT_SLOP}
         onPress={() => {
           triggerSelection()
@@ -143,7 +147,7 @@ export const MobileNativeChatContextRingButton = memo(function MobileNativeChatC
 
           {counted.length > 0 ? (
             <>
-              <SectionHeader title="当前窗口占用明细" />
+              <SectionHeader title={t('fourZone.windowUsageDetails', 'Window usage details')} />
               <ListGroup>
                 {counted.map(({ key, row }) => (
                   <ListRow
@@ -158,7 +162,12 @@ export const MobileNativeChatContextRingButton = memo(function MobileNativeChatC
 
           {deferred.length > 0 ? (
             <>
-              <SectionHeader title="按需加载（不计入当前占用）" />
+              <SectionHeader
+                title={t(
+                  'fourZone.loadedOnDemandAndExcludedFromCurrentUsage',
+                  'Loaded on demand and excluded from current usage'
+                )}
+              />
               <ListGroup>
                 {deferred.map(({ key, row }) => (
                   <ListRow key={key} title={row.name} value={formatContextTokenCount(row.tokens)} />
@@ -167,7 +176,14 @@ export const MobileNativeChatContextRingButton = memo(function MobileNativeChatC
             </>
           ) : null}
 
-          {usage.estimated ? <Text style={styles.note}>当前数值基于最近一次回复估算。</Text> : null}
+          {usage.estimated ? (
+            <Text style={styles.note}>
+              {t(
+                'fourZone.estimatedFromTheMostRecentReply',
+                'Estimated from the most recent reply.'
+              )}
+            </Text>
+          ) : null}
         </View>
       </BottomDrawer>
     </>

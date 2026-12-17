@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { FolderGit2, Laptop, Monitor, Plus } from 'lucide-react-native'
 import { memo } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
@@ -16,6 +17,8 @@ export const MobileProjectsEmptyBody = memo(function MobileProjectsEmptyBody(pro
   onPairDesktop: () => void
   onOpenHost: (host: HostCatalogEntry) => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileHomeProjectsStyles)
   const { isWin, hosts } = props
@@ -25,11 +28,21 @@ export const MobileProjectsEmptyBody = memo(function MobileProjectsEmptyBody(pro
       <View style={styles.emptyWrap}>
         <MobileHomeTabEmpty
           icon={isWin ? Monitor : Laptop}
-          title={isWin ? '暂无 Windows 主机' : '暂无 Mac 主机'}
+          title={
+            isWin
+              ? t('fourZone.noWindowsHosts', 'No Windows hosts')
+              : t('fourZone.noMacHosts', 'No Mac hosts')
+          }
           message={
             isWin
-              ? '配对 Windows 电脑后，这里将直接展示它的项目与单聊列表。'
-              : '配对 Mac 电脑后，这里将直接展示它的项目与单聊列表。'
+              ? t(
+                  'fourZone.pairAWindowsPCToSeeItsProjects',
+                  'Pair a Windows PC to see its projects and direct chats here.'
+                )
+              : t(
+                  'fourZone.pairAMacToSeeItsProjectsAnd',
+                  'Pair a Mac to see its projects and direct chats here.'
+                )
           }
         />
         <Pressable
@@ -38,7 +51,11 @@ export const MobileProjectsEmptyBody = memo(function MobileProjectsEmptyBody(pro
           onPress={props.onPairDesktop}
         >
           <Plus size={16} color={colors.onAccent} />
-          <Text style={styles.pairButtonText}>{isWin ? '配对 Windows 主机' : '配对 Mac 主机'}</Text>
+          <Text style={styles.pairButtonText}>
+            {isWin
+              ? t('fourZone.pairWindowsHost', 'Pair Windows host')
+              : t('fourZone.pairMacHost', 'Pair Mac host')}
+          </Text>
         </Pressable>
       </View>
     )
@@ -58,11 +75,21 @@ export const MobileProjectsEmptyBody = memo(function MobileProjectsEmptyBody(pro
     <View style={styles.emptyWrap}>
       <MobileHomeTabEmpty
         icon={FolderGit2}
-        title={isWin ? '暂无可显示的 Win 项目' : '暂无可显示的 Mac 项目'}
+        title={
+          isWin
+            ? t('fourZone.noWindowsProjectsToShow', 'No Windows projects to show')
+            : t('fourZone.noMacProjectsToShow', 'No Mac projects to show')
+        }
         message={
           connected
-            ? '点击右下角 + 新建工作区，或在桌面端添加项目仓库。'
-            : '长按上方平台标签或点下方按钮打开主机以同步项目列表。'
+            ? t(
+                'fourZone.tapAtTheBottomRightToCreateA',
+                'Tap + at the bottom right to create a workspace or add a repository on the desktop.'
+              )
+            : t(
+                'fourZone.holdThePlatformTabOrTapBelowTo',
+                'Hold the platform tab or tap below to open a host and sync projects.'
+              )
         }
       />
       {!connected ? (
@@ -71,7 +98,7 @@ export const MobileProjectsEmptyBody = memo(function MobileProjectsEmptyBody(pro
           style={({ pressed }) => [styles.pairButton, pressed && styles.pairButtonPressed]}
           onPress={() => props.onOpenHost(firstHost)}
         >
-          <Text style={styles.pairButtonText}>打开主机</Text>
+          <Text style={styles.pairButtonText}>{t('fourZone.openHost', 'Open host')}</Text>
         </Pressable>
       ) : null}
     </View>

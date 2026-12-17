@@ -162,7 +162,10 @@ export function MobileBotGroupCreateSheet({
           if (isFileExistsErrorMessage(createResponse.error.message) && attempt < 100) {
             continue
           }
-          throw new Error(createResponse.error.message || '创建 Markdown 笔记失败')
+          throw new Error(
+            createResponse.error.message ||
+              t('fourZone.failedToCreateMarkdownNote', 'Failed to create Markdown note')
+          )
         }
         const openResponse = await sourceFileOpenRun.request(
           client,
@@ -174,7 +177,9 @@ export function MobileBotGroupCreateSheet({
         onOpenWorkspaceSession()
         return
       }
-      throw new Error('无法创建新的 Markdown 笔记')
+      throw new Error(
+        t('fourZone.couldNotCreateANewMarkdownNote', 'Could not create a new Markdown note')
+      )
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -197,8 +202,12 @@ export function MobileBotGroupCreateSheet({
         }}
         dragContentToDismiss
       >
-        <SheetHeader title={t('session.sheets.newTab', 'New Tab')} subtitle={groupName} onClose={onClose} />
-        <SectionHeader title="团队话题" first />
+        <SheetHeader
+          title={t('session.sheets.newTab', 'New tab')}
+          subtitle={groupName}
+          onClose={onClose}
+        />
+        <SectionHeader title={t('fourZone.teamTopic', 'Team topic')} first />
         <ListGroup separatorInset={LIST_LEADING_INSET}>
           <ListRow
             key="new-thread"
@@ -243,7 +252,7 @@ export function MobileBotGroupCreateSheet({
           />
           <ListRow
             key="markdown"
-            title={t('session.sheets.markdownNote', 'Markdown Note')}
+            title={t('session.sheets.markdownNote', 'Markdown note')}
             leading={<FileText size={16} color={iconColor} />}
             disabled={disabled || busy}
             onPress={() => closeAndRun(() => void createMarkdownNote())}
@@ -256,7 +265,7 @@ export function MobileBotGroupCreateSheet({
         title={t('session.sheets.newBrowser', 'New Browser')}
         message={t('session.sheets.urlPrompt', 'Enter a URL, or leave blank for a new tab.')}
         defaultValue={latestUrl ?? ''}
-        placeholder="http://127.0.0.1:8899"
+        placeholder={t('fourZone.http1270018899', 'http://127.0.0.1:8899')}
         submitLabel={t('common.open', 'Open')}
         allowEmpty
         selectTextOnFocus

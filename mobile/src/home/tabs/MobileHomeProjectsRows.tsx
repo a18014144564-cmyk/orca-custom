@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import {
   ChevronDown,
   ChevronRight,
@@ -9,7 +10,7 @@ import {
 import { memo, useState, type ReactNode } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
-import { radii, type MobilePalette } from '../../theme/mobile-theme'
+import type { MobilePalette } from '../../theme/mobile-theme'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -23,11 +24,9 @@ import {
   type MobileCodexRecentRow,
   type MobileCodexTone
 } from './mobile-codex-projects'
-import { dismissMobileArchivedCodexThread } from './mobile-codex-thread-archive'
 import { useMobileProjectVaultSync } from './mobile-codex-vault-sync'
 import type { PlatformConnectionHealth } from './mobile-four-zone'
 import { mobileHomeProjectsStyles } from './mobile-home-projects-styles'
-import { MobileRunningSwipeClearRow } from './MobileRunningSwipeClearRow'
 
 const INITIAL_PROJECT_THREADS = 3
 
@@ -79,12 +78,18 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
   onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
   onSelectThread: (item: MobileCodexRecentRow) => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileHomeProjectsStyles)
   const homeListStyles = useThemedStyles(homeListStylesSheet)
-  const [showAllThreads, setShowAllThreads] = useState(false)
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_PROJECT_THREADS)
   const { project } = props
-  useMobileProjectVaultSync(props.client ?? null, project, props.expanded && !props.onlyActive)
+  const history = useMobileProjectVaultSync(
+    props.client ?? null,
+    project,
+    props.expanded && !props.onlyActive
+  )
   const label = props.multiHost ? `${project.repo} · ${project.host.name}` : project.repo
 
   const filteredThreads = props.onlyActive ? project.threads.filter(isLiveThread) : project.threads
@@ -98,11 +103,9 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
         )
       : []
 
-  const hasChildren = filteredThreads.length > 0 || extraItems.length > 0
+  const hasChildren = !props.onlyActive || filteredThreads.length > 0 || extraItems.length > 0
   const childrenVisible = hasChildren && props.expanded
-  const visibleThreads = showAllThreads
-    ? filteredThreads
-    : filteredThreads.slice(0, INITIAL_PROJECT_THREADS)
+  const visibleThreads = filteredThreads.slice(0, visibleLimit)
   const hiddenThreadCount = filteredThreads.length - visibleThreads.length
 
   return (
@@ -149,55 +152,40 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
             const relTime = formatMobileRelativeTime(thread.timestamp)
             const dot = toneColor(thread.statusTone, colors, thread.unread)
             return (
-              <MobileRunningSwipeClearRow
+              <Pressable
                 key={thread.key}
-                enabled={thread.archived === true}
-                borderRadius={radii.surface - 4}
-                accessibilityLabel={`隐藏 ${thread.title}`}
-                onClear={() =>
-                  dismissMobileArchivedCodexThread(
-                    thread.key,
-                    thread.host.id,
-                    thread.archivedSessionId
-                  )
-                }
+                accessibilityRole="button"
+                accessibilityLabel={thread.title}
+                onPress={() => props.onSelectThread(thread)}
+                style={({ pressed }) => [styles.treeThreadRow, pressed && styles.rowPressed]}
               >
-                {(guardPress) => (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={thread.title}
-                    onPress={guardPress(() => props.onSelectThread(thread))}
-                    style={({ pressed }) => [styles.treeThreadRow, pressed && styles.rowPressed]}
-                  >
-                    <View style={styles.treeDotSlot}>
-                      {thread.archived ? (
-                        <History size={11} color={colors.textMuted} />
-                      ) : dot ? (
-                        <View style={[styles.treeDot, { backgroundColor: dot }]} />
-                      ) : null}
-                    </View>
-                    <Text
-                      style={[
-                        styles.treeThreadTitle,
-                        thread.archived && { color: colors.textSecondary }
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {thread.title}
-                    </Text>
-                    {thread.statusTone === 'attention' ? (
-                      <View style={styles.attentionTag}>
-                        <Text style={styles.attentionTagText}>待处理</Text>
-                      </View>
-                    ) : null}
-                    {relTime ? (
-                      <Text style={styles.treeThreadTime} numberOfLines={1}>
-                        {relTime}
-                      </Text>
-                    ) : null}
-                  </Pressable>
-                )}
-              </MobileRunningSwipeClearRow>
+                <View style={styles.treeDotSlot}>
+                  {thread.archived ? (
+                    <History size={11} color={colors.textMuted} />
+                  ) : dot ? (
+                    <View style={[styles.treeDot, { backgroundColor: dot }]} />
+                  ) : null}
+                </View>
+                <Text
+                  style={[
+                    styles.treeThreadTitle,
+                    thread.archived && { color: colors.textSecondary }
+                  ]}
+                  numberOfLines={1}
+                >
+                  {thread.title}
+                </Text>
+                {thread.statusTone === 'attention' ? (
+                  <View style={styles.attentionTag}>
+                    <Text style={styles.attentionTagText}>{t('fourZone.pending', 'Pending')}</Text>
+                  </View>
+                ) : null}
+                {relTime ? (
+                  <Text style={styles.treeThreadTime} numberOfLines={1}>
+                    {relTime}
+                  </Text>
+                ) : null}
+              </Pressable>
             )
           })}
 
@@ -225,21 +213,55 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
           {hiddenThreadCount > 0 ? (
             <Pressable
               accessibilityRole="button"
-              onPress={() => setShowAllThreads(true)}
+              onPress={() => setVisibleLimit((limit) => limit + 20)}
               style={({ pressed }) => [styles.treeShowMoreRow, pressed && styles.rowPressed]}
             >
               <Text style={styles.showMoreText}>
-                展开全部 ({filteredThreads.length} · 还有 {hiddenThreadCount} 条)
+                {t('fourZone.showMoreHistory', 'Show more ({{remaining}} remaining)', {
+                  remaining: hiddenThreadCount
+                })}
               </Text>
             </Pressable>
-          ) : showAllThreads && filteredThreads.length > INITIAL_PROJECT_THREADS ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setShowAllThreads(false)}
-              style={({ pressed }) => [styles.treeShowMoreRow, pressed && styles.rowPressed]}
-            >
-              <Text style={styles.showMoreText}>收起历史</Text>
-            </Pressable>
+          ) : null}
+          {!props.onlyActive ? (
+            <View>
+              {history.status !== 'ready' || !filteredThreads.length ? (
+                <Text style={styles.showMoreText} accessibilityLiveRegion="polite">
+                  {history.status === 'loading'
+                    ? t('fourZone.scanningHistory', 'Scanning history…')
+                    : history.status === 'offline' || history.status === 'error'
+                      ? t(
+                          'fourZone.historyUnavailable',
+                          'History is unavailable. Cached chats are kept.'
+                        )
+                      : history.status === 'partial'
+                        ? t('fourZone.historyPartial', 'More history may be available.')
+                        : t('fourZone.noProjectHistory', 'No project chats found.')}
+                </Text>
+              ) : null}
+              {history.status !== 'loading' && history.status !== 'offline' ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => history.refresh()}
+                  style={styles.treeShowMoreRow}
+                >
+                  <Text style={styles.showMoreText}>
+                    {t('fourZone.rescanHistory', 'Rescan history')}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {(history.status === 'partial' || history.status === 'ready') && !history.deep ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => history.refresh(true)}
+                  style={styles.treeShowMoreRow}
+                >
+                  <Text style={styles.showMoreText}>
+                    {t('fourZone.scanOlderHistory', 'Scan older history')}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           ) : null}
         </View>
       ) : null}

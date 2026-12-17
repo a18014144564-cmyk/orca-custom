@@ -50,7 +50,7 @@ export function MobileRunningSheets(props: {
           'Only idle windows are hidden. Chats and projects are kept. Pinned windows stay visible.'
         )}
         actions={IDLE_HIDE_PRESETS.map((preset) => ({
-          label: `${props.idleHideMs === preset.ms ? '✓ ' : ''}${preset.label}`,
+          label: `${props.idleHideMs === preset.ms ? '✓ ' : ''}${preset.label(t)}`,
           onPress: () => setMobileRunningIdleHideMs(preset.ms)
         }))}
         onClose={props.onCloseTimeout}

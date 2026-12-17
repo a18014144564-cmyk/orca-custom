@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { useEffect, useRef, useState } from 'react'
 import type { AgentSessionModelCatalogResult } from '../../../../../../src/shared/agent-session/agent-session-wire'
 import { usesModelSpecificAcpEfforts } from '../../../../../../src/shared/agent-session/options/model-catalog/agent-model-catalog-ownership'
@@ -71,6 +72,7 @@ export function useMobileTargetAgentOptions(
   agentPicker: MobileAgentSwitch | undefined,
   open: boolean
 ) {
+  const t = useMobileTranslation()
   const target = agentPicker?.target ?? null
   const hostId = agentPicker?.source.hostId ?? ''
   const worktreeId = agentPicker?.source.worktreeId ?? ''
@@ -212,6 +214,7 @@ export function useMobileTargetAgentOptions(
 
   const built = target
     ? buildTargetAgentOptionDescriptors({
+        t,
         agent: target.agent,
         host,
         pickedOptions: target.options,

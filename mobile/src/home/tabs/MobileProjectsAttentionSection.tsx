@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { BellRing, ChevronRight } from 'lucide-react-native'
 import { memo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
@@ -13,6 +14,8 @@ export const MobileProjectsAttentionSection = memo(function MobileProjectsAttent
   multiHost: boolean
   onOpenAgent: (row: AgentListRow) => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   if (props.items.length === 0) {
@@ -22,7 +25,7 @@ export const MobileProjectsAttentionSection = memo(function MobileProjectsAttent
     <View style={styles.card}>
       <View style={styles.header}>
         <BellRing size={13} color={colors.statusAmber} />
-        <Text style={styles.headerTitle}>待处理</Text>
+        <Text style={styles.headerTitle}>{t('fourZone.pending', 'Pending')}</Text>
         <View style={styles.headerBadge}>
           <Text style={styles.headerBadgeText}>{props.items.length}</Text>
         </View>
@@ -37,7 +40,10 @@ export const MobileProjectsAttentionSection = memo(function MobileProjectsAttent
             {index > 0 ? <View style={styles.divider} /> : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`待处理：${meta}，${item.title}`}
+              accessibilityLabel={t('fourZone.pendingValueValue', 'Pending: {{meta}}, {{title}}', {
+                meta,
+                title: item.title
+              })}
               onPress={() => props.onOpenAgent(item)}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
             >

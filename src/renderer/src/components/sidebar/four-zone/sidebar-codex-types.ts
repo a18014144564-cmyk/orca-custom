@@ -57,6 +57,8 @@ export type CodexRecentRow = {
   timestamp: number
   thread: AgentPaneThread | null
   isArchived?: boolean
+  openingLabel?: string
+  userNamed?: boolean
   archivedSessionId?: string | null
   archivedAgentType?: string | null
 }
@@ -85,7 +87,9 @@ export function codexTaskPriority(tone: CodexActivityTone): number {
   return tone === 'working' ? 2 : tone === 'attention' ? 1 : 0
 }
 
-export function codexProjectTaskPriority(project: Pick<CodexProjectRow, 'statusTone' | 'threads'>): number {
+export function codexProjectTaskPriority(
+  project: Pick<CodexProjectRow, 'statusTone' | 'threads'>
+): number {
   let best = codexTaskPriority(project.statusTone)
   for (const thread of project.threads) {
     const p = codexTaskPriority(thread.statusTone)

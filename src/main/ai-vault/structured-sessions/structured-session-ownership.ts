@@ -217,7 +217,12 @@ function ownedRow(rowAgent: string, ownership: StructuredProviderSessionOwnershi
     (historyRowFallsBackToChatLabel(rowAgent) ? defaultAgentChatLabel(ownership.provider) : null)
   return title === null
     ? { structuredSession, ...account }
-    : { title, structuredSession, ...account }
+    : {
+        title,
+        titleKind: ownership.conversationName ? ('named' as const) : ('fallback' as const),
+        structuredSession,
+        ...account
+      }
 }
 
 function projectedAccountHome(ownership: StructuredProviderSessionOwnership) {

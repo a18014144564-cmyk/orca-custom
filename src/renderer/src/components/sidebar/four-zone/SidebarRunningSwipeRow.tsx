@@ -1,3 +1,4 @@
+import { useTranslate } from '@/i18n/use-translate'
 import React, { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/class-names'
@@ -28,6 +29,8 @@ export function SidebarRunningSwipeRow({
   className?: string
   children: React.ReactNode
 }): React.JSX.Element {
+  const t = useTranslate()
+
   const [offset, setOffset] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [dismissing, setDismissing] = useState(false)
@@ -162,7 +165,11 @@ export function SidebarRunningSwipeRow({
         >
           <span className="inline-flex items-center gap-1">
             <X className="size-3.5" />
-            <span>{offset >= COMMIT_DX ? '松手关闭' : '右滑关闭'}</span>
+            <span>
+              {offset >= COMMIT_DX
+                ? t('fourZone.releaseToClose', 'Release to close')
+                : t('fourZone.swipeRightToClose', 'Swipe right to close')}
+            </span>
           </span>
         </div>
       ) : null}

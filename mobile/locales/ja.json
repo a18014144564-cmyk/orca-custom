@@ -1,5 +1,6 @@
 {
   "ios": {
+    "CFBundleDisplayName": "Orca Reset",
     "NSCameraUsageDescription": "QR コードをスキャンするため、Orca にカメラの使用を許可してください。",
     "NSLocalNetworkUsageDescription": "Orca は LAN 上のデスクトップアプリに接続します。",
     "NSMicrophoneUsageDescription": "音声入力のためにマイクを使用します。文字起こしはこの端末またはペアリングしたコンピュータで行われます。",

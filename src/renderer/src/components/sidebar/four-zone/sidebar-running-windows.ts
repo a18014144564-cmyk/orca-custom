@@ -1,3 +1,5 @@
+import { translate } from '@/i18n/i18n'
+import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
 import type { AgentPaneThread } from '@/components/activity/threads/activity-thread-types'
 import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
@@ -91,7 +93,7 @@ export function buildDesktopRunningWindows(args: {
   const botHomeOwners: BotHomeOwner[] = [...args.bots, ...args.botGroups]
   const botHomeWorktreeIds = new Set<string>()
   const folderById = new Map<string, FolderWorkspace>()
-  for (const folder of args.folderWorkspaces) {
+  for (const folder of selectFolderWorkspaces(args)) {
     folderById.set(folder.id, folder)
     if (isHome(folder, botHomeOwners)) {
       botHomeWorktreeIds.add(folderWorkspaceKey(folder.id))
@@ -158,11 +160,13 @@ export function buildDesktopRunningWindows(args: {
       const botGroupKey = `bot-home:${canonicalOf(ownerBot.hostId)}::${ownerBot.id}`
       const sideQuestion = resolveDesktopThreadQuestion(thread, args.agentStatusByPaneKey)
       const sideItem: DesktopRunningWindowItem = {
-        key: `bot-chat:${thread.paneKey}`,
+        key: `bot-chat:${JSON.stringify([hostId, thread.paneKey])}`,
         kind: 'bot',
         status: threadStatusForRunning(thread),
         title: thread.paneTitle.trim() || ownerBot.name,
-        subtitle: `${ownerBot.name} · 子窗口`,
+        subtitle: translate('fourZone.valueChildWindow', '{{name}} · Child window', {
+          name: ownerBot.name
+        }),
         ...(sideQuestion ? { question: sideQuestion } : {}),
         hostId: canonicalHost,
         deviceName: labelOf(canonicalHost),
@@ -197,7 +201,7 @@ export function buildDesktopRunningWindows(args: {
     const projectName = repo?.displayName || thread.worktree.displayName || '项目'
     const projectQuestion = resolveDesktopThreadQuestion(thread, args.agentStatusByPaneKey)
     const item: DesktopRunningWindowItem = {
-      key: `proj:${thread.paneKey}`,
+      key: `proj:${JSON.stringify([hostId, thread.paneKey])}`,
       kind: 'project',
       status: threadStatusForRunning(thread),
       title: thread.paneTitle.trim() || thread.worktree.displayName.trim() || projectName,

@@ -39,6 +39,7 @@ import {
   bucketRunningSections,
   isCompleted,
   isDefaultRunningSectionOrder,
+  runningDeviceCounts,
   runningDeviceId,
   type RunningCardSectionKind
 } from './mobile-running-display'
@@ -85,8 +86,8 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
         : statusFilter
           ? items.filter((item) => item.status === statusFilter)
           : items
-    return bucketRunningSections(rows, props.prefs.sectionOrder)
-  }, [items, props.prefs.sectionOrder, statusFilter])
+    return bucketRunningSections(rows, props.prefs.sectionOrder, t)
+  }, [items, props.prefs.sectionOrder, statusFilter, t])
   const visibleSectionKinds = useMemo(() => shown.map((section) => section.kind), [shown])
   const handleMoveSection = useCallback(
     (kind: RunningCardSectionKind, delta: -1 | 1) => {
@@ -106,17 +107,7 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
   const clearable = device
     ? props.clearableIdleItems.filter((item) => runningDeviceId(item) === device)
     : props.clearableIdleItems
-  const counts = { working: 0, attention: 0, completed: 0, idle: 0 }
-  for (const item of items) {
-    if (isCompleted(item)) {
-      counts.completed += 1
-    }
-    counts[item.status] +=
-      item.status === 'attention' && item.botRow?.kind === 'bot'
-        ? item.botRow.pendingItemCount || 1
-        : 1
-  }
-  counts.idle = recent.length
+  const counts = runningDeviceCounts(items, recent.length)
   const metrics = [
     {
       id: 'working',
@@ -132,7 +123,7 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
     },
     {
       id: 'completed',
-      label: '最新完成',
+      label: t('fourZone.recentlyCompleted', 'Recently completed'),
       icon: CircleCheck,
       color: c.statusGreen
     },
@@ -308,7 +299,7 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
           ...(!isDefaultRunningSectionOrder(props.prefs.sectionOrder)
             ? [
                 {
-                  label: '恢复默认卡片顺序',
+                  label: t('fourZone.resetCardOrder', 'Reset card order'),
                   icon: RotateCcw,
                   onPress: () => {
                     triggerSelection()
@@ -346,7 +337,13 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
       />
       <ActionSheetModal
         visible={reorderSection !== null}
-        title={reorderSection ? `调整「${reorderSection.title}」卡片位置` : undefined}
+        title={
+          reorderSection
+            ? t('fourZone.reorderTheValueCard', 'Reorder the {{title}} card', {
+                title: reorderSection.title
+              })
+            : undefined
+        }
         onClose={() => setReorderSection(null)}
         actions={
           reorderSection
@@ -355,7 +352,7 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
                 const acts: { label: string; icon?: typeof ArrowUp; onPress: () => void }[] = []
                 if (idx > 0) {
                   acts.push({
-                    label: '移到最顶部',
+                    label: t('fourZone.moveToTop', 'Move to top'),
                     icon: ArrowUpDown,
                     onPress: () => {
                       triggerSelection()
@@ -363,21 +360,24 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
                     }
                   })
                   acts.push({
-                    label: '上移一位',
+                    label: t('fourZone.moveUpOnePosition', 'Move up one position'),
                     icon: ArrowUp,
                     onPress: () => handleMoveSection(reorderSection.kind, -1)
                   })
                 }
                 if (idx !== -1 && idx < visibleSectionKinds.length - 1) {
                   acts.push({
-                    label: '下移一位',
+                    label: t('fourZone.moveDownOnePosition', 'Move down one position'),
                     icon: ArrowDown,
                     onPress: () => handleMoveSection(reorderSection.kind, 1)
                   })
                 }
                 if (!isDefaultRunningSectionOrder(props.prefs.sectionOrder)) {
                   acts.push({
-                    label: '恢复默认顺序 (Win → Bot → Mac)',
+                    label: t(
+                      'fourZone.restoreDefaultOrderWinBotMac',
+                      'Restore default order (Win → Bot → Mac)'
+                    ),
                     icon: RotateCcw,
                     onPress: () => {
                       triggerSelection()

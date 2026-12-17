@@ -1,6 +1,12 @@
 // Share preview/search text with mobile, which cannot import renderer modules. Keep this shared leaf limited to shared type imports.
 import type { AiVaultSession, AiVaultSessionPreviewMessage } from '../contracts/ai-vault-types'
 
+export function projectHistoryTitle(
+  session: Pick<AiVaultSession, 'title' | 'titleKind' | 'agent'>
+): string {
+  return (session.titleKind === 'named' ? session.title?.trim() : '') || session.agent || 'Chat'
+}
+
 const CONVERSATION_ROLES = new Set<AiVaultSessionPreviewMessage['role']>(['user', 'assistant'])
 
 export type AiVaultSessionDisplayTurn = {

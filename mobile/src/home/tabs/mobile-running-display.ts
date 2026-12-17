@@ -188,14 +188,18 @@ export function runningSourceTag(item: Item): string {
 
 function projectSectionSubtitle(
   items: readonly Item[],
-  platformTitle: string
+  platformTitle: string,
+  t: Translate
 ): {
   subtitle: string
   multiDevice: boolean
 } {
   const names = Array.from(new Set(items.map((item) => item.deviceName).filter(Boolean)))
   if (names.length > 1) {
-    return { subtitle: `${names.length} 台设备`, multiDevice: true }
+    return {
+      subtitle: t('fourZone.devicesValue', 'Devices: {{value0}}', { value0: names.length }),
+      multiDevice: true
+    }
   }
   const sole = names[0] ?? ''
   return { subtitle: sole !== platformTitle ? sole : '', multiDevice: false }
@@ -204,7 +208,8 @@ function projectSectionSubtitle(
 /** Default visual order: Win projects -> Bot (all devices) -> Mac projects -> Other; user-reorderable. */
 export function bucketRunningSections(
   items: readonly Item[],
-  sectionOrder?: readonly RunningCardSectionKind[]
+  sectionOrder: readonly RunningCardSectionKind[] | undefined,
+  t: Translate
 ): RunningCardSection[] {
   const winProjects: Item[] = []
   const bots: Item[] = []
@@ -223,11 +228,11 @@ export function bucketRunningSections(
   }
   const byKind = new Map<RunningCardSectionKind, RunningCardSection>()
   if (winProjects.length > 0) {
-    const info = projectSectionSubtitle(winProjects, 'Windows')
+    const info = projectSectionSubtitle(winProjects, 'Windows', t)
     byKind.set('win', {
       id: 'win',
       kind: 'win',
-      title: 'Windows',
+      title: t('fourZone.windows', 'Windows'),
       subtitle: info.subtitle,
       showSourceTag: info.multiDevice,
       trees: buildMobileRunningTrees(winProjects)
@@ -238,18 +243,20 @@ export function bucketRunningSections(
     byKind.set('bot', {
       id: 'bot',
       kind: 'bot',
-      title: 'Bot',
-      subtitle: `${trees.length} 个助手`,
+      title: t('fourZone.bot', 'Bot'),
+      subtitle: t('fourZone.assistantsValue', 'Assistants: {{value0}}', {
+        value0: trees.length
+      }),
       showSourceTag: true,
       trees
     })
   }
   if (macProjects.length > 0) {
-    const info = projectSectionSubtitle(macProjects, 'Mac')
+    const info = projectSectionSubtitle(macProjects, 'Mac', t)
     byKind.set('mac', {
       id: 'mac',
       kind: 'mac',
-      title: 'Mac',
+      title: t('fourZone.mac', 'Mac'),
       subtitle: info.subtitle,
       showSourceTag: info.multiDevice,
       trees: buildMobileRunningTrees(macProjects)
@@ -274,4 +281,20 @@ export function bucketRunningSections(
     }
   }
   return sections
+}
+
+export function runningDeviceCounts(items: readonly Item[], idle: number) {
+  const counts = { working: 0, attention: 0, completed: 0, idle }
+  for (const item of items) {
+    if (isCompleted(item)) {
+      counts.completed += 1
+    }
+    if (item.status !== 'idle') {
+      counts[item.status] +=
+        item.status === 'attention' && item.botRow?.kind === 'bot'
+          ? item.botRow.pendingItemCount || 1
+          : 1
+    }
+  }
+  return counts
 }

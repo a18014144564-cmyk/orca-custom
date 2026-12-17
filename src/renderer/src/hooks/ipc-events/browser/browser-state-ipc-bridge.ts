@@ -4,7 +4,7 @@ import {
   clearBrowserGuestMetadata
 } from '@/components/browser-pane/host-guest/metadata/browser-guest-metadata-cache'
 import { rememberLiveBrowserUrl } from '@/components/browser-pane/describe-page/live-browser-url-registry'
-import { findVisibleBrowserLinkTarget } from '@/lib/browser/navigation/visible-browser-link-target'
+import { resolveBrowserSourceUnifiedTab } from '@/lib/browser/workspace/browser-workspace-source-resolution'
 import { openUrlInTabBesideBrowserPage } from '@/lib/browser/palette/browser-page-tab-opening'
 import {
   isClientHostedBrowserSourcePage,
@@ -269,30 +269,37 @@ export function registerBrowserStateIpcBridge(
       if (!sourcePage) {
         return
       }
+      const sourceTab = resolveBrowserSourceUnifiedTab(store, browserPageId, sourcePage.worktreeId)
+      if (!sourceTab) {
+        return
+      }
+      const focus =
+        activate !== false &&
+        store.activeWorktreeId === sourcePage.worktreeId &&
+        store.activeGroupIdByWorktree[sourcePage.worktreeId] === sourceTab.groupId &&
+        store.groupsByWorktree[sourcePage.worktreeId]?.some(
+          (group) => group.id === sourceTab.groupId && group.activeTabId === sourceTab.id
+        ) === true
       // Client-hosted guests live on this desktop, so a paired worktree must not drop their popups.
       if (isClientHostedBrowserSourcePage(browserPageId)) {
         openClientHostedUrlBesideBrowserPage({
           sourcePageId: browserPageId,
           worktreeId: sourcePage.worktreeId,
           url,
-          activate: activate ?? true,
+          activate: focus,
           onOpened: markBrowserPageOpenedByPage
         })
         return
       }
-      const placement = findVisibleBrowserLinkTarget(store, sourcePage.worktreeId)
       const openedPageId = openUrlInTabBesideBrowserPage({
         sourcePageId: browserPageId,
         worktreeId: sourcePage.worktreeId,
         url,
-        activate: activate ?? true,
-        placement
+        activate: focus,
+        placement: { targetGroupId: sourceTab.groupId }
       })
       if (openedPageId) {
         markBrowserPageOpenedByPage(openedPageId)
-        if (placement && activate !== false) {
-          store.focusGroup(sourcePage.worktreeId, placement.targetGroupId)
-        }
       }
     })
   )

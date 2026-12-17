@@ -167,7 +167,11 @@ export type TabsSlice = {
     worktreeId: string,
     sourceGroupId: string,
     direction: TabSplitDirection,
-    opts?: { activate?: boolean; landing?: boolean }
+    opts?: {
+      activate?: boolean
+      landing?: boolean
+      onLayoutPending?: (owner: Promise<string | null>) => void
+    }
   ) => string | null
   moveUnifiedTabToGroup: (
     tabId: string,

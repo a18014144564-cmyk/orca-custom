@@ -64,6 +64,8 @@ export function MobileHomeTabContent(props: {
   onAgentsBarHeightChange: (height: number) => void
   onAutomationsHostChange: (hostId: string | null) => void
 }) {
+  const t = useMobileTranslation()
+
   const { id, active, layoutMode, data, contentBottom } = props
 
   if (id === 'teams') {
@@ -147,7 +149,7 @@ export function MobileHomeTabContent(props: {
           ) : (
             <MobileHomeTabHeaderButton
               icon={LayoutGrid}
-              accessibilityLabel="切回四区视图"
+              accessibilityLabel={t('fourZone.returnToFourSections', 'Return to four sections')}
               onPress={props.onToggleLayoutMode}
             />
           )
@@ -205,12 +207,14 @@ export function MobileFourZoneTrailing(props: {
   onOpenSettings: () => void
   settingsLabel: string
 }) {
+  const t = useMobileTranslation()
+
   return (
     <>
       <MobileCustomBuildBadge onPress={props.onOpenSettings} />
       <MobileHomeTabHeaderButton
         icon={LayoutGrid}
-        accessibilityLabel="切换经典视图"
+        accessibilityLabel={t('fourZone.switchToClassicView', 'Switch to classic view')}
         onPress={props.onToggleLayoutMode}
       />
       <MobileHomeTabHeaderButton

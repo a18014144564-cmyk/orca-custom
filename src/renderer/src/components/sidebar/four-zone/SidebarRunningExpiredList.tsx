@@ -1,3 +1,4 @@
+import { useTranslate } from '@/i18n/use-translate'
 import React from 'react'
 import {
   ArrowLeft,
@@ -46,6 +47,8 @@ export function SidebarRunningHeaderActions({
   groupByDevice: boolean
   onToggleExpired: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
+
   return (
     <div className="flex items-center gap-1">
       <Tooltip>
@@ -53,7 +56,11 @@ export function SidebarRunningHeaderActions({
           <button
             type="button"
             aria-pressed={expiredOpen}
-            aria-label={`已自动消失窗口（${expiredCount}）`}
+            aria-label={t(
+              'fourZone.autoHiddenWindowsValue',
+              'Auto-hidden windows ({{expiredCount}})',
+              { expiredCount }
+            )}
             onClick={onToggleExpired}
             className={cn(
               'inline-flex h-6 items-center gap-1 rounded-md border px-1.5 text-[11px] transition-colors',
@@ -67,14 +74,22 @@ export function SidebarRunningHeaderActions({
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={4}>
-          {expiredOpen ? '返回运行中列表' : `已自动消失窗口（${expiredCount} 个，按最新消失排序）`}
+          {expiredOpen
+            ? t('fourZone.backToRunningList', 'Back to running list')
+            : t(
+                'fourZone.autoHiddenWindowsValueNewestFirst',
+                'Auto-hidden windows ({{expiredCount}}, newest first)',
+                { expiredCount }
+              )}
         </TooltipContent>
       </Tooltip>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            title={`空闲消失时间：${timeoutLabel}`}
+            title={t('fourZone.idleTimeoutValue', 'Idle timeout: {{timeoutLabel}}', {
+              timeoutLabel
+            })}
             className="inline-flex h-6 items-center gap-1 rounded-md border border-foreground/[0.08] bg-foreground/[0.04] px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground"
           >
             <Clock className="size-3" />
@@ -99,7 +114,11 @@ export function SidebarRunningHeaderActions({
         <TooltipTrigger asChild>
           <button
             type="button"
-            aria-label={groupByDevice ? '切换为按活跃混排' : '切换为按 Win / Bot / Mac 合并卡片'}
+            aria-label={
+              groupByDevice
+                ? t('fourZone.sortByActivityAcrossDevices', 'Sort by activity across devices')
+                : t('fourZone.groupCardsByWindowsBotAndMac', 'Group cards by Windows, Bot and Mac')
+            }
             onClick={toggleDesktopRunningGroupByDevice}
             className={cn(
               'inline-flex size-6 items-center justify-center rounded-md transition-colors',
@@ -113,8 +132,11 @@ export function SidebarRunningHeaderActions({
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={4}>
           {groupByDevice
-            ? '当前：Win / Bot / Mac 合并卡片（点击切回混排）'
-            : '按 Win / Bot / Mac 合并卡片'}
+            ? t(
+                'fourZone.groupedByWindowsBotAndMacClickTo',
+                'Grouped by Windows, Bot and Mac. Click to sort by activity.'
+              )
+            : t('fourZone.groupByWindowsBotAndMac', 'Group by Windows, Bot and Mac')}
         </TooltipContent>
       </Tooltip>
     </div>
@@ -229,6 +251,8 @@ export function SidebarRunningExpiredList({
   onBack: () => void
   onSelect: (item: DesktopRunningWindowItem) => void
 }): React.JSX.Element {
+  const t = useTranslate()
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2 text-[11px] text-muted-foreground">
@@ -238,26 +262,42 @@ export function SidebarRunningExpiredList({
           className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-foreground/85 transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
         >
           <ArrowLeft className="size-3" />
-          <span>返回运行中</span>
+          <span>{t('fourZone.backToRunning', 'Back to Running')}</span>
         </button>
         <span className="truncate text-[10.5px] tabular-nums">
-          已自动消失 ({expiredItems.length})
+          {t('fourZone.autoHidden', 'Auto-hidden (')}
+          {expiredItems.length})
         </span>
       </div>
       <div className="px-3 pb-2 text-[10.5px] text-muted-foreground/85">
         {idleHideMs === null
-          ? '当前设为「常驻」，空闲窗口不会自动消失。'
-          : `按最新消失时间从上到下排序（空闲超 ${timeoutLabel} 移出，点击或运行后自动恢复）`}
+          ? t(
+              'fourZone.idleWindowsStayVisibleWithTheCurrentSetting',
+              'Idle windows stay visible with the current setting.'
+            )
+          : t(
+              'fourZone.newestFirstWindowsHiddenAfterValueOfInactivity',
+              'Newest first. Windows hidden after {{timeoutLabel}} of inactivity return when opened or resumed.',
+              { timeoutLabel }
+            )}
       </div>
       <div className="scrollbar-sleek min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {expiredItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-10 text-center text-muted-foreground">
             <History className="size-6 opacity-40" />
-            <div className="text-xs font-medium text-foreground/80">暂无已自动消失的窗口</div>
+            <div className="text-xs font-medium text-foreground/80">
+              {t('fourZone.noAutoHiddenWindows', 'No auto-hidden windows')}
+            </div>
             <div className="text-[11px] leading-relaxed">
               {idleHideMs === null
-                ? '切回 15m / 30m 等自动消失档位后，超时隐藏的窗口会按时间倒序出现在这里。'
-                : '当空闲窗口超过自动消失时间从「运行中」隐藏后，会按最新消失排在最上方。'}
+                ? t(
+                    'fourZone.setAnIdleTimeoutSuchAs15Or',
+                    'Set an idle timeout such as 15 or 30 minutes to see hidden windows here, newest first.'
+                  )
+                : t(
+                    'fourZone.idleWindowsAppearHereWhenHiddenNewestFirst',
+                    'Idle windows appear here when hidden, newest first.'
+                  )}
             </div>
           </div>
         ) : (

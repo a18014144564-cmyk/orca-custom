@@ -1,3 +1,4 @@
+import { codexProjectChildren } from './sidebar-codex-project-children'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   Check,
@@ -32,7 +33,6 @@ import {
 import {
   CODEX_PROJECT_DRAG_MIME,
   encodeCodexProjectDragPayload,
-  isLiveCodexThread,
   setActiveCodexProjectDrag,
   type CodexProjectGroup
 } from './sidebar-codex-project-groups'
@@ -40,13 +40,14 @@ import {
   CODEX_THREAD_DRAG_MIME,
   CodexRecentRowItem,
   CodexStatusDot,
-  CodexThreadRowItem
+  CodexThreadRowItem,
+  ProjectHistoryFooter
 } from './SidebarCodexThreadRow'
 import { useDesktopProjectVaultSync } from './sidebar-codex-vault-sync'
 
 export { CodexRecentRowItem, CodexStatusDot }
 
-const INITIAL_PROJECT_THREADS = 3
+const INITIAL_PROJECT_THREADS = 10
 
 export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   project,
@@ -64,7 +65,6 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   onRenameProject,
   onMoveThread,
   onResetThreadMove,
-  onDismissArchivedThread,
   onAssignToGroup,
   onUnassignFromGroup,
   onRequestCreateGroupForProject
@@ -84,19 +84,18 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   onRenameProject: (project: CodexProjectRow, nextName: string) => void | Promise<void>
   onMoveThread: (threadKey: string, targetProjectKey: string) => void
   onResetThreadMove: (threadKey: string) => void
-  onDismissArchivedThread: (threadKey: string) => void
   onAssignToGroup: (hostId: ExecutionHostId, projectKey: string, groupId: string) => void
   onUnassignFromGroup: (hostId: ExecutionHostId, projectKey: string) => void
   onRequestCreateGroupForProject: (hostId: ExecutionHostId, projectKey: string) => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const [showAllThreads, setShowAllThreads] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [draftName, setDraftName] = useState(project.name)
   const [dropActive, setDropActive] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
-  useDesktopProjectVaultSync(project, isExpanded && !onlyActive)
+  const history = useDesktopProjectVaultSync(project, isExpanded && !onlyActive)
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_PROJECT_THREADS)
 
   useEffect(() => {
     if (renaming) {
@@ -121,22 +120,10 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
     setDraftName(project.name)
   }
 
-  const filteredThreads = onlyActive ? project.threads.filter(isLiveCodexThread) : project.threads
-  const threadWorktreeIds = new Set(filteredThreads.map((t) => t.worktreeId))
-  const extraWorktrees =
-    project.worktrees.length > 1
-      ? project.worktrees.filter(
-          (wt) =>
-            !threadWorktreeIds.has(wt.id) &&
-            (!onlyActive || wt.statusTone !== 'idle' || wt.isActive)
-        )
-      : []
-
-  const hasChildren = filteredThreads.length > 0 || extraWorktrees.length > 0
+  const { filteredThreads, extraWorktrees } = codexProjectChildren(project, onlyActive)
+  const hasChildren = !onlyActive || filteredThreads.length > 0 || extraWorktrees.length > 0
   const childrenVisible = hasChildren && isExpanded
-  const visibleThreads = showAllThreads
-    ? filteredThreads
-    : filteredThreads.slice(0, INITIAL_PROJECT_THREADS)
+  const visibleThreads = filteredThreads.slice(0, visibleLimit)
   const hiddenThreadCount = filteredThreads.length - visibleThreads.length
   const collapsedChildCount = filteredThreads.length + extraWorktrees.length
 
@@ -225,7 +212,7 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
                       cancelRename()
                     }
                   }}
-                  aria-label="修改项目名称"
+                  aria-label={t('fourZone.editProjectName', 'Edit project name')}
                   className="h-5 min-w-0 flex-1 rounded bg-background px-1.5 text-[13px] font-normal text-foreground ring-1 ring-ring outline-none"
                 />
               </div>
@@ -262,8 +249,12 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
                 ) : null}
                 <button
                   type="button"
-                  title={`在 ${project.name} 新建对话`}
-                  aria-label={`在 ${project.name} 中新建对话`}
+                  title={t('fourZone.startAChatInValue', 'Start a chat in {{name}}', {
+                    name: project.name
+                  })}
+                  aria-label={t('fourZone.newChatInValue', 'New chat in {{name}}', {
+                    name: project.name
+                  })}
                   onClick={(event) => {
                     event.stopPropagation()
                     onCreateWorkspace(project)
@@ -280,11 +271,11 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
           <ContextMenuContent className="w-44">
             <ContextMenuItem onSelect={() => setTimeout(beginRename, 0)}>
               <Pencil className="mr-2 size-3.5" />
-              重命名项目
+              {t('fourZone.renameProject', 'Rename project')}
             </ContextMenuItem>
             <ContextMenuItem onSelect={() => onCreateWorkspace(project)}>
               <SquarePen className="mr-2 size-3.5" />
-              新建对话 / 工作区
+              {t('fourZone.newChatOrWorkspace', 'New chat or workspace')}
             </ContextMenuItem>
             <ContextMenuSeparator />
             <ContextMenuSub>
@@ -339,7 +330,7 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
               }
             >
               <FolderOpen className="mr-2 size-3.5" />
-              打开工作区
+              {t('fourZone.openWorkspace', 'Open workspace')}
             </ContextMenuItem>
           </ContextMenuContent>
         ) : null}
@@ -358,7 +349,6 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
               onSelectThread={onSelectThread}
               onMoveThread={onMoveThread}
               onResetThreadMove={onResetThreadMove}
-              onDismissArchivedThread={onDismissArchivedThread}
             />
           ))}
 
@@ -391,19 +381,16 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
           {hiddenThreadCount > 0 ? (
             <button
               type="button"
-              onClick={() => setShowAllThreads(true)}
-              className="mt-0.5 rounded-md px-2 py-1 pl-6 text-left text-[11px] text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/6 hover:text-foreground"
+              onClick={() => setVisibleLimit((limit) => limit + 20)}
+              className="rounded-md px-2 py-1 pl-6 text-left text-2xs text-muted-foreground hover:bg-sidebar-accent"
             >
-              展开全部 ({filteredThreads.length} · 还有 {hiddenThreadCount} 条)
+              {t('fourZone.showMoreHistory', 'Show more ({{remaining}} remaining)', {
+                remaining: hiddenThreadCount
+              })}
             </button>
-          ) : showAllThreads && filteredThreads.length > INITIAL_PROJECT_THREADS ? (
-            <button
-              type="button"
-              onClick={() => setShowAllThreads(false)}
-              className="mt-0.5 rounded-md px-2 py-1 pl-6 text-left text-[11px] text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/6 hover:text-foreground"
-            >
-              收起历史
-            </button>
+          ) : null}
+          {!onlyActive ? (
+            <ProjectHistoryFooter {...history} empty={filteredThreads.length === 0} />
           ) : null}
         </div>
       ) : null}

@@ -111,7 +111,7 @@ function addRuntimeHost(
   })
 }
 
-export function buildExecutionHostRegistry(args: {
+type RegistryInputs = {
   repos: readonly Pick<Repo, 'connectionId' | 'executionHostId'>[]
   settings: Pick<GlobalSettings, 'activeRuntimeEnvironmentId'> | null | undefined
   hostSource?: ExecutionHostSource
@@ -126,7 +126,11 @@ export function buildExecutionHostRegistry(args: {
   localHostLabelIsDefault?: boolean
   /** VM runtime records by the server they host; their lifecycle outranks transport health. */
   ephemeralVmHosts?: readonly EphemeralVmHostLifecycle[]
-}): ExecutionHostRegistryEntry[] {
+}
+
+type InventoryInputs = Omit<RegistryInputs, 'settings'>
+
+function runtimeHosts(args: InventoryInputs) {
   const hosts = new Map<ExecutionHostId, ExecutionHostRegistryEntry>()
   hosts.set(LOCAL_EXECUTION_HOST_ID, {
     id: LOCAL_EXECUTION_HOST_ID,
@@ -164,6 +168,15 @@ export function buildExecutionHostRegistry(args: {
     )
   }
 
+  return hosts
+}
+
+export function buildExecutionHostInventory(args: InventoryInputs): ExecutionHostRegistryEntry[] {
+  return completeHostRegistry(args, runtimeHosts(args))
+}
+
+export function buildExecutionHostRegistry(args: RegistryInputs): ExecutionHostRegistryEntry[] {
+  const hosts = runtimeHosts(args)
   const focusedHost = getSettingsFocusedExecutionHostId(args.settings)
   const parsedFocusedHost = parseExecutionHostId(focusedHost)
   if (parsedFocusedHost?.kind === 'runtime' && args.hostSource !== 'configured-only') {
@@ -176,6 +189,13 @@ export function buildExecutionHostRegistry(args: {
     )
   }
 
+  return completeHostRegistry(args, hosts)
+}
+
+function completeHostRegistry(
+  args: InventoryInputs,
+  hosts: Map<ExecutionHostId, ExecutionHostRegistryEntry>
+): ExecutionHostRegistryEntry[] {
   const sshTargetIds = new Set<string>()
   if (args.hostSource !== 'configured-only') {
     for (const repo of args.repos) {

@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { Maximize2, Monitor, Plus, TabletSmartphone } from 'lucide-react-native'
 import { useMemo } from 'react'
 import { Pressable, ScrollView, Text, View } from 'react-native'
@@ -24,13 +25,12 @@ export function MobileFoldableTabletopView(props: {
   onNewWorkspace: () => void
   onExitTabletop: () => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileFoldableStyles)
   const { target, activeAgents, hingeCenter, screenHeight, hingeGap } = props
-  const stageRoute = useMemo(
-    () => (target ? buildFoldableStageRoute(target) : null),
-    [target]
-  )
+  const stageRoute = useMemo(() => (target ? buildFoldableStageRoute(target) : null), [target])
   const topHeight =
     hingeCenter != null && hingeCenter > 160 && hingeCenter < screenHeight - 180
       ? Math.round(hingeCenter - hingeGap / 2)
@@ -49,9 +49,14 @@ export function MobileFoldableTabletopView(props: {
         ) : (
           <View style={styles.emptyStage}>
             <Monitor size={30} color={colors.textMuted} strokeWidth={1.6} />
-            <Text style={styles.emptyStageTitle}>半折悬停监控台</Text>
+            <Text style={styles.emptyStageTitle}>
+              {t('fourZone.tabletopMonitor', 'Tabletop monitor')}
+            </Text>
             <Text style={styles.emptyStageBody}>
-              从下方点选任意运行中的对话，上半屏实时监控输出，下半屏单手操控。
+              {t(
+                'fourZone.chooseARunningChatBelowToFollowOutput',
+                'Choose a running chat below to follow output above and control it below.'
+              )}
             </Text>
           </View>
         )}
@@ -62,10 +67,18 @@ export function MobileFoldableTabletopView(props: {
       <View style={styles.tabletopBottom}>
         <View style={styles.tabletopHeader}>
           <Text style={styles.tabletopTitle} numberOfLines={1}>
-            {target ? `悬停监控 · ${target.name}` : '悬停控制台'}
+            {target
+              ? t('fourZone.tabletopMonitorValue', 'Tabletop monitor · {{name}}', {
+                  name: target.name
+                })
+              : t('fourZone.tabletopControls', 'Tabletop controls')}
           </Text>
           <Text style={styles.tabletopTileHint}>
-            {activeAgents.length > 0 ? `${activeAgents.length} 个进行中单聊` : '暂无进行中单聊'}
+            {activeAgents.length > 0
+              ? t('fourZone.activeDirectChatsValue', 'Active direct chats: {{value0}}', {
+                  value0: activeAgents.length
+                })
+              : t('fourZone.noActiveDirectChats', 'No active direct chats')}
           </Text>
         </View>
 
@@ -114,10 +127,10 @@ export function MobileFoldableTabletopView(props: {
             >
               <Maximize2 size={18} color={colors.onAccent} />
               <Text style={[styles.tabletopTileLabel, styles.tabletopTileLabelPrimary]}>
-                进入交互
+                {t('fourZone.interact', 'Interact')}
               </Text>
               <Text style={[styles.tabletopTileHint, styles.tabletopTileHintPrimary]}>
-                审批或语音输入
+                {t('fourZone.approveOrDictate', 'Approve or dictate')}
               </Text>
             </Pressable>
           ) : null}
@@ -128,8 +141,10 @@ export function MobileFoldableTabletopView(props: {
             style={({ pressed }) => [styles.tabletopTile, pressed && styles.railButtonPressed]}
           >
             <Plus size={18} color={colors.textPrimary} />
-            <Text style={styles.tabletopTileLabel}>新建对话</Text>
-            <Text style={styles.tabletopTileHint}>在已连主机发起</Text>
+            <Text style={styles.tabletopTileLabel}>{t('fourZone.newChat', 'New chat')}</Text>
+            <Text style={styles.tabletopTileHint}>
+              {t('fourZone.startOnAConnectedHost', 'Start on a connected host')}
+            </Text>
           </Pressable>
 
           <Pressable
@@ -138,8 +153,12 @@ export function MobileFoldableTabletopView(props: {
             style={({ pressed }) => [styles.tabletopTile, pressed && styles.railButtonPressed]}
           >
             <TabletSmartphone size={18} color={colors.textPrimary} />
-            <Text style={styles.tabletopTileLabel}>切回工作台</Text>
-            <Text style={styles.tabletopTileHint}>三栏展开视图</Text>
+            <Text style={styles.tabletopTileLabel}>
+              {t('fourZone.backToWorkspace', 'Back to workspace')}
+            </Text>
+            <Text style={styles.tabletopTileHint}>
+              {t('fourZone.threeColumnView', 'Three-column view')}
+            </Text>
           </Pressable>
         </View>
       </View>

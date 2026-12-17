@@ -1,3 +1,4 @@
+import { useTranslate } from '@/i18n/use-translate'
 import React from 'react'
 import { Activity, Bot, Laptop, LayoutGrid, Monitor, Users } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -32,41 +33,52 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
   winHostCount,
   macHostCount
 }: SidebarZoneSwitcherProps): React.JSX.Element {
+  const t = useTranslate()
+
   const zoneOrder = useSidebarZoneOrder()
   const zoneById: Record<Exclude<SidebarZoneMode, 'all'>, ZoneItem> = {
     teams: {
       id: 'teams',
-      label: '团队',
-      tooltip: 'Bot 团队群聊列表',
+      label: t('fourZone.teams', 'Teams'),
+      tooltip: t('fourZone.botTeamChats', 'Bot team chats'),
       icon: Users,
       count: teamCount,
       disabled: !botsEnabled
     },
     bots: {
       id: 'bots',
-      label: 'Bot',
-      tooltip: '单独 Bot 列表',
+      label: t('fourZone.bot', 'Bot'),
+      tooltip: t('fourZone.individualBotList', 'Individual bot list'),
       icon: Bot,
       count: botCount,
       disabled: !botsEnabled
     },
     running: {
       id: 'running',
-      label: '进行中',
-      tooltip: '跨设备运行中的项目与 Bot 窗口',
+      label: t('fourZone.inProgress', 'In progress'),
+      tooltip: t(
+        'fourZone.runningProjectsAndBotsAcrossDevices',
+        'Running projects and bots across devices'
+      ),
       icon: Activity
     },
     win: {
       id: 'win',
-      label: 'Win',
-      tooltip: `Windows 主机工作区（${winHostCount} 台主机）`,
+      label: t('fourZone.win', 'Win'),
+      tooltip: t(
+        'fourZone.windowsWorkspacesValueHosts',
+        'Windows workspaces ({{winHostCount}} hosts)',
+        { winHostCount }
+      ),
       icon: Monitor,
       count: winHostCount
     },
     mac: {
       id: 'mac',
-      label: 'Mac',
-      tooltip: `Mac 主机工作区（${macHostCount} 台主机）`,
+      label: t('fourZone.mac', 'Mac'),
+      tooltip: t('fourZone.macWorkspacesValueHosts', 'Mac workspaces ({{macHostCount}} hosts)', {
+        macHostCount
+      }),
       icon: Laptop,
       count: macHostCount
     }
@@ -81,7 +93,7 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
     <div
       data-sidebar-zone-switcher=""
       role="tablist"
-      aria-label="侧边栏四区切换"
+      aria-label={t('fourZone.switchSidebarSection', 'Switch sidebar section')}
       className="mx-2 mt-1.5 mb-0.5 flex shrink-0 items-center gap-1 rounded-md bg-foreground/[0.045] p-0.5 dark:bg-foreground/[0.06]"
     >
       <div className="grid min-w-0 flex-1 grid-cols-5 gap-0.5">
@@ -134,7 +146,7 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
             type="button"
             role="tab"
             aria-selected={isClassic}
-            aria-label="经典全部视图"
+            aria-label={t('fourZone.classicView', 'Classic view')}
             data-sidebar-zone-tab="all"
             onClick={() => onChange(isClassic ? 'teams' : 'all')}
             className={cn(
@@ -148,7 +160,12 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
           </button>
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={6}>
-          {isClassic ? '当前：官方经典混合视图（点击切回四区）' : '切换为官方经典混合视图'}
+          {isClassic
+            ? t(
+                'fourZone.classicViewClickToReturnToTheFour',
+                'Classic view. Click to return to the four sections.'
+              )
+            : t('fourZone.switchToClassicView', 'Switch to classic view')}
         </TooltipContent>
       </Tooltip>
     </div>

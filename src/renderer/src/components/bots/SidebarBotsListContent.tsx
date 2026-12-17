@@ -29,8 +29,15 @@ export function SidebarBotGroupsEmptyCard({
   const t = useTranslate()
   return (
     <div className="mx-2 rounded-[10px] bg-foreground/[0.03] p-3 text-xs text-muted-foreground ring-1 ring-foreground/[0.06] ring-inset">
-      <div className="font-medium text-foreground">暂无 Bot 团队</div>
-      <p className="mt-1 leading-relaxed">将至少 2 个 Bot 组成团队群聊，统一分工协作。</p>
+      <div className="font-medium text-foreground">
+        {t('fourZone.noBotTeamsYet', 'No bot teams yet')}
+      </div>
+      <p className="mt-1 leading-relaxed">
+        {t(
+          'fourZone.createAGroupChatWithAtLeastTwo',
+          'Create a group chat with at least two bots to coordinate their work.'
+        )}
+      </p>
       <Button type="button" size="xs" className="mt-2.5" disabled={disabled} onClick={onNewGroup}>
         <Users className="size-3.5" />
         {t('bots.groups.newGroup', 'New group')}

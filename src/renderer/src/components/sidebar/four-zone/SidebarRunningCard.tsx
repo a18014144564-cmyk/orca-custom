@@ -1,3 +1,4 @@
+import { useTranslate } from '@/i18n/use-translate'
 import React, { useEffect, useRef, useState } from 'react'
 import { ChevronDown, FolderPen, Pencil, Pin, X } from 'lucide-react'
 import {
@@ -61,6 +62,8 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   onRenameWindow: (item: DesktopRunningWindowItem, nextName: string) => void
   onRenameProject: (item: DesktopRunningWindowItem, nextName: string) => void | Promise<void>
 }): React.JSX.Element {
+  const t = useTranslate()
+
   const [menuOpen, setMenuOpen] = useState(false)
   const [renameMode, setRenameMode] = useState<RenameMode>(null)
   const [draftName, setDraftName] = useState('')
@@ -134,8 +137,12 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
       </span>
       <button
         type="button"
-        title={item.pinned ? '取消置顶' : '置顶窗口'}
-        aria-label={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
+        title={item.pinned ? t('fourZone.unpin', 'Unpin') : t('fourZone.pinWindow', 'Pin window')}
+        aria-label={
+          item.pinned
+            ? t('fourZone.unpinValue', 'Unpin {{title}}', { title: item.title })
+            : t('fourZone.pinValue', 'Pin {{title}}', { title: item.title })
+        }
         onClick={(e) => {
           e.stopPropagation()
           onTogglePin(item)
@@ -152,8 +159,11 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
       {item.status === 'idle' && !item.pinned ? (
         <button
           type="button"
-          title="关闭窗口（也可右滑关闭）"
-          aria-label={`关闭 ${item.title}`}
+          title={t(
+            'fourZone.closeWindowOrSwipeRightToClose',
+            'Close window or swipe right to close'
+          )}
+          aria-label={t('fourZone.closeValue', 'Close {{title}}', { title: item.title })}
           onClick={(e) => {
             e.stopPropagation()
             onDismiss(item)
@@ -256,7 +266,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
                 {showDeviceBadge ? <RunningDeviceBadge item={item} compact /> : null}
                 {item.kind === 'team' ? (
                   <span className="shrink-0 rounded bg-foreground/[0.06] px-1 py-0.5 text-[10px] font-medium text-muted-foreground">
-                    团队
+                    {t('fourZone.teams', 'Teams')}
                   </span>
                 ) : null}
               </>
@@ -327,7 +337,11 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
               e.stopPropagation()
               onToggleCollapse(groupKey)
             }}
-            title={collapsed ? '展开子分支' : '折叠子分支'}
+            title={
+              collapsed
+                ? t('fourZone.expandBranches', 'Expand branches')
+                : t('fourZone.collapseBranches', 'Collapse branches')
+            }
             className={cn(
               'inline-flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium transition-colors',
               activeBranchCount > 0
@@ -339,7 +353,12 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
               className={cn('size-2.5 shrink-0 transition-transform', collapsed && '-rotate-90')}
             />
             <span className="truncate tabular-nums">
-              {branchCount} 子标签{activeBranchCount > 0 ? ` · ${activeBranchCount} 运行` : ''}
+              {branchCount} {t('fourZone.subtabs', 'subtabs')}
+              {activeBranchCount > 0
+                ? t('fourZone.valueRunning', ' · {{activeBranchCount}} running', {
+                    activeBranchCount
+                  })
+                : ''}
             </span>
           </button>
         </div>
@@ -364,19 +383,19 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
         <ContextMenuContent className="w-40">
           <ContextMenuItem onSelect={() => onTogglePin(item)}>
             <Pin className="mr-2 size-3.5" />
-            {item.pinned ? '取消置顶' : '置顶窗口'}
+            {item.pinned ? t('fourZone.unpin', 'Unpin') : t('fourZone.pinWindow', 'Pin window')}
           </ContextMenuItem>
           {windowRenamable || projectRenamable ? <ContextMenuSeparator /> : null}
           {windowRenamable ? (
             <ContextMenuItem onSelect={() => setTimeout(() => beginRename('window'), 0)}>
               <Pencil className="mr-2 size-3.5" />
-              重命名窗口
+              {t('fourZone.renameWindow', 'Rename window')}
             </ContextMenuItem>
           ) : null}
           {projectRenamable ? (
             <ContextMenuItem onSelect={() => setTimeout(() => beginRename('project'), 0)}>
               <FolderPen className="mr-2 size-3.5" />
-              重命名项目
+              {t('fourZone.renameProject', 'Rename project')}
             </ContextMenuItem>
           ) : null}
           {item.status === 'idle' && !item.pinned ? (
@@ -384,7 +403,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
               <ContextMenuSeparator />
               <ContextMenuItem onSelect={() => onDismiss(item)}>
                 <X className="mr-2 size-3.5" />
-                从列表中隐藏
+                {t('fourZone.hideInList', 'Hide in list')}
               </ContextMenuItem>
             </>
           ) : null}

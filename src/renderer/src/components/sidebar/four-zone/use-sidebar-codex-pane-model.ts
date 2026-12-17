@@ -1,27 +1,26 @@
+import { useStructuredChatTabNames } from '@/runtime/native-chat/naming/structured-chat-name-observation'
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import { useDeferredValue, useEffect, useMemo } from 'react'
 import { useAppStore } from '@/store'
 import { appStoreActions } from '@/store/actions'
-import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import {
   selectFolderWorkspaces,
   selectWorktreesByRepo
 } from '@/store/workspaces/catalog/workspace-record-fields'
-import { selectSidebarChildrenByParentIdentity } from '@/store/slices/worktrees/metadata/cross-store-lineage-parents'
+import { useSidebarWorktreeChildren } from '@/components/sidebar/use-sidebar-worktree-children'
 import { useBots, useBotsEnabled } from '@/lib/bot-catalog'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { useAllAgentPaneThreads } from '@/components/activity/threads/use-agent-pane-threads'
 import { getBotHomes, getBotListedWorktreeIdentities } from '../../../../../shared/bots/bot-homes'
-import type { Worktree } from '../../../../../shared/worktree/types'
 import {
   LOCAL_EXECUTION_HOST_ID,
   getExecutionHostLabel,
-  getSettingsFocusedExecutionHostId,
   type ExecutionHostId
 } from '../../../../../shared/execution-host/execution-host'
 import { collectExcludedBotSessionIds } from './sidebar-codex-bot-filter'
-import { useSidebarHostScopeOptions } from '../worktree-list/controls/use-sidebar-host-scope-options'
+import { useSidebarHostInventory } from '../worktree-list/controls/use-sidebar-host-scope-options'
 import { groupCodexProjectsByHost, resolveCodexZoneHostMeta } from './sidebar-codex-host-groups'
-import { buildCodexSidebarModel, type CodexTabLike } from './sidebar-codex-model'
+import { buildCodexSidebarModel } from './sidebar-codex-model'
 import {
   ensureCodexExpanded,
   resolveCodexProjectExpanded,
@@ -37,10 +36,7 @@ import {
 } from './sidebar-codex-project-groups'
 import { rememberLiveCodexThreads, type ArchivedCodexThread } from './sidebar-codex-thread-archive'
 
-const NO_CHILDREN: ReadonlyMap<string, readonly Worktree[]> = new Map()
 const EMPTY_IDENTITIES: ReadonlySet<string> = new Set()
-const EMPTY_TABS: Readonly<Record<string, readonly CodexTabLike[] | undefined>> = {}
-const EMPTY_BROWSER_TABS: Readonly<Record<string, readonly unknown[] | undefined>> = {}
 
 type UseSidebarCodexPaneModelArgs = {
   hostIds: readonly ExecutionHostId[]
@@ -65,33 +61,32 @@ export function useSidebarCodexPaneModel({
   threadProjectOverrides,
   archivedThreads
 }: UseSidebarCodexPaneModelArgs) {
-  const repos = useAppStore((s) => s.repos)
-  const worktreesByRepo = useAppStore(selectWorktreesByRepo)
-  const folderWorkspaces = useAppStore(selectFolderWorkspaces)
-  const worktreeLineageById = useAppStore((s) => s.worktreeLineageById)
-  const activeWorktreeId = useDeferredValue(useAppStore((s) => s.activeWorktreeId))
+  const repos = useAppStoreKey('repos')
+  const worktreesByRepo = useAppStoreFields(['worktreesByRepo'], selectWorktreesByRepo)
+  const folderWorkspaces = useAppStoreFields(['folderWorkspaces'], selectFolderWorkspaces)
+  const worktreeLineageById = useAppStoreKey('worktreeLineageById')
+  const activeWorktreeId = useDeferredValue(useAppStoreKey('activeWorktreeId'))
   const selectedPaneKey = useDeferredValue(liveSelectedPaneKey)
-  const pendingRevealWorktree = useAppStore((s) => s.pendingRevealWorktree)
+  const pendingRevealWorktree = useAppStoreKey('pendingRevealWorktree')
   const { clearPendingRevealWorktreeId } = appStoreActions
-  const defaultHostId = useAppStore((s) => getSettingsFocusedExecutionHostId(s.settings))
+  const defaultHostId = LOCAL_EXECUTION_HOST_ID
 
   const botsEnabled = useBotsEnabled()
   const bots = useBots(botsEnabled)
   const botGroups = useBotGroups(botsEnabled)
-  const { allThreads: liveAllThreads } = useAllAgentPaneThreads()
+  const { allThreads: liveAllThreads } = useAllAgentPaneThreads({ inbox: true })
+  const chatNames = useStructuredChatTabNames()
   // Defer high-frequency streaming thread updates so zone switching and row clicks stay instant.
   const allThreads = useDeferredValue(liveAllThreads)
 
-  const { hostOptions } = useSidebarHostScopeOptions()
+  const hostOptions = useSidebarHostInventory()
   const hostMeta = useMemo(
     () => resolveCodexZoneHostMeta(hostOptions, hostIds),
     [hostOptions, hostIds]
   )
 
   const botHomeOwners = useMemo(() => [...bots, ...botGroups], [bots, botGroups])
-  const childrenByParent = useAppStoreWithHostStatuses((s, statuses) =>
-    botHomeOwners.length === 0 ? NO_CHILDREN : selectSidebarChildrenByParentIdentity(s, statuses)
-  )
+  const childrenByParent = useSidebarWorktreeChildren(botHomeOwners.length > 0)
   const botOwnedWorktreeIdentities = useMemo(
     () =>
       botHomeOwners.length === 0
@@ -119,8 +114,7 @@ export function useSidebarCodexPaneModel({
         worktreeLineageById,
         canonicalHostById: hostMeta.canonicalHostById,
         allThreads,
-        tabsByWorktree: EMPTY_TABS,
-        browserTabsByWorktree: EMPTY_BROWSER_TABS,
+        chatNames,
         hostIds,
         defaultHostId,
         activeWorktreeId,
@@ -139,6 +133,7 @@ export function useSidebarCodexPaneModel({
       worktreeLineageById,
       hostMeta.canonicalHostById,
       allThreads,
+      chatNames,
       hostIds,
       defaultHostId,
       activeWorktreeId,
@@ -229,8 +224,11 @@ export function useSidebarCodexPaneModel({
   )
 
   const collapsibleProjects = useMemo(
-    () => visibleProjects.filter((p) => p.threads.length > 0 || p.worktrees.length > 1),
-    [visibleProjects]
+    () =>
+      onlyActive
+        ? visibleProjects.filter((p) => p.threads.length > 0 || p.worktrees.length > 1)
+        : visibleProjects,
+    [onlyActive, visibleProjects]
   )
   const collapsibleProjectKeys = useMemo(
     () => collapsibleProjects.map((p) => p.key),

@@ -9,11 +9,12 @@ import {
   type MobileArchivedCodexThread
 } from './mobile-codex-thread-archive'
 
+const storage = vi.hoisted(() => ({ read: Promise.withResolvers<string>() }))
 vi.mock('@react-native-async-storage/async-storage', () => ({
-  default: { getItem: async () => null, setItem: async () => {} }
+  default: { getItem: () => storage.read.promise, setItem: async () => {} }
 }))
 
-it('keeps the same archive snapshot when replaying live rows beyond the retention limit', async () => {
+it('retains older chats and a stable snapshot when replaying more than 200 live rows', async () => {
   const agents: HomeAgentEntry[] = Array.from({ length: 201 }, (_, i) => ({
     worktreeId: 'folder:demo',
     repo: 'Demo',
@@ -26,7 +27,8 @@ it('keeps the same archive snapshot when replaying live rows beyond the retentio
       state: 'done',
       agentType: null,
       prompt: '',
-      taskTitle: `Chat ${i}`,
+      taskTitle: null,
+      conversationName: `Chat ${i}`,
       displayName: null,
       lastAssistantMessage: null,
       toolName: null,
@@ -64,9 +66,29 @@ it('keeps the same archive snapshot when replaying live rows beyond the retentio
       renderer = create(createElement(Subscriber))
     })
     await act(async () => rememberLiveMobileCodexThreads(rows))
+    expect(snapshot).toHaveLength(201)
+    await act(async () =>
+      storage.read.resolve(
+        JSON.stringify({
+          threads: [
+            {
+              key: 'archived:desktop:0',
+              hostId: 'other-desktop',
+              sessionId: '0',
+              worktreeId: 'folder:demo',
+              title: 'Other host chat',
+              timestamp: 1
+            }
+          ]
+        })
+      )
+    )
     const first = snapshot
-    expect(first).toHaveLength(200)
-    expect(first[199]?.title).toBe('Chat 1')
+    expect(first).toHaveLength(202)
+    expect(first.slice(-2).map((item) => [item.hostId, item.title])).toEqual([
+      ['desktop', 'Chat 0'],
+      ['other-desktop', 'Other host chat']
+    ])
     await act(async () => rememberLiveMobileCodexThreads(rows))
     expect(snapshot).toBe(first)
   } finally {

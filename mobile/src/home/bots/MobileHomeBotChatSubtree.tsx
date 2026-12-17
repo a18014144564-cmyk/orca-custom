@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { History } from 'lucide-react-native'
 import { memo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
@@ -26,6 +27,8 @@ export const MobileHomeBotChatSubtree = memo(function MobileHomeBotChatSubtree(p
   chats: readonly MobileHomeBotChatItem[]
   onSelectChat: (chat: MobileHomeBotChatItem) => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const [showAll, setShowAll] = useState(false)
@@ -70,7 +73,7 @@ export const MobileHomeBotChatSubtree = memo(function MobileHomeBotChatSubtree(p
               </Text>
               {chat.statusTone === 'attention' ? (
                 <View style={styles.attentionTag}>
-                  <Text style={styles.attentionTagText}>待处理</Text>
+                  <Text style={styles.attentionTagText}>{t('fourZone.pending', 'Pending')}</Text>
                 </View>
               ) : null}
               {relTime ? (
@@ -89,7 +92,9 @@ export const MobileHomeBotChatSubtree = memo(function MobileHomeBotChatSubtree(p
             style={({ pressed }) => [styles.toggleRow, pressed && styles.rowPressed]}
           >
             <Text style={styles.toggleText}>
-              展开全部 ({props.chats.length} · 还有 {hiddenCount} 条)
+              {t('fourZone.showAll', 'Show all (')}
+              {props.chats.length} {t('fourZone.remaining', '· remaining')} {hiddenCount}{' '}
+              {t('fourZone.items', 'items)')}
             </Text>
           </Pressable>
         ) : showAll && props.chats.length > INITIAL_BOT_CHATS ? (
@@ -98,7 +103,9 @@ export const MobileHomeBotChatSubtree = memo(function MobileHomeBotChatSubtree(p
             onPress={() => setShowAll(false)}
             style={({ pressed }) => [styles.toggleRow, pressed && styles.rowPressed]}
           >
-            <Text style={styles.toggleText}>收起历史</Text>
+            <Text style={styles.toggleText}>
+              {t('fourZone.collapseHistory', 'Collapse history')}
+            </Text>
           </Pressable>
         ) : null}
       </View>

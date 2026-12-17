@@ -106,14 +106,14 @@ export function MobileSessionHeaderMoreMenu({ controller, anchorRef, align }: Pr
       ? [
           {
             id: 'chatReasoning',
-            label: '过程思考',
+            label: t('fourZone.reasoningDetails', 'Reasoning details'),
             status: displayPrefs.showReasoning ? '已开启' : '已关闭',
             icon: Brain,
             onPress: toggleMobileChatReasoning
           },
           {
             id: 'chatToolDetails',
-            label: '工具调用详情',
+            label: t('fourZone.toolCallDetails', 'Tool call details'),
             status: displayPrefs.showToolDetails ? '已显示' : '已隐藏',
             icon: Wrench,
             onPress: toggleMobileChatToolDetails

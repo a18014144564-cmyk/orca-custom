@@ -7,6 +7,7 @@ import type { BrowserTabInfo } from '../../../../shared/browser/runtime/runtime-
 import type { WorkspaceSessionState } from '../../../../shared/workspace-session/workspace-session-state-types'
 import {
   findSavedBrowserPage,
+  savedBrowserPopupAnchor,
   withClosedServeBrowserTab,
   withOpenedServeBrowserTab,
   withServeBrowserPageRecord,
@@ -99,14 +100,11 @@ export class ServeBrowserTabs {
     return this.starting.run(pageId, () => this.openAndStart(page, applyLayout, start, stop))
   }
 
-  canWriteClientPageTab(worktreeId: string): boolean {
-    return !!(this.deps.applyLayout && this.deps.session(worktreeId))
-  }
+  canWriteClientPageTab = (worktreeId: string) =>
+    Boolean(this.deps.applyLayout && this.deps.session(worktreeId))
 
   /** A page opening now is listed nowhere yet, but callers wait for it. */
-  isStarting(pageId: string): boolean {
-    return this.starting.has(pageId)
-  }
+  isStarting = (pageId: string): boolean => this.starting.has(pageId)
 
   private savedTabOf(session: WorkspaceSessionState, worktreeId: string, pageId: string) {
     return savedTabOfPage(session, worktreeId, pageId, this.deps.windowless())
@@ -210,6 +208,10 @@ export class ServeBrowserTabs {
   unifiedTabId(worktreeId: string, pageId: string): string {
     const session = this.deps.session(worktreeId)
     return (session && findSavedBrowserPage(session, worktreeId, pageId)?.tabId) ?? pageId
+  }
+
+  popupAnchor(worktreeId: string, pageId: string) {
+    return savedBrowserPopupAnchor(this.deps.session(worktreeId), worktreeId, pageId)
   }
 
   /** Saved tabs whose page has not started, listed as running tabs are. */

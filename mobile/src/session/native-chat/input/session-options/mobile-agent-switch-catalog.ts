@@ -1,3 +1,4 @@
+import type { Translate } from '../../../../i18n/mobile-i18n'
 import type { AgentSessionModelCatalogResult } from '../../../../../../src/shared/agent-session/agent-session-wire'
 import { isTuiAgent } from '../../../../../../src/shared/agent-launch/catalog/tui-agent-config'
 import { keptSetupCatalog } from '../../../../../../src/shared/agent-launch/picker/agent-launch-kept-setup-catalog'
@@ -18,6 +19,7 @@ export type TargetAgentHostCatalog = {
 
 /** Builds SessionOptionDescriptor rows (model, effort, fastMode, serviceTier) for a picked target agent. */
 export function buildTargetAgentOptionDescriptors(args: {
+  t?: Translate
   agent: string
   host: TargetAgentHostCatalog | null
   pickedOptions?: Readonly<Record<string, string>>
@@ -71,9 +73,10 @@ export function buildTargetAgentOptionDescriptors(args: {
 
   const descriptors: SessionOptionDescriptor[] = []
   if (modelChoices.length > 0 || loading) {
+    const t: Translate = args.t ?? ((_key, fallback) => fallback)
     descriptors.push({
       id: 'model',
-      label: 'Model',
+      label: t('fourZone.model', 'Model'),
       category: 'model',
       kind: {
         type: 'select',

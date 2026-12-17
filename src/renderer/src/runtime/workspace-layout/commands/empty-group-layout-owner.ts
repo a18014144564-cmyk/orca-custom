@@ -2,22 +2,42 @@
 
 import type { AppState } from '@/store/types'
 import { newGroupSplitOf } from './layout-owner-new-group-split'
-import { sendLayoutApply, type WindowLayoutCommand } from './layout-apply-send'
-
-const DRAWN = { apply: () => {}, asToday: () => {}, drawn: true } as const
-
-function send(state: AppState, worktreeId: string, command: WindowLayoutCommand): void {
-  sendLayoutApply(state, worktreeId, command, DRAWN)
-}
+import { sendLayoutApply } from './layout-apply-send'
 
 /** After the window drew `groupId` empty; the workspace's only group needs no main copy. */
-export function sendEmptyGroupCreated(state: AppState, worktreeId: string, groupId: string): void {
+export function sendEmptyGroupCreated(
+  state: AppState,
+  worktreeId: string,
+  groupId: string
+): Promise<string | null> {
   const placed = newGroupSplitOf(state, worktreeId, groupId, '')
-  if (placed) {
-    send(state, worktreeId, { type: 'createEmptyGroup', groupId, split: placed.split })
+  if (!placed) {
+    return Promise.resolve(null)
   }
+  return new Promise((resolve) => {
+    const skip = () => resolve(null)
+    const sent = sendLayoutApply(
+      state,
+      worktreeId,
+      { type: 'createEmptyGroup', groupId, split: placed.split },
+      {
+        drawn: true,
+        apply: (_result, origin) => resolve(origin.routed ? origin.framesKey : null),
+        refused: skip,
+        asToday: skip
+      }
+    )
+    if (!sent) {
+      skip()
+    }
+  })
 }
 
 export function sendEmptyGroupClosed(state: AppState, worktreeId: string, groupId: string): void {
-  send(state, worktreeId, { type: 'closeEmptyGroup', groupId })
+  sendLayoutApply(
+    state,
+    worktreeId,
+    { type: 'closeEmptyGroup', groupId },
+    { apply: () => {}, asToday: () => {}, drawn: true }
+  )
 }

@@ -31,6 +31,7 @@ export function resolveStructuredChatTabName(
   return {
     owner,
     sessionId: tab.entityId,
+    userNamed: note?.conversationNameSource === 'user' || Boolean(tab.customLabel?.trim()),
     savedName:
       structuredChatDisplayName(
         tab.customLabel,
@@ -44,6 +45,7 @@ export function resolveStructuredChatTabName(
 export type StructuredChatTabName = Readonly<{
   owner: ExecutionHostId | null
   sessionId: string
+  userNamed?: boolean
   savedName: string | null
 }>
 export type StructuredChatTabNames = ReadonlyMap<Tab, StructuredChatTabName>

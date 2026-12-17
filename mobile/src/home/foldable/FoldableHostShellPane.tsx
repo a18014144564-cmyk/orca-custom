@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { Component, memo, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { HostProtocolGate } from '../../components/host-connection/HostProtocolGate'
@@ -46,10 +47,14 @@ function FoldableErrorFallback(props: {
   onRetry: () => void
   onOpenFullScreen?: () => void
 }) {
+  const t = useMobileTranslation()
+
   const styles = useThemedStyles(stylesSheet)
   return (
     <View style={styles.errorBox}>
-      <Text style={styles.errorTitle}>该窗口加载遇到异常</Text>
+      <Text style={styles.errorTitle}>
+        {t('fourZone.thisWindowCouldNotLoad', 'This window could not load.')}
+      </Text>
       {props.message ? (
         <Text style={styles.errorDetail} numberOfLines={3}>
           {props.message}
@@ -57,7 +62,7 @@ function FoldableErrorFallback(props: {
       ) : null}
       <View style={styles.errorActions}>
         <Pressable accessibilityRole="button" onPress={props.onRetry} style={styles.retryBtn}>
-          <Text style={styles.retryText}>重试</Text>
+          <Text style={styles.retryText}>{t('fourZone.retry', 'Retry')}</Text>
         </Pressable>
         {props.onOpenFullScreen ? (
           <Pressable
@@ -65,7 +70,9 @@ function FoldableErrorFallback(props: {
             onPress={props.onOpenFullScreen}
             style={styles.fullBtn}
           >
-            <Text style={styles.fullText}>独立窗口打开</Text>
+            <Text style={styles.fullText}>
+              {t('fourZone.openInASeparateWindow', 'Open in a separate window')}
+            </Text>
           </Pressable>
         ) : null}
       </View>
@@ -84,17 +91,10 @@ export const FoldableHostShellPane = memo(function FoldableHostShellPane(props: 
   onOpenFullScreen?: () => void
 }) {
   return (
-    <FoldableStageErrorBoundary
-      key={props.shellKey}
-      onOpenFullScreen={props.onOpenFullScreen}
-    >
+    <FoldableStageErrorBoundary key={props.shellKey} onOpenFullScreen={props.onOpenFullScreen}>
       <HostProtocolGate key={`gate:${props.hostId}`} hostId={props.hostId}>
         <MobileDictationHostProvider>
-          <MobileWebShellScreen
-            key={props.shellKey}
-            hostId={props.hostId}
-            route={props.route}
-          />
+          <MobileWebShellScreen key={props.shellKey} hostId={props.hostId} route={props.route} />
         </MobileDictationHostProvider>
       </HostProtocolGate>
     </FoldableStageErrorBoundary>

@@ -32,7 +32,8 @@ import {
   readBrowserTabCreateResult
 } from './web-runtime-browser-create-replies'
 import {
-  frameDrawnCreatePlace,
+  browserSplitUnavailable,
+  prepareFrameDrawnBrowserPlacement,
   settleFrameDrawnBrowserCreate,
   waitForLayoutFrame
 } from './web-runtime-browser-frame-drawn-create'
@@ -101,6 +102,7 @@ export async function createWebRuntimeSessionBrowserTabOnHost(
     if (placementPreference === 'client' && placement.kind !== 'client') {
       throw new Error('browser_client_host_unavailable')
     }
+    const framePlace = context.frameDrawn ? await prepareFrameDrawnBrowserPlacement(context) : {}
     assertCurrentNavigationRequest(args)
     restageWebRuntimeBrowserCreation(context, placement.kind === 'client')
     context.createAttempted = true
@@ -122,7 +124,7 @@ export async function createWebRuntimeSessionBrowserTabOnHost(
           navigation: 'caller',
           // Why: place the new browser in the clicked split group so the host snapshot is authoritative for it (no left-snap).
           ...(args.targetGroupId ? { targetGroupId: args.targetGroupId } : {}),
-          ...frameDrawnCreatePlace(context),
+          ...framePlace,
           // Why: web clients need the local tab now; waiting for host webview registration makes the workspace appear to close.
           waitForRegistration: args.waitForRegistration ?? false
         },
@@ -168,9 +170,10 @@ export async function createWebRuntimeSessionBrowserTabOnHost(
     }
     // Judge moved staged tabs in their current group, not the requested one.
     const resolveExpectedGroupId = (): string | undefined =>
+      resolveWebRuntimeBrowserClientTargetGroupId(args) ??
       (context.staged
         ? resolveStagedWebRuntimeBrowserTabGroupId(context.staged, args.worktreeId)
-        : undefined) ?? resolveWebRuntimeBrowserClientTargetGroupId(args)
+        : undefined)
     try {
       await refreshWebRuntimeSessionTabsSnapshot(environmentId, args.worktreeId, {
         expectedEnvironmentPairingRevision: context.intentOwner.pairingRevision,
@@ -208,19 +211,7 @@ export async function createWebRuntimeSessionBrowserTabOnHost(
       })
     }
     if (!materialized && expectedGroupId) {
-      // Older hosts may create without group targeting; retain the live tab even in the wrong split.
-      materialized = hasMaterializedWebRuntimeBrowserPage(
-        useAppStore.getState(),
-        environmentId,
-        args.worktreeId,
-        created.browserPageId
-      )
-      if (materialized) {
-        console.warn(
-          '[web-runtime-session] created browser tab landed outside the requested group:',
-          expectedGroupId
-        )
-      }
+      throw browserSplitUnavailable()
     }
     if (!materialized) {
       throw new Error('The created browser tab did not materialize in the client.')

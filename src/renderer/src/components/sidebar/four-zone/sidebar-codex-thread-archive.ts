@@ -4,44 +4,44 @@ import type { ExecutionHostId } from '../../../../../shared/execution-host/execu
 import { chatPaneKey } from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import type { CodexRecentRow } from './sidebar-codex-types'
 import {
-  extractStructuredSessionIdFromKey,
-  extractStructuredSessionIdFromTabId
-} from './sidebar-codex-vault-sync'
+  isStructuredAgentSessionHostTabId,
+  structuredAgentSessionHostTabId
+} from '../../../../../shared/agent-session/view/structured-agent-session-host-tab-id'
+import { structuredAgentSessionIdOfTab } from '../../../../../shared/agent-session/view/structured-agent-session-tab'
 
-export {
-  extractStructuredSessionIdFromKey,
-  extractStructuredSessionIdFromTabId,
-  mergeArchivedCodexThreads
-} from './sidebar-codex-vault-sync'
+export { mergeArchivedCodexThreads } from './sidebar-codex-vault-sync'
+
+const HOST_TAB_PREFIX = structuredAgentSessionHostTabId('')
+
+export function extractStructuredSessionIdFromTabId(
+  tabId: string | null | undefined
+): string | null {
+  if (!tabId) {
+    return null
+  }
+  return (
+    structuredAgentSessionIdOfTab(tabId) ??
+    (isStructuredAgentSessionHostTabId(tabId) && tabId.length > HOST_TAB_PREFIX.length
+      ? tabId.slice(HOST_TAB_PREFIX.length)
+      : null)
+  )
+}
+
+export function extractStructuredSessionIdFromKey(
+  keyOrPaneKey: string | null | undefined
+): string | null {
+  if (!keyOrPaneKey) {
+    return null
+  }
+  const paneKey = keyOrPaneKey.startsWith('thread:')
+    ? keyOrPaneKey.slice('thread:'.length)
+    : keyOrPaneKey
+  const lastColon = paneKey.lastIndexOf(':')
+  return extractStructuredSessionIdFromTabId(lastColon > 0 ? paneKey.slice(0, lastColon) : paneKey)
+}
 
 const STORAGE_KEY = 'orca.custom.codexArchivedThreads.v1'
-const DISMISSED_KEY = 'orca.custom.codexDismissedArchivedKeys.v1'
-const MAX_ARCHIVED_THREADS = 200
 const listeners = new Set<() => void>()
-const dismissedKeys = new Set<string>(readStoredDismissed())
-
-function readStoredDismissed(): string[] {
-  if (typeof window === 'undefined') {
-    return []
-  }
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(DISMISSED_KEY) ?? '[]')
-    return Array.isArray(parsed) ? parsed.filter((k): k is string => typeof k === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-function saveDismissed(): void {
-  if (typeof window === 'undefined') {
-    return
-  }
-  try {
-    window.localStorage.setItem(DISMISSED_KEY, JSON.stringify([...dismissedKeys].slice(-200)))
-  } catch {
-    /* ignore */
-  }
-}
 
 export type ArchivedCodexUnifiedTabLike = Readonly<{
   id: string
@@ -53,6 +53,9 @@ export type ArchivedCodexUnifiedTabLike = Readonly<{
 export type ArchivedCodexThread = Readonly<{
   key: string
   title: string
+  openingLabel?: string
+  userNamed?: boolean
+  historyNamed?: boolean
   projectName: string
   worktreeId: string
   hostId: ExecutionHostId
@@ -98,6 +101,14 @@ function resolveLiveRowSessionId(
   return { sessionId, agentType }
 }
 
+function archiveIdentity(item: Pick<ArchivedCodexThread, 'hostId' | 'sessionId' | 'key'>): string {
+  return JSON.stringify([
+    item.hostId,
+    item.sessionId ? 'session' : 'row',
+    item.sessionId ?? item.key
+  ])
+}
+
 let archivedList: readonly ArchivedCodexThread[] = readStoredArchive()
 
 function readStoredArchive(): readonly ArchivedCodexThread[] {
@@ -127,6 +138,8 @@ function readStoredArchive(): readonly ArchivedCodexThread[] {
         clean.push({
           key: item.key,
           title: item.title,
+          userNamed: item.userNamed === true,
+          historyNamed: item.historyNamed === true,
           projectName: typeof item.projectName === 'string' ? item.projectName : '',
           worktreeId: item.worktreeId,
           hostId: item.hostId as ExecutionHostId,
@@ -143,13 +156,24 @@ function readStoredArchive(): readonly ArchivedCodexThread[] {
         })
       }
     }
-    return clean.slice(0, MAX_ARCHIVED_THREADS)
+    const unique = new Map<string, ArchivedCodexThread>()
+    for (const item of clean) {
+      const key = archiveIdentity(item)
+      if (!unique.has(key) || (item.userNamed && !unique.get(key)?.userNamed)) {
+        unique.set(key, item)
+      }
+    }
+    return [...unique.values()]
   } catch {
     return []
   }
 }
 
-const writeArchive = createSidebarStorageWriter(STORAGE_KEY, () => archivedList, 1500)
+const writeArchive = createSidebarStorageWriter(
+  STORAGE_KEY,
+  () => archivedList.map(({ openingLabel: _openingLabel, ...stored }) => stored),
+  1500
+)
 
 function commitArchive(next: readonly ArchivedCodexThread[], immediate = false): void {
   if (next.length === archivedList.length && next.every((entry, i) => archivedList[i] === entry)) {
@@ -168,28 +192,42 @@ export function rememberLiveCodexThreads(
     Record<string, readonly ArchivedCodexUnifiedTabLike[] | undefined>
   >
 ): void {
-  const byKey = new Map<string, ArchivedCodexThread>(archivedList.map((item) => [item.key, item]))
+  const byKey = new Map(archivedList.map((item) => [archiveIdentity(item), item]))
   let changed = false
   for (const row of rows) {
-    if (row.kind !== 'thread' || !row.thread) {
+    if (row.kind !== 'thread' || (!row.thread && (row.isArchived || !row.archivedSessionId))) {
       continue
     }
     const resolved = resolveLiveRowSessionId(row, unifiedTabsByWorktree)
-    const existing = byKey.get(row.key)
+    const identity = archiveIdentity({
+      hostId: row.hostId,
+      sessionId: resolved.sessionId,
+      key: row.key
+    })
+    const existing = byKey.get(identity)
     const nextSessionId = resolved.sessionId ?? existing?.sessionId ?? null
     const nextAgentType = resolved.agentType ?? existing?.agentType ?? null
+    const title =
+      existing && (existing.userNamed || existing.historyNamed) && !row.userNamed
+        ? existing.title
+        : row.title
+    const userNamed = Boolean(row.userNamed || existing?.userNamed)
     if (
       existing &&
-      existing.title === row.title &&
+      existing.title === title &&
+      Boolean(existing.userNamed) === userNamed &&
       existing.worktreeId === row.worktreeId &&
       existing.sessionId === nextSessionId &&
       Math.abs(existing.timestamp - row.timestamp) < 60_000
     ) {
       continue
     }
-    byKey.set(row.key, {
-      key: row.key,
-      title: row.title,
+    byKey.set(identity, {
+      key: existing?.key ?? row.key,
+      title,
+      userNamed,
+      historyNamed: existing?.historyNamed,
+      openingLabel: row.openingLabel ?? existing?.openingLabel,
       projectName: row.projectName,
       worktreeId: row.worktreeId,
       hostId: row.hostId,
@@ -202,70 +240,47 @@ export function rememberLiveCodexThreads(
   if (!changed) {
     return
   }
-  const sorted = [...byKey.values()]
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, MAX_ARCHIVED_THREADS)
+  const sorted = [...byKey.values()].sort((a, b) => b.timestamp - a.timestamp)
+
   commitArchive(sorted)
 }
 
-export function dismissCodexArchivedThread(threadKey: string): void {
-  const target = archivedList.find((item) => item.key === threadKey)
-  dismissedKeys.add(threadKey)
-  if (target?.sessionId) {
-    dismissedKeys.add(`sid:${target.hostId}:${target.sessionId}`)
-  }
-  saveDismissed()
-  const next = archivedList.filter((item) => item.key !== threadKey)
-  if (next.length !== archivedList.length) {
-    commitArchive(next, true)
-  }
-}
-
 export function mergeExternalArchivedCodexThreads(items: readonly ArchivedCodexThread[]): void {
-  if (items.length === 0) {
+  if (!items.length) {
     return
   }
-  const byKey = new Map<string, ArchivedCodexThread>(archivedList.map((item) => [item.key, item]))
-  const existingSids = new Set<string>()
-  for (const existing of archivedList) {
-    if (existing.sessionId) {
-      existingSids.add(`${existing.hostId}:${existing.sessionId}`)
-    }
-  }
-  let changed = false
+  const byKey = new Map(archivedList.map((item) => [archiveIdentity(item), item]))
   for (const item of items) {
-    const sidTag = item.sessionId ? `sid:${item.hostId}:${item.sessionId}` : null
-    if (dismissedKeys.has(item.key) || (sidTag && dismissedKeys.has(sidTag))) {
+    const key = archiveIdentity(item)
+    const previous = byKey.get(key)
+    if (!previous) {
+      byKey.set(key, item)
       continue
     }
-    const existing = byKey.get(item.key)
-    if (!existing && item.sessionId && existingSids.has(`${item.hostId}:${item.sessionId}`)) {
-      continue
+    const keepTitle =
+      (previous.userNamed && !item.userNamed) ||
+      (previous.historyNamed && !item.userNamed && !item.historyNamed)
+    const title = keepTitle ? previous.title : item.title
+    const historyNamed = item.historyNamed || previous.historyNamed
+    const timestamp = Math.max(previous.timestamp, item.timestamp)
+    if (
+      title !== previous.title ||
+      historyNamed !== previous.historyNamed ||
+      timestamp !== previous.timestamp ||
+      previous.worktreeId !== item.worktreeId ||
+      (item.userNamed && !previous.userNamed)
+    ) {
+      byKey.set(key, {
+        ...previous,
+        worktreeId: item.worktreeId,
+        title,
+        historyNamed,
+        timestamp,
+        userNamed: previous.userNamed || item.userNamed
+      })
     }
-    if (existing && existing.title === item.title && existing.timestamp >= item.timestamp) {
-      continue
-    }
-    byKey.set(
-      item.key,
-      existing
-        ? {
-            ...existing,
-            title: item.title,
-            timestamp: Math.max(existing.timestamp, item.timestamp)
-          }
-        : item
-    )
-    if (item.sessionId) {
-      existingSids.add(`${item.hostId}:${item.sessionId}`)
-    }
-    changed = true
   }
-  if (!changed) {
-    return
-  }
-  commitArchive(
-    [...byKey.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, MAX_ARCHIVED_THREADS)
-  )
+  commitArchive([...byKey.values()].sort((a, b) => b.timestamp - a.timestamp))
 }
 
 export function useCodexArchivedThreads(): readonly ArchivedCodexThread[] {

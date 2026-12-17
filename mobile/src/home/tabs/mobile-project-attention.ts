@@ -15,7 +15,11 @@ export function selectProjectAttentionRows(args: {
       continue
     }
     const wtId = row.entry.worktreeId
-    if (row.entry.bot || botHomeWorktreeIds.has(wtId)) {
+    if (
+      row.entry.bot ||
+      botHomeWorktreeIds.has(JSON.stringify([row.hostId, wtId])) ||
+      botHomeWorktreeIds.has(wtId)
+    ) {
       continue
     }
     const info = worktreeInfo[row.hostId]

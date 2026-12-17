@@ -8,7 +8,10 @@ import {
   toRuntimeExecutionHostId,
   type ExecutionHostId
 } from '../../../../../../shared/execution-host/execution-host'
-import { buildExecutionHostRegistry } from '../../../../../../shared/execution-host/execution-host-registry'
+import {
+  buildExecutionHostInventory,
+  buildExecutionHostRegistry
+} from '../../../../../../shared/execution-host/execution-host-registry'
 import type {
   EphemeralVmHostLifecycle,
   ExecutionHostHealth,
@@ -77,27 +80,47 @@ export type SidebarHostScopeOption = {
   vmState?: ExecutionHostVmState
 }
 
+type SidebarHostInputs = {
+  repos: readonly Pick<Repo, 'connectionId' | 'executionHostId'>[]
+  sshTargetLabels: ReadonlyMap<string, string>
+  sshConnectionStates?: ReadonlyMap<string, SshConnectionState>
+  settings: Pick<GlobalSettings, 'activeRuntimeEnvironmentId'> | null | undefined
+  // Reuse live server status for compatibility and health without re-probing.
+  runtimeStatusByEnvironmentId?: ReadonlyMap<string, RuntimeEnvironmentStatus>
+  runtimeEnvironments?: readonly Pick<
+    PublicKnownRuntimeEnvironment,
+    'id' | 'name' | 'source' | 'orcadDeployment'
+  >[]
+  // Apply display-label overrides consistently across sidebar host controls.
+  hostLabelOverrides?: ReadonlyMap<ExecutionHostId, string>
+  wslHostStatuses?: Readonly<Record<string, WslHostStatus>>
+  /** False keeps WSL hosts' rows but marks them turned off. */
+  wslHostsEnabled?: boolean
+  /** True keeps WSL hosts' rows but marks them unable to run in this build. */
+  wslHostServerFilesMissing?: boolean
+  ephemeralVmHosts?: readonly EphemeralVmHostLifecycle[]
+}
+
 export function buildSidebarHostOptions(
-  args: {
-    repos: readonly Pick<Repo, 'connectionId' | 'executionHostId'>[]
-    sshTargetLabels: ReadonlyMap<string, string>
-    sshConnectionStates?: ReadonlyMap<string, SshConnectionState>
-    settings: Pick<GlobalSettings, 'activeRuntimeEnvironmentId'> | null | undefined
-    // Reuse live server status for compatibility and health without re-probing.
-    runtimeStatusByEnvironmentId?: ReadonlyMap<string, RuntimeEnvironmentStatus>
-    runtimeEnvironments?: readonly Pick<
-      PublicKnownRuntimeEnvironment,
-      'id' | 'name' | 'source' | 'orcadDeployment'
-    >[]
-    // Apply display-label overrides consistently across sidebar host controls.
-    hostLabelOverrides?: ReadonlyMap<ExecutionHostId, string>
-    wslHostStatuses?: Readonly<Record<string, WslHostStatus>>
-    /** False keeps WSL hosts' rows but marks them turned off. */
-    wslHostsEnabled?: boolean
-    /** True keeps WSL hosts' rows but marks them unable to run in this build. */
-    wslHostServerFilesMissing?: boolean
-    ephemeralVmHosts?: readonly EphemeralVmHostLifecycle[]
-  },
+  args: SidebarHostInputs,
+  t?: Translate
+): SidebarHostOption[] {
+  const activeRuntimeHostId = args.settings?.activeRuntimeEnvironmentId?.trim()
+    ? toRuntimeExecutionHostId(args.settings.activeRuntimeEnvironmentId.trim())
+    : null
+  return describeHostOptions(args, buildExecutionHostRegistry(args), activeRuntimeHostId, t)
+}
+
+export function buildSidebarHostInventory(
+  args: Omit<SidebarHostInputs, 'settings'>
+): SidebarHostOption[] {
+  return describeHostOptions(args, buildExecutionHostInventory(args), null)
+}
+
+function describeHostOptions(
+  args: Omit<SidebarHostInputs, 'settings'>,
+  entries: ExecutionHostRegistryEntry[],
+  activeRuntimeHostId: ExecutionHostId | null,
   t?: Translate
 ): SidebarHostOption[] {
   const configuredSshTargetIds = new Set(args.sshTargetLabels.keys())
@@ -119,19 +142,7 @@ export function buildSidebarHostOptions(
       })
     }
   }
-  const activeRuntimeHostId = args.settings?.activeRuntimeEnvironmentId?.trim()
-    ? toRuntimeExecutionHostId(args.settings.activeRuntimeEnvironmentId.trim())
-    : null
-  return buildExecutionHostRegistry({
-    repos: args.repos,
-    settings: args.settings,
-    sshTargetLabels: args.sshTargetLabels,
-    sshConnectionStates: args.sshConnectionStates,
-    runtimeEnvironments: args.runtimeEnvironments,
-    runtimeStatusByEnvironmentId: args.runtimeStatusByEnvironmentId,
-    hostLabelOverrides: args.hostLabelOverrides,
-    ephemeralVmHosts: args.ephemeralVmHosts
-  }).map((host) => {
+  return entries.map((host) => {
     if (host.kind === 'local') {
       return {
         ...host,

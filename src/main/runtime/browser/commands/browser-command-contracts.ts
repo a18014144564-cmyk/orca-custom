@@ -95,5 +95,5 @@ export type RuntimeBrowserCommandHost = {
     | 'pagesInProfile'
     | 'savedProfileIds'
   > &
-    Partial<Pick<ServeBrowserTabs, 'canWriteClientPageTab'>>
+    Partial<Pick<ServeBrowserTabs, 'canWriteClientPageTab' | 'popupAnchor'>>
 }

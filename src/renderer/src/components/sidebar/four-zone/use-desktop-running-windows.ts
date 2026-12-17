@@ -1,29 +1,24 @@
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { getRendererAppPlatform } from '@/app-shell/platform/renderer-app-platform'
 import { useAllAgentPaneThreads } from '@/components/activity/threads/use-agent-pane-threads'
 import { useBots, useBotsEnabled } from '@/lib/bot-catalog'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { installWindowVisibilityInterval } from '@/lib/window-activity/window-visibility-interval'
-import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
-import {
-  useAppStoreWithHostStatuses,
-  useRuntimeStatusByEnvironmentId
-} from '@/store/slices/runtime-status/views/use-runtime-status-view'
-import { selectSidebarChildrenByParentIdentity } from '@/store/slices/worktrees/metadata/cross-store-lineage-parents'
+import { useRuntimeStatusByEnvironmentId } from '@/store/slices/runtime-status/views/use-runtime-status-view'
+import { useSidebarWorktreeChildren } from '@/components/sidebar/use-sidebar-worktree-children'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
 import { getBotHomes, getBotListedWorktreeIdentities } from '../../../../../shared/bots/bot-homes'
 import {
-  getSettingsFocusedExecutionHostId,
+  LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
 } from '../../../../../shared/execution-host/execution-host'
-import type { Worktree } from '../../../../../shared/worktree/types'
-import { useSidebarHostScopeOptions } from '../worktree-list/controls/use-sidebar-host-scope-options'
+import { useSidebarHostInventory } from '../worktree-list/controls/use-sidebar-host-scope-options'
 import { collectExcludedBotSessionIds } from './sidebar-codex-bot-filter'
-import { closeExpiredDesktopRunningChatTabs } from './sidebar-codex-idle-cleanup'
 import { resolveCodexZoneHostMeta } from './sidebar-codex-host-groups'
 import { classifySidebarHostsByPlatform } from './sidebar-four-zone-model'
 import {
@@ -36,13 +31,12 @@ import {
   type DesktopRunningWindowsModel
 } from './sidebar-running-windows'
 
-const NO_CHILDREN: ReadonlyMap<string, readonly Worktree[]> = new Map()
 const EMPTY_IDENTITIES: ReadonlySet<string> = new Set()
 
 function runningStatusSelector(keys: Set<string>) {
   let last: AppState['agentStatusByPaneKey'] | undefined
   let selected = new Map<string, AgentStatusEntry>()
-  return ({ agentStatusByPaneKey: statuses }: AppState) => {
+  return ({ agentStatusByPaneKey: statuses }: Pick<AppState, 'agentStatusByPaneKey'>) => {
     if (last !== statuses) {
       last = statuses
       for (const key of keys) {
@@ -74,7 +68,7 @@ function runningTabsSelector(items: DesktopRunningWindowsModel['items']) {
   }
   let last: AppState['unifiedTabsByWorktree'] | undefined
   let selected: AppState['unifiedTabsByWorktree'] = {}
-  return ({ unifiedTabsByWorktree: tabs }: AppState) => {
+  return ({ unifiedTabsByWorktree: tabs }: Pick<AppState, 'unifiedTabsByWorktree'>) => {
     if (last !== tabs) {
       last = tabs
       for (const id of ids) {
@@ -93,14 +87,14 @@ export function useDesktopRunningWindows(): {
   prefs: ReturnType<typeof useDesktopRunningWindowsPrefs>
   now: number
 } {
-  const repos = useAppStore((s) => s.repos)
-  const folderWorkspaces = useAppStore(selectFolderWorkspaces)
-  const worktreeLineageById = useAppStore((s) => s.worktreeLineageById)
-  const folderActivityStamps = useDeferredValue(useAppStore((s) => s.folderActivityStamps))
-  const defaultHostId = useAppStore((s) => getSettingsFocusedExecutionHostId(s.settings))
+  const repos = useAppStoreKey('repos')
+  const folderWorkspaces = useAppStoreFields(['folderWorkspaces'], selectFolderWorkspaces)
+  const worktreeLineageById = useAppStoreKey('worktreeLineageById')
+  const folderActivityStamps = useDeferredValue(useAppStoreKey('folderActivityStamps'))
+  const defaultHostId = LOCAL_EXECUTION_HOST_ID
   const runtimeStatusByEnvironmentId = useDeferredValue(useRuntimeStatusByEnvironmentId())
-  const sshConnectionStates = useAppStore((s) => s.sshConnectionStates)
-  const { hostOptions } = useSidebarHostScopeOptions()
+  const sshConnectionStates = useAppStoreKey('sshConnectionStates')
+  const hostOptions = useSidebarHostInventory()
 
   const botsEnabled = useBotsEnabled()
   const bots = useBots(botsEnabled)
@@ -139,9 +133,7 @@ export function useDesktopRunningWindows(): {
   }, [hostMeta.hostInfoById])
 
   const botHomeOwners = useMemo(() => [...bots, ...botGroups], [bots, botGroups])
-  const childrenByParent = useAppStoreWithHostStatuses((s, statuses) =>
-    botHomeOwners.length === 0 ? NO_CHILDREN : selectSidebarChildrenByParentIdentity(s, statuses)
-  )
+  const childrenByParent = useSidebarWorktreeChildren(botHomeOwners.length > 0)
   const botOwnedWorktreeIdentities = useMemo(
     () =>
       botHomeOwners.length === 0
@@ -164,7 +156,9 @@ export function useDesktopRunningWindows(): {
     }
     return runningStatusSelector(keys)
   }, [allThreads, excludedBotSessionIds])
-  const agentStatusByPaneKey = useDeferredValue(useAppStore(selectStatuses))
+  const agentStatusByPaneKey = useDeferredValue(
+    useAppStoreFields(['agentStatusByPaneKey'], selectStatuses)
+  )
 
   const model = useMemo(
     () =>
@@ -225,17 +219,12 @@ export function useDesktopRunningWindows(): {
   }, [model.items, now, prefs.idleHideMs])
 
   const selectTabs = useMemo(() => runningTabsSelector(model.items), [model.items])
-  const unifiedTabsByWorktree = useDeferredValue(useAppStore(selectTabs))
+  const unifiedTabsByWorktree = useDeferredValue(
+    useAppStoreFields(['unifiedTabsByWorktree'], selectTabs)
+  )
   useEffect(() => {
     publishDesktopRunningTabIndex(model.items, unifiedTabsByWorktree)
   }, [model.items, unifiedTabsByWorktree])
-
-  useEffect(() => {
-    if (prefs.idleHideMs === null || model.expiredItems.length === 0) {
-      return
-    }
-    closeExpiredDesktopRunningChatTabs(model.expiredItems, now)
-  }, [model.expiredItems, now, prefs.idleHideMs])
 
   useEffect(() => {
     if (model.idleCount === 0) {

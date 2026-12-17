@@ -2,7 +2,11 @@
 
 import { useAppStore } from '../../../store/index'
 import { afterLayoutFrame } from '../../workspace-layout/frames/layout-frame-position'
-import { discardStagedWebRuntimeBrowserTab } from './web-runtime-browser-tab-staging'
+import {
+  discardStagedWebRuntimeBrowserTab,
+  StagedWebRuntimeBrowserTabCancelledError
+} from './web-runtime-browser-tab-staging'
+import { translate } from '@/i18n/i18n'
 import { serverTabIdOf } from '../../workspace-layout/server/server-layout-frame-ids'
 import {
   resolveWebRuntimeBrowserClientTargetGroupId,
@@ -11,20 +15,47 @@ import {
 import type { BrowserTabCreateResult } from '../../../../../shared/browser/runtime/runtime-browser-contracts'
 
 /** A frame-drawn tab goes where its placeholder is: the server's group and order are this desktop's. */
-export function frameDrawnCreatePlace(context: WebRuntimeBrowserCreationContext): {
+export async function frameDrawnCreatePlace(context: WebRuntimeBrowserCreationContext): Promise<{
   targetGroupId?: string
   afterTabId?: string
-} {
+}> {
   const { args } = context
   if (!context.frameDrawn) {
     return {}
   }
   const groupId = resolveWebRuntimeBrowserClientTargetGroupId(args)
+  const known = !args.clientTargetGroupCreated || (await args.splitOwner) === context.environmentId
   return {
-    // A group only this desktop made is unknown to the server, which then uses its active group.
-    ...(groupId && !args.clientTargetGroupCreated ? { targetGroupId: groupId } : {}),
+    ...(groupId && known ? { targetGroupId: groupId } : {}),
     ...(args.clientAfterTabId ? { afterTabId: serverTabIdOf(args.clientAfterTabId) } : {})
   }
+}
+
+export function browserSplitUnavailable(): Error {
+  return new Error(
+    translate(
+      'fourZone.browserSplitUnavailable',
+      'The paired host could not open the browser in this split.'
+    )
+  )
+}
+
+export async function prepareFrameDrawnBrowserPlacement(context: WebRuntimeBrowserCreationContext) {
+  const placement = await frameDrawnCreatePlace(context)
+  if (context.frameDrawn && context.args.clientTargetGroupCreated && !placement.targetGroupId) {
+    throw browserSplitUnavailable()
+  }
+  if (
+    placement.targetGroupId &&
+    !useAppStore
+      .getState()
+      .groupsByWorktree[context.args.worktreeId]?.some(
+        (group) => group.id === placement.targetGroupId
+      )
+  ) {
+    throw new StagedWebRuntimeBrowserTabCancelledError()
+  }
+  return placement
 }
 
 /** Waits for the frame that shows the created tab, then lets frames draw the placeholder as that tab. */

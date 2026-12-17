@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/class-names'
-import { useSidebarHostScopeOptions } from '@/components/sidebar/worktree-list/controls/use-sidebar-host-scope-options'
+import { useSidebarHostInventory } from '@/components/sidebar/worktree-list/controls/use-sidebar-host-scope-options'
 import {
   resolveCodexZoneHostMeta,
   type CodexHostGroupInfo
@@ -33,7 +33,7 @@ function BotSidebarHostGroupsInner<Entry extends HostKeyedEntry>({
   entries: readonly Entry[]
   renderEntry: (entry: Entry, index: number) => React.ReactNode
 }): React.JSX.Element | null {
-  const { hostOptions } = useSidebarHostScopeOptions()
+  const hostOptions = useSidebarHostInventory()
   const { collapsedBotHosts: collapsedHosts } = useCodexCollapseState()
 
   const sections = useMemo(() => {
@@ -124,4 +124,6 @@ function BotSidebarHostGroupsInner<Entry extends HostKeyedEntry>({
   )
 }
 
-export const BotSidebarHostGroups = React.memo(BotSidebarHostGroupsInner) as typeof BotSidebarHostGroupsInner
+export const BotSidebarHostGroups = React.memo(
+  BotSidebarHostGroupsInner
+) as typeof BotSidebarHostGroupsInner

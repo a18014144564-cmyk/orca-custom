@@ -1,3 +1,6 @@
+import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
+import { translate } from '@/i18n/i18n'
+import { useTranslate } from '@/i18n/use-translate'
 import React from 'react'
 import {
   Activity,
@@ -51,6 +54,7 @@ export type ZoneRailItemId =
 
 /** Isolated badge leaf so live running-count updates never re-render the rest of the App Rail. */
 const RunningZoneRailBadge = React.memo(function RunningZoneRailBadge(): React.JSX.Element | null {
+  useUiLanguageRevision()
   const counts = useRunningPaneCounts()
   return counts ? <RunningBadge model={counts} /> : <StandaloneRunningBadge />
 })
@@ -94,7 +98,9 @@ const ZONE_RAIL_SPEC_BY_MODE: Record<SidebarZoneMode, ZoneRailItemSpec> = {
   teams: {
     itemId: 'zone-teams',
     zone: 'teams',
-    label: 'Bot 团队',
+    get label() {
+      return translate('fourZone.botTeams', 'Bot teams')
+    },
     renderIcon: () => (
       <Users size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
     )
@@ -102,7 +108,9 @@ const ZONE_RAIL_SPEC_BY_MODE: Record<SidebarZoneMode, ZoneRailItemSpec> = {
   bots: {
     itemId: 'zone-bots',
     zone: 'bots',
-    label: '单独 Bot',
+    get label() {
+      return translate('fourZone.individualBots', 'Individual bots')
+    },
     renderIcon: () => (
       <Bot size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
     )
@@ -110,7 +118,9 @@ const ZONE_RAIL_SPEC_BY_MODE: Record<SidebarZoneMode, ZoneRailItemSpec> = {
   running: {
     itemId: 'zone-running',
     zone: 'running',
-    label: '运行中',
+    get label() {
+      return translate('fourZone.running', 'Running')
+    },
     renderIcon: () => (
       <>
         <Activity size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
@@ -121,7 +131,9 @@ const ZONE_RAIL_SPEC_BY_MODE: Record<SidebarZoneMode, ZoneRailItemSpec> = {
   win: {
     itemId: 'zone-win',
     zone: 'win',
-    label: 'Win 主机',
+    get label() {
+      return translate('fourZone.windowsHosts', 'Windows hosts')
+    },
     renderIcon: () => (
       <Monitor size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
     )
@@ -129,7 +141,9 @@ const ZONE_RAIL_SPEC_BY_MODE: Record<SidebarZoneMode, ZoneRailItemSpec> = {
   mac: {
     itemId: 'zone-mac',
     zone: 'mac',
-    label: 'Mac 主机',
+    get label() {
+      return translate('fourZone.macHosts', 'Mac hosts')
+    },
     renderIcon: () => (
       <Laptop size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
     )
@@ -137,7 +151,9 @@ const ZONE_RAIL_SPEC_BY_MODE: Record<SidebarZoneMode, ZoneRailItemSpec> = {
   all: {
     itemId: 'workspaces',
     zone: 'all',
-    label: '全部',
+    get label() {
+      return translate('fourZone.all', 'All')
+    },
     renderIcon: () => (
       <Layers size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
     )
@@ -185,6 +201,8 @@ export function AppRailZoneButtons({
   tabStopItem: AppRailItemId
   onSelectZone: (zone: SidebarZoneMode) => void
 }): React.JSX.Element {
+  const t = useTranslate()
+
   const items = getOrderedZoneRailItems(botsEnabled, zoneOrder)
   const isDefaultOrder = DEFAULT_SIDEBAR_ZONE_ORDER.every(
     (mode, index) => zoneOrder[index] === mode
@@ -202,7 +220,13 @@ export function AppRailZoneButtons({
           <ContextMenu key={item.itemId}>
             <ContextMenuTrigger asChild>
               <span className="inline-flex">
-                <RailItem tooltip={`${label}（右键可调整顺序）`}>
+                <RailItem
+                  tooltip={t(
+                    'fourZone.valueRightClickToReorder',
+                    '{{label}} (right-click to reorder)',
+                    { label }
+                  )}
+                >
                   <AppRailButton
                     itemId={item.itemId}
                     className={item.zone === 'running' ? 'relative' : undefined}
@@ -227,7 +251,7 @@ export function AppRailZoneButtons({
                 onSelect={() => setSidebarZoneOrder(moveSidebarZoneToFirst(zoneOrder, item.zone))}
               >
                 <ArrowUpToLine className="size-3.5" />
-                放到第一个
+                {t('fourZone.moveToFirst', 'Move to first')}
               </ContextMenuItem>
               <ContextMenuItem
                 disabled={isFirstVisible}
@@ -241,7 +265,7 @@ export function AppRailZoneButtons({
                 }}
               >
                 <ArrowUp className="size-3.5" />
-                上移一位
+                {t('fourZone.moveUpOnePosition', 'Move up one position')}
               </ContextMenuItem>
               <ContextMenuItem
                 disabled={isLastVisible}
@@ -255,12 +279,12 @@ export function AppRailZoneButtons({
                 }}
               >
                 <ArrowDown className="size-3.5" />
-                下移一位
+                {t('fourZone.moveDownOnePosition', 'Move down one position')}
               </ContextMenuItem>
               <ContextMenuSeparator />
               <ContextMenuItem disabled={isDefaultOrder} onSelect={() => resetSidebarZoneOrder()}>
                 <RotateCcw className="size-3.5" />
-                恢复默认顺序
+                {t('fourZone.restoreDefaultOrder', 'Restore default order')}
               </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>

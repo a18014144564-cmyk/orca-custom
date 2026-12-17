@@ -5,7 +5,7 @@ import {
   resolveRepoMarkAppearances
 } from '../../../../src/shared/repository/appearance/repo-mark-appearance'
 import type { WorkspaceLineage } from '../../../../src/shared/worktree/lineage-types'
-import { isBotOrWorkerWorktree } from '../../agents/agent-list-rows'
+import { isBotOrWorkerWorktree, type AgentListRow } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
 import type { Worktree } from '../../worktree/workspace-list/workspace-list-types'
@@ -110,8 +110,17 @@ export function formatMobileRelativeTime(timestamp: number, now: number = Date.n
   return diffDay < 30 ? `${diffDay}d` : `${Math.floor(diffDay / 30)}mo`
 }
 
-export function normalizeMobilePathKey(path: string | null | undefined): string {
-  return (path ?? '').replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+export function isExcludedMobileProjectAgent(
+  row: AgentListRow,
+  botHomes: ReadonlySet<string>
+): boolean {
+  const { worktreeId } = row.entry
+  return (
+    row.depth > 0 ||
+    Boolean(row.entry.bot) ||
+    botHomes.has(JSON.stringify([row.hostId, worktreeId])) ||
+    botHomes.has(worktreeId)
+  )
 }
 
 export function toMobileEpochMs(value: string | number | null | undefined): number {

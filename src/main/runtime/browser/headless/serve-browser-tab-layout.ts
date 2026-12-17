@@ -29,6 +29,17 @@ export function findSavedBrowserPage(
   return null
 }
 
+export function savedBrowserPopupAnchor(
+  session: WorkspaceSessionState | null | undefined,
+  worktreeId: string,
+  pageId: string
+) {
+  const tab = session && findSavedBrowserPage(session, worktreeId, pageId)
+  const group =
+    tab && session?.tabGroups?.[worktreeId]?.find((item) => item.tabOrder.includes(tab.tabId))
+  return group && tab ? { groupId: group.id, afterTabId: tab.tabId } : null
+}
+
 /** The partition with a just-created page's tab, or null when it is saved already or refused. */
 export function withOpenedServeBrowserTab(
   hostId: WorkspaceSessionPartitionId,

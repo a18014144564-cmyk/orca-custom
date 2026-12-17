@@ -229,10 +229,13 @@ export const CodexProjectGroupRowItem = React.memo(function CodexProjectGroupRow
                 {onAddProjectToGroup ? (
                   <button
                     type="button"
-                    title={t('sidebar.codexProjectGroups.addProjectToGroup', '添加项目到此目录')}
+                    title={t(
+                      'sidebar.codexProjectGroups.addProjectToGroup',
+                      'Add project to group'
+                    )}
                     aria-label={t(
                       'sidebar.codexProjectGroups.addProjectToGroup',
-                      '添加项目到此目录'
+                      'Add project to group'
                     )}
                     onClick={(event) => {
                       event.stopPropagation()
@@ -264,7 +267,7 @@ export const CodexProjectGroupRowItem = React.memo(function CodexProjectGroupRow
                   onSelect={() => onAddProjectToGroup(section.hostId, section.group.id)}
                 >
                   <FolderPlus className="mr-2 size-3.5" />
-                  {t('sidebar.codexProjectGroups.addProjectToGroup', '添加项目到此目录')}
+                  {t('sidebar.codexProjectGroups.addProjectToGroup', 'Add project to group')}
                 </ContextMenuItem>
                 <ContextMenuSeparator />
               </>

@@ -63,7 +63,7 @@ import {
   SidebarFourZoneSwitcherBar,
   useAgentsCollapseState,
   useSidebarFourZoneView
-} from './four-zone/SidebarFourZoneHelpers'
+} from './four-zone/SidebarFourZoneLayout'
 import { isWorkspaceBoardAvailable } from '../../../../shared/settings/workspace-board-availability'
 import { appStoreActions } from '@/store/actions'
 

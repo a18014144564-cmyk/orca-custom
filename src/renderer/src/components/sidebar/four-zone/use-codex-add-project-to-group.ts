@@ -1,5 +1,6 @@
+import { appStoreActions } from '@/store/actions'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useCallback, useEffect, useRef } from 'react'
-import { useAppStore } from '@/store'
 import {
   parseExecutionHostId,
   type ExecutionHostId
@@ -13,8 +14,8 @@ import {
 
 /** Opens the Add Project dialog targeting a Level-1 directory and auto-assigns any newly added project into it. */
 export function useCodexAddProjectToGroup(projects: readonly CodexProjectRow[]) {
-  const activeModal = useAppStore((s) => s.activeModal)
-  const openModal = useAppStore((s) => s.openModal)
+  const activeModal = useAppStoreKey('activeModal')
+  const openModal = appStoreActions.openModal
   const pendingRef = useRef<{
     hostId: ExecutionHostId
     groupId: string

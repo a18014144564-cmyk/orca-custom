@@ -1,3 +1,4 @@
+import { useTranslate } from '@/i18n/use-translate'
 import React, { useEffect, useRef, useState } from 'react'
 import { Pencil, Pin, X } from 'lucide-react'
 import {
@@ -29,6 +30,8 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
   onDismiss: (item: DesktopRunningWindowItem) => void
   onRenameWindow: (item: DesktopRunningWindowItem, nextName: string) => void
 }): React.JSX.Element {
+  const t = useTranslate()
+
   const [menuOpen, setMenuOpen] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [draftName, setDraftName] = useState('')
@@ -118,7 +121,7 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
                 setRenaming(false)
               }
             }}
-            aria-label="修改子标签名称"
+            aria-label={t('fourZone.renameSubtab', 'Rename subtab')}
             className="h-5 w-full rounded bg-background px-1.5 text-[11.5px] font-medium text-foreground ring-1 ring-ring outline-none"
           />
         ) : (
@@ -145,8 +148,8 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
               {item.question && item.question !== item.title
                 ? item.question
                 : item.kind === 'bot'
-                  ? '子标签'
-                  : '同工作区标签'}
+                  ? t('fourZone.subtabs', 'subtabs')
+                  : t('fourZone.tabsInThisWorkspace', 'Tabs in this workspace')}
             </div>
           </>
         )}
@@ -163,8 +166,12 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
         </span>
         <button
           type="button"
-          title={item.pinned ? '取消置顶' : '置顶子标签'}
-          aria-label={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
+          title={item.pinned ? t('fourZone.unpin', 'Unpin') : t('fourZone.pinSubtab', 'Pin subtab')}
+          aria-label={
+            item.pinned
+              ? t('fourZone.unpinValue', 'Unpin {{title}}', { title: item.title })
+              : t('fourZone.pinValue', 'Pin {{title}}', { title: item.title })
+          }
           onClick={(e) => {
             e.stopPropagation()
             onTogglePin(item)
@@ -181,8 +188,11 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
         {item.status === 'idle' && !item.pinned ? (
           <button
             type="button"
-            title="关闭窗口（也可右滑关闭）"
-            aria-label={`关闭 ${item.title}`}
+            title={t(
+              'fourZone.closeWindowOrSwipeRightToClose',
+              'Close window or swipe right to close'
+            )}
+            aria-label={t('fourZone.closeValue', 'Close {{title}}', { title: item.title })}
             onClick={(e) => {
               e.stopPropagation()
               onDismiss(item)
@@ -213,7 +223,7 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
         <ContextMenuContent className="w-40">
           <ContextMenuItem onSelect={() => onTogglePin(item)}>
             <Pin className="mr-2 size-3.5" />
-            {item.pinned ? '取消置顶' : '置顶子标签'}
+            {item.pinned ? t('fourZone.unpin', 'Unpin') : t('fourZone.pinSubtab', 'Pin subtab')}
           </ContextMenuItem>
           {windowRenamable ? (
             <>
@@ -227,7 +237,7 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
                 }
               >
                 <Pencil className="mr-2 size-3.5" />
-                重命名窗口
+                {t('fourZone.renameWindow', 'Rename window')}
               </ContextMenuItem>
             </>
           ) : null}
@@ -236,7 +246,7 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
               <ContextMenuSeparator />
               <ContextMenuItem onSelect={() => onDismiss(item)}>
                 <X className="mr-2 size-3.5" />
-                从列表隐藏
+                {t('fourZone.hideFromList', 'Hide from list')}
               </ContextMenuItem>
             </>
           ) : null}

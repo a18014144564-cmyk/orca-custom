@@ -1,5 +1,4 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useSyncExternalStore } from 'react'
-import { useAppStore } from '@/store'
 import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import type { AppState } from '@/store/types'
 import type { RuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
@@ -39,7 +38,7 @@ import type { ActivityThreadGroup, AgentPaneThread } from './activity-thread-typ
 import { useBotsEnabled } from '@/lib/bot-catalog'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
-import { selectSidebarChildrenByParentIdentity } from '@/store/slices/worktrees/metadata/cross-store-lineage-parents'
+import { useSidebarWorktreeChildren } from '@/components/sidebar/use-sidebar-worktree-children'
 import {
   getBotHomes,
   getBotListedWorktreeIdentities,
@@ -47,7 +46,6 @@ import {
 } from '../../../../../shared/bots/bot-homes'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import { getWorktreeExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import type { Worktree } from '../../../../../shared/worktree/types'
 import {
   collectExcludedBotTeamSessionIds,
   isExcludedBotOrTeamThread
@@ -56,7 +54,6 @@ import {
 const EMPTY_PANE_KEYS: ReadonlySet<string> = new Set()
 const EMPTY_THREADS: AgentPaneThread[] = []
 const EMPTY_GROUPS: ActivityThreadGroup[] = []
-const NO_CHILDREN: ReadonlyMap<string, readonly Worktree[]> = new Map()
 
 const selectPairedHostStatusesIfFiltered = (s: AppState, statuses: RuntimeStatuses) =>
   s.agentsHideWorkspacesFromOtherDevices ? statuses : null
@@ -141,11 +138,9 @@ export function useAgentPaneThreads(args: {
   )
   const botsEnabled = useBotsEnabled()
   const botGroups = useBotGroups(botsEnabled)
-  const folderWorkspaces = useAppStore(selectFolderWorkspaces)
+  const folderWorkspaces = useAppStoreFields(['folderWorkspaces'], selectFolderWorkspaces)
   const worktreeLineageById = useAppStoreKey('worktreeLineageById')
-  const teamChildrenByParent = useAppStoreWithHostStatuses((s, statuses) =>
-    botGroups.length === 0 ? NO_CHILDREN : selectSidebarChildrenByParentIdentity(s, statuses)
-  )
+  const teamChildrenByParent = useSidebarWorktreeChildren(botGroups.length > 0)
   // Keep Bot Team chats and dispatched orchestration workers strictly inside the Bot Teams zone;
   // global Activity / bell only shows direct single-chat threads.
   const allThreads = useMemo(() => {

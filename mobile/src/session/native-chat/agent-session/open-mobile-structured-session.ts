@@ -19,6 +19,7 @@ import { readWhileBotLinkConnected } from '../../../bots/bot-link-connection-rea
 import type { SendRequestOptions } from '../../../transport/rpc/unvalidated-rpc-request-port'
 import { chatPaneKey } from '../../../../../src/shared/agent-session/view/chat-pane-address'
 import { worktreeIdentityKey } from '../../../../../src/shared/worktree/id'
+import { delayUnlessAborted } from '../../../../../src/shared/concurrency/abort-aware-delay'
 
 /** The workspace client already carries executionHost; a single budget includes connect waits. */
 export async function openMobileStructuredSession(args: {
@@ -48,11 +49,14 @@ export async function openMobileStructuredSession(args: {
     args.client.getState() === 'connected' &&
     args.client.getGeneration?.() === generation &&
     Date.now() < deadline
-  const stage = async <T>(request: (options: SendRequestOptions) => Promise<T>): Promise<T> => {
+  const stage = async <T>(
+    request: (options: SendRequestOptions) => Promise<T>,
+    stageBudget = 5_000
+  ): Promise<T> => {
     if (!current()) {
       throw new Error('Opening no longer belongs to this view')
     }
-    const timeoutMs = Math.min(5_000, deadline - Date.now())
+    const timeoutMs = Math.min(stageBudget, deadline - Date.now())
     const reply = await readWhileBotLinkConnected(
       args.client,
       (signal) =>
@@ -106,26 +110,48 @@ export async function openMobileStructuredSession(args: {
     }
     return found
   }
+  let historyRevealed = false
+  const refresh = async (target: StructuredSessionOpenTarget, timeoutMs?: number) => {
+    const reply = await stage(
+      (options) =>
+        structuredOpenTabs.request(args.client, { worktree: `id:${target.worktreeId}` }, options),
+      timeoutMs
+    )
+    if (!reply.ok) {
+      throw Object.assign(new Error('Inventory refused'), reply.error)
+    }
+    const rows = structuredOpenTabs
+      .interpret(reply)
+      .tabs.flatMap((tab) =>
+        tab.type === 'agent-session' && tab.sessionId
+          ? [{ id: tab.id, sessionId: tab.sessionId, agent: tab.agent }]
+          : []
+      )
+    tabs.set(worktreeIdentityKey(target.worktreeId), rows)
+    return rows.some((tab) => tab.sessionId === target.sessionId)
+  }
   return openStructuredAgentSession(args.source, {
     current,
     locate: (address, messageIds) => party(structuredOpenLocation, address, messageIds),
     open: (address, messageIds) => party(structuredOpenParty, address, messageIds),
     tabs: (target) => tabs.get(worktreeIdentityKey(target.worktreeId)) ?? [],
     refresh: async (target) => {
-      const reply = await stage((options) =>
-        structuredOpenTabs.request(args.client, { worktree: `id:${target.worktreeId}` }, options)
-      )
-      if (!reply.ok) {
-        throw Object.assign(new Error('Inventory refused'), reply.error)
+      if (!historyRevealed) {
+        await refresh(target)
+        return
       }
-      const rows = structuredOpenTabs
-        .interpret(reply)
-        .tabs.flatMap((tab) =>
-          tab.type === 'agent-session' && tab.sessionId
-            ? [{ id: tab.id, sessionId: tab.sessionId, agent: tab.agent }]
-            : []
-        )
-      tabs.set(worktreeIdentityKey(target.worktreeId), rows)
+      const cutoff = Math.min(deadline, Date.now() + 5_000)
+      const signal = args.signal ?? new AbortController().signal
+      while (current() && Date.now() < cutoff) {
+        if (
+          await refresh(target, Math.max(1, Math.min(1_250, cutoff - Date.now()))).catch(
+            () => false
+          )
+        ) {
+          return
+        }
+        await delayUnlessAborted(Math.max(0, Math.min(120, cutoff - Date.now())), signal)
+      }
     },
     activate: async (tab, target) => {
       if (!isStructuredAgentId(tab.agent)) {
@@ -171,6 +197,7 @@ export async function openMobileStructuredSession(args: {
         return structuredSessionOpenFailure(reply.error)
       }
       const result = structuredOpenReveal.interpret(reply)
+      historyRevealed = result.ok && args.source.kind === 'history'
       return result.ok
         ? { sessionId: result.sessionId, worktreeId: result.workspaceId, agent: result.agent }
         : structuredSessionOpenFailure(result.refusal)

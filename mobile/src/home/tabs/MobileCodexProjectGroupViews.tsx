@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { ChevronDown, ChevronRight, Folder, FolderOpen } from 'lucide-react-native'
 import { memo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
@@ -72,6 +73,8 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
   onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
   onSelectThread: (item: MobileCodexRecentRow) => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileHomeProjectsStyles)
   const groupStyles = useThemedStyles(categoryGroupStyles)
@@ -83,7 +86,11 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
       {props.separated ? <View style={homeListStyles.separator} /> : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${section.group.name}，${section.projectCount} 个项目`}
+        accessibilityLabel={t(
+          'fourZone.valueProjectsValue',
+          '{{name}}, projects: {{projectCount}}',
+          { name: section.group.name, projectCount: section.projectCount }
+        )}
         accessibilityState={{ expanded }}
         onPress={props.onToggleGroup}
         style={({ pressed }) => [groupStyles.header, pressed && styles.rowPressed]}
@@ -115,7 +122,7 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
       {expanded ? (
         <View style={groupStyles.children}>
           {section.projects.length === 0 ? (
-            <Text style={groupStyles.emptyText}>暂无项目</Text>
+            <Text style={groupStyles.emptyText}>{t('fourZone.noProjects', 'No projects')}</Text>
           ) : (
             section.projects.map((project, index) => {
               const projectExpanded = resolveMobileCodexProjectExpanded(
@@ -258,6 +265,8 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
   onSelectThread: (item: MobileCodexRecentRow) => void
   onShowAllRecent: () => void
 }) {
+  const t = useMobileTranslation()
+
   const styles = useThemedStyles(mobileHomeProjectsStyles)
   const homeListStyles = useThemedStyles(homeListStylesSheet)
 
@@ -265,7 +274,9 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
     if (props.visibleProjects.length === 0) {
       return (
         <View style={homeListStyles.group}>
-          <Text style={styles.recentEmptyText}>当前没有进行中的项目或对话</Text>
+          <Text style={styles.recentEmptyText}>
+            {t('fourZone.noActiveProjectsOrChats', 'No active projects or chats')}
+          </Text>
         </View>
       )
     }
@@ -321,7 +332,9 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
     <View style={homeListStyles.group}>
       {props.visibleRecent.length === 0 ? (
         <Text style={styles.recentEmptyText}>
-          {props.onlyActive ? '当前没有进行中的任务' : '暂无最近任务'}
+          {props.onlyActive
+            ? t('fourZone.noTasksInProgress', 'No tasks in progress')
+            : t('fourZone.noRecentTasks', 'No recent tasks')}
         </Text>
       ) : (
         <>
@@ -341,7 +354,10 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
                 onPress={props.onShowAllRecent}
                 style={({ pressed }) => [styles.showMoreRow, pressed && styles.rowPressed]}
               >
-                <Text style={styles.showMoreText}>展开其余 {props.hiddenRecentCount} 条…</Text>
+                <Text style={styles.showMoreText}>
+                  {t('fourZone.showRemaining', 'Show remaining')} {props.hiddenRecentCount}{' '}
+                  {t('fourZone.itemsAlt', 'items…')}
+                </Text>
               </Pressable>
             </>
           ) : null}

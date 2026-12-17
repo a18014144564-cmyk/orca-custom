@@ -25,12 +25,14 @@ import { subscribeSharedClientEvents } from '../../transport/connection/shared-c
 import type { HomeBotRow } from '../bots/home-bot-rows'
 import type { RunningViewProps } from './MobileHomeRunningTab'
 import { runningDeviceStyles } from './mobile-running-device-styles'
-import { formatMobileRelativeTime } from './mobile-codex-helpers'
+import { formatMobileRelativeTime } from './mobile-codex-project-activity'
 
 type BotRow = Extract<HomeBotRow, { kind: 'bot' }>
 type Props = Pick<RunningViewProps, 'clients' | 'now'> & { row: BotRow; onOpen: () => void }
 
 export function RunningPendingItems({ row, clients, now, onOpen }: Props) {
+  const t = useMobileTranslation()
+
   const s = useThemedStyles(runningDeviceStyles)
   const navigate = useOpenMobileSession()
   const paired = clients.find((entry) => entry.hostId === row.pairedHostId)?.client
@@ -103,10 +105,10 @@ export function RunningPendingItems({ row, clients, now, onOpen }: Props) {
         <Pressable style={s.prompt} onPress={onOpen} accessibilityRole="button">
           <Text style={s.accent}>
             {items.error || !client
-              ? '查看待回复事项 ›'
+              ? t('fourZone.viewPendingReplies', 'View pending replies ›')
               : items.read
-                ? '查看最新事项 ›'
-                : '正在读取问题…'}
+                ? t('fourZone.viewLatestItems', 'View latest items ›')
+                : t('fourZone.loadingQuestions', 'Loading questions…')}
           </Text>
         </Pressable>
       )}
@@ -206,7 +208,12 @@ function PendingQuestion({
     }
   }
   if (sent) {
-    return <Text style={s.secondary}>已回复 #{item.number}</Text>
+    return (
+      <Text style={s.secondary}>
+        {t('fourZone.answered', 'Answered #')}
+        {item.number}
+      </Text>
+    )
   }
   return (
     <View style={s.prompt}>
@@ -249,7 +256,7 @@ function PendingQuestion({
                     <Text style={[s.text, selected && s.accent]}>
                       {selected ? '✓  ' : ''}
                       {reply.label}
-                      {reply.recommended ? '（推荐）' : ''}
+                      {reply.recommended ? t('fourZone.recommended', '(recommended)') : ''}
                     </Text>
                     {!!reply.detail && <Text style={s.secondary}>{reply.detail}</Text>}
                   </Pressable>
@@ -262,7 +269,11 @@ function PendingQuestion({
                 style={[s.choice, s.answer]}
                 value={draft.note}
                 placeholderTextColor={colors.textMuted}
-                placeholder={line.replies.length ? '补充说明或直接输入回复' : '输入回复'}
+                placeholder={
+                  line.replies.length
+                    ? t('fourZone.addDetailsOrReplyDirectly', 'Add details or reply directly')
+                    : t('fourZone.enterReply', 'Enter reply')
+                }
                 onChangeText={(note) => update({ ...draft, note })}
               />
             )}
@@ -279,13 +290,16 @@ function PendingQuestion({
             ) : null
           )}
           <Pressable onPress={onOpen}>
-            <Text style={s.accent}>查看完整事项 ›</Text>
+            <Text style={s.accent}>{t('fourZone.viewFullItem', 'View full item ›')}</Text>
           </Pressable>
         </View>
       )}
       {!!question?.images?.length && (
         <Pressable onPress={onOpen}>
-          <Text style={s.accent}>查看附件（{question.images.length}）›</Text>
+          <Text style={s.accent}>
+            {t('fourZone.viewAttachments', 'View attachments (')}
+            {question.images.length}）›
+          </Text>
         </Pressable>
       )}
       {!!error && (
@@ -293,15 +307,23 @@ function PendingQuestion({
           {error}
         </Text>
       )}
-      {text.length > BOT_ITEM_LIMITS.text && <Text style={s.accent}>回复过长，请缩短后再发送</Text>}
+      {text.length > BOT_ITEM_LIMITS.text && (
+        <Text style={s.accent}>
+          {t('fourZone.shortenYourReplyBeforeSending', 'Shorten your reply before sending.')}
+        </Text>
+      )}
       <View style={s.row}>
         <Pressable style={s.quiet} onPress={() => setExpanded((v) => !v)}>
-          <Text style={s.accent}>{expanded ? '收起上下文' : '查看上下文'}</Text>
+          <Text style={s.accent}>
+            {expanded
+              ? t('fourZone.hideContext', 'Hide context')
+              : t('fourZone.viewContext', 'View context')}
+          </Text>
         </Pressable>
         <View style={s.flex} />
         {editing && (
           <Pressable disabled={busy} onPress={() => setEditing(false)}>
-            <Text style={s.secondary}>取消</Text>
+            <Text style={s.secondary}>{t('fourZone.cancel', 'Cancel')}</Text>
           </Pressable>
         )}
         <Pressable
@@ -319,7 +341,13 @@ function PendingQuestion({
           }}
         >
           <Text style={s.replyText}>
-            {busy ? '发送中…' : editing ? '确认回复' : question ? '回复' : '查看事项'}
+            {busy
+              ? t('fourZone.sending', 'Sending…')
+              : editing
+                ? t('fourZone.confirmReply', 'Confirm reply')
+                : question
+                  ? t('fourZone.reply', 'Reply')
+                  : t('fourZone.viewItem', 'View item')}
           </Text>
         </Pressable>
       </View>

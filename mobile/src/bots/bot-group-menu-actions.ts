@@ -76,13 +76,13 @@ export function botGroupMenuActions(input: {
     ...(display
       ? [
           {
-            label: '过程思考',
+            label: input.t('fourZone.reasoningDetails', 'Reasoning details'),
             icon: Brain,
             status: display.showReasoning ? '已开启' : '已关闭',
             onPress: toggleMobileChatReasoning
           },
           {
-            label: '工具调用详情',
+            label: input.t('fourZone.toolCallDetails', 'Tool call details'),
             icon: Wrench,
             status: display.showToolDetails ? '已显示' : '已隐藏',
             onPress: toggleMobileChatToolDetails

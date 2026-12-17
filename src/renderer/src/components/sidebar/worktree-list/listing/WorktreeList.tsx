@@ -1,3 +1,4 @@
+import { appStoreActions } from '@/store/actions'
 import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { getProjectGroupingSettings } from '../../../../../../shared/project/grouping/project-grouping-settings'
 import React, { useCallback, useMemo } from 'react'
@@ -114,7 +115,7 @@ const WorktreeList = React.memo(function WorktreeList({
     clearPendingRevealSidebarRow,
     toggleCollapsedGroup: toggleGroup,
     setCollapsedGroups
-  } = useAppStore.getState()
+  } = appStoreActions
   const activeModal = useAppStoreKey('activeModal')
   const pendingRevealWorktree = useAppStoreKey('pendingRevealWorktree')
   const pendingRevealSidebarRow = useAppStoreKey('pendingRevealSidebarRow')

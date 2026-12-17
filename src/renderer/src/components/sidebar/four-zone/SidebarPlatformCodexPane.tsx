@@ -1,3 +1,5 @@
+import { useTranslate } from '@/i18n/use-translate'
+import { BoundedHostListRows } from '@/components/host-picker/BoundedHostListRows'
 import React, { useCallback, useMemo, useState } from 'react'
 import { appStoreActions } from '@/store/actions'
 import { activateAndRevealWorkspace } from '@/lib/workspace/activation/worktree-activation'
@@ -29,9 +31,7 @@ import {
   type CodexHostGroupedProjects,
   type CodexHostProjectGroupConfig
 } from './sidebar-codex-project-groups'
-import { dismissCodexArchivedThread, useCodexArchivedThreads } from './sidebar-codex-thread-archive'
-import { archiveAndCloseIdleCodexChatTabs } from './sidebar-codex-idle-cleanup'
-import { extractStructuredSessionIdFromKey } from './sidebar-codex-vault-sync'
+import { useCodexArchivedThreads } from './sidebar-codex-thread-archive'
 import { reopenArchivedCodexThread } from './sidebar-codex-reopen'
 import {
   moveCodexThreadToProject,
@@ -68,6 +68,8 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
   onWorktreeClick,
   onSwitchClassicList
 }: SidebarPlatformCodexPaneProps): React.JSX.Element {
+  const t = useTranslate()
+
   const { openModal, updateRepo, updateFolderWorkspace, acknowledgeAgents, unacknowledgeAgents } =
     appStoreActions
 
@@ -128,7 +130,6 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
         revealInSidebar: false,
         clearSidebarFilters: false
       })
-      archiveAndCloseIdleCodexChatTabs({ worktreeId, hostId })
       onWorktreeClick?.()
     },
     [onWorktreeClick]
@@ -166,32 +167,21 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
 
   const handleSelectThread = useCallback(
     (item: CodexRecentRow) => {
+      if (item.kind === 'worktree') {
+        handleActivateWorktree(item.worktreeId, item.hostId)
+        return
+      }
       if (item.thread) {
         threadActions.selectThread(item.thread)
-        archiveAndCloseIdleCodexChatTabs({
-          worktreeId: item.worktreeId,
-          hostId: item.hostId,
-          projectName: item.projectName,
-          keepTabId: item.thread.tab.id,
-          keepPaneKey: item.thread.paneKey
-        })
         onWorktreeClick?.()
         return
       }
       setSelectedPaneKey(item.key)
       setReopeningThreadKey(item.key)
-      const keepSessionId = item.archivedSessionId ?? extractStructuredSessionIdFromKey(item.key)
       void reopenArchivedCodexThread(item)
         .then((opened) => {
-          if (opened) {
-            archiveAndCloseIdleCodexChatTabs({
-              worktreeId: item.worktreeId,
-              hostId: item.hostId,
-              projectName: item.projectName,
-              keepSessionId
-            })
-          } else {
-            handleActivateWorktree(item.worktreeId, item.hostId)
+          if (!opened) {
+            setSelectedPaneKey((prev) => (prev === item.key ? null : prev))
           }
         })
         .finally(() => {
@@ -228,17 +218,23 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
   )
   const handleCancelNewGroup = useCallback(() => setCreatingGroupTarget(null), [])
   const handleAddProjectToGroup = useCodexAddProjectToGroup(model.projects)
-  const handleClearHostGroups = useCallback((hostId: ExecutionHostId) => {
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm(
-        '确定打散该主机下的全部一级目录吗？二级项目与任务窗口都会保留，并回到根目录方便重新梳理。'
-      )
-    ) {
-      return
-    }
-    clearCodexProjectGroupsForHost(hostId)
-  }, [])
+  const handleClearHostGroups = useCallback(
+    (hostId: ExecutionHostId) => {
+      if (
+        typeof window !== 'undefined' &&
+        !window.confirm(
+          t(
+            'fourZone.ungroupAllProjectsOnThisHostProjectsAnd',
+            'Ungroup all projects on this host? Projects and task windows will be kept at the top level.'
+          )
+        )
+      ) {
+        return
+      }
+      clearCodexProjectGroupsForHost(hostId)
+    },
+    [t]
+  )
   const handleToggleExpandAll = useCallback(
     () =>
       setCodexAllProjectsExpanded(
@@ -273,7 +269,6 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
       onRenameProject={handleRenameProject}
       onMoveThread={moveCodexThreadToProject}
       onResetThreadMove={resetCodexThreadProject}
-      onDismissArchivedThread={dismissCodexArchivedThread}
       onAssignToGroup={assignCodexProjectToGroup}
       onUnassignFromGroup={unassignCodexProjectFromGroup}
       onRequestCreateGroupForProject={handleRequestCreateGroupForProject}
@@ -336,23 +331,30 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
 
       {viewMode === 'tree' ? (
         visibleProjects.length === 0 ? (
-          <p className="px-2 py-4 text-xs text-muted-foreground/75">当前没有进行中的项目或对话</p>
+          <p className="px-2 py-4 text-xs text-muted-foreground/75">
+            {t('fourZone.noActiveProjectsOrChats', 'No active projects or chats')}
+          </p>
         ) : multiHostGroupedSections ? (
           <div className="flex flex-col gap-2.5">
-            {multiHostGroupedSections.map(({ host, projects, config, grouped }) => (
-              <CodexHostSectionView
-                key={host.hostId}
-                host={host}
-                projectCount={projects.length}
-                hasGroups={config.groups.length > 0}
-                hostCollapsed={collapsedHosts.has(host.hostId)}
-                onToggleHostCollapsed={toggleCodexHostCollapsed}
-                onRequestCreateGroup={handleRequestCreateGroupForHost}
-                onClearHostGroups={handleClearHostGroups}
-              >
-                {renderGroupedHostBody(grouped, config)}
-              </CodexHostSectionView>
-            ))}
+            <BoundedHostListRows
+              rows={multiHostGroupedSections}
+              identify={({ host }) => ({ id: host.hostId, label: host.label })}
+            >
+              {({ host, projects, config, grouped }) => (
+                <CodexHostSectionView
+                  key={host.hostId}
+                  host={host}
+                  projectCount={projects.length}
+                  hasGroups={config.groups.length > 0}
+                  hostCollapsed={collapsedHosts.has(host.hostId)}
+                  onToggleHostCollapsed={toggleCodexHostCollapsed}
+                  onRequestCreateGroup={handleRequestCreateGroupForHost}
+                  onClearHostGroups={handleClearHostGroups}
+                >
+                  {renderGroupedHostBody(grouped, config)}
+                </CodexHostSectionView>
+              )}
+            </BoundedHostListRows>
           </div>
         ) : singleHostGrouped ? (
           renderGroupedHostBody(singleHostGrouped, singleHostConfig)

@@ -164,6 +164,35 @@ it('opens a revealed paired chat from the list before any subscription frame arr
   expect(useAppStore.getState().getActiveTab(WT)?.entityId).toBe(CHAT)
 })
 
+it('opens the original paired history chat when the first inventory after reveal is stale', async () => {
+  let revealed = false
+  let readsAfterReveal = 0
+  rpc.mockImplementation(async (method) => {
+    if (method === 'orchestration.partyLocation') {
+      return located(CHAT)
+    }
+    if (method === 'agentSession.reveal') {
+      revealed = true
+      return { ok: true, sessionId: CHAT, workspaceId: WT, agent: 'codex' }
+    }
+    if (!revealed) {
+      return makeSnapshot([])
+    }
+    readsAfterReveal += 1
+    if (readsAfterReveal === 1) {
+      throw new Error('Synthetic inventory timeout')
+    }
+    return readsAfterReveal === 2 ? makeSnapshot([]) : listedChat(CHAT)
+  })
+
+  const result = await openDesktopStructuredSession(
+    { kind: 'history', structuredSession: { sessionId: CHAT, workspaceId: WT } },
+    { target: PAIRED }
+  )
+  expect(result.kind).toBe('opened')
+  expect(useAppStore.getState().getActiveTab(WT)?.entityId).toBe(CHAT)
+})
+
 it('keeps the newer workspace selection after a pending paired reveal completes', async () => {
   const revealStarted = Promise.withResolvers<void>()
   const reveal = Promise.withResolvers<unknown>()

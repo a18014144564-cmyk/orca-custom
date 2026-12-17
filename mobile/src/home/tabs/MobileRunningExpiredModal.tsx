@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { History, Laptop, Monitor, Server, X } from 'lucide-react-native'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -29,6 +30,8 @@ export function MobileRunningExpiredModal({
   onClose: () => void
   onOpenItem: (item: MobileRunningWindowItem) => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const runningStyles = useThemedStyles(mobileRunningStyles)
   const styles = useThemedStyles(modalStyles)
@@ -45,11 +48,14 @@ export function MobileRunningExpiredModal({
         <View style={styles.header}>
           <View style={styles.titleRow}>
             <History size={16} color={colors.textPrimary} />
-            <Text style={styles.title}>已自动消失窗口 ({expiredItems.length})</Text>
+            <Text style={styles.title}>
+              {t('fourZone.autoHiddenWindows', 'Auto-hidden windows (')}
+              {expiredItems.length})
+            </Text>
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="关闭已自动消失窗口"
+            accessibilityLabel={t('fourZone.closeAutoHiddenWindows', 'Close auto-hidden windows')}
             onPress={onClose}
             style={({ pressed }) => [styles.closeBtn, pressed && runningStyles.clearBtnPressed]}
           >
@@ -58,17 +64,32 @@ export function MobileRunningExpiredModal({
         </View>
         <Text style={styles.subtitle}>
           {idleHideMs === null
-            ? '当前设为「常驻」，空闲窗口不会自动消失。'
-            : `按最新消失时间从上到下排序（空闲超 ${timeoutLabel} 移出，点击或运行后自动恢复）`}
+            ? t(
+                'fourZone.idleWindowsStayVisibleWithTheCurrentSetting',
+                'Idle windows stay visible with the current setting.'
+              )
+            : t(
+                'fourZone.newestFirstWindowsHiddenAfterValueOfInactivity',
+                'Newest first. Windows hidden after {{timeoutLabel}} of inactivity return when opened or resumed.',
+                { timeoutLabel }
+              )}
         </Text>
         {expiredItems.length === 0 ? (
           <View style={styles.emptyWrap}>
             <History size={30} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>暂无已自动消失的窗口</Text>
+            <Text style={styles.emptyTitle}>
+              {t('fourZone.noAutoHiddenWindows', 'No auto-hidden windows')}
+            </Text>
             <Text style={styles.emptyMsg}>
               {idleHideMs === null
-                ? '切换为 15m / 30m 等自动消失档位后，超时隐藏的窗口会按时间倒序出现在这里。'
-                : '当空闲窗口超过自动消失时间从「运行中」隐藏后，会按最新消失排在最上方。'}
+                ? t(
+                    'fourZone.chooseATimeoutSuchAs15Or30',
+                    'Choose a timeout such as 15 or 30 minutes to list auto-hidden windows here, newest first.'
+                  )
+                : t(
+                    'fourZone.idleWindowsAppearHereWhenHiddenNewestFirst',
+                    'Idle windows appear here when hidden, newest first.'
+                  )}
             </Text>
           </View>
         ) : (

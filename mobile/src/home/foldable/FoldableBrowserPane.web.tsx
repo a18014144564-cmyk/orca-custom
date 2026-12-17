@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { Globe } from 'lucide-react-native'
 import { Text, View } from 'react-native'
 import { spacing } from '../../theme/mobile-theme'
@@ -5,12 +6,19 @@ import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 
 export function FoldableBrowserPane() {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   return (
     <View style={styles.root}>
       <Globe size={26} color={colors.textMuted} />
-      <Text style={styles.text}>浏览器分屏仅在移动客户端可用</Text>
+      <Text style={styles.text}>
+        {t(
+          'fourZone.splitBrowserViewIsAvailableInTheMobile',
+          'Split browser view is available in the mobile app only.'
+        )}
+      </Text>
     </View>
   )
 }

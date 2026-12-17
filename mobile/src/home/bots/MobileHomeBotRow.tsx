@@ -122,7 +122,15 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
-                  treeCollapsed ? `展开 ${row.title} 的历史标签` : `收起 ${row.title} 的历史标签`
+                  treeCollapsed
+                    ? t('fourZone.expandHistoryTabsForValue', 'Expand history tabs for {{title}}', {
+                        title: row.title
+                      })
+                    : t(
+                        'fourZone.collapseHistoryTabsForValue',
+                        'Collapse history tabs for {{title}}',
+                        { title: row.title }
+                      )
                 }
                 accessibilityState={{ expanded: !treeCollapsed }}
                 onPress={(event) => {

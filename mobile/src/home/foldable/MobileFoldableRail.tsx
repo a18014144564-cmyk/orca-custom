@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import {
   Activity,
   Bot,
@@ -53,6 +54,8 @@ export function MobileFoldableRail(props: {
   onToggleMidCollapsed: () => void
   onOpenSettings: () => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileFoldableStyles)
   const orderedSlots = buildFiveSlotMobileTabs(props.tabs)
@@ -103,7 +106,11 @@ export function MobileFoldableRail(props: {
       <View style={styles.railGroup}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={props.splitActive ? '退出左聊右看分屏' : '开启左聊右看分屏'}
+          accessibilityLabel={
+            props.splitActive
+              ? t('fourZone.exitSplitView', 'Exit split view')
+              : t('fourZone.enterSplitView', 'Enter split view')
+          }
           accessibilityState={{ selected: props.splitActive }}
           onPress={props.onToggleSplit}
           style={({ pressed }) => [
@@ -112,15 +119,16 @@ export function MobileFoldableRail(props: {
             pressed && styles.railButtonPressed
           ]}
         >
-          <Columns2
-            size={19}
-            color={props.splitActive ? colors.onAccent : colors.textSecondary}
-          />
+          <Columns2 size={19} color={props.splitActive ? colors.onAccent : colors.textSecondary} />
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={props.midCollapsed ? '展开列表栏' : '收起列表栏'}
+          accessibilityLabel={
+            props.midCollapsed
+              ? t('fourZone.expandListPanel', 'Expand list panel')
+              : t('fourZone.collapseListPanel', 'Collapse list panel')
+          }
           onPress={props.onToggleMidCollapsed}
           style={({ pressed }) => [styles.railButton, pressed && styles.railButtonPressed]}
         >
@@ -133,7 +141,7 @@ export function MobileFoldableRail(props: {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="设置"
+          accessibilityLabel={t('fourZone.settings', 'Settings')}
           onPress={props.onOpenSettings}
           style={({ pressed }) => [styles.railButton, pressed && styles.railButtonPressed]}
         >

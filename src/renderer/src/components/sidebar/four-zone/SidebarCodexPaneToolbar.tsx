@@ -1,3 +1,4 @@
+import { BoundedHostListRows } from '@/components/host-picker/BoundedHostListRows'
 import React from 'react'
 import {
   ChevronsDownUp,
@@ -55,13 +56,15 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
   onSwitchClassicList?: () => void
 }): React.JSX.Element {
   const t = useTranslate()
-  const newGroupLabel = t('sidebar.codexProjectGroups.newGroup', '新建一级目录')
-  const clearGroupsLabel = t('sidebar.codexProjectGroups.clearAllGroups', '打散全部一级目录')
+  const newGroupLabel = t('sidebar.codexProjectGroups.newGroup', 'New group')
+  const clearGroupsLabel = t('sidebar.codexProjectGroups.clearAllGroups', 'Ungroup all projects')
 
   return (
     <div className="mt-0.5 mb-1 flex items-center justify-between px-2 py-1">
       <span className="text-[11px] font-medium text-muted-foreground/85">
-        {viewMode === 'tree' ? '项目目录' : '最近任务'}
+        {viewMode === 'tree'
+          ? t('fourZone.projectDirectory', 'Project directory')
+          : t('fourZone.recentTasks', 'Recent tasks')}
       </span>
 
       <div className="flex items-center gap-0.5">
@@ -85,18 +88,24 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
                 </TooltipContent>
               </Tooltip>
               <DropdownMenuContent align="end" className="w-48">
-                {toolbarHostChoices.map((host) => (
-                  <DropdownMenuItem
-                    key={host.hostId}
-                    onSelect={() => onRequestCreateGroup(host.hostId)}
-                  >
-                    <FolderPlus className="mr-2 size-3.5 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{host.label}</span>
-                    <span className="ml-1 shrink-0 rounded bg-worktree-sidebar-foreground/6 px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
-                      {host.tag}
-                    </span>
-                  </DropdownMenuItem>
-                ))}
+                <BoundedHostListRows
+                  rows={toolbarHostChoices}
+                  identify={(host) => ({ id: host.hostId, label: host.label })}
+                  inMenu
+                >
+                  {(host) => (
+                    <DropdownMenuItem
+                      key={host.hostId}
+                      onSelect={() => onRequestCreateGroup(host.hostId)}
+                    >
+                      <FolderPlus className="mr-2 size-3.5 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">{host.label}</span>
+                      <span className="ml-1 shrink-0 rounded bg-worktree-sidebar-foreground/6 px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
+                        {host.tag}
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                </BoundedHostListRows>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
@@ -138,18 +147,24 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
                 </TooltipContent>
               </Tooltip>
               <DropdownMenuContent align="end" className="w-52">
-                {clearableHostChoices.map((host) => (
-                  <DropdownMenuItem
-                    key={host.hostId}
-                    onSelect={() => onClearHostGroups(host.hostId)}
-                  >
-                    <FolderMinus className="mr-2 size-3.5 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{host.label}</span>
-                    <span className="ml-1 shrink-0 rounded bg-worktree-sidebar-foreground/6 px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
-                      {host.tag}
-                    </span>
-                  </DropdownMenuItem>
-                ))}
+                <BoundedHostListRows
+                  rows={clearableHostChoices}
+                  identify={(host) => ({ id: host.hostId, label: host.label })}
+                  inMenu
+                >
+                  {(host) => (
+                    <DropdownMenuItem
+                      key={host.hostId}
+                      onSelect={() => onClearHostGroups(host.hostId)}
+                    >
+                      <FolderMinus className="mr-2 size-3.5 shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">{host.label}</span>
+                      <span className="ml-1 shrink-0 rounded bg-worktree-sidebar-foreground/6 px-1 py-0.5 text-[10px] leading-none text-muted-foreground">
+                        {host.tag}
+                      </span>
+                    </DropdownMenuItem>
+                  )}
+                </BoundedHostListRows>
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
@@ -176,7 +191,11 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label={anyCollapsibleExpanded ? '全部折叠项目' : '全部展开项目'}
+                aria-label={
+                  anyCollapsibleExpanded
+                    ? t('fourZone.collapseAllProjects', 'Collapse all projects')
+                    : t('fourZone.expandAllProjects', 'Expand all projects')
+                }
                 onClick={onToggleExpandAll}
                 className="flex size-5 items-center justify-center rounded text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-foreground"
               >
@@ -188,7 +207,9 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={6}>
-              {anyCollapsibleExpanded ? '全部折叠项目' : '全部展开项目'}
+              {anyCollapsibleExpanded
+                ? t('fourZone.collapseAllProjects', 'Collapse all projects')
+                : t('fourZone.expandAllProjects', 'Expand all projects')}
             </TooltipContent>
           </Tooltip>
         ) : null}
@@ -197,7 +218,11 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
           <TooltipTrigger asChild>
             <button
               type="button"
-              aria-label={viewMode === 'tree' ? '切换为按最近任务查看' : '切换为按项目目录查看'}
+              aria-label={
+                viewMode === 'tree'
+                  ? t('fourZone.switchToRecentTasks', 'Switch to recent tasks')
+                  : t('fourZone.switchToProjectDirectory', 'Switch to project directory')
+              }
               onClick={onToggleViewMode}
               className="flex size-5 items-center justify-center rounded text-muted-foreground/80 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-foreground"
             >
@@ -209,7 +234,9 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom" sideOffset={6}>
-            {viewMode === 'tree' ? '按最近任务查看' : '按项目目录查看'}
+            {viewMode === 'tree'
+              ? t('fourZone.viewRecentTasks', 'View recent tasks')
+              : t('fourZone.viewProjectDirectory', 'View project directory')}
           </TooltipContent>
         </Tooltip>
 
@@ -217,7 +244,11 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
           <TooltipTrigger asChild>
             <button
               type="button"
-              aria-label={onlyActive ? '显示全部' : '仅显示进行中'}
+              aria-label={
+                onlyActive
+                  ? t('fourZone.showAll', 'Show all')
+                  : t('fourZone.activeOnly', 'Active only')
+              }
               aria-pressed={onlyActive}
               onClick={onToggleOnlyActive}
               className={cn(
@@ -231,7 +262,12 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
             </button>
           </TooltipTrigger>
           <TooltipContent side="bottom" sideOffset={6}>
-            {onlyActive ? '已筛选：仅进行中（点击显示全部）' : '仅显示进行中的对话'}
+            {onlyActive
+              ? t(
+                  'fourZone.showingActiveChatsOnlyClickToShowAll',
+                  'Showing active chats only. Click to show all.'
+                )
+              : t('fourZone.showOnlyActiveChats', 'Show only active chats')}
           </TooltipContent>
         </Tooltip>
 
@@ -240,7 +276,7 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
             <TooltipTrigger asChild>
               <button
                 type="button"
-                aria-label="切换经典卡片列表"
+                aria-label={t('fourZone.switchToClassicCards', 'Switch to classic cards')}
                 onClick={onSwitchClassicList}
                 className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-foreground"
               >
@@ -248,7 +284,7 @@ export const SidebarCodexPaneToolbar = React.memo(function SidebarCodexPaneToolb
               </button>
             </TooltipTrigger>
             <TooltipContent side="bottom" sideOffset={6}>
-              切换经典卡片列表
+              {t('fourZone.switchToClassicCards', 'Switch to classic cards')}
             </TooltipContent>
           </Tooltip>
         ) : null}
@@ -264,10 +300,12 @@ export const SidebarCodexEmptyState = React.memo(function SidebarCodexEmptyState
   emptyStateMessage?: string
   onAddProject: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
+
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-4 py-10 text-center">
       <p className="text-xs leading-relaxed text-muted-foreground">
-        {emptyStateMessage ?? '暂无主机工作区'}
+        {emptyStateMessage ?? t('fourZone.noHostWorkspaces', 'No host workspaces')}
       </p>
       <button
         type="button"
@@ -275,7 +313,7 @@ export const SidebarCodexEmptyState = React.memo(function SidebarCodexEmptyState
         className="mt-3 inline-flex items-center gap-1 rounded-md border border-worktree-sidebar-border px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-worktree-sidebar-foreground/6"
       >
         <Plus className="size-3.5" />
-        添加项目
+        {t('fourZone.addProject', 'Add project')}
       </button>
     </div>
   )

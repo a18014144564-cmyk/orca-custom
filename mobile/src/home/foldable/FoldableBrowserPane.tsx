@@ -1,3 +1,5 @@
+import type { Translate } from '../../i18n/mobile-i18n'
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { ArrowRight, ChevronLeft, ChevronRight, Globe, RotateCw } from 'lucide-react-native'
 import { useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -6,11 +8,31 @@ import { radii, spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 
-const QUICK_LINKS: readonly { label: string; url: string }[] = [
-  { label: 'GitHub', url: 'https://github.com' },
-  { label: '本地 3000', url: 'http://192.168.31.67:3000' },
-  { label: '本地 5173', url: 'http://192.168.31.67:5173' },
-  { label: 'Mac 3000', url: 'http://192.168.31.125:3000' }
+const QUICK_LINKS: readonly { label: (t: Translate) => string; url: string }[] = [
+  {
+    label(t) {
+      return t('fourZone.github', 'GitHub')
+    },
+    url: 'https://github.com'
+  },
+  {
+    label(t) {
+      return t('fourZone.local3000', 'Local 3000')
+    },
+    url: 'http://192.168.31.67:3000'
+  },
+  {
+    label(t) {
+      return t('fourZone.local5173', 'Local 5173')
+    },
+    url: 'http://192.168.31.67:5173'
+  },
+  {
+    label(t) {
+      return t('fourZone.mac3000', 'Mac 3000')
+    },
+    url: 'http://192.168.31.125:3000'
+  }
 ]
 
 function normalizeInputUrl(raw: string): string | null {
@@ -32,6 +54,8 @@ function normalizeInputUrl(raw: string): string | null {
 
 /** Native embedded browser for the right half of Magic V6 "左聊右看" split view. */
 export function FoldableBrowserPane() {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const webRef = useRef<WebView>(null)
@@ -54,7 +78,7 @@ export function FoldableBrowserPane() {
       <View style={styles.toolbar}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="后退"
+          accessibilityLabel={t('fourZone.back', 'Back')}
           disabled={!canGoBack}
           onPress={() => webRef.current?.goBack()}
           style={[styles.iconBtn, !canGoBack && styles.iconBtnDisabled]}
@@ -63,7 +87,7 @@ export function FoldableBrowserPane() {
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="前进"
+          accessibilityLabel={t('fourZone.forward', 'Forward')}
           disabled={!canGoForward}
           onPress={() => webRef.current?.goForward()}
           style={[styles.iconBtn, !canGoForward && styles.iconBtnDisabled]}
@@ -72,7 +96,7 @@ export function FoldableBrowserPane() {
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="刷新"
+          accessibilityLabel={t('fourZone.refresh', 'Refresh')}
           disabled={!url}
           onPress={() => webRef.current?.reload()}
           style={[styles.iconBtn, !url && styles.iconBtnDisabled]}
@@ -83,7 +107,10 @@ export function FoldableBrowserPane() {
           value={draft}
           onChangeText={setDraft}
           onSubmitEditing={() => navigate(draft)}
-          placeholder="输入网址或内网调试地址 (如 192.168.31.67:3000)"
+          placeholder={t(
+            'fourZone.enterAURLOrLocalAddressEG',
+            'Enter a URL or local address (e.g. 192.168.31.67:3000)'
+          )}
           placeholderTextColor={colors.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -93,7 +120,7 @@ export function FoldableBrowserPane() {
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="前往"
+          accessibilityLabel={t('fourZone.go', 'Go')}
           onPress={() => navigate(draft)}
           style={styles.goBtn}
         >
@@ -119,9 +146,14 @@ export function FoldableBrowserPane() {
       ) : (
         <View style={styles.landing}>
           <Globe size={28} color={colors.textMuted} strokeWidth={1.6} />
-          <Text style={styles.landingTitle}>右屏浏览器</Text>
+          <Text style={styles.landingTitle}>
+            {t('fourZone.rightBrowserPane', 'Right browser pane')}
+          </Text>
           <Text style={styles.landingBody}>
-            左侧可随意切团队 / 单独 Bot / 项目聊天，右侧独立浏览网页、文档或电脑本地预览服务。
+            {t(
+              'fourZone.switchChatsOnTheLeftWhileBrowsingWebsites',
+              'Switch chats on the left while browsing websites, documents or local previews on the right.'
+            )}
           </Text>
           <View style={styles.presetRow}>
             {QUICK_LINKS.map((item) => (
@@ -131,7 +163,7 @@ export function FoldableBrowserPane() {
                 onPress={() => navigate(item.url)}
                 style={({ pressed }) => [styles.presetChip, pressed && styles.presetPressed]}
               >
-                <Text style={styles.presetText}>{item.label}</Text>
+                <Text style={styles.presetText}>{item.label(t)}</Text>
               </Pressable>
             ))}
           </View>

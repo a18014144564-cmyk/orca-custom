@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { ActionSheetModal } from '../../components/sheets/ActionSheetModal'
 import { FOUR_ZONE_HOME_TABS, type FourZoneHomeTabId } from './home-tabs'
 import { moveMobileTabByOffset, moveMobileTabToFirst } from './mobile-tab-order'
@@ -16,6 +17,8 @@ export function MobileTabOrderSheet(props: {
   onReset: () => void
   onClose: () => void
 }) {
+  const t = useMobileTranslation()
+
   const { target, order, onReorder, onReset, onClose } = props
   const actions: { label: string; onPress: () => void }[] = []
   if (target) {
@@ -23,23 +26,23 @@ export function MobileTabOrderSheet(props: {
     const isDefaultOrder = FOUR_ZONE_HOME_TABS.every((id, i) => order[i] === id)
     if (idx > 0) {
       actions.push({
-        label: '放到第一个',
+        label: t('fourZone.moveToFirst', 'Move to first'),
         onPress: () => onReorder(moveMobileTabToFirst(order, target))
       })
       actions.push({
-        label: '向左移一位',
+        label: t('fourZone.moveLeft', 'Move left'),
         onPress: () => onReorder(moveMobileTabByOffset(order, target, -1))
       })
     }
     if (idx !== -1 && idx < order.length - 1) {
       actions.push({
-        label: '向右移一位',
+        label: t('fourZone.moveRight', 'Move right'),
         onPress: () => onReorder(moveMobileTabByOffset(order, target, 1))
       })
     }
     if (!isDefaultOrder) {
       actions.push({
-        label: '恢复默认顺序',
+        label: t('fourZone.restoreDefaultOrder', 'Restore default order'),
         onPress: onReset
       })
     }
@@ -48,8 +51,14 @@ export function MobileTabOrderSheet(props: {
   return (
     <ActionSheetModal
       visible={target != null}
-      title={target ? `调整「${FOUR_ZONE_TAB_LABELS[target]}」顺序` : undefined}
-      message="排在第一个的标签页会作为启动默认首页"
+      title={
+        target
+          ? t('fourZone.reorderValue', 'Reorder {{value0}}', {
+              value0: FOUR_ZONE_TAB_LABELS[target]
+            })
+          : undefined
+      }
+      message={t('fourZone.theFirstTabOpensAtStartup', 'The first tab opens at startup.')}
       actions={actions}
       onClose={onClose}
     />

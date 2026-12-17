@@ -55,7 +55,7 @@ export function isDesktopBotSideChatExcluded(
   // Inside a Bot's own home workspace, keep both user-opened and bot-launched side-chat tabs;
   // only exclude the Bot's Home Chat (rendered as the parent card) and Bot Team member sessions.
   return (
-    isExcludedBotSessionTabId(thread.tab.id, excludedBotSessionIds) ||
+    isExcludedBotSessionTabId(thread.tab.id, excludedBotSessionIds, ownerBot.hostId) ||
     (ownerBot.chatSessionId !== null && thread.paneKey === chatPaneKey(ownerBot.chatSessionId)) ||
     thread.paneKey.includes('bot-group-member-') ||
     thread.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX)

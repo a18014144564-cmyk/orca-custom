@@ -1,9 +1,10 @@
+import { useTranslate } from '@/i18n/use-translate'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import React, { useMemo, useState } from 'react'
 import { FolderPlus, Loader2 } from 'lucide-react'
 import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
 import type { VirtualizedScrollAnchor } from '@/lib/list-interaction/virtualized-scrolling/useVirtualizedScrollAnchor'
-import { useAppStore } from '@/store/index'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { SidebarBotsSplit, SidebarProjectsListSlot } from '../SidebarBotsSplit'
 import WorktreeList from '../worktree-list/listing/WorktreeList'
@@ -34,7 +35,7 @@ export function useAgentsCollapseState() {
 }
 
 export function useSidebarFourZoneView(sidebarBody: string) {
-  const botsEnabled = useAppStore((s) => s.settings?.botsEnabled ?? false)
+  const botsEnabled = useAppStoreKey('settings', (settings) => settings?.botsEnabled ?? false)
   const fourZone = useSidebarFourZone(botsEnabled)
   const [legacyClassicList, setLegacyClassicList] = useState(false)
   const view = useMemo(
@@ -192,6 +193,7 @@ export function SidebarFourZoneProjectsBody({
   cancelWorkspaceBoardDragPreview: () => void
   projectsCollapseTarget: HTMLDivElement | null
 }): React.JSX.Element {
+  const t = useTranslate()
   const {
     useCodexPane,
     zoneMode,
@@ -221,7 +223,7 @@ export function SidebarFourZoneProjectsBody({
                 onClick={() => setLegacyClassicList(false)}
                 className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-foreground"
               >
-                切回主机缩进树
+                {t('fourZone.backToHostTree', 'Back to host tree')}
               </button>
             </div>
           ) : null}

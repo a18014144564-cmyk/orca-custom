@@ -3,13 +3,12 @@ import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import { pickNextActiveTab } from '@/store/slices/tabs/tab-selection-history'
-import { mergeExternalArchivedCodexThreads } from './sidebar-codex-thread-archive'
 import { dismissDesktopRunningWindows } from './sidebar-running-prefs'
 import type { DesktopRunningWindowItem } from './sidebar-running-tree'
 import { matchingTabs } from './sidebar-running-tab-lookup'
 import { getSidebarZoneMode } from './sidebar-zone-store'
 
-type RunningKeyRef = Readonly<{ key: string; lastActivityAt: number }>
+type RunningKeyRef = Readonly<{ key: string; lastActivityAt: number; hostId: string }>
 type SyncTabLike = Pick<Tab, 'id' | 'entityId' | 'contentType' | 'agentSessionAgent'>
 
 type RunningTabSyncSnapshot = Readonly<{
@@ -69,7 +68,11 @@ export function publishDesktopRunningTabIndex(
   const tabIdsByWorktree = new Map<string, Set<string>>()
   const entriesByToken = new Map<string, RunningKeyRef[]>()
   for (const item of items) {
-    const ref: RunningKeyRef = { key: item.key, lastActivityAt: item.lastActivityAt }
+    const ref: RunningKeyRef = {
+      key: item.key,
+      lastActivityAt: item.lastActivityAt,
+      hostId: item.thread?.worktree.hostId ?? item.bot?.hostId ?? item.hostId
+    }
     const worktreeId = item.thread
       ? item.thread.worktree.id
       : item.bot
@@ -201,7 +204,7 @@ export function pickNextRunningTabId(
 
 export function dismissDesktopRunningForClosedTab(
   worktreeId: string,
-  tab: Pick<Tab, 'id' | 'entityId' | 'contentType'>,
+  tab: Pick<Tab, 'id' | 'entityId' | 'contentType' | 'executionHostId'>,
   now: number = Date.now()
 ): void {
   if (tab.contentType !== 'agent-session' && tab.contentType !== 'terminal') {
@@ -215,16 +218,11 @@ export function dismissDesktopRunningForClosedTab(
     tab.entityId,
     ...(tab.contentType === 'agent-session' ? [chatPaneKey(tab.entityId)] : [])
   ]
+  const hostId = tab.executionHostId ?? 'local'
   for (const token of lookupTokens) {
     for (const ref of snapshot.entriesByToken.get(token) ?? []) {
-      byKey.set(ref.key, Math.max(byKey.get(ref.key) ?? 0, ref.lastActivityAt))
-    }
-  }
-  if (tab.contentType === 'agent-session' && tab.entityId) {
-    const paneKey = chatPaneKey(tab.entityId)
-    for (const key of [`proj:${paneKey}`, `bot-chat:${paneKey}`]) {
-      if (!byKey.has(key)) {
-        byKey.set(key, now)
+      if (ref.hostId === hostId) {
+        byKey.set(ref.key, Math.max(byKey.get(ref.key) ?? 0, ref.lastActivityAt))
       }
     }
   }
@@ -247,52 +245,5 @@ export function dismissDesktopRunningForClosedTab(
       nextMap.delete(worktreeId)
     }
     emitSnapshot({ ...snapshot, tabIdsByWorktree: nextMap })
-  }
-}
-
-export function closeDesktopChatTabsForDismissedRunningItems<TTab extends SyncTabLike>(
-  items: readonly DesktopRunningWindowItem[],
-  store: {
-    readonly unifiedTabsByWorktree: Readonly<Record<string, readonly TTab[] | undefined>>
-    readonly closeUnifiedTab: (tabId: string) => unknown
-  },
-  canCloseTab: (tab: TTab) => boolean
-): void {
-  const archived: Parameters<typeof mergeExternalArchivedCodexThreads>[0][number][] = []
-  const tabIdsToClose: string[] = []
-  const seenTabIds = new Set<string>()
-  for (const item of items) {
-    if (!item.thread || item.status !== 'idle') {
-      continue
-    }
-    const worktreeId = item.thread.worktree.id
-    const matched = (store.unifiedTabsByWorktree[worktreeId] ?? []).find(
-      (tab) =>
-        tab.contentType === 'agent-session' &&
-        (tab.id === item.thread!.tab.id ||
-          tab.entityId === item.thread!.tab.id ||
-          chatPaneKey(tab.entityId) === item.thread!.paneKey)
-    )
-    if (!matched || seenTabIds.has(matched.id) || !canCloseTab(matched)) {
-      continue
-    }
-    seenTabIds.add(matched.id)
-    archived.push({
-      key: item.thread.paneKey,
-      title: item.title,
-      projectName: item.subtitle,
-      worktreeId,
-      hostId: item.hostId,
-      sessionId: matched.entityId,
-      agentType: matched.agentSessionAgent ?? item.thread.agentType ?? null,
-      timestamp: Math.max(item.lastActivityAt, Date.now())
-    })
-    tabIdsToClose.push(matched.id)
-  }
-  if (archived.length > 0) {
-    mergeExternalArchivedCodexThreads(archived)
-  }
-  for (const tabId of tabIdsToClose) {
-    store.closeUnifiedTab(tabId)
   }
 }

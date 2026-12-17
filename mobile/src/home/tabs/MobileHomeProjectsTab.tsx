@@ -6,7 +6,7 @@ import {
   SlidersHorizontal
 } from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Pressable, ScrollView, Text, View } from 'react-native'
+import { Alert, Pressable, ScrollView, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import type { AgentListRow } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
@@ -32,12 +32,12 @@ import {
   countMobilePlatformProjects,
   type MobileCodexRecentRow
 } from './mobile-codex-projects'
-import { projectHasLiveActivity } from './mobile-codex-helpers'
+import { projectHasLiveActivity } from './mobile-codex-project-activity'
 import {
   rememberLiveMobileCodexThreads,
   useMobileArchivedCodexThreads
 } from './mobile-codex-thread-archive'
-import { reopenMobileArchivedCodexThread } from './mobile-codex-vault-sync'
+import { useMobileProjectHistoryIntent } from './mobile-codex-vault-sync'
 import { buildMobileProjectsGroupedView } from './mobile-codex-project-groups'
 import { useSyncedMobileProjectGroupsByHost } from './use-synced-mobile-project-groups'
 import {
@@ -78,10 +78,11 @@ export function MobileHomeProjectsTab(props: {
   const styles = useThemedStyles(mobileHomeProjectsStyles)
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const { data, platform, winHosts, macHosts, onSelectPlatform } = props
+  const { worktreeInfo, hostStates } = data
 
   const { viewMode, projectExpandOverrides, groupExpandOverrides, collapsedHosts, onlyActive } =
     useMobileCodexCollapseState()
-  const syncedGroupsByDesktopHost = useSyncedMobileProjectGroupsByHost(data.worktreeInfo)
+  const syncedGroupsByDesktopHost = useSyncedMobileProjectGroupsByHost(worktreeInfo)
   const archivedThreads = useMobileArchivedCodexThreads()
   const [showAllRecent, setShowAllRecent] = useState(false)
   const clientOf = useCallback(
@@ -90,7 +91,7 @@ export function MobileHomeProjectsTab(props: {
   )
 
   const botHomeWorktreeIds = useMemo(
-    () => collectBotHomeWorktreeIds(data.bots.rows),
+    () => collectBotHomeWorktreeIds(data.bots.rows, true),
     [data.bots.rows]
   )
 
@@ -101,49 +102,42 @@ export function MobileHomeProjectsTab(props: {
     () =>
       buildMobileCodexProjectsModel({
         hosts: currentHosts,
-        worktreeInfo: data.worktreeInfo,
-        hostStates: data.hostStates,
+        worktreeInfo,
+        hostStates,
         botHomeWorktreeIds,
         onlyActiveRecent: onlyActive,
         archivedThreads
       }),
-    [
-      archivedThreads,
-      botHomeWorktreeIds,
-      currentHosts,
-      data.hostStates,
-      data.worktreeInfo,
-      onlyActive
-    ]
+    [archivedThreads, botHomeWorktreeIds, currentHosts, hostStates, worktreeInfo, onlyActive]
   )
   useEffect(() => {
     rememberLiveMobileCodexThreads(currentModel.recentItems)
   }, [currentModel.recentItems])
   const inactiveCount = useMemo(
-    () => countMobilePlatformProjects(inactiveHosts, data.worktreeInfo, botHomeWorktreeIds),
-    [botHomeWorktreeIds, data.worktreeInfo, inactiveHosts]
+    () => countMobilePlatformProjects(inactiveHosts, worktreeInfo, botHomeWorktreeIds),
+    [botHomeWorktreeIds, worktreeInfo, inactiveHosts]
   )
   const winCount = isWin ? currentModel.projects.length : inactiveCount
   const macCount = isWin ? inactiveCount : currentModel.projects.length
   const winHealth = useMemo(
-    () => resolvePlatformConnectionHealth(winHosts, data.hostStates),
-    [data.hostStates, winHosts]
+    () => resolvePlatformConnectionHealth(winHosts, hostStates),
+    [hostStates, winHosts]
   )
   const macHealth = useMemo(
-    () => resolvePlatformConnectionHealth(macHosts, data.hostStates),
-    [data.hostStates, macHosts]
+    () => resolvePlatformConnectionHealth(macHosts, hostStates),
+    [hostStates, macHosts]
   )
 
   const attention = useMemo(
     () =>
       partitionProjectAttentionRows({
         agentsNeedingYou: data.agentsNeedingYou,
-        worktreeInfo: data.worktreeInfo,
+        worktreeInfo,
         botHomeWorktreeIds,
         winHosts,
         macHosts
       }),
-    [botHomeWorktreeIds, data.agentsNeedingYou, data.worktreeInfo, macHosts, winHosts]
+    [botHomeWorktreeIds, data.agentsNeedingYou, worktreeInfo, macHosts, winHosts]
   )
   const currentAttentionRows = isWin ? attention.win : attention.mac
   const currentHostNamesById = useMemo(
@@ -152,7 +146,7 @@ export function MobileHomeProjectsTab(props: {
   )
 
   const multiHost = currentHosts.length > 1
-  const currentConnecting = currentHosts.some((host) => data.hostStates[host.id] === 'connecting')
+  const currentConnecting = currentHosts.some((host) => hostStates[host.id] === 'connecting')
 
   const visibleProjects = useMemo(
     () =>
@@ -172,8 +166,11 @@ export function MobileHomeProjectsTab(props: {
   )
   const { singleHostGrouped, hostProjectGroups, visibleGroupCollapseKeys } = groupedView
   const collapsibleProjects = useMemo(
-    () => visibleProjects.filter((p) => p.threads.length > 0 || p.items.length > 1),
-    [visibleProjects]
+    () =>
+      onlyActive
+        ? visibleProjects.filter((p) => p.threads.length > 0 || p.items.length > 1)
+        : visibleProjects,
+    [onlyActive, visibleProjects]
   )
   const collapsibleProjectKeys = useMemo(
     () => collapsibleProjects.map((p) => p.key),
@@ -185,30 +182,28 @@ export function MobileHomeProjectsTab(props: {
       resolveMobileCodexProjectGroupExpanded(key, groupExpandOverrides)
     )
 
+  const openHistory = useMobileProjectHistoryIntent(
+    platform,
+    clientOf,
+    (href) => data.router.push(href),
+    () =>
+      Alert.alert(
+        t(
+          'fourZone.historyOpenFailed',
+          'Could not open this chat. Check the connection and try again.'
+        )
+      )
+  )
   const handlePressRecent = useCallback(
     (item: MobileCodexRecentRow) => {
+      openHistory(item.archived ? item : undefined)
       if (item.agentRow) {
         props.onOpenAgent(item.agentRow)
-        return
-      }
-      if (item.archived) {
-        void reopenMobileArchivedCodexThread({
-          client: clientOf(item.host.id),
-          item,
-          onNavigate: (href) => data.router.push(href),
-          onFallbackWorktree: () => {
-            if (item.row) {
-              props.onOpenWorktree(item.host, item.row)
-            }
-          }
-        })
-        return
-      }
-      if (item.row) {
+      } else if (!item.archived && item.row) {
         props.onOpenWorktree(item.host, item.row)
       }
     },
-    [clientOf, data.router, props]
+    [openHistory, props]
   )
 
   const swipeGesture = useMemo(
@@ -238,7 +233,7 @@ export function MobileHomeProjectsTab(props: {
 
   const header = (
     <MobileHomeTabHeader
-      title="项目"
+      title={t('fourZone.projects', 'Projects')}
       trailing={
         <MobileFourZoneTrailing
           onToggleLayoutMode={props.onToggleClassicLayout}
@@ -258,7 +253,7 @@ export function MobileHomeProjectsTab(props: {
     >
       <View style={styles.switcherTrack} accessibilityRole="tablist">
         <PlatformSegmentButton
-          label="Win"
+          label={t('fourZone.win', 'Win')}
           count={winCount}
           attentionCount={attention.win.length}
           health={winHealth}
@@ -267,7 +262,7 @@ export function MobileHomeProjectsTab(props: {
           onLongPress={() => handleSegmentLongPress('win')}
         />
         <PlatformSegmentButton
-          label="Mac"
+          label={t('fourZone.mac', 'Mac')}
           count={macCount}
           attentionCount={attention.mac.length}
           health={macHealth}
@@ -299,7 +294,7 @@ export function MobileHomeProjectsTab(props: {
       <MobileProjectsEmptyBody
         isWin={isWin}
         hosts={currentHosts}
-        hostStates={data.hostStates}
+        hostStates={hostStates}
         connecting={currentConnecting}
         onPairDesktop={props.onPairDesktop}
         onOpenHost={props.onOpenHost}
@@ -322,14 +317,20 @@ export function MobileHomeProjectsTab(props: {
         />
         <View style={[styles.sectionHeaderRow, styles.sectionHeaderFirst]}>
           <Text style={styles.sectionHeaderTitle}>
-            {viewMode === 'tree' ? '项目目录' : '最近任务'}
+            {viewMode === 'tree'
+              ? t('fourZone.projectDirectory', 'Project directory')
+              : t('fourZone.recentTasks', 'Recent tasks')}
           </Text>
           <View style={styles.headerActions}>
             {viewMode === 'tree' &&
             (collapsibleProjectKeys.length > 0 || visibleGroupCollapseKeys.length > 0) ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={anyCollapsibleExpanded ? '全部折叠目录' : '全部展开目录'}
+                accessibilityLabel={
+                  anyCollapsibleExpanded
+                    ? t('fourZone.collapseAllFolders', 'Collapse all folders')
+                    : t('fourZone.expandAllFolders', 'Expand all folders')
+                }
                 onPress={() =>
                   setMobileCodexAllProjectsExpanded(
                     collapsibleProjectKeys,
@@ -349,7 +350,9 @@ export function MobileHomeProjectsTab(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
-                viewMode === 'tree' ? '切换为按最近任务查看' : '切换为按项目目录查看'
+                viewMode === 'tree'
+                  ? t('fourZone.switchToRecentTasks', 'Switch to recent tasks')
+                  : t('fourZone.switchToProjectDirectory', 'Switch to project directory')
               }
               onPress={() => setMobileCodexViewMode(viewMode === 'tree' ? 'recent' : 'tree')}
               style={styles.filterButton}
@@ -362,7 +365,11 @@ export function MobileHomeProjectsTab(props: {
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={onlyActive ? '显示全部' : '仅显示进行中'}
+              accessibilityLabel={
+                onlyActive
+                  ? t('fourZone.showAllAlt', 'Show all')
+                  : t('fourZone.activeOnly', 'Active only')
+              }
               accessibilityState={{ selected: onlyActive }}
               onPress={toggleMobileCodexOnlyActive}
               style={[styles.filterButton, onlyActive && styles.filterButtonActive]}
@@ -383,7 +390,7 @@ export function MobileHomeProjectsTab(props: {
           clientOf={clientOf}
           visibleRecent={visibleRecent}
           hiddenRecentCount={hiddenRecentCount}
-          hostStates={data.hostStates}
+          hostStates={hostStates}
           collapsedHosts={collapsedHosts}
           projectExpandOverrides={projectExpandOverrides}
           groupExpandOverrides={groupExpandOverrides}

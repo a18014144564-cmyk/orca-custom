@@ -18,7 +18,7 @@ import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { pressedStyle, radii } from '../../theme/mobile-theme'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
-import { formatMobileRelativeTime } from './mobile-codex-helpers'
+import { formatMobileRelativeTime } from './mobile-codex-project-activity'
 import {
   directRunningTarget,
   isCompleted,

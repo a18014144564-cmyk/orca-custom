@@ -286,7 +286,8 @@ export function createTabsGroupActions(
           ? { splitLandingGroupIds: { ...state.splitLandingGroupIds, [newGroupId]: worktreeId } }
           : {})
       }))
-      sendEmptyGroupCreated(get(), worktreeId, newGroupId)
+      const owner = sendEmptyGroupCreated(get(), worktreeId, newGroupId)
+      opts?.onLayoutPending?.(owner)
       get().recordFeatureInteraction?.('terminal-panes')
       return newGroupId
     }

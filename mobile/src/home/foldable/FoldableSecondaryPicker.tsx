@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { Bot, Folder, Users } from 'lucide-react-native'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { radii, spacing } from '../../theme/mobile-theme'
@@ -15,21 +16,32 @@ export function FoldableSecondaryPicker(props: {
   selected: FoldableStageTarget | null
   onPick: (target: FoldableStageTarget) => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const selectedKey = props.selected ? foldableStageKey(props.selected) : null
 
   return (
     <ScrollView contentContainerStyle={styles.list}>
-      <Text style={styles.hint}>选择要在右侧打开的项目、Bot 或团队（左侧聊天保持不动）：</Text>
+      <Text style={styles.hint}>
+        {t(
+          'fourZone.chooseAProjectBotOrTeamForThe',
+          'Choose a project, bot or team for the right pane. The left chat stays open.'
+        )}
+      </Text>
       {props.candidates.length === 0 ? (
-        <Text style={styles.empty}>暂无可双开的已连接主机窗口</Text>
+        <Text style={styles.empty}>
+          {t(
+            'fourZone.noConnectedWindowsAvailableForSplitView',
+            'No connected windows available for split view'
+          )}
+        </Text>
       ) : (
         props.candidates.map((item) => {
           const key = foldableStageKey(item)
           const active = key === selectedKey
-          const Icon =
-            item.kind === 'group' ? Users : item.source === 'bot' ? Bot : Folder
+          const Icon = item.kind === 'group' ? Users : item.source === 'bot' ? Bot : Folder
           return (
             <Pressable
               key={key}
@@ -59,7 +71,12 @@ export function FoldableSecondaryPicker(props: {
 const stylesSheet = themedStyleSheet((colors) => ({
   list: { padding: spacing.md, gap: spacing.xs + 2 },
   hint: { fontSize: 12, color: colors.textMuted, marginBottom: spacing.xs },
-  empty: { fontSize: 13, color: colors.textMuted, paddingVertical: spacing.lg, textAlign: 'center' },
+  empty: {
+    fontSize: 13,
+    color: colors.textMuted,
+    paddingVertical: spacing.lg,
+    textAlign: 'center'
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

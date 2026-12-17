@@ -5,9 +5,6 @@ import {
   REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX,
   type BotGroup
 } from '../../../../../shared/bots/bot-group'
-import {
-  structuredAgentSessionTabId
-} from '../../../../../shared/agent-session/view/structured-agent-session-projection'
 import { getWorktreeHostIdentity } from '../../../../../shared/worktree/host-qualified-identity'
 import type { Worktree } from '../../../../../shared/worktree/types'
 import type { WorktreeLineage } from '../../../../../shared/worktree/lineage-types'
@@ -32,16 +29,32 @@ export function collectExcludedBotTeamSessionIds(
 }
 
 export function collectExcludedBotSessionIds(
-  bots: readonly Pick<Bot, 'chatSessionId'>[],
-  botGroups: readonly Pick<BotGroup, 'members' | 'formerSessionIds' | 'threads'>[]
+  bots: readonly Pick<Bot, 'hostId' | 'chatSessionId'>[],
+  botGroups: readonly Pick<BotGroup, 'hostId' | 'members' | 'formerSessionIds' | 'threads'>[]
 ): ReadonlySet<string> {
-  const ids = new Set<string>(collectExcludedBotTeamSessionIds(botGroups))
+  const ids = new Set<string>()
+  for (const group of botGroups) {
+    for (const sessionId of collectExcludedBotTeamSessionIds([group])) {
+      ids.add(JSON.stringify([group.hostId, sessionId]))
+    }
+  }
   for (const bot of bots) {
     if (bot.chatSessionId) {
-      ids.add(bot.chatSessionId)
+      ids.add(JSON.stringify([bot.hostId, bot.chatSessionId]))
     }
   }
   return ids
+}
+
+export function isExcludedProjectSession(
+  sessionId: string,
+  excluded: ReadonlySet<string> | undefined,
+  hostId: ExecutionHostId
+): boolean {
+  return (
+    isAnyBotGroupMemberSession(sessionId) ||
+    Boolean(excluded?.has(JSON.stringify([hostId, sessionId])) || excluded?.has(sessionId))
+  )
 }
 
 function extractSessionIdFromTabOrPane(tabId: string | undefined, paneKey?: string): string | null {
@@ -59,7 +72,8 @@ function extractSessionIdFromTabOrPane(tabId: string | undefined, paneKey?: stri
 
 export function isExcludedBotSessionTabId(
   tabId: string | undefined,
-  excludedBotSessionIds: ReadonlySet<string>
+  excludedBotSessionIds: ReadonlySet<string>,
+  hostId: ExecutionHostId = 'local'
 ): boolean {
   if (!tabId) {
     return false
@@ -70,16 +84,8 @@ export function isExcludedBotSessionTabId(
   ) {
     return true
   }
-  const sessionId = extractSessionIdFromTabOrPane(tabId)
-  if (sessionId && (isAnyBotGroupMemberSession(sessionId) || excludedBotSessionIds.has(sessionId))) {
-    return true
-  }
-  for (const id of excludedBotSessionIds) {
-    if (tabId === id || tabId === structuredAgentSessionTabId(id)) {
-      return true
-    }
-  }
-  return false
+  const sessionId = extractSessionIdFromTabOrPane(tabId) ?? tabId
+  return isExcludedProjectSession(sessionId, excludedBotSessionIds, hostId)
 }
 
 export function hasThreadOrchestrationContext(thread: AgentPaneThread): boolean {
@@ -125,7 +131,10 @@ export function isExcludedBotOrTeamThread(
     worktreeLineageById?: Readonly<Record<string, WorktreeLineage | undefined>>
   }
 ): boolean {
-  if (ctx.botHomeWorktreeIds.has(thread.worktree.id)) {
+  if (
+    ctx.botHomeWorktreeIds.has(JSON.stringify([resolvedHostId, thread.worktree.id])) ||
+    ctx.botHomeWorktreeIds.has(thread.worktree.id)
+  ) {
     return true
   }
   if (
@@ -141,15 +150,15 @@ export function isExcludedBotOrTeamThread(
   if (
     thread.paneKey.includes('bot-group-member-') ||
     thread.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX) ||
-    isExcludedBotSessionTabId(thread.tab?.id, ctx.excludedBotSessionIds)
+    isExcludedBotSessionTabId(thread.tab?.id, ctx.excludedBotSessionIds, resolvedHostId)
   ) {
     return true
   }
-  const sessionId = extractSessionIdFromTabOrPane(thread.tab?.id, thread.paneKey)
-  if (
-    sessionId &&
-    (isAnyBotGroupMemberSession(sessionId) || ctx.excludedBotSessionIds.has(sessionId))
-  ) {
+  const sessionId =
+    thread.paneEntry?.orcaSessionId ??
+    thread.currentAgentEntry?.orcaSessionId ??
+    extractSessionIdFromTabOrPane(thread.tab?.id, thread.paneKey)
+  if (sessionId && isExcludedProjectSession(sessionId, ctx.excludedBotSessionIds, resolvedHostId)) {
     return true
   }
   if (hasThreadOrchestrationContext(thread)) {

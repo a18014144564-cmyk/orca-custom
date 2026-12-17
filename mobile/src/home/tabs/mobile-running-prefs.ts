@@ -1,3 +1,5 @@
+import { IDLE_HIDE_PRESETS } from './mobile-running-idle-presets'
+export { IDLE_HIDE_PRESETS }
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useSyncExternalStore } from 'react'
 import {
@@ -18,20 +20,6 @@ const STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v2'
 const LEGACY_STORAGE_KEY = 'orca.custom.mobileRunningWindowsPrefs.v1'
 
 /** Preset auto-hide durations (ms) for idle windows; `null` keeps idle windows until manually cleared. */
-export const IDLE_HIDE_PRESETS: readonly {
-  readonly ms: number | null
-  readonly label: string
-  readonly shortLabel: string
-}[] = [
-  { ms: 0, label: '跑完立即消失', shortLabel: '跑完即隐' },
-  { ms: 5 * 60_000, label: '不聊 5 分钟后消失', shortLabel: '5m' },
-  { ms: 15 * 60_000, label: '不聊 15 分钟后消失', shortLabel: '15m' },
-  { ms: 30 * 60_000, label: '不聊 30 分钟后消失（默认）', shortLabel: '30m' },
-  { ms: 60 * 60_000, label: '不聊 1 小时后消失', shortLabel: '1h' },
-  { ms: 120 * 60_000, label: '不聊 2 小时后消失', shortLabel: '2h' },
-  { ms: null, label: '永不自动消失（仅手动清理）', shortLabel: '常驻' }
-]
-
 export const DEFAULT_IDLE_HIDE_MS = 30 * 60_000
 
 export type MobileRunningWindowsPrefs = Readonly<{

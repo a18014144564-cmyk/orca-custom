@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import {
   ArrowDown,
   ArrowUp,
@@ -34,6 +35,8 @@ export function RunningDevice({
   onMoveDown?: () => void
   onLongPressHeader?: () => void
 }) {
+  const t = useMobileTranslation()
+
   const [closed, setClosed] = useState(false)
   const s = useThemedStyles(runningDeviceStyles)
   const c = useMobileColors()
@@ -73,7 +76,9 @@ export function RunningDevice({
           <View style={s.orderControls}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`上移 ${section.title}`}
+              accessibilityLabel={t('fourZone.moveValueUp', 'Move {{title}} up', {
+                title: section.title
+              })}
               disabled={!canMoveUp}
               hitSlop={6}
               onPress={onMoveUp}
@@ -87,7 +92,9 @@ export function RunningDevice({
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`下移 ${section.title}`}
+              accessibilityLabel={t('fourZone.moveValueDown', 'Move {{title}} down', {
+                title: section.title
+              })}
               disabled={!canMoveDown}
               hitSlop={6}
               onPress={onMoveDown}

@@ -1,3 +1,5 @@
+import type { Translate } from '../../i18n/mobile-i18n'
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import {
   Columns2,
   FolderOpen,
@@ -28,14 +30,44 @@ import { mobileFoldableStyles } from './mobile-foldable-styles'
 
 const AUX_TABS: readonly {
   id: FoldableAuxMode
-  label: string
+  label: (t: Translate) => string
   icon: typeof Globe
 }[] = [
-  { id: 'browser', label: '浏览器', icon: Globe },
-  { id: 'terminal', label: '终端', icon: SquareTerminal },
-  { id: 'files', label: '文件', icon: FolderOpen },
-  { id: 'diff', label: 'Diff', icon: GitCompareArrows },
-  { id: 'pick', label: '双开', icon: PlusSquare }
+  {
+    id: 'browser',
+    label(t) {
+      return t('fourZone.browser', 'Browser')
+    },
+    icon: Globe
+  },
+  {
+    id: 'terminal',
+    label(t) {
+      return t('fourZone.terminal', 'Terminal')
+    },
+    icon: SquareTerminal
+  },
+  {
+    id: 'files',
+    label(t) {
+      return t('fourZone.files', 'Files')
+    },
+    icon: FolderOpen
+  },
+  {
+    id: 'diff',
+    label(t) {
+      return t('fourZone.diff', 'Diff')
+    },
+    icon: GitCompareArrows
+  },
+  {
+    id: 'pick',
+    label(t) {
+      return t('fourZone.secondWindow', 'Second window')
+    },
+    icon: PlusSquare
+  }
 ]
 
 /** Unfolded Magic V6 stage: ANY chat (Team / Bot / Project) on the left + Browser / Terminal / Files / Diff / Second Chat on the right. */
@@ -49,6 +81,8 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
   onToggleSplit: () => void
   onOpenFullScreen: (target: FoldableStageTarget) => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileFoldableStyles)
   const { target, splitActive, hingeGap } = props
@@ -56,10 +90,7 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
   const [browserMounted, setBrowserMounted] = useState(true)
   const [secondaryTarget, setSecondaryTarget] = useState<FoldableStageTarget | null>(null)
 
-  const stageRoute = useMemo(
-    () => (target ? buildFoldableStageRoute(target) : null),
-    [target]
-  )
+  const stageRoute = useMemo(() => (target ? buildFoldableStageRoute(target) : null), [target])
 
   // Right-side Orca route for terminal / files / diff (works for Projects, Bots, AND Bot Teams via folderWorkspaceId).
   const auxRoute = useMemo(() => {
@@ -80,9 +111,17 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
       <View style={styles.stageRoot}>
         <View style={styles.emptyStage}>
           <MessageSquare size={32} color={colors.textMuted} strokeWidth={1.6} />
-          <Text style={styles.emptyStageTitle}>点左侧任意团队、Bot 或项目开始</Text>
+          <Text style={styles.emptyStageTitle}>
+            {t(
+              'fourZone.selectATeamBotOrProjectOnThe',
+              'Select a team, bot or project on the left to start.'
+            )}
+          </Text>
           <Text style={styles.emptyStageBody}>
-            打开后点右上角「左聊右看」，即可左边聊天、右边直接开浏览器、终端、文件或第二个窗口。
+            {t(
+              'fourZone.tapSplitViewAtTheTopRightTo',
+              'Tap Split view at the top right to open a browser, terminal, files or a second window alongside your chat.'
+            )}
           </Text>
         </View>
       </View>
@@ -118,7 +157,9 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
               style={styles.secondarySwitchBtn}
             >
               <RefreshCw size={12} color={colors.textSecondary} />
-              <Text style={styles.secondarySwitchText}>更换窗口</Text>
+              <Text style={styles.secondarySwitchText}>
+                {t('fourZone.switchWindow', 'Switch window')}
+              </Text>
             </Pressable>
           </View>
           <FoldableHostShellPane
@@ -133,9 +174,14 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
     if (!auxRoute) {
       return (
         <View style={styles.emptyStage}>
-          <Text style={styles.emptyStageTitle}>当前窗口未绑定工作区</Text>
+          <Text style={styles.emptyStageTitle}>
+            {t('fourZone.noWorkspaceLinkedToThisWindow', 'No workspace linked to this window')}
+          </Text>
           <Text style={styles.emptyStageBody}>
-            可以切到「浏览器」直接使用，或点「双开」在右侧选择任意项目终端。
+            {t(
+              'fourZone.useBrowserDirectlyOrSelectSecondWindowTo',
+              'Use Browser directly or select Second window to open a project terminal on the right.'
+            )}
           </Text>
         </View>
       )
@@ -165,17 +211,27 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
         <View style={styles.stageActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={props.midCollapsed ? '展开列表' : '收起列表'}
+            accessibilityLabel={
+              props.midCollapsed
+                ? t('fourZone.expandList', 'Expand list')
+                : t('fourZone.collapseList', 'Collapse list')
+            }
             onPress={props.onToggleMidCollapsed}
             style={({ pressed }) => [styles.stageChip, pressed && styles.railButtonPressed]}
           >
             <PanelLeft size={13} color={colors.textSecondary} />
-            <Text style={styles.stageChipText}>{props.midCollapsed ? '列表' : '收起'}</Text>
+            <Text style={styles.stageChipText}>
+              {props.midCollapsed ? t('fourZone.list', 'List') : t('fourZone.collapse', 'Collapse')}
+            </Text>
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={splitActive ? '退出左聊右看分屏' : '开启左聊右看分屏'}
+            accessibilityLabel={
+              splitActive
+                ? t('fourZone.exitSplitView', 'Exit split view')
+                : t('fourZone.enterSplitView', 'Enter split view')
+            }
             onPress={props.onToggleSplit}
             style={({ pressed }) => [
               styles.splitCta,
@@ -185,7 +241,9 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
           >
             <Columns2 size={14} color={splitActive ? colors.onAccent : colors.accentBlue} />
             <Text style={[styles.splitCtaText, splitActive && styles.splitCtaTextActive]}>
-              {splitActive ? '退出分屏' : '左聊右看'}
+              {splitActive
+                ? t('fourZone.leaveSplitView', 'Leave split view')
+                : t('fourZone.splitView', 'Split view')}
             </Text>
           </Pressable>
         </View>
@@ -224,12 +282,9 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
                       }}
                       style={[styles.auxTab, active && styles.auxTabActive]}
                     >
-                      <Icon
-                        size={13}
-                        color={active ? colors.textPrimary : colors.textMuted}
-                      />
+                      <Icon size={13} color={active ? colors.textPrimary : colors.textMuted} />
                       <Text style={[styles.auxTabText, active && styles.auxTabTextActive]}>
-                        {tab.label}
+                        {tab.label(t)}
                       </Text>
                     </Pressable>
                   )

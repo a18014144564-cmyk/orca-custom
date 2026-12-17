@@ -20,6 +20,11 @@ vi.mock('../../web-session-tabs-sync/identity/web-runtime-session-environment', 
 
 import { createWebRuntimeBrowserCreationContext } from './web-runtime-browser-creation-context'
 
+import {
+  frameDrawnCreatePlace,
+  prepareFrameDrawnBrowserPlacement
+} from './web-runtime-browser-frame-drawn-create'
+
 const args = { worktreeId: 'wt', url: 'https://example.com' }
 
 describe('createWebRuntimeBrowserCreationContext', () => {
@@ -31,4 +36,24 @@ describe('createWebRuntimeBrowserCreationContext', () => {
     expect(createWebRuntimeBrowserCreationContext(args, relayed).expectsClientHosting).toBe(false)
     expect(createWebRuntimeBrowserCreationContext(args, 'server').expectsClientHosting).toBe(true)
   })
+})
+
+it('only places a new split on the host that accepted its layout', async () => {
+  const context = createWebRuntimeBrowserCreationContext(
+    {
+      ...args,
+      clientTargetGroupId: 'right',
+      clientTargetGroupCreated: true,
+      splitOwner: Promise.resolve('server')
+    },
+    'server'
+  )
+  context.frameDrawn = true
+  expect(await frameDrawnCreatePlace(context)).toEqual({ targetGroupId: 'right' })
+  context.args.splitOwner = Promise.resolve(null)
+  await expect(prepareFrameDrawnBrowserPlacement(context)).rejects.toThrow(
+    'The paired host could not open the browser in this split.'
+  )
+  context.args.splitOwner = Promise.resolve('another-host')
+  expect(await frameDrawnCreatePlace(context)).toEqual({})
 })

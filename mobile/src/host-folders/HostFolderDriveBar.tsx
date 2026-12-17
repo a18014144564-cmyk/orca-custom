@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
 import { HardDrive, Home } from 'lucide-react-native'
 import { feedback, radii, spacing } from '../theme/mobile-theme'
@@ -15,6 +16,8 @@ export function HostFolderDriveBar(props: {
   onOpenDrive: (driveRoot: string) => void
   onOpenDriveList: () => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
 
@@ -62,7 +65,7 @@ export function HostFolderDriveBar(props: {
       >
         {renderChip({
           key: 'drive-bar:home',
-          label: '主目录',
+          label: t('fourZone.homeDirectory', 'Home directory'),
           active: props.atHome,
           icon: 'home',
           onPress: props.onOpenHome
@@ -79,7 +82,7 @@ export function HostFolderDriveBar(props: {
             )
           : renderChip({
               key: 'drive-bar:list',
-              label: '全部磁盘',
+              label: t('fourZone.allDrives', 'All drives'),
               active: props.atDriveList,
               icon: 'drive',
               onPress: props.onOpenDriveList

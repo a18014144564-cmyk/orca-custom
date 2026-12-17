@@ -1,3 +1,5 @@
+import { projectThreadTitle } from './sidebar-project-chats'
+import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_SIDEBAR_ZONE_ORDER,
@@ -21,7 +23,11 @@ import {
   toggleCodexHostCollapsed,
   toggleCodexProjectExpanded
 } from './sidebar-codex-collapse-state'
-import { botOwnChatTree, type BotChatTreeChat, type BotChatTreeWorker } from '../../../../../shared/bots/bot-chat-tree'
+import {
+  botOwnChatTree,
+  type BotChatTreeChat,
+  type BotChatTreeWorker
+} from '../../../../../shared/bots/bot-chat-tree'
 import { botChatSearchHits } from '../../../../../shared/bots/bot-chat-tree-view'
 import type { Repo } from '../../../../../shared/repository/repo-types'
 import type { Worktree } from '../../../../../shared/worktree/types'
@@ -368,10 +374,7 @@ describe('buildCodexSidebarModel', () => {
       },
       allThreads: [userThread, teamMemberThread, workerThread],
       tabsByWorktree: {
-        'wt-main': [
-          { id: 'tab-user' },
-          { id: 'structured-agent-session-bot-group-member-1' }
-        ],
+        'wt-main': [{ id: 'tab-user' }, { id: 'structured-agent-session-bot-group-member-1' }],
         'wt-explore': [{ id: 'tab-worker' }]
       },
       browserTabsByWorktree: {},
@@ -458,13 +461,25 @@ describe('buildCodexSidebarModel', () => {
       'Mac Mini 远程:远程'
     ])
 
-    const repoLocal = makeRepo({ id: 'r-local', displayName: '手机专区', executionHostId: localMac })
-    const repoRemote = makeRepo({ id: 'r-remote', displayName: '复盘专项', executionHostId: remoteMac })
+    const repoLocal = makeRepo({
+      id: 'r-local',
+      displayName: '手机专区',
+      executionHostId: localMac
+    })
+    const repoRemote = makeRepo({
+      id: 'r-remote',
+      displayName: '复盘专项',
+      executionHostId: remoteMac
+    })
     const model = buildCodexSidebarModel({
       repos: [repoLocal, repoRemote],
       worktreesByRepo: {
-        'r-local': [makeWorktree({ id: 'wt-l', repoId: 'r-local', hostId: localMac, lastActivityAt: 1000 })],
-        'r-remote': [makeWorktree({ id: 'wt-r', repoId: 'r-remote', hostId: remoteMac, lastActivityAt: 2000 })]
+        'r-local': [
+          makeWorktree({ id: 'wt-l', repoId: 'r-local', hostId: localMac, lastActivityAt: 1000 })
+        ],
+        'r-remote': [
+          makeWorktree({ id: 'wt-r', repoId: 'r-remote', hostId: remoteMac, lastActivityAt: 2000 })
+        ]
       },
       folderWorkspaces: [],
       botHomeOwners: [],
@@ -499,9 +514,9 @@ describe('buildCodexSidebarModel', () => {
         'thread:structured-agent-session-sess-abc-123:01234567-89ab-4cde-a012-3456789abcde'
       )
     ).toBe('sess-abc-123')
-    expect(
-      extractStructuredSessionIdFromKey('thread:agent-session:sess-xyz-789:leaf-1')
-    ).toBe('sess-xyz-789')
+    expect(extractStructuredSessionIdFromKey('thread:agent-session:sess-xyz-789:leaf-1')).toBe(
+      'sess-xyz-789'
+    )
     expect(extractStructuredSessionIdFromTabId('structured-agent-session-sess-1')).toBe('sess-1')
     expect(extractStructuredSessionIdFromTabId('agent-session:sess-2')).toBe('sess-2')
 
@@ -550,8 +565,18 @@ describe('buildCodexSidebarModel', () => {
     const localHost = 'local' as ExecutionHostId
     const repoIdle = makeRepo({ id: 'r-idle', displayName: '空闲项目', executionHostId: localHost })
     const repoBusy = makeRepo({ id: 'r-busy', displayName: '运行项目', executionHostId: localHost })
-    const wtIdle = makeWorktree({ id: 'wt-idle', repoId: 'r-idle', hostId: localHost, lastActivityAt: 9000 })
-    const wtBusy = makeWorktree({ id: 'wt-busy', repoId: 'r-busy', hostId: localHost, lastActivityAt: 1000 })
+    const wtIdle = makeWorktree({
+      id: 'wt-idle',
+      repoId: 'r-idle',
+      hostId: localHost,
+      lastActivityAt: 9000
+    })
+    const wtBusy = makeWorktree({
+      id: 'wt-busy',
+      repoId: 'r-busy',
+      hostId: localHost,
+      lastActivityAt: 1000
+    })
     const threadNewerIdle = makeThread({
       paneKey: 't-idle:l1',
       paneTitle: '已完成对话',
@@ -587,10 +612,17 @@ describe('buildCodexSidebarModel', () => {
     expect(resolveCodexProjectExpanded(model.projects[0], {})).toBe(true)
     expect(resolveCodexProjectExpanded(model.projects[1], {})).toBe(false)
     // Inside the expanded project, the running-task window sorts above newer idle conversations.
-    expect(model.projects[0].threads.map((t) => t.title)).toEqual(['当前跑任务的窗口', '已完成对话'])
+    expect(model.projects[0].threads.map((t) => t.title)).toEqual([
+      '当前跑任务的窗口',
+      '已完成对话'
+    ])
     // Manual override beats smart default.
-    expect(resolveCodexProjectExpanded(model.projects[0], { [model.projects[0].key]: false })).toBe(false)
-    expect(resolveCodexProjectExpanded(model.projects[1], { [model.projects[1].key]: true })).toBe(true)
+    expect(resolveCodexProjectExpanded(model.projects[0], { [model.projects[0].key]: false })).toBe(
+      false
+    )
+    expect(resolveCodexProjectExpanded(model.projects[1], { [model.projects[1].key]: true })).toBe(
+      true
+    )
 
     toggleCodexHostCollapsed('runtime:mac-1')
     toggleCodexProjectExpanded('repo:r1:local', false)
@@ -599,4 +631,64 @@ describe('buildCodexSidebarModel', () => {
     ensureCodexExpanded('runtime:mac-1', 'repo:r1:local')
     toggleCodexBotHostCollapsed('runtime:win-1')
   })
+})
+
+it('retains unseen project chats across activity eviction without duplicating archived or foreign sessions', () => {
+  const hostId = 'runtime:mac'
+  const repo = makeRepo({ id: 'repo', displayName: 'Daily', executionHostId: hostId })
+  const wt = makeWorktree({ id: 'w', repoId: repo.id, hostId })
+  const tab: Tab = {
+    id: 'slot',
+    entityId: 'one',
+    contentType: 'agent-session',
+    label: 'Chat',
+    customLabel: null,
+    worktreeId: wt.id,
+    executionHostId: hostId,
+    groupId: 'g',
+    color: null,
+    sortOrder: 0,
+    createdAt: 10
+  }
+  const model = buildCodexSidebarModel({
+    repos: [repo],
+    worktreesByRepo: { repo: [wt] },
+    folderWorkspaces: [],
+    botHomeOwners: [],
+    hostIds: [hostId, 'local'],
+    defaultHostId: 'local',
+    activeWorktreeId: null,
+    selectedPaneKey: null,
+    onlyActiveRecent: false,
+    allThreads: [],
+    chatNames: new Map([
+      [tab, { owner: hostId, sessionId: 'one', savedName: 'Daily collection' }],
+      [
+        { ...tab, id: 'slot2', entityId: 'two' },
+        { owner: hostId, sessionId: 'two', savedName: 'Daily collection', userNamed: true }
+      ],
+      [
+        { ...tab, id: 'slot3', entityId: 'three', executionHostId: 'local' },
+        { owner: 'local', sessionId: 'three', savedName: 'Foreign' }
+      ]
+    ]),
+    archivedThreads: ['one', 'two'].map((sessionId) => ({
+      key: sessionId,
+      hostId,
+      sessionId,
+      title: 'Chat',
+      openingLabel: '收集本周任务进度',
+      worktreeId: wt.id,
+      projectName: 'Daily',
+      timestamp: 2,
+      agentType: 'codex'
+    }))
+  })
+  const rows = model.projects[0].threads
+  expect(rows.map((row) => row.archivedSessionId)).toEqual(['one', 'two'])
+  expect(rows.map((row) => projectThreadTitle(row, 'zh-CN'))).toEqual([
+    'Daily collection',
+    'Daily collection'
+  ])
+  expect(projectThreadTitle(rows[0], 'en')).toBe('Daily collection')
 })

@@ -1,9 +1,11 @@
+import { useRunningCollapse } from './use-running-collapse'
+import { useTranslate } from '@/i18n/use-translate'
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import React, { useCallback, useMemo, useState } from 'react'
 import { Activity, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openBotFromSidebar } from '@/components/bots/BotRow'
-import { isBotChatTab } from '@/components/bots/bot-workspace'
 import { openBotGroup, selectActiveBotGroupRoomId } from '@/lib/bot-group-catalog'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
@@ -44,12 +46,7 @@ import {
   useTrackDesktopRunningCompletion
 } from './sidebar-running-prefs'
 import { isDefaultDesktopRunningSectionOrder } from './sidebar-running-section-order'
-import { closeDesktopChatTabsForDismissedRunningItems } from './sidebar-running-tab-sync'
-import type {
-  DesktopRunningSectionBucket,
-  DesktopRunningWindowItem,
-  DesktopRunningWindowTree
-} from './sidebar-running-windows'
+import type { DesktopRunningWindowItem, DesktopRunningWindowTree } from './sidebar-running-windows'
 import { useDesktopRunningWindows } from './use-desktop-running-windows'
 
 export const SidebarRunningPane = React.memo(function SidebarRunningPane({
@@ -57,6 +54,8 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
 }: {
   onOpen: () => void
 }): React.JSX.Element {
+  const t = useTranslate()
+
   const { model, now, prefs } = useDesktopRunningWindows()
   usePublishRunningCounts(model)
   const {
@@ -66,8 +65,18 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     updateRepo,
     updateFolderWorkspace
   } = appStoreActions
-  const activeWorktreeId = useAppStore((s) => s.activeWorktreeId)
-  const activeRoomId = useAppStore(selectActiveBotGroupRoomId)
+  const activeWorktreeId = useAppStoreKey('activeWorktreeId')
+  const activeRoomId = useAppStoreFields(
+    [
+      'activeView',
+      'activeWorkspaceKey',
+      'activeWorktreeId',
+      'activeGroupIdByWorktree',
+      'groupsByWorktree',
+      'unifiedTabsByWorktree'
+    ],
+    selectActiveBotGroupRoomId
+  )
   const groups = useBotGroups()
   const activeGroupId = activeRoomId
     ? (findBotGroupRoom(groups, activeRoomId)?.group.id ?? null)
@@ -75,32 +84,8 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   const [selectedPaneKey, setSelectedPaneKey] = useState<string | null>(null)
   const [expiredOpen, setExpiredOpen] = useState(false)
   const [statusFilter, setStatusFilter] = useState<DesktopRunningStatusFilter>(null)
-  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set())
-  const [collapsedSections, setCollapsedSections] = useState<
-    ReadonlySet<DesktopRunningSectionBucket>
-  >(() => new Set())
-
-  const toggleKeyInSet = <T,>(prev: ReadonlySet<T>, key: T): ReadonlySet<T> => {
-    const next = new Set(prev)
-    if (next.has(key)) {
-      next.delete(key)
-    } else {
-      next.add(key)
-    }
-    return next
-  }
-
-  const toggleGroupCollapsed = useCallback(
-    (groupKey: string) => setCollapsedGroups((prev) => toggleKeyInSet(prev, groupKey)),
-    []
-  )
-
-  const toggleSectionCollapsed = useCallback(
-    (bucket: DesktopRunningSectionBucket) =>
-      setCollapsedSections((prev) => toggleKeyInSet(prev, bucket)),
-    []
-  )
-
+  const { collapsedGroups, collapsedSections, toggleGroupCollapsed, toggleSectionCollapsed } =
+    useRunningCollapse()
   const getMarkAllReadThreads = useLatestHandler(() =>
     model.items.flatMap((item) => (item.thread ? [item.thread] : []))
   )
@@ -136,14 +121,19 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     [onOpen, threadActions]
   )
 
-  const dismissRunningItems = useCallback((items: readonly DesktopRunningWindowItem[]) => {
-    if (items.length === 0) {
-      return
-    }
-    dismissDesktopRunningWindows(items)
-    const state = useAppStore.getState()
-    closeDesktopChatTabsForDismissedRunningItems(items, state, (tab) => !isBotChatTab(tab, state))
-  }, [])
+  const dismissRunningItems = useLatestHandler((items: readonly DesktopRunningWindowItem[]) => {
+    const eligible = new Map(
+      model.items
+        .filter((item) => item.status === 'idle' && !item.pinned)
+        .map((item) => [item.key, item.lastActivityAt])
+    )
+    dismissDesktopRunningWindows(
+      items.flatMap((item) => {
+        const lastActivityAt = eligible.get(item.key)
+        return lastActivityAt === undefined ? [] : [{ key: item.key, lastActivityAt }]
+      })
+    )
+  })
 
   const handleDismissOne = useCallback(
     (item: DesktopRunningWindowItem) => dismissRunningItems([item]),
@@ -308,7 +298,9 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
       <div className="flex shrink-0 items-center justify-between gap-1 px-3 pt-2.5 pb-1.5">
         <div className="flex items-center gap-1.5">
           <Activity className="size-3.5 text-muted-foreground" />
-          <span className="text-xs font-semibold text-foreground">运行中</span>
+          <span className="text-xs font-semibold text-foreground">
+            {t('fourZone.running', 'Running')}
+          </span>
         </div>
         <SidebarRunningHeaderActions
           expiredOpen={expiredOpen}
@@ -351,7 +343,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                 className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
               >
                 <Trash2 className="size-3" />
-                <span>清空空闲</span>
+                <span>{t('fourZone.clearIdleWindows', 'Clear idle windows')}</span>
               </button>
             ) : null}
           </div>
@@ -362,14 +354,17 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
                 <Activity className="size-6 opacity-40" />
                 <div className="text-xs font-medium text-foreground/80">
                   {statusFilter === 'completed'
-                    ? '暂无最新完成的窗口'
+                    ? t('fourZone.noRecentlyCompletedWindows', 'No recently completed windows')
                     : statusFilter
-                      ? '暂无符合条件的窗口'
-                      : '暂无进行中的窗口'}
+                      ? t('fourZone.noMatchingWindows', 'No matching windows')
+                      : t('fourZone.noRunningWindows', 'No running windows')}
                 </div>
                 {!statusFilter ? (
                   <div className="text-[11px] leading-relaxed">
-                    当 Win、Mac 上的项目或 Bot 正在运行、待确认或刚活跃时，会实时汇总在这里。
+                    {t(
+                      'fourZone.activeProjectsAndBotsOnWindowsAndMac',
+                      'Active projects and bots on Windows and Mac appear here when running, awaiting confirmation or recently active.'
+                    )}
                   </div>
                 ) : null}
               </div>

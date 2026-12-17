@@ -15,7 +15,6 @@ import type { RuntimeCapability } from '../../../../../shared/remote-runtime/pro
 import type { RuntimeStatus } from '../../../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { pinRuleOfCapabilities } from '@/lib/bot-host-capability'
 import type { RuntimeStatuses } from '../runtime-status/views/runtime-status-subscriptions'
-import { createTestStore } from '../../testing/app-store-test-fixture'
 import type { TabPinOptions } from './tabs-slice-contract'
 import { refusingBotSideChats, sideChatPinRefusedByRule } from './bot-side-chat-pin-rule'
 
@@ -52,6 +51,14 @@ function sideChat(hostId: ExecutionHostId, worktreeId: string): Tab {
   }
 }
 
+function stateForTab(tab: Tab): Parameters<typeof refusingBotSideChats>[0] {
+  return () => ({
+    settings: null,
+    orcaProfileAuthStatus: null,
+    unifiedTabsByWorktree: { [tab.worktreeId]: [tab] }
+  })
+}
+
 function runtimeStatus(capabilities: RuntimeCapability[]): RuntimeStatus {
   return {
     runtimeId: 'paired-runtime',
@@ -82,13 +89,12 @@ function pin({
   world.bots = [{ id: 'bot', hostId, chatSessionId: 'home-session', folderWorkspaceId: 'bot-ws' }]
   world.owner = owner
   world.routed = routed
-  const store = createTestStore()
-  store.setState({ unifiedTabsByWorktree: { [WS]: [sideChat(hostId, WS)] } })
+  const get = stateForTab(sideChat(hostId, WS))
   const statuses: RuntimeStatuses = new Map([
     ['paired-env', { status: runtimeStatus(capabilities), checkedAt: 1 }]
   ])
   const pinTab = vi.fn()
-  refusingBotSideChats(store.getState, () => statuses, pinTab)('side', opts)
+  refusingBotSideChats(get, () => statuses, pinTab)('side', opts)
   return pinTab.mock.calls.length === 1
 }
 
@@ -152,11 +158,8 @@ it("refuses a side chat in a teammate's view, which the host serves without a la
   ]
   world.owner = teammateViewOwner(view)
   world.routed = true
-  const store = createTestStore()
-  store.setState({
-    unifiedTabsByWorktree: { [view]: [sideChat(teammateViewHostId(view), view)] }
-  })
+  const get = stateForTab(sideChat(teammateViewHostId(view), view))
   const pinTab = vi.fn()
-  refusingBotSideChats(store.getState, () => new Map(), pinTab)('side')
+  refusingBotSideChats(get, () => new Map(), pinTab)('side')
   expect(pinTab).not.toHaveBeenCalled()
 })

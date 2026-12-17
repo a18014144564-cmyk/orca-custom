@@ -3,6 +3,24 @@ import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import type { StructuredSessionOpenSource } from '../../../../../shared/agent-session/view/open-structured-agent-session'
 import { observeActiveChatOpen } from './chat-open-intent'
+import { getRuntimeEnvironmentConnectionGeneration } from '@/store/slices/runtime-status/runtime-status-connection-generation'
+import { getRuntimeEnvironmentRegistration } from '@/runtime/rpc/environment-revisions/runtime-environment-revision'
+import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
+
+export function historyOpenConnectionFence(
+  source: StructuredSessionOpenSource,
+  owner: RuntimeClientTarget
+) {
+  if (source.kind !== 'history' || owner.kind !== 'environment') {
+    return () => true
+  }
+  const { environmentId } = owner
+  const registration = getRuntimeEnvironmentRegistration(environmentId)
+  const generation = getRuntimeEnvironmentConnectionGeneration(environmentId)
+  return () =>
+    getRuntimeEnvironmentRegistration(environmentId) === registration &&
+    getRuntimeEnvironmentConnectionGeneration(environmentId) === generation
+}
 
 /** What the window shows: its workspace and that workspace's focused tab. */
 export type ChatOpenView = {

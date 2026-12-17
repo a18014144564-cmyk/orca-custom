@@ -201,7 +201,7 @@ export function MobileBotGroupRoomBar({
         disabled={createDisabled}
         onPress={() => setCreating(true)}
         accessibilityRole="button"
-        accessibilityLabel={t('session.sheets.newTab', 'New Tab')}
+        accessibilityLabel={t('session.sheets.newTab', 'New tab')}
         accessibilityState={{ disabled: createDisabled }}
       >
         <Plus size={18} color={colors.textPrimary} strokeWidth={2.2} />
@@ -307,7 +307,9 @@ export function MobileBotGroupRoomBar({
             ) : null}
             {workspaceTabs.length > 0 ? (
               <>
-                <SectionHeader title="已打开的浏览器与工具" />
+                <SectionHeader
+                  title={t('fourZone.openBrowsersAndTools', 'Open browsers and tools')}
+                />
                 <ListGroup separatorInset={LIST_LEADING_INSET}>
                   {workspaceTabs.map((tab) => {
                     const TabIcon =
@@ -327,7 +329,9 @@ export function MobileBotGroupRoomBar({
                         accessory={
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={`关闭 ${tab.title}`}
+                            accessibilityLabel={t('fourZone.closeValue', 'Close {{title}}', {
+                              title: tab.title
+                            })}
                             hitSlop={8}
                             style={({ pressed }) => [
                               styles.deleteBtn,

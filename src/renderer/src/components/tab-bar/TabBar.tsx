@@ -36,11 +36,6 @@ import {
 } from './model/pinned-home-tab'
 import { resolveRenderedTabStrip } from './strip/rendered-tab-strip'
 import type { TabPinOptions } from '@/store/slices/tabs/tabs-slice-contract'
-import { useSidebarZoneMode } from '../sidebar/four-zone/sidebar-zone-store'
-import {
-  filterTabBarItemsForRunningMode,
-  useRunningWorktreeTabIndex
-} from '../sidebar/four-zone/sidebar-running-tab-sync'
 
 const EMPTY_ROWS: readonly ClientHostedBrowserRow[] = []
 const itemIdOf = (item: TabBarItem): string => item.id
@@ -96,40 +91,14 @@ function TabBarInner(props: TabBarProps): React.JSX.Element {
     () => findPinnedHomeTabId(projectedItems.orderedItems, homeBotFor),
     [projectedItems.orderedItems, homeBotFor]
   )
-  const sidebarZoneMode = useSidebarZoneMode()
-  const runningTabIndex = useRunningWorktreeTabIndex(
-    sidebarZoneMode === 'running' ? worktreeId : null
-  )
-  const runningAligned = useMemo(
-    () =>
-      filterTabBarItemsForRunningMode({
-        orderedItems: projectedItems.orderedItems,
-        sortableIds: projectedItems.sortableIds,
-        activeVisibleTabId: projectedItems.activeVisibleTabId,
-        pinnedHomeId,
-        unifiedTabByVisibleId: runtime.unifiedTabByVisibleId,
-        runningTabIds: runningTabIndex.tabIds,
-        runningModeActive: sidebarZoneMode === 'running' && runningTabIndex.published
-      }),
-    [
-      projectedItems.orderedItems,
-      projectedItems.sortableIds,
-      projectedItems.activeVisibleTabId,
-      pinnedHomeId,
-      runtime.unifiedTabByVisibleId,
-      runningTabIndex.tabIds,
-      runningTabIndex.published,
-      sidebarZoneMode
-    ]
-  )
   // Why memoized: dnd-kit re-renders every tab in a context whose items array changes identity.
   const orderedItems = useMemo(
-    () => withPinnedHomeFirst(runningAligned.orderedItems, pinnedHomeId, itemIdOf),
-    [runningAligned.orderedItems, pinnedHomeId]
+    () => withPinnedHomeFirst(projectedItems.orderedItems, pinnedHomeId, itemIdOf),
+    [projectedItems.orderedItems, pinnedHomeId]
   )
   const sortableIds = useMemo(
-    () => withPinnedHomeFirst(runningAligned.sortableIds, pinnedHomeId, idOf),
-    [runningAligned.sortableIds, pinnedHomeId]
+    () => withPinnedHomeFirst(projectedItems.sortableIds, pinnedHomeId, idOf),
+    [projectedItems.sortableIds, pinnedHomeId]
   )
   const reorderedDropIndicators = useMemo(
     () =>
@@ -182,15 +151,9 @@ function TabBarInner(props: TabBarProps): React.JSX.Element {
     () =>
       [
         itemProjection.tabStripLayoutKey,
-        runningAligned.filtered ? runningAligned.sortableIds.join(',') : '',
         ...clientHostedBrowserRows.map((row) => row.browserPageId)
       ].join('|'),
-    [
-      clientHostedBrowserRows,
-      itemProjection.tabStripLayoutKey,
-      runningAligned.filtered,
-      runningAligned.sortableIds
-    ]
+    [clientHostedBrowserRows, itemProjection.tabStripLayoutKey]
   )
   const tabStripNavigation = useTabStripOverflowNavigation({
     activeVisibleTabId: itemProjection.activeVisibleTabId,

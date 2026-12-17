@@ -31,7 +31,10 @@ export function MobileHomeTeamsTab(props: {
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const { data } = props
 
-  const groupRows = useMemo(() => filterHomeBotRowsByKind(data.bots.rows, 'group'), [data.bots.rows])
+  const groupRows = useMemo(
+    () => filterHomeBotRowsByKind(data.bots.rows, 'group'),
+    [data.bots.rows]
+  )
   const computers = useMemo(() => homeBotRowsByComputer(groupRows), [groupRows])
   const notice = useMemo(
     () =>
@@ -49,12 +52,12 @@ export function MobileHomeTeamsTab(props: {
 
   const header = (
     <MobileHomeTabHeader
-      title="团队"
+      title={t('fourZone.teams', 'Teams')}
       trailing={
         <>
           <MobileHomeTabHeaderButton
             icon={LayoutGrid}
-            accessibilityLabel="切换经典视图"
+            accessibilityLabel={t('fourZone.switchToClassicView', 'Switch to classic view')}
             onPress={props.onToggleClassicLayout}
           />
           <MobileHomeTabHeaderButton
@@ -82,8 +85,11 @@ export function MobileHomeTeamsTab(props: {
         {header}
         <MobileHomeTabEmpty
           icon={Users}
-          title="暂无 Bot 团队"
-          message="先配对 Windows 或 Mac 桌面端，即可同步全部 Bot 团队群聊。"
+          title={t('fourZone.noBotTeamsYet', 'No bot teams yet')}
+          message={t(
+            'fourZone.pairAWindowsPCOrMacToSync',
+            'Pair a Windows PC or Mac to sync bot team chats.'
+          )}
         />
       </>
     )
@@ -95,8 +101,11 @@ export function MobileHomeTeamsTab(props: {
       {groupRows.length === 0 && notice.kind !== 'waiting' ? (
         <MobileHomeTabEmpty
           icon={Users}
-          title="暂无 Bot 团队"
-          message="在桌面端创建 Bot 团队后，这里会以专属群聊列表显示。"
+          title={t('fourZone.noBotTeamsYet', 'No bot teams yet')}
+          message={t(
+            'fourZone.createABotTeamOnTheDesktopTo',
+            'Create a bot team on the desktop to see its group chat here.'
+          )}
         />
       ) : (
         <ScrollView

@@ -186,14 +186,17 @@ export function resolvePlatformConnectionHealth(
   return hosts.every((host) => hostStates[host.id] === 'connected') ? 'healthy' : 'abnormal'
 }
 
-export function collectBotHomeWorktreeIds(rows: readonly HomeBotRow[]): ReadonlySet<string> {
+export function collectBotHomeWorktreeIds(
+  rows: readonly HomeBotRow[],
+  qualifyByHost = false
+): ReadonlySet<string> {
   const ids = new Set<string>()
   for (const row of rows) {
-    if (row.kind === 'bot') {
-      ids.add(botHomeWorktreeId(row.bot))
-    } else if (row.kind === 'group') {
-      ids.add(botHomeWorktreeId(row.group))
+    if (row.kind !== 'bot' && row.kind !== 'group') {
+      continue
     }
+    const worktreeId = botHomeWorktreeId(row.kind === 'bot' ? row.bot : row.group)
+    ids.add(qualifyByHost ? JSON.stringify([row.pairedHostId, worktreeId]) : worktreeId)
   }
   return ids
 }
@@ -266,6 +269,7 @@ export function buildPlatformProjectGroups(args: {
         row.botHome === true ||
         Boolean(row.bot) ||
         row.repo === 'Bots' ||
+        botHomeWorktreeIds.has(JSON.stringify([host.id, row.worktreeId])) ||
         botHomeWorktreeIds.has(row.worktreeId) ||
         isBotOrWorkerLineage
       ) {

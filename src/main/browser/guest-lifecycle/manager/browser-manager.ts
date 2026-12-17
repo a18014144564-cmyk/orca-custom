@@ -53,6 +53,7 @@ export class BrowserManager extends BrowserManagerEventForwarding {
     }
     return (url, activate) =>
       opener({
+        sourcePageId: browserTabId,
         worktreeId,
         profileId: guest.sessionProfileId,
         url,

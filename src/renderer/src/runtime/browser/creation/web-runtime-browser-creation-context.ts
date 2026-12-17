@@ -62,6 +62,7 @@ export type CreateWebRuntimeSessionBrowserTabArgs = {
   /** Client-only unified tab id the staged row follows; never sent to the host. */
   clientAfterTabId?: string
   clientTargetGroupCreated?: boolean
+  splitOwner?: Promise<string | null>
   focusOnCreate?: boolean
   /** Wait until a renderer-backed host can publish the new page in its session snapshot. */
   waitForRegistration?: boolean

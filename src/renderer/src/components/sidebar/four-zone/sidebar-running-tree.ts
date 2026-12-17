@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import type { AgentPaneThread } from '@/components/activity/threads/activity-thread-types'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotGroup } from '../../../../../shared/bots/bot-group'
@@ -275,8 +275,7 @@ export function useTrackDesktopRunningCompletion<
   }
 >(items: readonly T[], isItemSelected: (item: T) => boolean): void {
   const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
-  const isSelectedRef = useRef(isItemSelected)
-  isSelectedRef.current = isItemSelected
+  const isSelected = useEffectEvent(isItemSelected)
   useEffect(() => {
     const prev = prevStatusRef.current
     const newlyCompleted: { key: string; lastActivityAt: number }[] = []
@@ -287,7 +286,7 @@ export function useTrackDesktopRunningCompletion<
       if (
         (oldStatus === 'working' || oldStatus === 'attention') &&
         item.status === 'idle' &&
-        !isSelectedRef.current(item)
+        !isSelected(item)
       ) {
         newlyCompleted.push({ key: item.key, lastActivityAt: item.lastActivityAt })
       }

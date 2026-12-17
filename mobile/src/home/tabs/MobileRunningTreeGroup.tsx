@@ -1,3 +1,4 @@
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { ChevronDown, ChevronRight, Laptop, Monitor, Pin, Server } from 'lucide-react-native'
 import { memo } from 'react'
 import { Pressable, Text, View } from 'react-native'
@@ -66,6 +67,8 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
   onPress: (item: MobileRunningWindowItem) => void
   onLongPress: () => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileRunningStyles)
   const { item } = props
@@ -91,7 +94,7 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
     <MobileRunningSwipeClearRow
       enabled={props.swipeClearable}
       borderRadius={radii.surface}
-      accessibilityLabel={`清理 ${item.title}`}
+      accessibilityLabel={t('fourZone.clearValue', 'Clear {{title}}', { title: item.title })}
       onClear={props.onSwipeClear}
     >
       {(guardPress) => (
@@ -115,9 +118,13 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
                   <DeviceIcon size={11} color={deviceIconColor} />
                   <Text style={deviceTextStyle} numberOfLines={1}>
                     {item.platform === 'win'
-                      ? `Win · ${item.deviceName}`
+                      ? t('fourZone.winValue', 'Win · {{deviceName}}', {
+                          deviceName: item.deviceName
+                        })
                       : item.platform === 'mac'
-                        ? `Mac · ${item.deviceName}`
+                        ? t('fourZone.macValue', 'Mac · {{deviceName}}', {
+                            deviceName: item.deviceName
+                          })
                         : item.deviceName}
                   </Text>
                 </View>
@@ -128,7 +135,7 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
               {item.pinned ? (
                 <View style={styles.pinBadge}>
                   <Pin size={10} color="#3b82f6" />
-                  <Text style={styles.pinBadgeText}>置顶</Text>
+                  <Text style={styles.pinBadgeText}>{t('fourZone.pin', 'Pin')}</Text>
                 </View>
               ) : null}
             </View>
@@ -141,7 +148,11 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
+              accessibilityLabel={
+                item.pinned
+                  ? t('fourZone.unpinValue', 'Unpin {{title}}', { title: item.title })
+                  : t('fourZone.pinValue', 'Pin {{title}}', { title: item.title })
+              }
               hitSlop={6}
               onPress={(e) => {
                 e.stopPropagation()
@@ -161,7 +172,11 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
             <View style={styles.branchFooterRow}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={props.collapsed ? '展开子分支' : '折叠子分支'}
+                accessibilityLabel={
+                  props.collapsed
+                    ? t('fourZone.expandBranches', 'Expand branches')
+                    : t('fourZone.collapseBranches', 'Collapse branches')
+                }
                 hitSlop={6}
                 onPress={(e) => {
                   e.stopPropagation()
@@ -171,8 +186,12 @@ const MobileRunningParentCard = memo(function MobileRunningParentCard(props: {
               >
                 <Chevron size={11} color={branchActive ? colors.statusAmber : colors.textMuted} />
                 <Text style={branchActive ? styles.branchCountTextActive : styles.branchCountText}>
-                  {props.branchCount} 子标签
-                  {branchActive ? ` · ${props.activeBranchCount} 运行` : ''}
+                  {props.branchCount} {t('fourZone.subtabs', 'subtabs')}
+                  {branchActive
+                    ? t('fourZone.valueRunning', ' · {{activeBranchCount}} running', {
+                        activeBranchCount: props.activeBranchCount
+                      })
+                    : ''}
                 </Text>
               </Pressable>
             </View>
@@ -192,6 +211,8 @@ const MobileRunningBranchRow = memo(function MobileRunningBranchRow(props: {
   onLongPress: (item: MobileRunningWindowItem) => void
   onSwipeClear: (item: MobileRunningWindowItem) => void
 }) {
+  const t = useMobileTranslation()
+
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileRunningStyles)
   const { item } = props
@@ -201,7 +222,7 @@ const MobileRunningBranchRow = memo(function MobileRunningBranchRow(props: {
       <MobileRunningSwipeClearRow
         enabled={item.status === 'idle' && !item.pinned}
         borderRadius={radii.surface - 2}
-        accessibilityLabel={`清理 ${item.title}`}
+        accessibilityLabel={t('fourZone.clearValue', 'Clear {{title}}', { title: item.title })}
         onClear={() => props.onSwipeClear(item)}
       >
         {(guardPress) => (
@@ -223,12 +244,18 @@ const MobileRunningBranchRow = memo(function MobileRunningBranchRow(props: {
                 {item.title}
               </Text>
               <Text style={styles.branchMeta} numberOfLines={1}>
-                {item.kind === 'bot' ? '子标签' : '同工作区标签'}
+                {item.kind === 'bot'
+                  ? t('fourZone.subtabs', 'subtabs')
+                  : t('fourZone.tabsInThisWorkspace', 'Tabs in this workspace')}
               </Text>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={item.pinned ? `取消置顶 ${item.title}` : `置顶 ${item.title}`}
+              accessibilityLabel={
+                item.pinned
+                  ? t('fourZone.unpinValue', 'Unpin {{title}}', { title: item.title })
+                  : t('fourZone.pinValue', 'Pin {{title}}', { title: item.title })
+              }
               hitSlop={6}
               onPress={(e) => {
                 e.stopPropagation()

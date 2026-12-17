@@ -1,21 +1,17 @@
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { useAppStore } from '@/store'
 import { useRuntimeStatusByEnvironmentId } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { getRendererAppPlatform } from '@/app-shell/platform/renderer-app-platform'
 import { useBots } from '@/lib/bot-catalog'
 import { useBotGroups } from '@/lib/bot-group-list'
-import { useSidebarHostScopeOptions } from '../worktree-list/controls/use-sidebar-host-scope-options'
+import { useSidebarHostInventory } from '../worktree-list/controls/use-sidebar-host-scope-options'
 import {
   classifySidebarHostsByPlatform,
   resolveZoneForWorkspaceHost,
   resolveZoneHostIdsOverride,
   type SidebarZoneMode
 } from './sidebar-four-zone-model'
-import {
-  getSidebarZoneMode,
-  setSidebarZoneMode,
-  useSidebarZoneMode
-} from './sidebar-zone-store'
+import { getSidebarZoneMode, setSidebarZoneMode, useSidebarZoneMode } from './sidebar-zone-store'
 
 export * from './sidebar-four-zone-model'
 export {
@@ -30,9 +26,9 @@ export {
 
 export function useSidebarFourZone(botsEnabled: boolean) {
   const zoneMode = useSidebarZoneMode()
-  const { hostOptions } = useSidebarHostScopeOptions()
+  const hostOptions = useSidebarHostInventory()
   const runtimeStatusByEnvironmentId = useRuntimeStatusByEnvironmentId()
-  const sshConnectionStates = useAppStore((s) => s.sshConnectionStates)
+  const sshConnectionStates = useAppStoreKey('sshConnectionStates')
   const bots = useBots(botsEnabled)
   const groups = useBotGroups(botsEnabled)
 
@@ -44,24 +40,19 @@ export function useSidebarFourZone(botsEnabled: boolean) {
   const effectiveZoneMode: SidebarZoneMode =
     !botsEnabled && (zoneMode === 'teams' || zoneMode === 'bots') ? 'all' : zoneMode
 
-  const prevClassifiedRef = useRef<{ sig: string; value: ReturnType<typeof classifySidebarHostsByPlatform> } | null>(null)
-  const classifiedHosts = useMemo(() => {
-    const next = classifySidebarHostsByPlatform({
-      hostOptions,
-      localPlatform: getRendererAppPlatform(),
-      runtimeStatusByEnvironmentId,
-      sshConnectionStates
-    })
-    const sig = `${next.winHostIds.join(',')}|${next.macHostIds.join(',')}|${next.otherHostIds.join(',')}`
-    if (prevClassifiedRef.current && prevClassifiedRef.current.sig === sig) {
-      return prevClassifiedRef.current.value
-    }
-    prevClassifiedRef.current = { sig, value: next }
-    return next
-  }, [hostOptions, runtimeStatusByEnvironmentId, sshConnectionStates])
+  const classifiedHosts = useMemo(
+    () =>
+      classifySidebarHostsByPlatform({
+        hostOptions,
+        localPlatform: getRendererAppPlatform(),
+        runtimeStatusByEnvironmentId,
+        sshConnectionStates
+      }),
+    [hostOptions, runtimeStatusByEnvironmentId, sshConnectionStates]
+  )
 
-  const pendingRevealWorktree = useAppStore((s) => s.pendingRevealWorktree)
-  const activeWorkspaceExecutionHostId = useAppStore((s) => s.activeWorkspaceExecutionHostId)
+  const pendingRevealWorktree = useAppStoreKey('pendingRevealWorktree')
+  const activeWorkspaceExecutionHostId = useAppStoreKey('activeWorkspaceExecutionHostId')
   const lastHandledRevealRef = useRef<typeof pendingRevealWorktree>(null)
 
   // Auto-switch zone AT MOST ONCE per distinct pendingRevealWorktree so clicking another rail button

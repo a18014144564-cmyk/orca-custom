@@ -25,6 +25,7 @@ import {
 } from './open-bot-group-member-room'
 import {
   callStructuredSessionParty,
+  refreshSessionInventory,
   refreshPairedStructuredSessionTab,
   revealStructuredSession,
   type StructuredSessionInventoryReadOptions,
@@ -35,7 +36,7 @@ import { pairedBotThreadRecovery, revealedChat } from './paired-bot-thread-recov
 import { nextReceivedSessionTabsFrame } from '@/runtime/web-session-tabs-sync/state'
 import { refreshLocalStructuredSessionWorktreeTabs } from '@/runtime/local-structured-session-tabs-sync/inventory-refresh'
 import { historyChatOpenKey, watchChatOpenIntent } from './chat-open-intent'
-import { withChatOpenPickFence } from './chat-open-still-wanted'
+import { historyOpenConnectionFence, withChatOpenPickFence } from './chat-open-still-wanted'
 
 export type StructuredSessionOpenAdapterDeps = {
   activate: typeof activateStructuredAgentSessionById
@@ -179,8 +180,12 @@ export async function openDesktopStructuredSessionInteraction(
     return pending.result
   }
   const { deps, stop: stopPickFence } = withChatOpenPickFence(options.deps ?? defaultDeps, source)
+  const sameConnection = historyOpenConnectionFence(source, owner)
   const current = () =>
-    options.current?.() !== false && deps.current?.() !== false && !intent?.moved()
+    options.current?.() !== false &&
+    deps.current?.() !== false &&
+    !intent?.moved() &&
+    sameConnection()
   let initialized = true
   const execute = async (): Promise<StructuredSessionOpenResult> => {
     if (!current()) {
@@ -285,11 +290,7 @@ async function executeDesktopStructuredSession(
       if (captureBotGroupMemberTarget(target, owner, onGroupMember)) {
         return
       }
-      await deps.refresh(target, owner, {
-        current: deps.current,
-        signal: deps.signal,
-        minimumReceivedFrame
-      })
+      await refreshSessionInventory(deps, target, owner, source.kind, minimumReceivedFrame)
     },
     reveal: async (target) => {
       if (captureBotGroupMemberTarget(target, owner, onGroupMember)) {

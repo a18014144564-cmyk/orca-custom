@@ -1,3 +1,4 @@
+import { useTranslate } from '@/i18n/use-translate'
 import React, { useState } from 'react'
 import {
   ArrowDown,
@@ -70,6 +71,8 @@ export function SidebarRunningSection({
   onResetOrder: () => void
   children: React.ReactNode
 }): React.JSX.Element {
+  const t = useTranslate()
+
   const [dropActive, setDropActive] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -116,8 +119,12 @@ export function SidebarRunningSection({
             <button
               type="button"
               disabled={!canMoveUp}
-              title={`上移 ${group.label} 卡片`}
-              aria-label={`上移 ${group.label} 卡片`}
+              title={t('fourZone.moveValueCardUp', 'Move {{label}} card up', {
+                label: group.label
+              })}
+              aria-label={t('fourZone.moveValueCardUp', 'Move {{label}} card up', {
+                label: group.label
+              })}
               onClick={(e) => {
                 e.stopPropagation()
                 onMoveUp()
@@ -129,8 +136,12 @@ export function SidebarRunningSection({
             <button
               type="button"
               disabled={!canMoveDown}
-              title={`下移 ${group.label} 卡片`}
-              aria-label={`下移 ${group.label} 卡片`}
+              title={t('fourZone.moveValueCardDown', 'Move {{label}} card down', {
+                label: group.label
+              })}
+              aria-label={t('fourZone.moveValueCardDown', 'Move {{label}} card down', {
+                label: group.label
+              })}
               onClick={(e) => {
                 e.stopPropagation()
                 onMoveDown()
@@ -205,18 +216,18 @@ export function SidebarRunningSection({
               <>
                 <ContextMenuItem onSelect={onMoveToTop}>
                   <ArrowUpToLine className="mr-2 size-3.5" />
-                  移到最顶部
+                  {t('fourZone.moveToTop', 'Move to top')}
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={onMoveUp}>
                   <ArrowUp className="mr-2 size-3.5" />
-                  上移一位
+                  {t('fourZone.moveUpOnePosition', 'Move up one position')}
                 </ContextMenuItem>
               </>
             ) : null}
             {canMoveDown ? (
               <ContextMenuItem onSelect={onMoveDown}>
                 <ArrowDown className="mr-2 size-3.5" />
-                下移一位
+                {t('fourZone.moveDownOnePosition', 'Move down one position')}
               </ContextMenuItem>
             ) : null}
             {!isDefaultOrder ? (
@@ -224,7 +235,7 @@ export function SidebarRunningSection({
                 {canMoveUp || canMoveDown ? <ContextMenuSeparator /> : null}
                 <ContextMenuItem onSelect={onResetOrder}>
                   <RotateCcw className="mr-2 size-3.5" />
-                  恢复默认顺序
+                  {t('fourZone.restoreDefaultOrder', 'Restore default order')}
                 </ContextMenuItem>
               </>
             ) : null}
@@ -294,24 +305,26 @@ export function SidebarRunningFilterPills({
   completedCount: number
   onChange: (next: DesktopRunningStatusFilter) => void
 }): React.JSX.Element {
+  const t = useTranslate()
+
   const pills = [
     {
       id: 'working' as const,
-      label: '执行中',
+      label: t('fourZone.working', 'Working'),
       count: workingCount,
       icon: AudioLines,
       tone: 'text-emerald-600 dark:text-emerald-400'
     },
     {
       id: 'attention' as const,
-      label: '待回复',
+      label: t('fourZone.awaitingReply', 'Awaiting reply'),
       count: attentionCount,
       icon: MessageCircleMore,
       tone: 'text-amber-600 dark:text-amber-400'
     },
     {
       id: 'completed' as const,
-      label: '最新完成',
+      label: t('fourZone.recentlyCompleted', 'Recently completed'),
       count: completedCount,
       icon: CheckCircle2,
       tone: 'text-emerald-600 dark:text-emerald-400'

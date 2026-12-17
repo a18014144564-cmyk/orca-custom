@@ -9,6 +9,7 @@ import { readUiLanguageMemoInput } from '@/i18n/ui-language-memo-input'
 import { getHostDisplayLabelOverrides } from '../../../../../../shared/execution-host/host-setting-overrides'
 import {
   buildSidebarHostOptions,
+  buildSidebarHostInventory,
   buildSidebarHostScopeOptions,
   type SidebarHostOption,
   type SidebarHostScopeOption
@@ -19,6 +20,16 @@ export function useSidebarHostScopeOptions(): {
   hostOptions: SidebarHostOption[]
   hostScopeOptions: SidebarHostScopeOption[]
 } {
+  const hostOptions = useHostOptions(buildSidebarHostOptions)
+  const hostScopeOptions = useMemo(() => buildSidebarHostScopeOptions(hostOptions), [hostOptions])
+  return { hostOptions, hostScopeOptions }
+}
+
+export function useSidebarHostInventory(): SidebarHostOption[] {
+  return useHostOptions(buildSidebarHostInventory)
+}
+
+function useHostOptions(build: typeof buildSidebarHostOptions): SidebarHostOption[] {
   const { i18n } = useTranslation()
   const language = i18n.resolvedLanguage ?? i18n.language
   const repos = useAppStoreKey('repos')
@@ -37,7 +48,7 @@ export function useSidebarHostScopeOptions(): {
   const hostLabelOverrides = useMemo(() => getHostDisplayLabelOverrides(settings), [settings])
   const hostOptions = useMemo(() => {
     readUiLanguageMemoInput(language)
-    return buildSidebarHostOptions({
+    return build({
       repos,
       sshTargetLabels,
       sshConnectionStates,
@@ -51,6 +62,7 @@ export function useSidebarHostScopeOptions(): {
       ephemeralVmHosts
     })
   }, [
+    build,
     repos,
     sshTargetLabels,
     sshConnectionStates,
@@ -63,7 +75,5 @@ export function useSidebarHostScopeOptions(): {
     ephemeralVmHosts,
     language
   ])
-  const hostScopeOptions = useMemo(() => buildSidebarHostScopeOptions(hostOptions), [hostOptions])
-
-  return { hostOptions, hostScopeOptions }
+  return hostOptions
 }

@@ -1,13 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
-import { useCodexArchivedThreads } from './sidebar-codex-thread-archive'
 import {
   getDesktopRunningWindowsPrefs,
   toggleDesktopRunningWindowPinned
 } from './sidebar-running-prefs'
 import {
-  closeDesktopChatTabsForDismissedRunningItems,
   dismissDesktopRunningForClosedTab,
   filterTabBarItemsForRunningMode,
   pickNextRunningTabId,
@@ -202,73 +200,32 @@ describe('sidebar-running-tab-sync', () => {
     expect(prefs.pinnedAtByKey?.[item.key]).toBeUndefined()
   })
 
-  it('closes idle chat tabs on left Running dismiss without killing terminals or Bot Home chats', () => {
-    const wt = 'wt-left-dismiss'
-    const idleChat = makeRunningChatItem({
-      worktreeId: wt,
-      tabId: 'tab-idle-chat',
-      sessionId: 'sess-idle-chat',
-      title: '已完成任务',
-      status: 'idle',
-      lastActivityAt: 100_000
+  it('does not dismiss a paired chat with the same tab and session IDs', () => {
+    const local = makeRunningChatItem({
+      worktreeId: 'same-worktree',
+      tabId: 'same-tab',
+      sessionId: 'same-session',
+      title: 'Synthetic',
+      status: 'idle'
     })
-    const workingChat = makeRunningChatItem({
-      worktreeId: wt,
-      tabId: 'tab-working-chat',
-      sessionId: 'sess-working-chat',
-      title: '仍在运行',
-      status: 'working',
-      lastActivityAt: 110_000
-    })
-    const botHomeChat = makeRunningChatItem({
-      worktreeId: wt,
-      tabId: 'tab-bot-home',
-      sessionId: 'sess-bot-home',
-      title: '大明白',
-      status: 'idle',
-      lastActivityAt: 105_000
-    })
-    const closedTabIds: string[] = []
-    const closeUnifiedTab = vi.fn((tabId: string) => {
-      closedTabIds.push(tabId)
-    })
-
-    closeDesktopChatTabsForDismissedRunningItems(
-      [idleChat, workingChat, botHomeChat],
+    const paired: DesktopRunningWindowItem = {
+      ...local,
+      key: 'other-host-chat',
+      hostId: 'runtime:paired'
+    }
+    publishDesktopRunningTabIndex([local, paired], {})
+    dismissDesktopRunningForClosedTab(
+      'same-worktree',
       {
-        unifiedTabsByWorktree: {
-          [wt]: [
-            {
-              id: 'tab-idle-chat',
-              entityId: 'sess-idle-chat',
-              contentType: 'agent-session',
-              agentSessionAgent: 'claude'
-            },
-            {
-              id: 'tab-working-chat',
-              entityId: 'sess-working-chat',
-              contentType: 'agent-session',
-              agentSessionAgent: 'claude'
-            },
-            {
-              id: 'tab-bot-home',
-              entityId: 'sess-bot-home',
-              contentType: 'agent-session',
-              agentSessionAgent: 'claude'
-            },
-            {
-              id: 'tab-term-1',
-              entityId: 'term-1',
-              contentType: 'terminal'
-            }
-          ]
-        },
-        closeUnifiedTab
+        id: 'same-tab',
+        entityId: 'same-session',
+        contentType: 'agent-session',
+        executionHostId: 'local'
       },
-      (tab) => tab.id !== 'tab-bot-home'
+      120_000
     )
-
-    expect(closedTabIds).toEqual(['tab-idle-chat'])
-    expect(useCodexArchivedThreads).toBeTypeOf('function')
+    const { dismissedAtByKey } = getDesktopRunningWindowsPrefs()
+    expect(dismissedAtByKey[local.key]).toBe(120_000)
+    expect(dismissedAtByKey[paired.key]).toBeUndefined()
   })
 })

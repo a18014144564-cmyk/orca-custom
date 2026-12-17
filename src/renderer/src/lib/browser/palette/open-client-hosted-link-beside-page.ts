@@ -43,6 +43,9 @@ export async function createClientHostedTabBesideBrowserPage(args: {
     ? handle?.browserProfileId
     : (handle?.browserProfileId ?? sourceTab?.sessionProfileId)
   const sourceUnifiedTab = resolveBrowserSourceUnifiedTab(store, args.sourcePageId, worktreeId)
+  if (!sourceUnifiedTab) {
+    throw new Error('The source remote browser tab is no longer open on this device.')
+  }
   let materializedPageId: string | null = null
   const created = await createWebRuntimeSessionBrowserTabOnHost(
     {
@@ -50,7 +53,15 @@ export async function createClientHostedTabBesideBrowserPage(args: {
       url: args.url,
       ...(profileId ? { profileId } : {}),
       ...(args.placementPreference ? { placementPreference: args.placementPreference } : {}),
-      ...(sourceUnifiedTab ? { clientAfterTabId: sourceUnifiedTab.id } : {}),
+      clientAfterTabId: sourceUnifiedTab.id,
+      clientTargetGroupId: sourceUnifiedTab.groupId,
+      isCurrentRequest: () => {
+        const state = useAppStore.getState()
+        return (
+          resolveBrowserSourceUnifiedTab(state, args.sourcePageId, worktreeId)?.groupId ===
+          sourceUnifiedTab.groupId
+        )
+      },
       onMaterialized: (pageId) => {
         materializedPageId = pageId
         args.onOpened?.(pageId)

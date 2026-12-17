@@ -13,11 +13,12 @@ import type { Worktree } from '../../worktree/workspace-list/workspace-list-type
 import { buildPlatformProjectGroups, type PlatformProjectItem } from './mobile-four-zone'
 import {
   higherTone,
+  isExcludedMobileProjectAgent,
   mobileProjectTaskPriority,
   mobileTaskPriority,
   resolveMobileProjectMarks,
   TONE_PRIORITY
-} from './mobile-codex-helpers'
+} from './mobile-codex-project-activity'
 import type { MobileArchivedCodexThread } from './mobile-codex-thread-archive'
 import { mergeArchivedThreadsIntoProject } from './mobile-codex-vault-sync'
 
@@ -25,7 +26,7 @@ export {
   countMobilePlatformProjects,
   formatMobileRelativeTime,
   isExcludedMobileBotOrWorkerRow
-} from './mobile-codex-helpers'
+} from './mobile-codex-project-activity'
 
 export type MobileCodexTone = 'working' | 'attention' | 'active' | 'idle'
 
@@ -190,8 +191,8 @@ export function buildMobileCodexProjectsModel(args: {
     ).roots
     const info = args.worktreeInfo[host.id]
     for (const agentRow of hostAgentList) {
-      const wtId = agentRow.entry.worktreeId
-      if (agentRow.depth > 0 || args.botHomeWorktreeIds.has(wtId) || agentRow.entry.bot) {
+      const { worktreeId: wtId, agent } = agentRow.entry
+      if (isExcludedMobileProjectAgent(agentRow, args.botHomeWorktreeIds)) {
         continue
       }
       const wtKey = `${host.id}::${wtId}`
@@ -220,7 +221,8 @@ export function buildMobileCodexProjectsModel(args: {
       const recentRow: MobileCodexRecentRow = {
         key: `agent:${agentRow.key}`,
         kind: 'agent',
-        title: agentRow.title,
+        title:
+          agent.conversationName?.trim() || agent.taskTitle?.trim() || agent.agentType || 'Chat',
         projectName: mark.repo,
         host: hostById.get(host.id) ?? host,
         worktreeId: wtId,
@@ -249,7 +251,6 @@ export function buildMobileCodexProjectsModel(args: {
         ...mergeArchivedThreadsIntoProject(project, liveThreads, args.archivedThreads)
       ].sort(
         (a, b) =>
-          Number(Boolean(a.archived)) - Number(Boolean(b.archived)) ||
           mobileTaskPriority(b.statusTone) - mobileTaskPriority(a.statusTone) ||
           b.timestamp - a.timestamp ||
           a.title.localeCompare(b.title)
@@ -268,9 +269,13 @@ export function buildMobileCodexProjectsModel(args: {
         a.repo.localeCompare(b.repo)
     )
 
-  for (const project of projects) {
+  for (const project of projectsWithThreads) {
+    const archived = project.threads.filter((thread) => thread.archived)
+    const archivedWorktrees = new Set(archived.map((thread) => thread.worktreeId))
+    allRecentRows.push(...archived)
     for (const item of project.items) {
       if (
+        archivedWorktrees.has(item.row.worktreeId) ||
         threadsByWorktreeKey.has(item.key) ||
         (!item.active && !item.working && !item.unread && item.lastActivityAt <= 0)
       ) {

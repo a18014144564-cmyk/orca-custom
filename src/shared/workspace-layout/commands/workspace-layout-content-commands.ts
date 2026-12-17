@@ -146,6 +146,10 @@ export function openBrowserTab(
       ? withRefreshedClientHost(taken, key, browserTabId, command.clientHost)
       : taken
   }
+  const groups = model.workspaces[key]?.groups
+  if (command.groupId && groups?.length && !groups.some((group) => group.id === command.groupId)) {
+    return refuse('group_not_found')
+  }
   const tab = contentTab(context, {
     kind: 'browser',
     id: tabId,

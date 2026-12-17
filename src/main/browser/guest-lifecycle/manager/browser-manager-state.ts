@@ -33,6 +33,7 @@ export type BrowserManagerSettings = {
 
 /** A link a headless serve page asked to open as an Orca tab beside it. */
 export type OffscreenBrowserTabOpenRequest = {
+  sourcePageId?: string
   worktreeId: string
   profileId: string | null
   url: string
