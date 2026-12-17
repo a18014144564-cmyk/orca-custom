@@ -1,6 +1,7 @@
 # Orca 自用定制版（四区极简导航 + 100% 官方全功能）
 
 本仓库基于官方开源 [`stablyai/orca`](https://github.com/stablyai/orca) 的 `feat/four-zone-ui` 分支定制：
+
 - **100% 完整保留官方全部核心能力**：代码编辑器（Monaco）与文件树、内嵌 Chrome 浏览器、手机模拟器、插件市场、端口面板、xterm.js 终端、Git/Diff/PR 评审、工作区看板、Slack / Linear / Jira / Google 外部连接器、Bot 团队群聊与定时任务、全部 Agent（Antigravity / Claude / Codex 等）及 `+` 快捷启动菜单。
 - **双端（桌面端 + iPhone）四区导航重构**：
   1. **团队（`teams`）**：专属 Bot 团队群聊列表（仅展示 `BotGroup`）
@@ -50,6 +51,7 @@ pnpm build:mac
 提供两种方式获取未签名 `.ipa`（适用于 AltStore / SideStore / Sideloadly / 爱思助手 / 巨魔自签安装）：
 
 ### 方式 A：在你的 Mac 上本地用 Xcode 打包（最快）
+
 ```bash
 cd /path/to/orca-custom
 pnpm install --frozen-lockfile --ignore-scripts
@@ -72,11 +74,14 @@ zip -r -y ../Orca-Custom-unsigned.ipa Payload
 ```
 
 ### 方式 B：GitHub Actions 云端一键编译全三端（推荐，免装 VS C++ Build Tools）
+
 已内置两个一键云端编译工作流：
+
 - **Windows `.exe` + macOS `.dmg`**：[`.github/workflows/build-custom-desktop.yml`](.github/workflows/build-custom-desktop.yml)
 - **iPhone 未签名 `.ipa`**：[`.github/workflows/build-custom-ios-unsigned-ipa.yml`](.github/workflows/build-custom-ios-unsigned-ipa.yml)
 
 操作步骤：
+
 1. 将本仓库推送到你的 GitHub 仓库（如 `orca-custom`）。
 2. 在 GitHub 网页进入 **Actions**：
    - 运行 **Build Custom Desktop Apps (Windows & macOS)** → 下载 `Orca-Custom-Windows`（`.exe`）和 `Orca-Custom-macOS`（`.dmg`）。
@@ -90,4 +95,5 @@ zip -r -y ../Orca-Custom-unsigned.ipa Payload
 git fetch upstream main --depth=50
 git rebase upstream/main
 ```
+
 （若尚未添加 `upstream`，先执行一次 `git remote add upstream https://github.com/stablyai/orca.git`）

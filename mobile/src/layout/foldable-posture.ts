@@ -1,10 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Platform, useWindowDimensions } from 'react-native'
-import {
-  resolveFoldablePosture,
-  type FoldablePostureMetrics
-} from './foldable-posture-model'
+import { resolveFoldablePosture, type FoldablePostureMetrics } from './foldable-posture-model'
 import { useReservedRegions } from './reserved-regions'
 
 export * from './foldable-posture-model'

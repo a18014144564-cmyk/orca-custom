@@ -4,6 +4,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { runProcessSync } from '@orca/process-host'
+import { batchPaths } from '../../ci/main-push-lint/oxlint-batches.mjs'
 import { scanAstGrep } from '../../static-analysis/structural-scan/ast-grep-scan.mjs'
 import { resolvePullRequestDiffBase } from '../../git/pr-diff-base/git-pull-request-diff-base.mjs'
 import { resolveOxlintInvocation } from '../../tool-invocation/oxlint-cli-invocation.mjs'
@@ -597,20 +598,22 @@ export function main(
 
   let failures = 0
   for (const scan of OXLINT_SCANS) {
-    const diagnostics = runOxlintScan(root, scan, files).filter(
-      (diagnostic) =>
-        !isSuppressedDiagnostic(diagnostic, root) &&
-        !isCastingDirectiveUnusedWarning(diagnostic, root) &&
-        !isUnloadedPluginDirectiveUnusedWarning(diagnostic, root, scan.label) &&
-        diagnosticTouchesAddedLines(
-          diagnostic,
-          rangesByFile,
-          root,
-          baseBlocks,
-          movedCodeMatcher,
-          existingAssertionMatcher
-        )
-    )
+    const diagnostics = batchPaths(files)
+      .flatMap((batch) => runOxlintScan(root, scan, batch))
+      .filter(
+        (diagnostic) =>
+          !isSuppressedDiagnostic(diagnostic, root) &&
+          !isCastingDirectiveUnusedWarning(diagnostic, root) &&
+          !isUnloadedPluginDirectiveUnusedWarning(diagnostic, root, scan.label) &&
+          diagnosticTouchesAddedLines(
+            diagnostic,
+            rangesByFile,
+            root,
+            baseBlocks,
+            movedCodeMatcher,
+            existingAssertionMatcher
+          )
+      )
     for (const diagnostic of diagnostics) {
       printDiagnostic(diagnostic, root)
     }
@@ -620,9 +623,11 @@ export function main(
     )
   }
 
-  const astGrepFindings = runAstGrepScan(root, files).filter((diagnostic) =>
-    diagnosticTouchesAddedLines(diagnostic, rangesByFile, root, baseBlocks, movedCodeMatcher)
-  )
+  const astGrepFindings = batchPaths(files)
+    .flatMap((batch) => runAstGrepScan(root, batch))
+    .filter((diagnostic) =>
+      diagnosticTouchesAddedLines(diagnostic, rangesByFile, root, baseBlocks, movedCodeMatcher)
+    )
   for (const diagnostic of astGrepFindings) {
     printDiagnostic(diagnostic, root)
   }

@@ -69,8 +69,18 @@ describe('mobile-project-attention', () => {
     }
 
     const agentsNeedingYou = [
-      { key: 'win-1:p-bot', hostId: 'win-1', title: 'Bot needs you', entry: { worktreeId: 'folder:bot-1', bot: 'bot-1' } },
-      { key: 'mac-1:p-mac', hostId: 'mac-1', title: 'Mac approval', entry: { worktreeId: 'wt-mac-proj' } }
+      {
+        key: 'win-1:p-bot',
+        hostId: 'win-1',
+        title: 'Bot needs you',
+        entry: { worktreeId: 'folder:bot-1', bot: 'bot-1' }
+      },
+      {
+        key: 'mac-1:p-mac',
+        hostId: 'mac-1',
+        title: 'Mac approval',
+        entry: { worktreeId: 'wt-mac-proj' }
+      }
     ] as unknown as AgentListRow[]
 
     const partitioned = partitionProjectAttentionRows({

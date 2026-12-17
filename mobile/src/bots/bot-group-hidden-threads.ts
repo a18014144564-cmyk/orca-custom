@@ -136,14 +136,21 @@ export function parseGroupWorkspaceTabs(raw: unknown): GroupWorkspaceTab[] {
     if (!id || (type !== 'browser' && type !== 'terminal' && type !== 'markdown')) {
       continue
     }
-    const url = typeof row.url === 'string' && row.url.trim().length > 0 ? row.url.trim() : undefined
+    const url =
+      typeof row.url === 'string' && row.url.trim().length > 0 ? row.url.trim() : undefined
     const title =
       (typeof row.title === 'string' && row.title.trim()) ||
       (typeof row.relativePath === 'string' && row.relativePath.trim()) ||
       url ||
       (type === 'browser' ? '浏览器' : type === 'markdown' ? 'Markdown 笔记' : '终端')
     const browserPageId = typeof row.browserPageId === 'string' ? row.browserPageId : undefined
-    out.push({ id, type, title, ...(url ? { url } : {}), ...(browserPageId ? { browserPageId } : {}) })
+    out.push({
+      id,
+      type,
+      title,
+      ...(url ? { url } : {}),
+      ...(browserPageId ? { browserPageId } : {})
+    })
   }
   return out
 }

@@ -60,11 +60,34 @@ export const mobileHomeProjectsStyles = themedStyleSheet((colors) => ({
     backgroundColor: colors.bgRaised
   },
   countPillSelected: { backgroundColor: colors.bgPanel },
-  countText: { fontSize: 11, fontWeight: '600', color: colors.textMuted, fontVariant: ['tabular-nums'] },
+  countText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textMuted,
+    fontVariant: ['tabular-nums']
+  },
   countTextSelected: { color: colors.textSecondary },
-  attentionBadge: { minWidth: 18, height: 18, paddingHorizontal: 5, borderRadius: radii.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.statusAmber },
-  attentionBadgeText: { fontSize: 11, fontWeight: '700', color: '#111111', fontVariant: ['tabular-nums'] },
-  attentionTag: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: radii.pill, backgroundColor: 'rgba(245, 158, 11, 0.18)' },
+  attentionBadge: {
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.statusAmber
+  },
+  attentionBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#111111',
+    fontVariant: ['tabular-nums']
+  },
+  attentionTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radii.pill,
+    backgroundColor: 'rgba(245, 158, 11, 0.18)'
+  },
   attentionTagText: { fontSize: 10.5, fontWeight: '600', color: colors.statusAmber },
   content: { paddingHorizontal: spacing.lg },
   loadingWrap: {
@@ -261,11 +284,23 @@ export const mobileHomeProjectsStyles = themedStyleSheet((colors) => ({
     alignItems: 'center'
   },
   hostGroupsWrap: { gap: spacing.sm },
-  hostGroupHeader: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 38, paddingHorizontal: spacing.md, paddingVertical: 8 },
+  hostGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 38,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8
+  },
   hostDot: { width: 7, height: 7, borderRadius: radii.pill },
   hostGroupTitle: { flex: 1, fontSize: 13.5, fontWeight: '600', color: colors.textPrimary },
   hostGroupCount: { fontSize: 12, color: colors.textMuted, fontVariant: ['tabular-nums'] },
-  hostGroupChildren: { marginLeft: 18, borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.borderSubtle, paddingLeft: 4 },
+  hostGroupChildren: {
+    marginLeft: 18,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.borderSubtle,
+    paddingLeft: 4
+  },
   showMoreText: {
     fontSize: 12.5,
     fontWeight: '500',

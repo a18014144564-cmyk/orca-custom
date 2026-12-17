@@ -36,7 +36,9 @@ async function ensureLiveStatusChannel(): Promise<void> {
  * when permitted, and displayed as a pinned lockscreen/shade live status card on all Android builds).
  * No-ops on iOS to preserve single-target IPA compatibility with Free Apple ID + LiveContainer.
  */
-export async function syncAndroidLiveStatusCapsule(summary: LiveStatusCapsuleSummary): Promise<void> {
+export async function syncAndroidLiveStatusCapsule(
+  summary: LiveStatusCapsuleSummary
+): Promise<void> {
   if (Platform.OS !== 'android') {
     return
   }

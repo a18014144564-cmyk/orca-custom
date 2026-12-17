@@ -1,9 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import {
-  higherCodexTone,
-  type CodexProjectRow,
-  type CodexRecentRow
-} from './sidebar-codex-types'
+import { higherCodexTone, type CodexProjectRow, type CodexRecentRow } from './sidebar-codex-types'
 
 const STORAGE_KEY = 'orca.custom.codexThreadProjectMap'
 const listeners = new Set<() => void>()
@@ -88,7 +84,8 @@ export function applyCodexThreadProjectOverrides(
     const kept: CodexRecentRow[] = []
     for (const thread of project.threads) {
       const targetKey = overrides[thread.key]
-      const target = targetKey && targetKey !== project.key ? projectByKey.get(targetKey) : undefined
+      const target =
+        targetKey && targetKey !== project.key ? projectByKey.get(targetKey) : undefined
       if (target) {
         target.threads.push(thread)
         target.statusTone = higherCodexTone(target.statusTone, thread.statusTone)

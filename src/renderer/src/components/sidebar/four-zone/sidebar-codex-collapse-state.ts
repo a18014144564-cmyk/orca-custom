@@ -211,23 +211,29 @@ export function ensureCodexExpanded(
   groupCollapseKey?: string | null
 ): void {
   const needHost = Boolean(hostId && currentState.collapsedHosts.has(hostId))
-  const needProject = Boolean(projectKey && currentState.projectExpandOverrides[projectKey] !== true)
+  const needProject = Boolean(
+    projectKey && currentState.projectExpandOverrides[projectKey] !== true
+  )
   const needGroup = Boolean(
     groupCollapseKey && currentState.groupExpandOverrides[groupCollapseKey] === false
   )
   if (!needHost && !needProject && !needGroup) {
     return
   }
-  const collapsedHosts = needHost ? new Set(currentState.collapsedHosts) : currentState.collapsedHosts
+  const collapsedHosts = needHost
+    ? new Set(currentState.collapsedHosts)
+    : currentState.collapsedHosts
   if (needHost && hostId) {
-    (collapsedHosts as Set<string>).delete(hostId)
+    ;(collapsedHosts as Set<string>).delete(hostId)
   }
-  const projectExpandOverrides = needProject && projectKey
-    ? { ...currentState.projectExpandOverrides, [projectKey]: true }
-    : currentState.projectExpandOverrides
-  const groupExpandOverrides = needGroup && groupCollapseKey
-    ? { ...currentState.groupExpandOverrides, [groupCollapseKey]: true }
-    : currentState.groupExpandOverrides
+  const projectExpandOverrides =
+    needProject && projectKey
+      ? { ...currentState.projectExpandOverrides, [projectKey]: true }
+      : currentState.projectExpandOverrides
+  const groupExpandOverrides =
+    needGroup && groupCollapseKey
+      ? { ...currentState.groupExpandOverrides, [groupCollapseKey]: true }
+      : currentState.groupExpandOverrides
   commitState({ ...currentState, collapsedHosts, projectExpandOverrides, groupExpandOverrides })
 }
 

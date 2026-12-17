@@ -66,7 +66,9 @@ describe('mobile chat display prefs', () => {
     await Promise.resolve()
 
     expect(getMobileChatDisplayPrefs().showReasoning).toBe(false)
-    expect(JSON.parse(mockState.storage.get('orca.custom.mobileChatDisplayPrefs.v2') ?? '{}')).toEqual({
+    expect(
+      JSON.parse(mockState.storage.get('orca.custom.mobileChatDisplayPrefs.v2') ?? '{}')
+    ).toEqual({
       showToolDetails: false,
       showReasoning: false
     })

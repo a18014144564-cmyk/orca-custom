@@ -244,11 +244,16 @@ export function buildBotActivity(input: BotActivityInput): BotActivity {
     originByPaneKey.set(link.paneKey, { kind: 'thread', source: link.source })
   }
   for (const session of input.sessions) {
-    if (!isAnyBotGroupMemberSession(session.sessionId) && (session.sessionId === input.bot.chatSessionId || !originByPaneKey.has(session.paneKey))) {
+    if (
+      !isAnyBotGroupMemberSession(session.sessionId) &&
+      (session.sessionId === input.bot.chatSessionId || !originByPaneKey.has(session.paneKey))
+    ) {
       originByPaneKey.set(session.paneKey, sessionOrigin(input, session, automationBySessionId))
     }
   }
-  const parentByPaneKey = new Map(input.workers.map((w) => [w.paneKey, w.orchestration.parentPaneKey]))
+  const parentByPaneKey = new Map(
+    input.workers.map((w) => [w.paneKey, w.orchestration.parentPaneKey])
+  )
   const originOf = (worker: BotWorkerObservation): BotActivityOrigin | null => {
     const seen = new Set<string>()
     let paneKey = worker.orchestration.parentPaneKey
@@ -285,11 +290,15 @@ export function buildBotActivity(input: BotActivityInput): BotActivity {
     placeWorker(recordedWorkerRow(worker, origin, null))
   }
   const placed = new Set(
-    [...workers, ...completed].flatMap((row) => (row.kind === 'worker' && row.paneKey ? [row.paneKey] : []))
+    [...workers, ...completed].flatMap((row) =>
+      row.kind === 'worker' && row.paneKey ? [row.paneKey] : []
+    )
   )
   workers.push(
     ...handedAgentRows(
-      (input.handedAgents ?? []).filter((a) => !placed.has(a.paneKey) && !a.paneKey.includes('bot-group-member-'))
+      (input.handedAgents ?? []).filter(
+        (a) => !placed.has(a.paneKey) && !a.paneKey.includes('bot-group-member-')
+      )
     )
   )
 

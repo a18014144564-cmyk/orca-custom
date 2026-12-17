@@ -53,7 +53,9 @@ export function collectTeamBotFilterContext(botRows: readonly HomeBotRow[]): Tea
     if (row.kind === 'group' && row.group) {
       const rooms = [row.group, ...(row.group.threads ?? [])]
       for (const sessionId of botGroupSessionIds(rooms)) {
-        if (sessionId) { botSessionIds.add(sessionId) }
+        if (sessionId) {
+          botSessionIds.add(sessionId)
+        }
       }
       for (const room of rooms) {
         for (const member of room.members) {
@@ -92,7 +94,13 @@ export function resolveBotSideChatRow(
 ): HomeBotRow | null {
   const { agent, worktreeId } = agentRow.entry
   const owner = botRowByHome.get(`${hostId}::${worktreeId}`)
-  if (!owner || agentRow.depth > 0 || agent.parentPaneKey != null || listedAgentVerdict(agent)?.childOf != null || listedAgentVerdict(agent)?.foldedChild === true) {
+  if (
+    !owner ||
+    agentRow.depth > 0 ||
+    agent.parentPaneKey != null ||
+    listedAgentVerdict(agent)?.childOf != null ||
+    listedAgentVerdict(agent)?.foldedChild === true
+  ) {
     return null
   }
   if (
@@ -105,7 +113,10 @@ export function resolveBotSideChatRow(
   }
   const colonIdx = agent.paneKey.indexOf(':')
   const paneSession = colonIdx !== -1 ? agent.paneKey.slice(colonIdx + 1) : ''
-  if ((agent.orcaSessionId && botSessionIds.has(agent.orcaSessionId)) || (paneSession && botSessionIds.has(paneSession))) {
+  if (
+    (agent.orcaSessionId && botSessionIds.has(agent.orcaSessionId)) ||
+    (paneSession && botSessionIds.has(paneSession))
+  ) {
     return null
   }
   return owner
@@ -183,13 +194,19 @@ export function collectTeamDelegatedActivity(
 ): ReadonlyMap<string, TeamMemberDelegatedActivity> {
   const byTeam = new Map<string, TeamMemberDelegatedActivity>()
   for (const row of botRows) {
-    if (row.kind !== 'bot' || row.offline || !row.bot) { continue }
+    if (row.kind !== 'bot' || row.offline || !row.bot) {
+      continue
+    }
     const ownerTeamKey =
       ctx.owningTeamKeyByBot.get(`${row.placeKey}::${row.bot.id}`) ??
       ctx.owningTeamKeyByBot.get(`remote::${row.bot.id}`)
-    if (!ownerTeamKey) { continue }
+    if (!ownerTeamKey) {
+      continue
+    }
     const chatSessionId = row.bot.chatSessionId
-    if (!chatSessionId) { continue }
+    if (!chatSessionId) {
+      continue
+    }
     const chatPaneKey = structuredAgentSessionStatusPaneKey(chatSessionId)
     const info = worktreeInfo[row.pairedHostId]
     const directEntry = info?.agents?.find(
@@ -199,11 +216,15 @@ export function collectTeamDelegatedActivity(
         !agent.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX) &&
         (agent.paneKey === chatPaneKey || agent.orcaSessionId === chatSessionId)
     )
-    if (!directEntry || !isOrchestrationDispatchedPrompt(directEntry.agent.prompt)) { continue }
+    if (!directEntry || !isOrchestrationDispatchedPrompt(directEntry.agent.prompt)) {
+      continue
+    }
     const verdict = listedAgentVerdict(directEntry.agent)
     const dot = verdict ? verdict.status : agentDotState(directEntry.agent, now)
     const group = agentStatusGroup(dot)
-    if (group !== 'working' && group !== 'needs-you') { continue }
+    if (group !== 'working' && group !== 'needs-you') {
+      continue
+    }
     const status = group === 'needs-you' ? 'attention' : 'working'
     const lastActivityAt = verdict?.sortAt ?? agentRowTimeAt(directEntry.agent)
     const existing = byTeam.get(ownerTeamKey)
@@ -237,7 +258,8 @@ export function resolveBotRowForRunning(
     const baseStatus = fallbackBotStatus(row)
     const delegated = row.offline ? undefined : delegatedByTeam?.get(row.key)
     const status =
-      delegated && (baseStatus === 'idle' || (delegated.status === 'attention' && baseStatus === 'working'))
+      delegated &&
+      (baseStatus === 'idle' || (delegated.status === 'attention' && baseStatus === 'working'))
         ? delegated.status
         : baseStatus
     const lastActivityAt = Math.max(row.activityAt, delegated?.lastActivityAt ?? 0)
@@ -253,8 +275,8 @@ export function resolveBotRowForRunning(
 
   const isTeamMember = Boolean(
     row.bot &&
-      (teamMemberKeys.has(`${row.placeKey}::${row.bot.id}`) ||
-        teamMemberKeys.has(`remote::${row.bot.id}`))
+    (teamMemberKeys.has(`${row.placeKey}::${row.bot.id}`) ||
+      teamMemberKeys.has(`remote::${row.bot.id}`))
   )
   if (!isTeamMember) {
     return {

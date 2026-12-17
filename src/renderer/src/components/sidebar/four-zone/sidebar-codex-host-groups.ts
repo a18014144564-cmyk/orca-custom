@@ -102,8 +102,7 @@ export function groupCodexProjectsByHost(
 ): CodexProjectHostSection[] {
   const buckets = new Map<ExecutionHostId, CodexProjectRow[]>()
   for (const project of projects) {
-    const canonical =
-      hostMeta.canonicalHostById.get(project.hostId) ?? project.hostId
+    const canonical = hostMeta.canonicalHostById.get(project.hostId) ?? project.hostId
     const list = buckets.get(canonical)
     if (list) {
       list.push(project)

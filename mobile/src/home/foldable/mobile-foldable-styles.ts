@@ -54,8 +54,17 @@ export const mobileFoldableStyles = themedStyleSheet((colors) => ({
     fontWeight: '700',
     color: '#000'
   },
-  railDivider: { width: 24, height: StyleSheet.hairlineWidth, backgroundColor: colors.borderSubtle, marginVertical: 2 },
-  midPane: { borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.borderSubtle, backgroundColor: colors.bgBase },
+  railDivider: {
+    width: 24,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.borderSubtle,
+    marginVertical: 2
+  },
+  midPane: {
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: colors.borderSubtle,
+    backgroundColor: colors.bgBase
+  },
   stageRoot: { flex: 1, minWidth: 0, backgroundColor: colors.bgBase },
   fill: { flex: 1, minWidth: 0, minHeight: 0 },
   hidden: { display: 'none' },

@@ -1,0 +1,44 @@
+name: Verify custom release changes
+
+on:
+  push:
+    branches: [feat/four-zone-ui]
+    paths:
+      - .github/workflows/verify-custom.yml
+      - config/scripts/preflight/changed-checks/**
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+    steps:
+      - name: Preserve repository line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 64
+          persist-credentials: false
+      - name: Identify last successful unified build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $base = gh run list --workflow build-custom-all.yml --branch feat/four-zone-ui --status success --limit 1 --json headSha --jq '.[0].headSha'
+          if ($base -notmatch '^[a-f0-9]{40}$') { throw 'Missing release base' }
+          git merge-base --is-ancestor $base HEAD
+          if ($LASTEXITCODE) { throw 'Release base is outside the checkout' }
+          "ORCA_CODE_QUALITY_BASE=$base" >> $env:GITHUB_ENV
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: mobile
+      - run: pnpm check:changed --maxWorkers=2 --timeout=60
