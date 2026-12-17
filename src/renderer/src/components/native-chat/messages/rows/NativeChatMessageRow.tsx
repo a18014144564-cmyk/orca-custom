@@ -1,6 +1,4 @@
 import { memo, useRef } from 'react'
-import type { AgentSessionAccountKind } from '../../../../../../shared/agent-session/failures/agent-session-availability'
-import type { AgentType } from '../../../../../../shared/agent-status/contracts/agent-status-types'
 import type { NativeChatRewindSurface } from '../actions/use-native-chat-rewind-host'
 import type { NativeChatForkRowAction } from '../actions/use-native-chat-fork'
 import { NativeChatUserMessageRow } from './NativeChatUserMessageRow'
@@ -19,6 +17,10 @@ import { NativeChatAutomationResultRow } from '../../automation-run/NativeChatAu
 import { NativeChatWaitEndedRow, NativeChatWaitRow } from '../../automation-run/NativeChatWaitRow'
 import { NativeChatAutomationSavedRow } from '../../automation-run/NativeChatAutomationSavedRow'
 import { NativeChatBotItemNoteRow } from '../../bot-items/NativeChatBotItemNoteRow'
+import { NativeChatBotItemStatusRow } from '../../bot-items/NativeChatBotItemStatusRow'
+import { NativeChatBotNeedsYouCards } from '../../bot-items/NativeChatBotNeedsYouCard'
+import { isAgentOwnItemStatusNote } from '../../../../../../shared/bots/bot-item-note'
+import { nativeChatBotNoteAskedItems } from '../../../../../../shared/native-chat/transcript/bot-chat/native-chat-bot-chat-rows'
 import { NativeChatAutomationRunRow } from '../../automation-run/NativeChatAutomationRunRow'
 import { mergedRunFailures } from '../../../../../../shared/native-chat/transcript/events/native-chat-event-plan'
 import { NativeChatNoticeRow } from '../notices/NativeChatNoticeRow'
@@ -43,39 +45,8 @@ import {
 } from '../../media/images/gallery/native-chat-image-gallery-context'
 import { useDesktopChatDisplayPrefs } from '../../chat-display-prefs'
 
-/** Unconfirmed sending status or a failed-delivery notice with an optional dismissal. */
-export type NativeChatDeliveryNotice =
-  | {
-      sending: true
-      /** Cross-agent send target while the session's current agent has not switched yet. */
-      targetAgent?: AgentType
-      text?: never
-      onDismiss?: never
-      onEdit?: never
-      onRetry?: never
-      onSend?: never
-      onSendAgain?: never
-      waiting?: never
-      detail?: never
-      failureKind?: never
-      signIn?: never
-    }
-  | {
-      sending?: true
-      targetAgent?: AgentType
-      text: string
-      detail?: string
-      failureKind?: string
-      /** A not-signed-in rejection, for the line's Sign in. */
-      signIn?: { agentName: string; account?: AgentSessionAccountKind }
-      onDismiss?: () => void
-      onEdit?: () => void
-      onRetry?: () => void
-      onSend?: () => void
-      onSendAgain?: () => void
-      /** Not a failure: the message waits for its host or upload, so the line reads quiet. */
-      waiting?: true
-    }
+import type { NativeChatDeliveryNotice } from './native-chat-delivery-notice'
+export type { NativeChatDeliveryNotice } from './native-chat-delivery-notice'
 
 export type MessageRowProps = {
   message: NativeChatMessage
@@ -245,6 +216,21 @@ function MessageRowContent(props: MessageRowProps): React.JSX.Element | null {
   }
 
   if (message.botItemNote) {
+    const asked = nativeChatBotNoteAskedItems(message.botItemNote)
+    if (asked.length > 0) {
+      return (
+        <div ref={rowRef} data-native-chat-message-id={message.id}>
+          <NativeChatBotNeedsYouCards items={asked} ownerBotId={message.botItemNote.owner?.botId} />
+        </div>
+      )
+    }
+    if (!message.botItemNote.run && isAgentOwnItemStatusNote(message.botItemNote)) {
+      return (
+        <div ref={rowRef} data-native-chat-message-id={message.id}>
+          <NativeChatBotItemStatusRow note={message.botItemNote} />
+        </div>
+      )
+    }
     return (
       <div ref={rowRef} data-native-chat-message-id={message.id}>
         <NativeChatBotItemNoteRow

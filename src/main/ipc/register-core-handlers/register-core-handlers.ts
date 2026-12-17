@@ -191,7 +191,10 @@ export async function registerCoreHandlers(
         onStateChanged: () => runtime.notifyCodexProjectGroupsChanged()
       })
     )
-    registerLazyEmulatorHandlers((id) => runtime.getEmulatorBridge()?.getIosVideoStreamUrl(id))
+    registerLazyEmulatorHandlers(
+      (id) => runtime.getEmulatorBridge()?.getIosVideoStreamUrl(id),
+      () => store.getSettings().mobileEmulatorAndroidClipboardSync !== false
+    )
     registerLazyWorkspacePortHandlers(store)
     registerFilesystemHandlers(store, commitMessageAgentEnv, (path) =>
       runtime.beforeEditorSave(path)
