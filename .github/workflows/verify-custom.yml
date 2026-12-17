@@ -12,20 +12,38 @@ permissions:
   actions: read
   contents: read
 
+env:
+  ORCA_BACKGROUND_LAUNCH: '1'
+
 jobs:
-  verify:
+  windows-preflight:
     runs-on: windows-latest
-    timeout-minutes: 90
-    env:
-      ORCA_BACKGROUND_LAUNCH: '1'
+    timeout-minutes: 30
     steps:
       - name: Preserve repository line endings
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
+        working-directory: mobile
+      - run: pnpm test config/scripts/preflight/changed-checks/check-changed.test.mjs --maxWorkers=2
+
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 64
           persist-credentials: false
       - name: Identify last successful unified build
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -34,11 +52,16 @@ jobs:
           git merge-base --is-ancestor $base HEAD
           if ($LASTEXITCODE) { throw 'Release base is outside the checkout' }
           "ORCA_CODE_QUALITY_BASE=$base" >> $env:GITHUB_ENV
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/install-node-dependencies
         with:
-          node-version: '24'
-      - run: corepack enable
-      - run: pnpm install --frozen-lockfile
+          native-runtime: node
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
-      - run: pnpm check:changed --maxWorkers=2 --timeout=60
+      - name: Check all changes and report active test batches
+        run: |
+          while sleep 60; do
+            ps -eo etime,args | awk '/[v]itest.mjs run/ && !/awk/ { print substr($0,1,220) }'
+          done &
+          monitor=$!
+          trap 'kill "$monitor" || true' EXIT
+          pnpm check:changed --maxWorkers=2 --timeout=60
