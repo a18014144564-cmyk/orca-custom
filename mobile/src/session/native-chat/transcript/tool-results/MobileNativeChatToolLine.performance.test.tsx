@@ -198,10 +198,13 @@ const { MobileNativeChatToolLineSheet } = await import('./MobileNativeChatToolLi
 const { MobileNativeChatSubagentGroup } = await import('../messages/MobileNativeChatSubagentGroup')
 const { MobileNativeChatSubagentSheet } = await import('../messages/MobileNativeChatSubagentSheet')
 const { MobileNativeChatRowContent } = await import('../projection/MobileNativeChatRowItemSource')
+const { toggleMobileChatToolDetails, resetMobileChatDisplayPrefsForTests } =
+  await import('../../chat-display-prefs')
 
 let renderer: ReactTestRenderer | null = null
 afterEach(() => {
   act(() => renderer?.unmount())
+  resetMobileChatDisplayPrefsForTests()
   renderer = null
   activeStoreListeners = 0
   hostItemReadCount = 0
@@ -290,6 +293,7 @@ it('mounts zero hidden tool sheets and subagent sheets while steps are closed (S
 })
 
 it('reads the host item once across live run updates while an output sheet is open (STA-29644)', async () => {
+  toggleMobileChatToolDetails()
   const client = createFakeRpcClient()
   const firstCall: NativeChatMessage = {
     id: 'msg-0',
