@@ -1,6 +1,7 @@
 import type { AgentListRow } from '../../agents/agent-list-rows'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 import type { MobileExpiredRunningWindowItem } from './mobile-running-expired'
+import type { MobileHistoryTarget } from './mobile-codex-vault-sync'
 
 export type MobileRunningDevicePlatform = 'win' | 'mac' | 'other'
 export type MobileRunningWindowKind = 'project' | 'bot' | 'team'
@@ -26,6 +27,7 @@ export type MobileRunningWindowItem = Readonly<{
   parentGroupKey?: string
   isPrimaryInGroup?: boolean
   agentRow?: AgentListRow
+  historyTarget?: MobileHistoryTarget
   botRow?: HomeBotRow
 }>
 

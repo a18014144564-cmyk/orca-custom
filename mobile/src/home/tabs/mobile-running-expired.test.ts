@@ -108,7 +108,7 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
     expect(getMobileAutoExpiredAt(item, zeroPrefs, now)).toBeNull()
   })
 
-  it('keeps manually hidden and expired sessions in the same time-ordered history across restore', () => {
+  it('moves idle sessions between running and recent without duplicating archived copies', () => {
     const now = 10_000_000
     const sessions = [
       { id: 'old', at: now - 3_600_000 },
@@ -127,6 +127,16 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
     const input = {
       now,
       hosts: [host],
+      archivedThreads: ['recent', 'cleared', 'old', 'archive-only'].map((id) => ({
+        key: 'archived:win:' + id,
+        sessionId: id,
+        hostId: 'win',
+        agentType: null,
+        timestamp: now - 7_200_000,
+        worktreeId: 'shared',
+        title: id,
+        projectName: 'Project'
+      })),
       winHostIds: new Set(['win']),
       macHostIds: new Set<string>(),
       hostStates: { win: 'connected' as const },
@@ -170,20 +180,14 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
       prefs: { ...input.prefs, dismissedAtByKey: { [key]: now } }
     })
     expect(hidden.items.map((i) => i.agentRow?.entry.agent.orcaSessionId)).toEqual(['recent'])
-    expect(hidden.recentItems.map((i) => i.agentRow?.entry.agent.orcaSessionId)).toEqual([
-      'recent',
-      'cleared',
-      'old'
-    ])
+    const sessionIds = (items: readonly MobileRunningWindowItem[]) =>
+      items.map((i) => i.agentRow?.entry.agent.orcaSessionId ?? i.historyTarget?.archivedSessionId)
+    expect(sessionIds(hidden.recentItems)).toEqual(['cleared', 'old', 'archive-only'])
     const restored = buildMobileRunningWindows({
       ...input,
       prefs: { ...input.prefs, restoredAtByKey: { [key]: now } }
     })
-    expect(restored.recentItems.map((i) => i.agentRow?.entry.agent.orcaSessionId)).toEqual([
-      'recent',
-      'cleared',
-      'old'
-    ])
+    expect(sessionIds(restored.recentItems)).toEqual(['old', 'archive-only'])
   })
 
   it('collects idle parent and idle children together for swipe-clear, and blocks clearing active trees', () => {

@@ -167,6 +167,7 @@ export function SidebarFourZoneSwitcherBar({
 }
 
 export function SidebarFourZoneProjectsBody({
+  visible,
   botsShown,
   projectsCollapsed,
   zone,
@@ -182,6 +183,7 @@ export function SidebarFourZoneProjectsBody({
 }: {
   botsShown: boolean
   projectsCollapsed: boolean
+  visible: boolean
   zone: SidebarFourZoneView
   closeWorkspaceBoard: () => void
   worktreeScrollOffsetRef: React.MutableRefObject<number>
@@ -228,6 +230,7 @@ export function SidebarFourZoneProjectsBody({
             </div>
           ) : null}
           <WorktreeList
+            visible={visible}
             scrollOffsetRef={worktreeScrollOffsetRef}
             scrollAnchorRef={worktreeScrollAnchorRef}
             workspaceBoardOpen={workspaceBoardOpen}

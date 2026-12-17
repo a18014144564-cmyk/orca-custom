@@ -1,5 +1,13 @@
 import { X } from 'lucide-react-native'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react'
 import { Dimensions, Pressable, Text, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
@@ -103,12 +111,16 @@ function MobileRunningSwipeClearRowInner({
   const styles = useThemedStyles(stylesSheet)
   const reducedMotion = useReduceMotion()
   const offset = useSharedValue(0)
-  const start = useSharedValue(0)
+  const originX = useSharedValue(0)
   const pastCommit = useSharedValue(false)
   const dismissing = useSharedValue(false)
   const dragEndedAt = useSharedValue(0)
   const reduced = useSharedValue(reducedMotion)
   const recoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearRef = useRef(onClear)
+  useLayoutEffect(() => {
+    clearRef.current = onClear
+  }, [onClear])
   const rowWidth = Dimensions.get('window').width
 
   useEffect(() => {
@@ -131,7 +143,9 @@ function MobileRunningSwipeClearRowInner({
 
   const [handle] = useState<SwipeHandle>(() => ({
     shut: () => {
-      offset.value = settle(0)
+      if (!dismissing.value) {
+        offset.value = settle(0)
+      }
     }
   }))
 
@@ -149,7 +163,7 @@ function MobileRunningSwipeClearRowInner({
   const triggerClear = useCallback(() => {
     releaseSwipeHandle(handle)
     triggerMediumImpact()
-    onClear()
+    clearRef.current()
     // If the task resumed or got pinned mid-swipe and stayed mounted, bounce back instead of stranding a blank row.
     if (recoveryTimerRef.current) {
       clearTimeout(recoveryTimerRef.current)
@@ -159,7 +173,7 @@ function MobileRunningSwipeClearRowInner({
       dismissing.value = false
       offset.value = settle(0)
     }, DISMISS_RECOVERY_MS)
-  }, [dismissing, handle, offset, onClear, settle])
+  }, [dismissing, handle, offset, settle])
 
   const runDirectClear = useCallback(
     (direction: 1 | -1) => {
@@ -188,13 +202,15 @@ function MobileRunningSwipeClearRowInner({
   const pan = useMemo(
     () =>
       Gesture.Pan()
-        .activeOffsetX([-12, 12])
-        .failOffsetY([-10, 10])
-        .onBegin(() => {
+        .maxPointers(1)
+        .activeOffsetX([-7, 7])
+        .failOffsetY([-9, 9])
+        .onBegin((event) => {
           if (dismissing.value) {
             return
           }
-          start.value = offset.value
+          // Native pan recognition can reset translationX after the first horizontal movement.
+          originX.value = event.absoluteX - offset.value
           pastCommit.value = Math.abs(offset.value) >= DIRECT_CLEAR_DIST
           runOnJS(claim)()
         })
@@ -202,7 +218,7 @@ function MobileRunningSwipeClearRowInner({
           if (dismissing.value) {
             return
           }
-          const raw = start.value + event.translationX
+          const raw = event.absoluteX - originX.value
           if (raw > DIRECT_CLEAR_DIST) {
             offset.value = DIRECT_CLEAR_DIST + rubberBand(raw - DIRECT_CLEAR_DIST, rowWidth)
           } else if (raw < -DIRECT_CLEAR_DIST) {
@@ -218,40 +234,45 @@ function MobileRunningSwipeClearRowInner({
             }
           }
         })
-        .onEnd((event) => {
+        .onEnd((event, success) => {
           if (dismissing.value) {
             return
           }
           // oxlint-disable-next-line react/purity -- runs when gesture ends, not during render.
           dragEndedAt.value = Date.now()
+          if (!success) {
+            offset.value = settle(0)
+            return
+          }
+          const released = event.absoluteX - originX.value
           const velocity = event.velocityX
           const shouldDirectRight =
-            offset.value >= DIRECT_CLEAR_DIST ||
-            (velocity > DIRECT_CLEAR_VELOCITY && offset.value >= DIRECT_CLEAR_FLICK_MIN_DIST)
+            released >= DIRECT_CLEAR_DIST ||
+            (velocity > DIRECT_CLEAR_VELOCITY && released >= DIRECT_CLEAR_FLICK_MIN_DIST)
           if (shouldDirectRight) {
             runDirectClear(1)
             return
           }
           const shouldDirectLeft =
-            offset.value <= -DIRECT_CLEAR_DIST ||
-            (velocity < -DIRECT_CLEAR_VELOCITY && offset.value <= -DIRECT_CLEAR_FLICK_MIN_DIST)
+            released <= -DIRECT_CLEAR_DIST ||
+            (velocity < -DIRECT_CLEAR_VELOCITY && released <= -DIRECT_CLEAR_FLICK_MIN_DIST)
           if (shouldDirectLeft) {
             runDirectClear(-1)
             return
           }
           const flicked = Math.abs(velocity) > COMMIT_VELOCITY.row
-          const projected = projectedRelease(offset.value, velocity)
-          if (offset.value > 0) {
+          const projected = projectedRelease(released, velocity)
+          if (released > 0) {
             const openRight = flicked ? velocity > 0 : projected > REVEAL_WIDTH / 2
             offset.value = settle(openRight ? REVEAL_WIDTH : 0, velocity, flicked)
-          } else if (offset.value < 0) {
+          } else if (released < 0) {
             const openLeft = flicked ? velocity < 0 : projected < -REVEAL_WIDTH / 2
             offset.value = settle(openLeft ? -REVEAL_WIDTH : 0, velocity, flicked)
           } else {
             offset.value = settle(0, velocity, flicked)
           }
         }),
-    [claim, dismissing, dragEndedAt, offset, pastCommit, rowWidth, runDirectClear, settle, start]
+    [claim, dismissing, dragEndedAt, offset, pastCommit, rowWidth, runDirectClear, settle, originX]
   )
 
   const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }), [offset])
@@ -344,7 +365,9 @@ function MobileRunningSwipeClearRowInner({
         </Pressable>
       </Animated.View>
       <GestureDetector gesture={pan} touchAction="pan-y">
-        <Animated.View style={rowStyle}>{children(guardPress)}</Animated.View>
+        <Animated.View collapsable={false} style={rowStyle}>
+          {children(guardPress)}
+        </Animated.View>
       </GestureDetector>
     </View>
   )

@@ -31,7 +31,11 @@ import {
 } from './BotSidebarClosedChats'
 import { openBotSession } from './bot-session-open'
 import { botSidebarEntryKey } from './bot-sidebar-entry-keys'
-import { useBotsRevealRequest } from './bots-sidebar-reveal-context'
+import {
+  findFoldedRevealChatId,
+  toRevealHeld,
+  useBotsRevealRequest
+} from './bots-sidebar-reveal-context'
 import {
   useBotHomeFrontTab,
   useBotSidebarOlderChats,
@@ -78,7 +82,7 @@ export function BotSidebarChats({
   onShortcutWorkersChange?: BotWindowEntryWorkersHandler
 }): React.JSX.Element | null {
   const t = useTranslate()
-  const { chats, workspaceChats } = tree
+  const { chats, workspaceChats, workspaceChatsByHost: byHost } = tree
   // Only this bot's chats' folds, so a fold anywhere else re-renders nothing here.
   // Only the chats it lists, keyed once per chat list, not on every store write the selector runs for.
   const listed = useMemo(() => botSidebarListedChats(chats), [chats])
@@ -90,32 +94,38 @@ export function BotSidebarChats({
     ['botChatFolds'],
     useShallow((s) => foldKeys.map((key) => s.botChatFolds[key]))
   )
+  const { hostId } = bot
   const view = useMemo(() => {
     const foldById = new Map(listed.map((chat, index) => [chat.chatId, folds[index]]))
     return buildBotSidebarTree({
       chats,
       workspaces,
       workspaceChats,
+      workspaceChatsByHost: byHost,
+      botHostId: hostId,
       foldOf: (chatId) => foldById.get(chatId),
       stepsOf: (chatId) => steps[chatId] ?? 0,
-      activeLineId: activeLine?.id ?? null,
+      activeLine,
       lineLive
     })
-  }, [chats, listed, workspaceChats, workspaces, folds, steps, activeLine, lineLive])
+  }, [
+    chats,
+    listed,
+    workspaceChats,
+    byHost,
+    hostId,
+    workspaces,
+    folds,
+    steps,
+    activeLine,
+    lineLive
+  ])
   // A reveal of a worker line under a folded chat opens that chat, once per request.
   const reveal = useBotsRevealRequest(botSidebarEntryKey(bot))
   const revealWorker = reveal?.target.hostDown ? undefined : reveal?.target.worker
-  const revealLineId = revealWorker ? (revealWorker.ancestors[0]?.id ?? revealWorker.id) : null
   const revealNonce = reveal?.nonce ?? null
   const setBotChatFold = appStoreActions.setBotChatFold
-  const foldedHolder = revealLineId
-    ? view.chats.find(
-        (chatView) =>
-          chatView.foldable &&
-          !chatView.open &&
-          chatView.lines.some((line) => line.id === revealLineId)
-      )?.chat.chatId
-    : undefined
+  const foldedHolder = findFoldedRevealChatId(view.chats, revealWorker)
   useEffect(() => {
     if (revealNonce !== null && foldedHolder) {
       setBotChatFold(bot.hostId, bot.id, foldedHolder, 'open')
@@ -144,18 +154,7 @@ export function BotSidebarChats({
     )
     return homeLive.length > 0 ? [...homeLive, ...view.stray] : view.stray
   }, [view.chats, view.stray, liveLineIds, activeLine])
-  const revealHeld = useMemo(
-    () =>
-      reveal && !reveal.target.hostDown
-        ? {
-            chatId: reveal.target.chatId,
-            lineIds: revealWorker
-              ? [revealWorker.id, ...revealWorker.ancestors.map((line) => line.id)]
-              : []
-          }
-        : null,
-    [reveal, revealWorker]
-  )
+  const revealHeld = useMemo(() => toRevealHeld(reveal), [reveal])
   const { recent, older } = useBotSidebarOlderChats({
     bot,
     entryKey: botSidebarEntryKey(bot),
@@ -163,6 +162,7 @@ export function BotSidebarChats({
     readChats: chats,
     workspaces: allWorkspaces,
     workspaceChats,
+    workspaceChatsByHost: byHost,
     lineageChildrenByParentIdentity,
     liveLineIds,
     activeLineId: activeLine?.id ?? null,

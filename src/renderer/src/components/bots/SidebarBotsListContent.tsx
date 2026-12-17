@@ -3,21 +3,25 @@ import { Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { WorktreeSidebarDropIndicator } from '@/components/sidebar/worktree-list/drag/WorktreeSidebarDropIndicator'
-import type { Bot } from '../../../../shared/bot-types'
-import type { BotGroup } from '../../../../shared/bots/bot-group'
-import { botGroupMemberBots } from '../../../../shared/bots/bot-sidebar-entries'
-import { folderWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
-import { BotGroupRow } from './BotGroupRow'
-import { BotSidebarDragFrame, BotSidebarEntry, type BotSidebarEntryDrag } from './BotSidebarEntry'
 import { BotSidebarHostGroups } from './BotSidebarHostGroups'
 import { BotSidebarVirtualRows } from './BotSidebarVirtualRows'
 import { BotWindowUnresolvedBotRow } from './BotWindowOfflineRows'
 import type { getHostKeyedBotSidebarEntries } from './bot-sidebar-entry-keys'
 import type { collectUnresolvedBotWindowClaims } from './bot-window-scope'
-import type { useBotSidebarSelection } from './use-bot-sidebar-selection'
+import { SidebarBotsEmptyState } from './SidebarBotsEmptyState'
+import type { SidebarBotsSectionProps } from './SidebarBotsSection'
+
+import type { useBotSidebarReorder } from './use-bot-sidebar-reorder'
+import type { BotSidebarEntryDrag } from './BotSidebarDragFrame'
 
 type SidebarEntry = ReturnType<typeof getHostKeyedBotSidebarEntries>[number]
-const EMPTY_UNRESOLVED_CLAIMS: ReturnType<typeof collectUnresolvedBotWindowClaims> = []
+type Filter = SidebarBotsSectionProps['entryFilter']
+
+export function filterBotEntries(entries: SidebarEntry[], filter: Filter) {
+  return !filter || filter === 'all'
+    ? entries
+    : entries.filter((entry) => entry.kind === (filter === 'groups' ? 'group' : 'bot'))
+}
 
 export function SidebarBotGroupsEmptyCard({
   disabled,
@@ -47,133 +51,80 @@ export function SidebarBotGroupsEmptyCard({
 }
 
 export function SidebarBotsListContent({
-  entries,
-  bots,
-  allBots,
   standalone,
-  tabScoped = false,
-  singleBotExpanded = false,
-  draggable,
-  windowDrag = false,
-  activeGroupId,
-  activeWorkspaceId,
-  keyboardPreviewEntryKey,
-  isActiveHome,
-  pendingRenameKey,
-  revealEntryKey,
-  dragState,
-  dragOffsets,
-  selectionForEntry,
-  unresolvedClaims = EMPTY_UNRESOLVED_CLAIMS,
-  onShortcutWorkersChange,
-  onDragPointerDown,
-  onOpenBot,
-  onManageGroup,
-  onDeleteGroup,
-  onConsumeRename
-}: {
-  entries: readonly SidebarEntry[]
-  bots: readonly Bot[]
-  allBots?: readonly Bot[]
+  entryFilter,
+  hasEntries,
+  showEmptyBot,
+  groupDisabled,
+  onNewGroup,
+  onNewBot,
+  unresolvedClaims,
+  dropIndicatorY,
+  ...rows
+}: React.ComponentProps<typeof BotSidebarVirtualRows<SidebarEntry>> & {
   standalone: boolean
-  tabScoped?: boolean
-  singleBotExpanded?: boolean
-  draggable: boolean
-  windowDrag?: boolean
-  activeGroupId: string | null | undefined
-  activeWorkspaceId: string | null
-  keyboardPreviewEntryKey?: string
-  isActiveHome?: (bot: Bot, homeId: string) => boolean
-  pendingRenameKey: string | null
-  revealEntryKey: string | undefined
-  dragState: {
-    draggingGroupId: string | null
-    previewOffsetsById?: ReadonlyMap<string, number> | null
-    dropIndicatorY: number | null
-  }
-  dragOffsets?: ReadonlyMap<string, number> | null
-  selectionForEntry?: ReturnType<typeof useBotSidebarSelection>
-  unresolvedClaims?: ReturnType<typeof collectUnresolvedBotWindowClaims>
-  onShortcutWorkersChange?: React.ComponentProps<typeof BotSidebarEntry>['onShortcutWorkersChange']
-  onDragPointerDown: (event: React.PointerEvent<HTMLElement>, id: string) => void
-  onOpenBot: () => void
-  onManageGroup: (group: BotGroup) => void
-  onDeleteGroup: (group: BotGroup) => void
-  onConsumeRename: (id: string) => void
-}): React.JSX.Element {
-  const renderEntry = (entry: SidebarEntry, index: number) => {
-    const entryDrag: BotSidebarEntryDrag | undefined =
-      draggable || (windowDrag && entry.kind === 'bot')
-        ? {
-            index,
-            dragging: dragState.draggingGroupId === entry.id,
-            settling: dragState.draggingGroupId !== null,
-            offset: (dragOffsets ?? dragState.previewOffsetsById)?.get(entry.id) ?? 0,
-            onPointerDown: (event) => onDragPointerDown(event, entry.id)
-          }
-        : undefined
-    const entrySelection = selectionForEntry?.(entry)
-    const rename = {
-      beginRename: pendingRenameKey === entry.id,
-      onBeginRenameConsumed: () => onConsumeRename(entry.id)
-    }
-    return entry.kind === 'group' ? (
-      <BotSidebarDragFrame id={entry.id} drag={entryDrag}>
-        <BotGroupRow
-          group={entry.group}
-          home={entry.home}
-          members={botGroupMemberBots(entry.group, tabScoped && allBots ? allBots : bots)}
-          isActive={!keyboardPreviewEntryKey && activeGroupId === entry.group.id}
-          onOpen={onOpenBot}
-          onManageMembers={() => onManageGroup(entry.group)}
-          onDelete={() => onDeleteGroup(entry.group)}
-          dragHandle={draggable}
-          {...rename}
-          selection={entrySelection}
-        />
-      </BotSidebarDragFrame>
-    ) : (
-      <BotSidebarEntry
-        bot={entry.bot}
-        home={entry.home}
-        isActive={
-          isActiveHome
-            ? isActiveHome(entry.bot, entry.home.id)
-            : activeWorkspaceId === folderWorkspaceKey(entry.home.id)
-        }
-        onOpen={onOpenBot}
-        drag={entryDrag}
-        alwaysExpanded={singleBotExpanded}
-        ignoreSleepingWorkers={tabScoped}
-        onShortcutWorkersChange={onShortcutWorkersChange}
-        {...rename}
-        selection={entrySelection}
-      />
+  entryFilter: Filter
+  hasEntries: boolean
+  showEmptyBot: boolean
+  groupDisabled: boolean
+  onNewGroup: () => void
+  onNewBot: () => void
+  unresolvedClaims: readonly ReturnType<typeof collectUnresolvedBotWindowClaims>[number][]
+  dropIndicatorY: number | null
+}): React.JSX.Element | null {
+  const t = useTranslate()
+  const { entries, renderEntry } = rows
+  if (hasEntries && !entries.length) {
+    return (
+      <div className="px-4 text-xs text-muted-foreground">
+        {t('bots.options.noneMatch', 'No bots match these filters.')}
+      </div>
     )
   }
-  const distinctHosts = new Set(
-    entries.map((entry) => (entry.kind === 'bot' ? entry.bot.hostId : entry.group.hostId))
-  )
-  if (standalone && distinctHosts.size > 1) {
-    return <BotSidebarHostGroups entries={entries} renderEntry={renderEntry} />
+  if (!entries.length && !unresolvedClaims.length) {
+    return entryFilter === 'groups' ? (
+      <SidebarBotGroupsEmptyCard disabled={groupDisabled} onNewGroup={onNewGroup} />
+    ) : showEmptyBot ? (
+      <SidebarBotsEmptyState onNewBot={onNewBot} />
+    ) : null
   }
+  const grouped =
+    standalone &&
+    new Set(entries.map((entry) => (entry.kind === 'bot' ? entry.bot.hostId : entry.group.hostId)))
+      .size > 1
   return (
     <>
-      {entries.length > 0 ? (
-        <BotSidebarVirtualRows
+      {grouped ? (
+        <BotSidebarHostGroups
           entries={entries}
-          draggingId={dragState.draggingGroupId}
-          revealId={pendingRenameKey ?? revealEntryKey}
-          previewId={keyboardPreviewEntryKey}
-          renderEntry={renderEntry}
+          renderEntry={(entry, index) => renderEntry(entry, index, null)}
         />
+      ) : entries.length ? (
+        <BotSidebarVirtualRows {...rows} />
       ) : null}
       {unresolvedClaims.map(({ claim, bot }) => (
         <BotWindowUnresolvedBotRow key={`${claim.hostId}|${claim.botId}`} claim={claim} bot={bot} />
       ))}
-      {dragState.draggingGroupId !== null && dragState.dropIndicatorY !== null ? (
-        <WorktreeSidebarDropIndicator y={dragState.dropIndicatorY} />
+      {rows.draggingId !== null && dropIndicatorY !== null ? (
+        <WorktreeSidebarDropIndicator y={dropIndicatorY} />
       ) : null}
     </>
   )
+}
+
+export function sidebarEntryDrag(
+  drag: ReturnType<typeof useBotSidebarReorder>,
+  entry: SidebarEntry,
+  index: number,
+  enabled: boolean
+): BotSidebarEntryDrag | undefined {
+  return enabled
+    ? {
+        index,
+        dragging: drag.state.draggingGroupId === entry.id,
+        settling: drag.state.draggingGroupId !== null,
+        offset: drag.offsets?.get(entry.id) ?? 0,
+        onPointerDown: (event) => drag.onHandlePointerDown(event, entry.id)
+      }
+    : undefined
 }

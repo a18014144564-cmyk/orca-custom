@@ -7,6 +7,8 @@ import type { ConnectionState } from '../../transport/connection/connection-stat
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 import { formatMobileRelativeTime } from './mobile-codex-projects'
+import type { MobileArchivedCodexThread } from './mobile-codex-thread-archive'
+import { collectRecentRunningItems } from './mobile-running-recent'
 import {
   collectTeamBotFilterContext,
   collectTeamDelegatedActivity,
@@ -64,6 +66,7 @@ export function buildMobileRunningWindows(args: {
   botRows: readonly HomeBotRow[]
   botHomeWorktreeIds: ReadonlySet<string>
   prefs: MobileRunningWindowsPrefs
+  archivedThreads?: readonly MobileArchivedCodexThread[]
   now?: number
 }): MobileRunningWindowsModel {
   const now = args.now ?? Date.now()
@@ -77,11 +80,6 @@ export function buildMobileRunningWindows(args: {
 
   const rawItems: MobileRunningWindowItem[] = []
   const history = new Map<string, MobileRunningWindowItem>()
-  const remember = (item: MobileRunningWindowItem) => {
-    if (item.status === 'idle' && Number.isFinite(item.lastActivityAt) && item.lastActivityAt > 0) {
-      history.set(item.key, item)
-    }
-  }
   const expiredItems: MobileExpiredRunningWindowItem[] = []
   const botsWithKeptSideChats = new Map<string, { total: number; active: number }>()
   const pushKept = (candidate: MobileRunningWindowItem) => {
@@ -93,10 +91,15 @@ export function buildMobileRunningWindows(args: {
         ? { ...candidate, lastActivityAt: effectiveActivityAt, completedUnseen, pinned }
         : { ...candidate, completedUnseen, pinned }
     rawItems.push(next)
-    remember({ ...candidate, pinned, completedUnseen })
   }
   const recordIfExpired = (candidate: MobileRunningWindowItem) => {
-    remember(candidate)
+    if (
+      candidate.status === 'idle' &&
+      Number.isFinite(candidate.lastActivityAt) &&
+      candidate.lastActivityAt > 0
+    ) {
+      history.set(candidate.key, candidate)
+    }
     const disappearedAt = getMobileAutoExpiredAt(candidate, args.prefs, now)
     if (disappearedAt !== null) {
       expiredItems.push({
@@ -261,7 +264,13 @@ export function buildMobileRunningWindows(args: {
   return {
     items: rawItems,
     expiredItems: sortMobileExpiredItems(expiredItems),
-    recentItems: [...history.values()].sort((a, b) => b.lastActivityAt - a.lastActivityAt),
+    recentItems: collectRecentRunningItems(
+      rawItems,
+      history.values(),
+      args.hosts,
+      platformOf,
+      args.archivedThreads
+    ),
     ...groupMobileRunningItemsBySection(rawItems, args.prefs.sectionOrder)
   }
 }

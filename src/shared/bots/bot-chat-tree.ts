@@ -1,8 +1,17 @@
 // A bot's chats with the workers each one started nested under it: the Activity panel's and sidebar's one list.
+import {
+  CONNECTOR_SOURCE_NAMES,
+  type ConnectorSource
+} from '../connectors/external-conversation-link'
 import { isAnyBotGroupMemberSession } from './bot-group'
 
 /** What a chat row's icon shows: Home Chat, an outside thread's mark, an automation or a side chat. */
-export type BotChatOrigin = 'home' | 'slack' | 'linear' | 'github' | 'automation' | 'side'
+export type BotChatOrigin = 'home' | ConnectorSource | 'automation' | 'side'
+
+/** Whether the chat's origin is a connector source (its icon and name come from CONNECTOR_SOURCE_*). */
+export function isConnectorChatOrigin(origin: string): origin is ConnectorSource {
+  return Object.hasOwn(CONNECTOR_SOURCE_NAMES, origin)
+}
 
 export type BotChatTreeWorker = {
   key: string
@@ -96,6 +105,8 @@ export type BotChatTreeRead = {
   chats: BotChatTreeChat[]
   /** Every workspace under the bot, by the chat it sits under (Home Chat when none has it). */
   workspaceChats: Record<string, string>
+  /** Host-qualified Dispatch placement (`${hostId}\0${worktreeId}` -> chatId), unpaginated; absent from older hosts. */
+  workspaceChatsByHost?: Record<string, string>
 }
 
 export const CHAT_TREE_CAPS = {
@@ -226,7 +237,13 @@ export function normalizeBotChatFolds(value: unknown): Record<string, BotChatFol
 
 /** The bot's chats as its own lists show them: group room sessions and their workers belong strictly
  *  to their Bot Team room, never to the individual bot's single-chat list or Home Chat. */
-export function botOwnChatTree<T extends BotChatTreeRead>(tree: T): T {
+export function botOwnChatTree<
+  T extends {
+    chats: BotChatTreeChat[]
+    workspaceChats: Readonly<Record<string, string>>
+    workspaceChatsByHost?: Readonly<Record<string, string>>
+  }
+>(tree: T): T {
   const roomIds = new Set(
     tree.chats.filter((chat) => isAnyBotGroupMemberSession(chat.chatId)).map((chat) => chat.chatId)
   )
@@ -236,9 +253,15 @@ export function botOwnChatTree<T extends BotChatTreeRead>(tree: T): T {
   const workspaceChats = Object.fromEntries(
     Object.entries(tree.workspaceChats).filter(([, chatId]) => !roomIds.has(chatId))
   )
+  const workspaceChatsByHost = tree.workspaceChatsByHost
+    ? Object.fromEntries(
+        Object.entries(tree.workspaceChatsByHost).filter(([, chatId]) => !roomIds.has(chatId))
+      )
+    : undefined
   return {
     ...tree,
     chats: tree.chats.filter((chat) => !roomIds.has(chat.chatId)),
-    workspaceChats
+    workspaceChats,
+    ...(workspaceChatsByHost ? { workspaceChatsByHost } : {})
   }
 }

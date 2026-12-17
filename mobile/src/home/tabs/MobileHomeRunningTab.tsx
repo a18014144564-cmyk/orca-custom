@@ -1,4 +1,8 @@
 import { useFocusEffect } from 'expo-router'
+import { Alert } from 'react-native'
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
+import { useMobileArchivedCodexThreads } from './mobile-codex-thread-archive'
+import { useMobileProjectHistoryIntent } from './mobile-codex-vault-sync'
 import {
   useCallback,
   useDeferredValue,
@@ -71,6 +75,20 @@ export function MobileHomeRunningTab(props: {
   onOpenSettings: () => void
 }) {
   const { classic, onSwitch } = useRunningLayout()
+  const t = useMobileTranslation()
+  const archivedThreads = useMobileArchivedCodexThreads()
+  const openHistory = useMobileProjectHistoryIntent(
+    'running',
+    (hostId) => props.data.allClients.find((entry) => entry.hostId === hostId)?.client ?? null,
+    (href) => props.data.router.push(href),
+    () =>
+      Alert.alert(
+        t(
+          'fourZone.historyOpenFailed',
+          'Could not open this chat. Check the connection and try again.'
+        )
+      )
+  )
   const prefs = useDeferredValue(useMobileRunningWindowsPrefs())
   const [now, setNow] = useState(() => Date.now())
   const [expiredModalOpen, setExpiredModalOpen] = useState(false)
@@ -94,6 +112,7 @@ export function MobileHomeRunningTab(props: {
   const model = useMemo(
     () =>
       buildMobileRunningWindows({
+        archivedThreads,
         hosts: props.data.sortedHostCatalog,
         winHostIds,
         macHostIds,
@@ -105,6 +124,7 @@ export function MobileHomeRunningTab(props: {
         now
       }),
     [
+      archivedThreads,
       botHomeWorktreeIds,
       macHostIds,
       now,
@@ -159,6 +179,10 @@ export function MobileHomeRunningTab(props: {
   const handleOpenItem = useCallback(
     (item: MobileRunningWindowItem) => {
       cancel()
+      openHistory(item.historyTarget)
+      if (item.historyTarget) {
+        return
+      }
       if (
         item.status === 'attention' &&
         item.botRow?.kind === 'bot' &&
@@ -174,7 +198,7 @@ export function MobileHomeRunningTab(props: {
         onOpenBot(item.botRow)
       }
     },
-    [onOpenAgent, onOpenBot, open, cancel]
+    [onOpenAgent, onOpenBot, open, cancel, openHistory]
   )
 
   const handleOpenExpiredItem = useCallback(

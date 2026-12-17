@@ -59,7 +59,6 @@ export function MobileRunningRecent({
       sections.set(label, [item])
     }
   }
-  const visible = new Set(actions.model.items.map((i) => i.key))
   const clock = new Intl.DateTimeFormat(locale, {
     hour: '2-digit',
     minute: '2-digit',
@@ -130,7 +129,7 @@ export function MobileRunningRecent({
                     key={item.key}
                     accessibilityRole="button"
                     onPress={() =>
-                      visible.has(item.key) ? actions.handleOpenItem(item) : actions.onRestore(item)
+                      item.historyTarget ? actions.handleOpenItem(item) : actions.onRestore(item)
                     }
                     style={({ pressed }) => [s.listRow, pressed && s.selected]}
                   >

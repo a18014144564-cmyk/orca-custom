@@ -204,6 +204,11 @@ export function useMobileProjectVaultSync(
   }
 }
 
+export type MobileHistoryTarget = Pick<
+  MobileCodexRecentRow,
+  'host' | 'worktreeId' | 'archivedSessionId' | 'archivedAgentType'
+>
+
 export function useMobileProjectHistoryIntent(
   viewKey: string,
   clientOf: (hostId: string) => RpcClient | null,
@@ -218,7 +223,7 @@ export function useMobileProjectHistoryIntent(
     [viewKey]
   )
   return useCallback(
-    (item?: MobileCodexRecentRow) => {
+    (item?: MobileHistoryTarget) => {
       const token = ++revision.current
       if (!item) {
         return
@@ -243,7 +248,7 @@ export function useMobileProjectHistoryIntent(
 
 export async function reopenMobileArchivedCodexThread(args: {
   client: RpcClient | null
-  item: MobileCodexRecentRow
+  item: MobileHistoryTarget
   onNavigate: (href: string) => void
   current: () => boolean
 }): Promise<boolean> {

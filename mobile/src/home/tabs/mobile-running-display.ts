@@ -52,6 +52,9 @@ export function runningQuestion(item: Item) {
 }
 
 export function runningTitle(item: Item, t: Translate) {
+  if (item.historyTarget) {
+    return item.title
+  }
   if (item.botRow?.kind === 'bot' && item.botRow.pendingItemCount) {
     return t('bots.items.tab', 'Items') + ' · ' + item.botRow.pendingItemCount
   }
