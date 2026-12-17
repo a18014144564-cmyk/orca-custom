@@ -1,5 +1,6 @@
 // The bot's automations as its Automations tab lists them, paused ones included.
-import { indexLatestAutomationRuns } from '../automation-last-run'
+import type { AgentDotState } from '../agent-dot-state'
+import { getToneForAutomationRunStatus, indexLatestAutomationRuns } from '../automation-last-run'
 import type {
   AutomationConnectorEventTrigger,
   AutomationEventTrigger
@@ -189,4 +190,20 @@ export function botAutomationRows(
     ...row,
     createdAt: createdAt.get(row.automation.id)
   }))
+}
+
+/** The dot a run's own status draws, for a run row without a chat status to show. */
+export function automationRunDot(status: AutomationRunStatus): AgentDotState {
+  switch (getToneForAutomationRunStatus(status)) {
+    case 'running':
+      return 'working'
+    case 'succeeded':
+      return 'done'
+    case 'failed':
+      return 'failed'
+    case 'skipped':
+    case 'never':
+    case 'unknown':
+      return 'idle'
+  }
 }

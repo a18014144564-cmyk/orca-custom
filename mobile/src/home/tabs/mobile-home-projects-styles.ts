@@ -133,11 +133,6 @@ export const mobileHomeProjectsStyles = themedStyleSheet((colors) => ({
   sectionHeaderFirst: {
     paddingTop: spacing.xs
   },
-  sectionHeaderToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4
-  },
   sectionHeaderTitle: {
     fontSize: 12.5,
     fontWeight: '600',
@@ -184,15 +179,6 @@ export const mobileHomeProjectsStyles = themedStyleSheet((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6
-  },
-  branchList: {
-    marginLeft: 38,
-    marginRight: spacing.md,
-    marginBottom: spacing.xs + 2,
-    paddingLeft: spacing.sm,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: colors.borderSubtle,
-    gap: 2
   },
   branchRow: {
     flexDirection: 'row',

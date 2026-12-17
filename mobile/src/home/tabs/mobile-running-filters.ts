@@ -1,6 +1,5 @@
 import { chatPaneKey as structuredAgentSessionStatusPaneKey } from '../../../../src/shared/agent-session/view/structured-agent-session-projection'
 import {
-  botGroupSessionIds,
   isAnyBotGroupMemberSession,
   REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX
 } from '../../../../src/shared/bots/bot-group'
@@ -15,12 +14,11 @@ import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info
 import { botHomeWorktreeId } from '../../bots/host-bots-read'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 
-export type TeamBotFilterContext = Readonly<{
-  botSessionIds: ReadonlySet<string>
-  teamMemberKeys: ReadonlySet<string>
-  /** Maps `${placeKey}::${botId}` (or `remote::${botId}`) to the most recently active owning team row key. */
-  owningTeamKeyByBot: ReadonlyMap<string, string>
-}>
+import type { TeamBotFilterContext } from './mobile-running-team-context'
+export {
+  collectTeamBotFilterContext,
+  type TeamBotFilterContext
+} from './mobile-running-team-context'
 
 const ORCHESTRATION_MAIL_PROMPT_RE =
   /^\s*(?:────\s*From:|---\s*Orchestration Messages\s*\(|You have \d+ (?:new )?orchestration |An item was added for you:|You are answering in the shared group )/i
@@ -34,46 +32,6 @@ export function isOrchestrationDispatchedPrompt(prompt: string | null | undefine
     prompt.includes('[Reply: orca orchestration reply') ||
     prompt.includes('orca bot item show ')
   )
-}
-
-export function collectTeamBotFilterContext(botRows: readonly HomeBotRow[]): TeamBotFilterContext {
-  const botSessionIds = new Set<string>()
-  const teamMemberKeys = new Set<string>()
-  const owningTeamKeyByBot = new Map<string, string>()
-  const owningTeamActivity = new Map<string, number>()
-  const recordOwner = (memberKey: string, teamRowKey: string, activityAt: number) => {
-    teamMemberKeys.add(memberKey)
-    const prev = owningTeamActivity.get(memberKey) ?? -1
-    if (activityAt >= prev) {
-      owningTeamActivity.set(memberKey, activityAt)
-      owningTeamKeyByBot.set(memberKey, teamRowKey)
-    }
-  }
-  for (const row of botRows) {
-    if (row.kind === 'group' && row.group) {
-      const rooms = [row.group, ...(row.group.threads ?? [])]
-      for (const sessionId of botGroupSessionIds(rooms)) {
-        if (sessionId) {
-          botSessionIds.add(sessionId)
-        }
-      }
-      for (const room of rooms) {
-        for (const member of room.members) {
-          if (member.botId) {
-            recordOwner(`${row.placeKey}::${member.botId}`, row.key, row.activityAt)
-          }
-        }
-      }
-      for (const remote of row.group.remoteMembers ?? []) {
-        if (remote.botId) {
-          recordOwner(`remote::${remote.botId}`, row.key, row.activityAt)
-        }
-      }
-    } else if (row.kind === 'bot' && row.bot?.chatSessionId) {
-      botSessionIds.add(row.bot.chatSessionId)
-    }
-  }
-  return { botSessionIds, teamMemberKeys, owningTeamKeyByBot }
 }
 
 export function indexBotHomeRows(botRows: readonly HomeBotRow[]): ReadonlyMap<string, HomeBotRow> {

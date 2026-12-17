@@ -13,7 +13,8 @@ import type { Bot } from '../bot-types'
 import type { OrchestrationSessionWorker } from '../orchestration-session-workers'
 import type { ExternalConversationLink } from '../connectors/external-conversation-link'
 import { externalConversationTitle } from '../external-conversation-title'
-import { botAutomationRows, type BotAutomationRow } from './bot-automation-rows'
+import { automationRunDot, botAutomationRows, type BotAutomationRow } from './bot-automation-rows'
+export { automationRunDot } from './bot-automation-rows'
 import {
   botWorkerTool,
   clipActivityTitle,
@@ -194,22 +195,6 @@ const byNewest = (a: { at: number }, b: { at: number }): number => b.at - a.at
 
 function sessionDot(entry: BotActivityStatus | null): AgentDotState | null {
   return entry ? agentRowDotState(entry.state, entry.workingMode) : null
-}
-
-/** The dot a run's own status draws, for a run row without a chat status to show. */
-export function automationRunDot(status: AutomationRunStatus): AgentDotState {
-  switch (getToneForAutomationRunStatus(status)) {
-    case 'running':
-      return 'working'
-    case 'succeeded':
-      return 'done'
-    case 'failed':
-      return 'failed'
-    case 'skipped':
-    case 'never':
-    case 'unknown':
-      return 'idle'
-  }
 }
 
 /** Still going, or waiting on someone: everything else is finished. */
