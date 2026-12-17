@@ -48,6 +48,7 @@ import {
 import { SidebarCodexEmptyState, SidebarCodexPaneToolbar } from './SidebarCodexPaneToolbar'
 import { useCodexAddProjectToGroup } from './use-codex-add-project-to-group'
 import { useSidebarCodexPaneModel } from './use-sidebar-codex-pane-model'
+import { useRemoteCodexProjectGroups } from './use-remote-codex-project-groups'
 
 const INITIAL_RECENT_LIMIT = 24
 const NO_MARK_ALL_READ_THREADS = (): [] => []
@@ -73,6 +74,7 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
   const { viewMode, projectExpandOverrides, groupExpandOverrides, collapsedHosts, onlyActive } =
     useCodexCollapseState()
   const projectGroupsState = useCodexProjectGroups()
+  useRemoteCodexProjectGroups(hostIds)
   const [showAllRecent, setShowAllRecent] = useState(false)
   const [selectedPaneKey, setSelectedPaneKey] = useState<string | null>(null)
   const [reopeningThreadKey, setReopeningThreadKey] = useState<string | null>(null)

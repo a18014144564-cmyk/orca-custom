@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { importRemoteCodexProjectGroups } from '../../../../../shared/sidebar/remote-codex-project-groups'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import {
   EMPTY_PROJECT_GROUPS_STATE,
@@ -279,6 +280,17 @@ export function clearCodexProjectGroupsForHost(hostId: ExecutionHostId): void {
 
 export function getCodexProjectGroupsSnapshot(): CodexProjectGroupsState {
   return currentState
+}
+
+export async function restoreRemoteCodexProjectGroups(
+  hostId: ExecutionHostId,
+  remoteState: unknown
+): Promise<void> {
+  await hydrateCodexProjectGroupsFromDesktop()
+  const next = importRemoteCodexProjectGroups(currentState, hostId, remoteState)
+  if (next !== currentState) {
+    commitState(next)
+  }
 }
 
 export function useCodexProjectGroups(): CodexProjectGroupsState {
