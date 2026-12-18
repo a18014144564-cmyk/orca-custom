@@ -41,7 +41,7 @@ import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-rec
 import { useSidebarWorktreeChildren } from '@/components/sidebar/use-sidebar-worktree-children'
 import {
   getBotHomes,
-  getBotListedWorktreeIdentities,
+  getBotChildWorktreeIdentities,
   isHome
 } from '../../../../../shared/bots/bot-homes'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
@@ -156,7 +156,7 @@ export function useAgentPaneThreads(args: {
     const teamOwnedWorktreeIdentities =
       botGroups.length === 0
         ? EMPTY_PANE_KEYS
-        : getBotListedWorktreeIdentities(
+        : getBotChildWorktreeIdentities(
             getBotHomes(botGroups, folderWorkspaces).map(({ home }) => home),
             teamChildrenByParent
           )

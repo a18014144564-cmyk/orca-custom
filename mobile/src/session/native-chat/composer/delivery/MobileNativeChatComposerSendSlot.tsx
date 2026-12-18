@@ -19,6 +19,7 @@ import type { MobileNativeChatSteerHead } from '../menus/use-mobile-native-chat-
 import { useMobileNativeChatSteerChordPreview } from '../field/use-mobile-native-chat-steer-chord-preview'
 import { useMobileNativeChatDictationFailed } from '../dictation/MobileNativeChatDictationLeading'
 import { useThemedStyles } from '../../../../theme/themed-styles'
+import { useMobileStopAfterSendGuard } from './use-mobile-stop-after-send-guard'
 
 /** Send's slot outside a queued edit: the mic while empty or after a failed dictation, beside Send
  *  once a draft exists, beside Stop where Send can't deliver, or beside a held Cmd/Ctrl preview. */
@@ -71,6 +72,7 @@ export function MobileNativeChatComposerSendSlot({
   onWidth: (width: number) => void
 }): React.JSX.Element | null {
   const styles = useThemedStyles(stylesSheet)
+  const guardStop = useMobileStopAfterSendGuard(sending, draftScopeKey)
   const dictationFailed = useMobileNativeChatDictationFailed()
   const steerChord = useMobileNativeChatSteerChordPreview({
     fieldRef,
@@ -90,7 +92,11 @@ export function MobileNativeChatComposerSendSlot({
         structured.threadGoal?.changes === 'host',
         agent ?? undefined,
         snapshot ?? [],
-        structured.mcpPanel != null
+        structured.mcpPanel != null,
+        {
+          conversationCommands: structured.catalog.conversationCommands,
+          sessionCommands: structured.catalog.reported
+        }
       ),
     steerHead,
     pickerOpen,
@@ -134,7 +140,7 @@ export function MobileNativeChatComposerSendSlot({
         <MobileNativeChatControlSwap swapKey={control}>
           {stop && control === 'stop' ? (
             // Only this phone's own request holds Stop: a repeat is how a stuck stop escalates.
-            <MobileNativeChatStopButton onStop={stop.onStop} held={stop.held} />
+            <MobileNativeChatStopButton onStop={guardStop(stop.onStop)} held={stop.held} />
           ) : (
             <MobileNativeChatSendButton
               canSend={canSend}

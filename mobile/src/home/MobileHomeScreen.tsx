@@ -40,8 +40,9 @@ import { homeNewBotComputers, type HomeBotRow } from './bots/home-bot-rows'
 import { botGroupRouteHref } from '../bots/bot-group-room-host'
 import { useOpenBotHome } from '../bots/use-open-bot-home'
 import { MobileHomeFab } from './tabs/MobileHomeFab'
-import { MobileHomeTabBar } from './tabs/MobileHomeTabBar'
-import { FOUR_ZONE_HOME_TABS, type FourZoneHomeTabId, type HomeTabId } from './tabs/home-tabs'
+import { useHomeSessionsSegment } from './tabs/use-home-sessions-segment'
+import { AdaptiveHomeNavigation } from './tabs/MobileHomeTabBar'
+import type { FourZoneHomeTabId } from './tabs/home-tabs'
 import { MobileTabOrderSheet } from './tabs/MobileTabOrderSheet'
 import { useFoldablePosture } from '../layout/foldable-posture'
 import { MobileFoldableWorkbench } from './foldable/MobileFoldableWorkbench'
@@ -85,6 +86,7 @@ export function MobileHomeScreen() {
   const [automationsHostId, setAutomationsHostId] = useState<string | null>(null)
   const [newBotOpen, setNewBotOpen] = useState(false)
   const openBotHome = useOpenBotHome({ standalone: true })
+  const [feedBarHeight, setFeedBarHeight] = useState(0)
   const [tabBarHeight, setTabBarHeight] = useState(0)
   const [agentsBarHeight, setAgentsBarHeight] = useState(0)
   const [botsBarHeight, setBotsBarHeight] = useState(0)
@@ -97,7 +99,14 @@ export function MobileHomeScreen() {
   )
   // What Home's bottom chrome covers: the tab bar, plus the Agents or Bots bar above it.
   const bottomCovered =
-    tabBarHeight + (tab === 'agents' ? agentsBarHeight : tab === 'bots' ? botsBarHeight : 0)
+    tabBarHeight +
+    (tab === 'agents'
+      ? agentsBarHeight
+      : tab === 'bots'
+        ? botsBarHeight
+        : tab === 'feed' && data.hostCatalog.length
+          ? feedBarHeight
+          : 0)
   // The pill floats over whatever screen is on top, so only a focused Home asks it to clear Home's bars.
   useMobileDictationClearance(focused ? bottomCovered : 0)
   const agentActions = useAgentListRowActions(
@@ -122,7 +131,7 @@ export function MobileHomeScreen() {
 
   // Stable handlers keep the memoized Feed sections and desktop rows from redrawing on every Home update.
   const { router, setHostCatalog } = data
-  const seeAllAgents = useCallback(() => selectTab('agents'), [selectTab])
+  const sessionsTab = useHomeSessionsSegment(useCallback(() => selectTab('agents'), [selectTab]))
   const seeAllBots = useCallback(() => selectTab('bots'), [selectTab])
 
   const openHost = useCallback(
@@ -316,7 +325,7 @@ export function MobileHomeScreen() {
                     <MobileHomeTabContent
                       runningHomeRef={zone.runningHomeRef}
                       id={id}
-                      active={id === tab}
+                      active={id === tab && (focused || (id !== 'feed' && id !== 'activity'))}
                       layoutMode={layoutMode}
                       data={data}
                       contentBottom={contentBottom}
@@ -327,7 +336,10 @@ export function MobileHomeScreen() {
                       canCreateBot={canCreateBot}
                       fourZoneTrailing={fourZoneTrailing}
                       onSelectProjectsPlatform={selectProjectsPlatform}
-                      onSeeAllAgents={seeAllAgents}
+                      onSeeAllAgents={sessionsTab.seeAllAgents}
+                      sessionsTab={sessionsTab}
+                      feedBarHeight={feedBarHeight}
+                      onFeedBarHeightChange={setFeedBarHeight}
                       onSeeAllBots={seeAllBots}
                       onOpenBot={openBot}
                       onOpenHost={openHost}
@@ -359,26 +371,12 @@ export function MobileHomeScreen() {
             </View>
             <View onLayout={(event) => setTabBarHeight(event.nativeEvent.layout.height)}>
               <HomeTabBarUnderKeyboard focused={focused}>
-                <MobileHomeTabBar
-                  tabs={activeTabs}
-                  active={tab}
+                <AdaptiveHomeNavigation
+                  zone={zone}
+                  data={data}
+                  focused={focused}
                   bottomInset={insets.bottom}
-                  agentsBadge={data.agentsNeedingYou.length}
-                  botsBadge={layoutMode === 'four-zone' ? soloBotsBadge : data.bots.needsYou}
-                  teamsBadge={teamsBadge}
-                  projectsBadge={projectsBadge}
-                  runningBadge={runningBadge}
-                  onSelect={selectTab}
-                  onLongPressTab={
-                    layoutMode === 'four-zone'
-                      ? (target: HomeTabId) => {
-                          if ((FOUR_ZONE_HOME_TABS as readonly string[]).includes(target)) {
-                            triggerMediumImpact()
-                            setReorderTabTarget(target as FourZoneHomeTabId)
-                          }
-                        }
-                      : undefined
-                  }
+                  setReorderTabTarget={setReorderTabTarget}
                 />
               </HomeTabBarUnderKeyboard>
             </View>

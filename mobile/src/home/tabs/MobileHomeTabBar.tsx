@@ -14,7 +14,16 @@ import { spacing, type } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { HOME_TAB_ICONS, type HomeTabIconProps } from './home-tab-icons'
-import { HOME_EASE_OUT, type HomeTabId } from './home-tabs'
+import type { MobileHomeData } from '../use-mobile-home-data'
+import type { useMobileFourZoneHome } from './use-mobile-four-zone'
+import { MobileHomeNavigation } from './MobileHomeNavigation'
+import { triggerMediumImpact } from '../../platform/haptics/haptics'
+import {
+  FOUR_ZONE_HOME_TABS,
+  type FourZoneHomeTabId,
+  HOME_EASE_OUT,
+  type HomeTabId
+} from './home-tabs'
 
 export const HOME_TAB_BAR_HEIGHT = 52
 
@@ -45,6 +54,7 @@ export function MobileHomeTabBar(props: {
     feed: t('home.tabs.feed', 'Feed'),
     agents: t('home.tabs.agents', 'Agents'),
     usage: t('home.tabs.usage', 'Usage'),
+    activity: t('home.tabs.activity', 'Activity'),
     automations: t('home.tabs.automations', 'Automations')
   }
   const badges: Partial<Record<HomeTabId, number>> = {
@@ -188,3 +198,62 @@ const stylesSheet = themedStyleSheet((colors) => ({
   },
   badge: { position: 'relative', top: 0, right: 0 }
 }))
+
+export function AdaptiveHomeNavigation({
+  zone,
+  data,
+  focused,
+  bottomInset,
+  setReorderTabTarget
+}: {
+  zone: ReturnType<typeof useMobileFourZoneHome>
+  data: MobileHomeData
+  focused: boolean
+  bottomInset: number
+  setReorderTabTarget: (target: FourZoneHomeTabId) => void
+}) {
+  const {
+    layoutMode,
+    tab,
+    activeTabs,
+    selectTab,
+    soloBotsBadge,
+    teamsBadge,
+    projectsBadge,
+    runningBadge
+  } = zone
+  return layoutMode === 'classic' && tab !== 'teams' && tab !== 'projects' && tab !== 'running' ? (
+    <MobileHomeNavigation
+      focused={focused}
+      active={tab}
+      bottomInset={bottomInset}
+      agentsBadge={data.agentsNeedingYou.length}
+      botsBadge={data.bots.needsYou}
+      activityBadge={data.activityNeedsYou}
+      connectedHosts={data.connectedHosts}
+      onSelect={selectTab}
+    />
+  ) : (
+    <MobileHomeTabBar
+      tabs={activeTabs}
+      active={tab}
+      bottomInset={bottomInset}
+      agentsBadge={data.agentsNeedingYou.length}
+      botsBadge={layoutMode === 'four-zone' ? soloBotsBadge : data.bots.needsYou}
+      teamsBadge={teamsBadge}
+      projectsBadge={projectsBadge}
+      runningBadge={runningBadge}
+      onSelect={selectTab}
+      onLongPressTab={
+        layoutMode === 'four-zone'
+          ? (target: HomeTabId) => {
+              if ((FOUR_ZONE_HOME_TABS as readonly string[]).includes(target)) {
+                triggerMediumImpact()
+                setReorderTabTarget(target as FourZoneHomeTabId)
+              }
+            }
+          : undefined
+      }
+    />
+  )
+}

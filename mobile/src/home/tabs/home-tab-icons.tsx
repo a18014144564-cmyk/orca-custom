@@ -1,6 +1,7 @@
 // Bottom tab bar glyphs only: outline when idle, solid when active. Row avatars keep their own icons.
 import { Activity, FolderGit2, Users } from 'lucide-react-native'
 import Svg, { Ellipse, Path } from 'react-native-svg'
+import { HOME_TAB_ICONS as CLASSIC_ICONS } from './official-home-tab-icons'
 import type { HomeTabId } from './home-tabs'
 
 export type HomeTabIconProps = { size: number; color: string; active: boolean }
@@ -129,5 +130,6 @@ export const HOME_TAB_ICONS: Record<HomeTabId, (props: HomeTabIconProps) => Reac
   feed: FeedIcon,
   agents: AgentsIcon,
   usage: UsageIcon,
+  activity: CLASSIC_ICONS.activity,
   automations: AutomationsIcon
 }

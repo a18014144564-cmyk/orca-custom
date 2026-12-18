@@ -11,7 +11,7 @@ import { useSidebarWorktreeChildren } from '@/components/sidebar/use-sidebar-wor
 import { useBots, useBotsEnabled } from '@/lib/bot-catalog'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { useAllAgentPaneThreads } from '@/components/activity/threads/use-agent-pane-threads'
-import { getBotHomes, getBotListedWorktreeIdentities } from '../../../../../shared/bots/bot-homes'
+import { getBotHomes, getBotChildWorktreeIdentities } from '../../../../../shared/bots/bot-homes'
 import {
   LOCAL_EXECUTION_HOST_ID,
   getExecutionHostLabel,
@@ -91,7 +91,7 @@ export function useSidebarCodexPaneModel({
     () =>
       botHomeOwners.length === 0
         ? EMPTY_IDENTITIES
-        : getBotListedWorktreeIdentities(
+        : getBotChildWorktreeIdentities(
             getBotHomes(botHomeOwners, folderWorkspaces).map(({ home }) => home),
             childrenByParent
           ),

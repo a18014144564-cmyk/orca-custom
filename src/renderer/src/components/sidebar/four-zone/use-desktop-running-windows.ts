@@ -12,7 +12,7 @@ import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/wor
 import { useRuntimeStatusByEnvironmentId } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { useSidebarWorktreeChildren } from '@/components/sidebar/use-sidebar-worktree-children'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
-import { getBotHomes, getBotListedWorktreeIdentities } from '../../../../../shared/bots/bot-homes'
+import { getBotHomes, getBotChildWorktreeIdentities } from '../../../../../shared/bots/bot-homes'
 import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
@@ -138,7 +138,7 @@ export function useDesktopRunningWindows(): {
     () =>
       botHomeOwners.length === 0
         ? EMPTY_IDENTITIES
-        : getBotListedWorktreeIdentities(
+        : getBotChildWorktreeIdentities(
             getBotHomes(botHomeOwners, folderWorkspaces).map(({ home }) => home),
             childrenByParent
           ),

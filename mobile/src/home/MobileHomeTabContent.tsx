@@ -26,6 +26,8 @@ import { MobileHomeProjectsTab } from './tabs/MobileHomeProjectsTab'
 import { MobileHomeRunningTab } from './tabs/MobileHomeRunningTab'
 import { MobileHomeTabHeaderButton } from './tabs/MobileHomeTabHeader'
 import { MobileHomeTeamsTab } from './tabs/MobileHomeTeamsTab'
+import type { useHomeSessionsSegment } from './tabs/use-home-sessions-segment'
+import { MobileHomeActivityTab } from './tabs/MobileHomeActivityTab'
 import { MobileHomeUsageTab } from './tabs/MobileHomeUsageTab'
 import type { HomeTabId } from './tabs/home-tabs'
 import type { MobileProjectsPlatform } from './tabs/mobile-four-zone'
@@ -44,6 +46,9 @@ export function MobileHomeTabContent(props: {
   canCreateBot: boolean
   fourZoneTrailing: ReactNode
   onSelectProjectsPlatform: (platform: MobileProjectsPlatform) => void
+  sessionsTab: ReturnType<typeof useHomeSessionsSegment>
+  feedBarHeight: number
+  onFeedBarHeightChange: (height: number) => void
   onSeeAllAgents: () => void
   onSeeAllBots: () => void
   onOpenBot: (row: HomeBotRow) => void
@@ -116,6 +121,10 @@ export function MobileHomeTabContent(props: {
   if (id === 'feed') {
     return (
       <MobileHomeFeedTab
+        barHeight={props.feedBarHeight}
+        onBarHeightChange={props.onFeedBarHeightChange}
+        onNewWorkspace={data.connectedHosts.length > 0 ? props.onNewWorkspace : undefined}
+        onNewBot={props.canCreateBot ? props.onNewBot : undefined}
         data={data}
         bottomInset={contentBottom}
         agentHandlers={props.agentHandlers}
@@ -160,6 +169,8 @@ export function MobileHomeTabContent(props: {
   if (id === 'agents') {
     return (
       <MobileHomeAgentsTab
+        segment={props.sessionsTab.segment}
+        onSegmentChange={props.sessionsTab.setSegment}
         data={data}
         handlers={props.agentHandlers}
         active={active}
@@ -167,6 +178,9 @@ export function MobileHomeTabContent(props: {
         onNewWorkspace={data.connectedHosts.length > 0 ? props.onNewWorkspace : undefined}
       />
     )
+  }
+  if (id === 'activity') {
+    return <MobileHomeActivityTab data={data} agentHandlers={props.agentHandlers} active={active} />
   }
   if (id === 'usage') {
     return (

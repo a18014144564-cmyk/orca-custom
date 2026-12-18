@@ -3,7 +3,7 @@ import { EASE_OUT } from '../../components/motion/sheet-motion-values'
 
 export type FourZoneHomeTabId = 'teams' | 'bots' | 'projects' | 'usage'
 export type FiveSlotHomeTabId = FourZoneHomeTabId | 'running'
-export type ClassicHomeTabId = 'feed' | 'bots' | 'agents' | 'usage' | 'automations'
+export type ClassicHomeTabId = 'feed' | 'bots' | 'agents' | 'usage' | 'automations' | 'activity'
 export type HomeTabId = FiveSlotHomeTabId | ClassicHomeTabId
 
 export const FOUR_ZONE_HOME_TABS: readonly FourZoneHomeTabId[] = [
@@ -17,7 +17,8 @@ export const CLASSIC_HOME_TABS: readonly ClassicHomeTabId[] = [
   'bots',
   'agents',
   'usage',
-  'automations'
+  'automations',
+  'activity'
 ]
 export const HOME_TABS: readonly HomeTabId[] = FOUR_ZONE_HOME_TABS
 
