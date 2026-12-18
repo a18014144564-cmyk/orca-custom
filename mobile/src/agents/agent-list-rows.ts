@@ -131,7 +131,11 @@ export function liveHostAgents(
   return state === 'connected' && !info?.catalogUnavailable ? info?.agents : undefined
 }
 
-export function hostAgents(input: AgentListInput, hostId: string): HostAgents {
+export function hostAgents(
+  input: AgentListInput,
+  hostId: string,
+  scope: 'all' | 'single-chat' = 'all'
+): HostAgents {
   const info = input.worktreeInfo[hostId]
   const state = input.hostStates[hostId]
   const connected = state === 'connected'
@@ -143,7 +147,7 @@ export function hostAgents(input: AgentListInput, hostId: string): HostAgents {
   const pending = (key: string) => input.pendingActivity?.[key]
   // Keep Bot Team chats and dispatched orchestration workers out of global single-chat agent lists.
   const entries = (liveAgents ?? info?.lastSeenAgents ?? info?.agents ?? []).filter((entry) => {
-    if (isTeamOrWorkerAgentEntry(entry, info)) {
+    if (scope === 'single-chat' && isTeamOrWorkerAgentEntry(entry, info)) {
       return false
     }
     const change = pending(rowKey(entry.executionHost?.id, entry.agent.paneKey))

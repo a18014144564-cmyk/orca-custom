@@ -5,7 +5,7 @@ import { MobileNativeChatLiveLine } from './MobileNativeChatLiveLine'
 import type { MobileNativeChatLiveLine as LiveLine } from '../turn-state/use-mobile-native-chat-turn-disclosure'
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
-  default: { getItem: vi.fn(), setItem: vi.fn(), removeItem: vi.fn() }
+  default: { getItem: vi.fn(async () => null), setItem: vi.fn(), removeItem: vi.fn() }
 }))
 vi.mock('react-native', () => ({
   Pressable: 'Pressable',

@@ -70,7 +70,7 @@ function chat(chatId: string, origin: BotChatTreeChat['origin']): BotChatTreeCha
   }
 }
 
-const CHATS = [chat('home', 'home'), ...['a', 'b', 'c', 'd', 'e'].map((id) => chat(id, 'side'))]
+const CHATS = [chat('f', 'side'), ...['a', 'b', 'c', 'd', 'e'].map((id) => chat(id, 'side'))]
 
 const tree: BotChatTree = {
   chats: CHATS,
@@ -148,7 +148,7 @@ it('reads the front tab once per store write for a list of six rows, and still m
           activeLine={undefined}
           steps={NO_STEPS}
           onStep={() => {}}
-          showOlder={false}
+          showOlder
           onToggleOlder={() => {}}
           onOpen={() => {}}
         />

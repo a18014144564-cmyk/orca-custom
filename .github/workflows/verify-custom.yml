@@ -32,7 +32,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm install --frozen-lockfile
         working-directory: mobile
-      - run: pnpm test config/scripts/preflight/changed-checks/check-changed.test.mjs --maxWorkers=2
+      - run: pnpm test config/scripts/preflight/changed-checks/check-changed.test.mjs src/main/acp/session/acp-antigravity-restart-model.test.ts --maxWorkers=2
 
   verify:
     runs-on: ubuntu-24.04
@@ -42,6 +42,8 @@ jobs:
         with:
           fetch-depth: 64
           persist-credentials: false
+      - name: Fetch the synced official release for cross-version checks
+        run: git fetch --no-tags --depth=1 https://github.com/stablyai/orca.git refs/tags/v1.4.313:refs/tags/v1.4.313
       - name: Identify last successful unified build
         shell: pwsh
         env:

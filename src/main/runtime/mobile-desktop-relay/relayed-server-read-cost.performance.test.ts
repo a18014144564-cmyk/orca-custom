@@ -8,6 +8,13 @@ vi.mock('../hosts/platform-probe/host-descriptor', () => ({
   readCallerStoreInstallationId: async () => 'install-1'
 }))
 
+vi.mock('../../persistence/loading-store/user-data-path', () => ({
+  getCanonicalUserDataPath: () => 'fixture'
+}))
+vi.mock('../../sidebar/codex-project-groups-store', () => ({
+  readActiveCodexProjectGroupsForRpc: async () => ({ byHost: {} })
+}))
+
 import { WORKTREE_CATALOG_METHODS } from '../rpc/methods/workspaces/worktree-catalog-methods'
 import { WorktreePsParams } from '../../../shared/rpc-contract/workspaces/worktree-params'
 import type { RpcContext } from '../rpc/core'
@@ -70,6 +77,7 @@ function serverRow(index: number, version: number): RuntimeWorktreePsSummary {
 function server(count: number) {
   let version = 0
   const runtime = {
+    listVisibleRepos: () => [],
     // A fresh scan per call, as the real one builds its rows.
     getWorktreePs: async () => ({
       worktrees: Array.from({ length: count }, (_, index) => serverRow(index, version)),

@@ -172,20 +172,6 @@ export function BotSidebarChats({
     held
   })
   const entryKey = botSidebarEntryKey(bot)
-  const visibleRootWorkers = useMemo(
-    () =>
-      onShortcutWorkersChange
-        ? [...recent.flatMap((chatView) => (chatView.open ? chatView.lines : [])), ...view.stray]
-        : null,
-    [onShortcutWorkersChange, recent, view.stray]
-  )
-  useBotExpandedShortcutWorkersReport(
-    onShortcutWorkersChange,
-    entryKey,
-    true,
-    visibleRootWorkers,
-    lineageChildrenByParentIdentity
-  )
   const notes = useMemo(() => {
     const labels = new Map<string, string>()
     for (const [worktreeId, note] of view.notes) {
@@ -204,13 +190,31 @@ export function BotSidebarChats({
     [recent, older]
   )
   const totalChats = allOpenViews.length + closedChats.length
-  const visibleOpenViews = showOlder
-    ? allOpenViews
-    : allOpenViews.slice(0, INITIAL_BOT_SIDEBAR_CHATS)
+  const visibleOpenViews = useMemo(
+    () => (showOlder ? allOpenViews : allOpenViews.slice(0, INITIAL_BOT_SIDEBAR_CHATS)),
+    [allOpenViews, showOlder]
+  )
   const remainingSlots = Math.max(0, INITIAL_BOT_SIDEBAR_CHATS - visibleOpenViews.length)
   const visibleClosedChats = showOlder ? closedChats : closedChats.slice(0, remainingSlots)
   const hiddenCount = totalChats - visibleOpenViews.length - visibleClosedChats.length
 
+  const visibleRootWorkers = useMemo(
+    () =>
+      onShortcutWorkersChange
+        ? [
+            ...visibleOpenViews.flatMap((chatView) => (chatView.open ? chatView.lines : [])),
+            ...strayLines
+          ]
+        : null,
+    [onShortcutWorkersChange, visibleOpenViews, strayLines]
+  )
+  useBotExpandedShortcutWorkersReport(
+    onShortcutWorkersChange,
+    entryKey,
+    true,
+    visibleRootWorkers,
+    lineageChildrenByParentIdentity
+  )
   const chatRow = (chatView: BotSidebarChatView<Worktree>): React.JSX.Element => (
     <BotSidebarChat
       key={chatView.chat.chatId}
@@ -323,7 +327,7 @@ function BotSidebarChat({
         <div
           role="button"
           data-bot-sidebar-chat={chat.chatId}
-          aria-label={[label, trailing].filter(Boolean).join(' · ')}
+          aria-label={[label, trailing].filter(Boolean).join(' 路 ')}
           // The chat whose tab is in front reads as the current row, as the open workspace's does.
           aria-current={active ? 'true' : undefined}
           tabIndex={0}

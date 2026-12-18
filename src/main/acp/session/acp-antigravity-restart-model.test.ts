@@ -1,8 +1,8 @@
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { agentJournalSubmissionKey } from '../../../shared/agent-session/journal/agent-session-journal-item-key'
 import { agentSessionProviderHandleChainHead } from '../../../shared/agent-session/lifecycle/provider-handles/agent-session-provider-handle'
+import { antigravityHostAccountHome } from '../../antigravity/antigravity-host-acp'
 import { ANTIGRAVITY_LAUNCH_SPEC } from '../../antigravity/antigravity-acp-launch-spec'
 import { createQueuedMessageTestRig } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig.test-fixture'
 import { eventually } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig-provider.test-fixture'
@@ -366,7 +366,7 @@ async function createAntigravityRestartRig(input: {
       provider: 'antigravity',
       agent: 'antigravity',
       providerHandle: undefined,
-      accountHome: { variable: 'GEMINI_HOME', path: join(tmpdir(), 'agent-account') }
+      accountHome: antigravityHostAccountHome(tmpdir())
     },
     hostDeps: { agents: registry, adapter: router }
   })
@@ -637,6 +637,7 @@ describe('Antigravity keeps chat model across session restarts', () => {
       expect(
         chat.rig.host.collaboratorsForTests().sessions.get(HOST_TEST_SESSION)?.child
       ).toBeNull()
+      expect((await chat.rig.host.currentWork(HOST_TEST_SESSION))?.working()).toBe(false)
     })
 
     await chat.sendAndComplete('Turn 3 after poisoned replacement')

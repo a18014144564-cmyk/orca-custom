@@ -187,7 +187,8 @@ export function buildMobileCodexProjectsModel(args: {
   for (const host of args.hosts) {
     const hostAgentList = hostAgents(
       { hosts: args.hosts, hostStates: args.hostStates, worktreeInfo: safeWorktreeInfo, now },
-      host.id
+      host.id,
+      'single-chat'
     ).roots
     const info = args.worktreeInfo[host.id]
     for (const agentRow of hostAgentList) {

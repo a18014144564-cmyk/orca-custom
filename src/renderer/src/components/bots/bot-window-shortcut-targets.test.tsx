@@ -420,8 +420,8 @@ describe('bot window shortcut targets match rendered rows (renderer#4)', () => {
       chats: [
         {
           chatId,
-          title: 'Home Chat',
-          origin: 'home',
+          title: 'Side Chat',
+          origin: 'side',
           tab: true,
           live: 'replying',
           lastActiveAt: FIXED_NOW,

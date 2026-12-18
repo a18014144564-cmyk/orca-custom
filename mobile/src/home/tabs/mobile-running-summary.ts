@@ -228,7 +228,8 @@ export function summarizeActiveMobileRunningWindows(args: {
     }
     const agentRows = hostAgents(
       { hosts: args.hosts, hostStates: args.hostStates, worktreeInfo: safeWorktreeInfo, now },
-      host.id
+      host.id,
+      'single-chat'
     ).roots
     for (const agentRow of agentRows) {
       if (agentRow.stale || seenSideChatKeys.has(agentRow.key)) {

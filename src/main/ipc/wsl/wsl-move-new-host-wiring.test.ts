@@ -120,6 +120,7 @@ describe('Move to host on a replaced distro that runs but is not connected', () 
   let userDataPath: string
   beforeEach(() => {
     userDataPath = mkdtempSync(join(tmpdir(), 'orca-wsl-move-new-host-'))
+    resetWslMoveDesktopRewriteStoresForTests()
     seedOldDistroHost(userDataPath)
     seedWslMoveCutover(userDataPath, wslMoveCutoverFixture('m0', 'retained'))
   })
