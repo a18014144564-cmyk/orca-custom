@@ -1,3 +1,8 @@
+import {
+  isAnyBotGroupMemberSession,
+  REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX
+} from '../../../src/shared/bots/bot-group'
+import type { HomeAgentEntry } from '../worktree/catalog/home-worktree-info'
 import { workspaceKeyOfRow } from '../../../src/shared/workspace/identity/workspace-scope'
 import type { WorkspaceLineage } from '../../../src/shared/worktree/lineage-types'
 import type { Worktree } from '../worktree/workspace-list/workspace-list-types'
@@ -87,4 +92,12 @@ export function isBotOrWorkerWorktree(
     cur = nextParent
   }
   return false
+}
+
+export function isTeamMemberAgent(agent: HomeAgentEntry['agent']): boolean {
+  return (
+    agent.paneKey.includes('bot-group-member-') ||
+    agent.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX) ||
+    isAnyBotGroupMemberSession(agent.orcaSessionId)
+  )
 }

@@ -1,9 +1,6 @@
 import { chatPaneKey } from '../../../../src/shared/agent-session/view/chat-pane-address'
 // One Home row per bot or room: drawn live from its computer's answer, or kept from its last one.
-import {
-  isAnyBotGroupMemberSession,
-  REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX
-} from '../../../../src/shared/bots/bot-group'
+import { isTeamMemberAgent } from '../../agents/agent-list-row-filters'
 import type { BotGroup } from '../../../../src/shared/bots/bot-group-schema'
 import { botGroupStatusOf } from '../../../../src/shared/bots/bot-group-status'
 import { foldBotStatus, type BotRowStatus } from '../../../../src/shared/bots/bot-row-status'
@@ -206,11 +203,7 @@ export function botRow(
     }
   }
   const ownAgents = agents.filter(
-    ({ agent }) =>
-      !isAnyBotGroupMemberSession(agent.orcaSessionId) &&
-      !agent.paneKey.includes('bot-group-member-') &&
-      !agent.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX) &&
-      readersRows([agent], othersWork).length > 0
+    ({ agent }) => !isTeamMemberAgent(agent) && readersRows([agent], othersWork).length > 0
   )
   const rows = ownAgents.map((entry) => entry.agent)
   const homeId = bot.chatSessionId

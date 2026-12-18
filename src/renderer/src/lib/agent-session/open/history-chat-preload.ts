@@ -25,6 +25,7 @@ export function preloadHistoryChat(
   workspaceId: string,
   sessionId: string
 ): void {
+  const address = `orca_session_id:${sessionId}`
   if (
     isBotGroupMemberSession(sessionId) ||
     pending?.matches(owner, workspaceId, sessionId) ||
@@ -52,7 +53,7 @@ export function preloadHistoryChat(
         : target.kind === 'environment' &&
           owner.environmentId === target.environmentId &&
           connected()),
-    location: lookup(`orca_session_id:${sessionId}`, []),
+    location: lookup(address, []),
     localTabs: owner.kind === 'local' && !drawn ? readLocalWorktreeTabs(workspaceId) : undefined
   }
   pending = read

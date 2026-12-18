@@ -211,9 +211,8 @@ export class ServeBrowserTabs {
     return (session && findSavedBrowserPage(session, worktreeId, pageId)?.tabId) ?? pageId
   }
 
-  popupAnchor(worktreeId: string, pageId: string) {
-    return savedBrowserPopupAnchor(this.deps.session(worktreeId), worktreeId, pageId)
-  }
+  popupAnchor = (worktreeId: string, pageId: string) =>
+    savedBrowserPopupAnchor(this.deps.session(worktreeId), worktreeId, pageId)
 
   /** Saved tabs whose page has not started, listed as running tabs are. */
   listUnstarted(worktreeId: string): BrowserTabInfo[] {

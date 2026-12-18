@@ -2377,13 +2377,6 @@
         "stopping": "Stopping…",
         "workerCount_one": "{{count}} worker",
         "workerCount_other": "{{count}} workers",
-        "taskCount_one": "{{count}} task",
-        "taskCount_other": "{{count}} tasks",
-        "failedCount": "{{count}} failed",
-        "needsYouCount": "{{count}} needs you",
-        "runningCount": "{{count}} running",
-        "workersRegion": "Workers",
-        "stopOnComputer": "Stop or clear workers on the computer they run on",
         "workerCount": "{{count}} workers",
         "unavailable": "Status unknown"
       },

@@ -14,12 +14,8 @@ import {
   flattenAgentRowLineage,
   type AgentRowNode
 } from '../worktree/agent-lineage/agent-row-lineage'
-import {
-  isAnyBotGroupMemberSession,
-  REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX
-} from '../../../src/shared/bots/bot-group'
 import type { HomeAgentEntry, HostWorktreeInfo } from '../worktree/catalog/home-worktree-info'
-import { isBotOrWorkerWorktree } from './agent-list-row-filters'
+import { isBotOrWorkerWorktree, isTeamMemberAgent } from './agent-list-row-filters'
 import { agentListTitle } from './agent-list-row-text'
 
 export { isBotOrWorkerWorktree }
@@ -31,9 +27,7 @@ function isTeamOrWorkerAgentEntry(
   const { agent, worktreeId } = entry
   const verdict = listedAgentVerdict(agent)
   if (
-    agent.paneKey.includes('bot-group-member-') ||
-    agent.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX) ||
-    isAnyBotGroupMemberSession(agent.orcaSessionId) ||
+    isTeamMemberAgent(agent) ||
     agent.parentPaneKey != null ||
     verdict?.childOf != null ||
     verdict?.foldedChild === true
