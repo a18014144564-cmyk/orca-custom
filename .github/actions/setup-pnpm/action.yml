@@ -2,10 +2,10 @@ name: Setup verified pnpm
 description: Install the pinned pnpm, with a signed npm fallback when version metadata is unavailable.
 
 inputs:
-  package-json-file:
-    description: Repository-relative manifest declaring the pinned packageManager.
+  working-directory:
+    description: Repository-relative directory containing the pinned package.json.
     required: false
-    default: package.json
+    default: '.'
 
 runs:
   using: composite
@@ -15,7 +15,7 @@ runs:
       continue-on-error: true
       uses: pnpm/setup@v2
       with:
-        package-json-file: ${{ inputs.package-json-file }}
+        working-directory: ${{ inputs.working-directory }}
         install: false
 
     - name: Setup Node.js for the npm fallback
@@ -30,7 +30,7 @@ runs:
       if: steps.primary.outcome == 'failure'
       shell: bash
       env:
-        PNPM_MANIFEST: ${{ inputs.package-json-file }}
+        PNPM_MANIFEST: ${{ inputs.working-directory }}/package.json
       run: |
         set -euo pipefail
         bootstrap_dir="$(mktemp -d "$RUNNER_TEMP/orca-pnpm.XXXXXX")"

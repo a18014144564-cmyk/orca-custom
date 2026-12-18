@@ -84,19 +84,22 @@ export function refreshLocalStructuredSessionTabs(
     })
 }
 
+export function readLocalWorktreeTabs(worktreeId: string) {
+  return callRuntimeRpc<RuntimeMobileSessionTabsResult>({ kind: 'local' }, 'session.tabs.list', {
+    worktree: toRuntimeWorktreeSelector(worktreeId)
+  })
+}
+
 /** Re-reads one worktree from this machine's host. `reacceptCurrentVersion` is for a window that
  *  removed a chat before the host answered its close: nothing republishes an unchanged list. */
 export async function refreshLocalStructuredSessionWorktreeTabs(
   worktreeId: string,
-  options: { reacceptCurrentVersion?: boolean } = {}
+  options: { reacceptCurrentVersion?: boolean } = {},
+  pending?: Promise<RuntimeMobileSessionTabsResult>
 ): Promise<RuntimeMobileSessionTabsResult | null> {
   // Structured chat can be switched off mid-call, which wipes the mirror; a late answer must not re-seed it.
   const expectedGeneration = localStructuredSessionGeneration()
-  const snapshot = await callRuntimeRpc<RuntimeMobileSessionTabsResult>(
-    { kind: 'local' },
-    'session.tabs.list',
-    { worktree: toRuntimeWorktreeSelector(worktreeId) }
-  )
+  const snapshot = await (pending ?? readLocalWorktreeTabs(worktreeId))
   if (!isCurrentLocalStructuredSessionGeneration(expectedGeneration)) {
     return null
   }

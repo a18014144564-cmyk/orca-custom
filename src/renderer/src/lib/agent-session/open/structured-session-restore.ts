@@ -1,5 +1,6 @@
 import {
   structuredSessionOpenFailure,
+  type StructuredSessionOpenDeps,
   type StructuredSessionOpenFailure,
   type StructuredSessionOpenSource,
   type StructuredSessionOpenTarget
@@ -13,6 +14,7 @@ import {
   waitForPromiseWithSignal
 } from '../../../../../shared/concurrency/abort-signal-reason'
 import { useAppStore } from '@/store/index'
+import { subscribeAppStoreKeys } from '@/store/use-app-store-keys'
 import { runtimeEnvironmentIdOrLocalUnlessTwin } from '../../workspace/ownership/worktree-runtime-owner'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { runtimeEnvironmentSupportsCapability } from '@/runtime/rpc/compatibility/runtime-capability-proof'
@@ -21,6 +23,7 @@ import { isRuntimeCompatBlockError } from '@/runtime/rpc/compatibility/runtime-p
 import { answersAsTeammateDevice } from '@/runtime/hosts/teammate-views/teammate-view-environment'
 import { parseOrcaSessionAddress } from '../../../../../shared/agent-session/identity/orca-session-address'
 import { nextReceivedSessionTabsFrame } from '@/runtime/web-session-tabs-sync/state'
+import { framesDrawWorkspace } from '@/runtime/workspace-layout/frames/workspace-layout-frame-drawn-workspaces'
 import { isServerFrameDrawnWorkspace } from '@/runtime/web-session-tabs-sync/frame-drawn/frame-drawn-server-workspace-set'
 import { delayUnlessAborted } from '../../../../../shared/concurrency/abort-aware-delay'
 import type { StructuredSessionOpenAdapterDeps } from './open-existing-structured-session'
@@ -28,6 +31,7 @@ import type { StructuredSessionOpenAdapterDeps } from './open-existing-structure
 export const STRUCTURED_SESSION_RESTORE_TIMEOUT_MS = 5_000
 
 export type StructuredSessionInventoryReadOptions = {
+  prefetchOnly?: boolean
   minimumReceivedFrame?: number
   timeoutMs?: number
   signal?: AbortSignal
@@ -67,6 +71,29 @@ export function callStructuredSessionParty(
     { address, ...(messageIds.length ? { messageIds } : {}) },
     { timeoutMs: STRUCTURED_SESSION_RESTORE_TIMEOUT_MS, ...options }
   )
+}
+
+export function structuredSessionPartyRequest(
+  owner: RuntimeClientTarget,
+  method: 'orchestration.partyLocation' | 'orchestration.partyOpen',
+  signal?: AbortSignal
+): StructuredSessionOpenDeps['locate'] {
+  return async (address, messageIds) => {
+    try {
+      return await withStructuredSessionRestoreTimeout(
+        callStructuredSessionParty(
+          owner,
+          method,
+          address,
+          messageIds,
+          signal ? { beforeSend: () => throwIfSignalAborted(signal) } : undefined
+        ),
+        { signal }
+      )
+    } catch (error) {
+      return structuredSessionOpenFailure(error)
+    }
+  }
 }
 
 /** Only revealed promises a tab; preserve distinct retry/missing/update outcomes for the other replies. */
@@ -148,6 +175,12 @@ type AgentSessionRevealReply =
   | { ok: true; sessionId: string; workspaceId: string; agent: string }
   | { ok: false; refusal: { code?: string; message?: string; details?: unknown } }
 
+export function historyTabsDrawnByFrames(owner: RuntimeClientTarget, worktreeId: string): boolean {
+  return owner.kind === 'local'
+    ? framesDrawWorkspace(useAppStore.getState())(worktreeId)
+    : isServerFrameDrawnWorkspace(owner.environmentId, worktreeId)
+}
+
 export async function refreshSessionInventory(
   deps: StructuredSessionOpenAdapterDeps,
   target: StructuredSessionOpenTarget,
@@ -156,36 +189,56 @@ export async function refreshSessionInventory(
   minimumReceivedFrame?: number
 ): Promise<void> {
   const read = { current: deps.current, signal: deps.signal, minimumReceivedFrame }
-  if (kind !== 'history' || owner.kind !== 'environment' || minimumReceivedFrame === undefined) {
+  const hasTab = () => deps.tabs(target, owner).some((tab) => tab.sessionId === target.sessionId)
+  if (kind === 'history' && hasTab()) {
+    return
+  }
+  const drawn = () => historyTabsDrawnByFrames(owner, target.worktreeId)
+  if (kind !== 'history' || (owner.kind === 'local' && !drawn())) {
     await deps.refresh(target, owner, read)
     return
   }
 
-  const signal = deps.signal ?? new AbortController().signal
+  const arrived = new AbortController()
+  const signal = deps.signal ? AbortSignal.any([deps.signal, arrived.signal]) : arrived.signal
   const deadline = Date.now() + STRUCTURED_SESSION_RESTORE_TIMEOUT_MS
-  const wantsTab = () =>
-    !signal.aborted &&
-    deps.current?.() !== false &&
-    !deps.tabs(target, owner).some((tab) => tab.sessionId === target.sessionId)
+  const wantsTab = () => !signal.aborted && deps.current?.() !== false && !hasTab()
   let frame = minimumReceivedFrame
-  while (wantsTab() && Date.now() < deadline) {
-    if (!isServerFrameDrawnWorkspace(owner.environmentId, target.worktreeId)) {
-      try {
-        await deps.refresh(target, owner, {
-          ...read,
-          minimumReceivedFrame: frame,
-          timeoutMs: Math.min(1_250, deadline - Date.now())
-        })
-      } catch {
-        if (!wantsTab()) {
-          return
-        }
+  // A pushed tab can beat both the inventory RPC and the retry timer.
+  const unsubscribe = subscribeAppStoreKeys(['unifiedTabsByWorktree'], () => {
+    if (!wantsTab()) {
+      arrived.abort()
+    }
+  })
+  try {
+    if (frame === undefined) {
+      if (wantsTab() && !drawn()) {
+        await deps.refresh(target, owner, { ...read, signal })
       }
-      frame = nextReceivedSessionTabsFrame()
+      return
     }
-    if (wantsTab()) {
-      await delayUnlessAborted(Math.max(0, Math.min(120, deadline - Date.now())), signal)
+    while (wantsTab() && Date.now() < deadline) {
+      if (!drawn()) {
+        try {
+          await deps.refresh(target, owner, {
+            ...read,
+            signal,
+            minimumReceivedFrame: frame,
+            timeoutMs: Math.min(1_250, deadline - Date.now())
+          })
+        } catch {
+          if (!wantsTab()) {
+            return
+          }
+        }
+        frame = nextReceivedSessionTabsFrame()
+      }
+      if (wantsTab()) {
+        await delayUnlessAborted(Math.max(0, Math.min(120, deadline - Date.now())), signal)
+      }
     }
+  } finally {
+    unsubscribe()
   }
 }
 
@@ -206,6 +259,7 @@ export async function refreshPairedStructuredSessionTab(
           worktreeId,
           sessionId,
           timeoutMs,
+          prefetchOnly: options.prefetchOnly,
           minimumReceivedFrame: options.minimumReceivedFrame,
           signal: options.signal
             ? AbortSignal.any([options.signal, timeout.signal])

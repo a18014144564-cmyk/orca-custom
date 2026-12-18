@@ -29,12 +29,15 @@ import {
 import { canMoveWebChatReadMarks } from '@/store/slices/agent-status/structured-sessions/chat-read-mark-aliases'
 import { waitForChatLinkSessionTabs } from './remote-runtime-session-tabs-inflight'
 
+const markedReplies = new WeakSet<object>()
+
 /** Materialize one listed chat before its subscription frame arrives. */
 export async function readPairedChatTab(args: {
   environmentId: string
   worktreeId: string
   sessionId: string
   timeoutMs: number
+  prefetchOnly?: boolean
   minimumReceivedFrame?: number
   signal: AbortSignal
   current: () => boolean
@@ -48,13 +51,13 @@ export async function readPairedChatTab(args: {
   const isSameConnection = (): boolean =>
     getRuntimeEnvironmentRegistration(environmentId) === registration &&
     getRuntimeEnvironmentConnectionGeneration(environmentId) === connectionGeneration
-  const { snapshot, receivedFrame, runtimeId } = await waitForChatLinkSessionTabs({
+  const answer = await waitForChatLinkSessionTabs({
     environmentId,
     worktreeId,
     scope: { registration, connectionGeneration, timeoutMs: args.timeoutMs },
     minimumReceivedFrame: args.minimumReceivedFrame,
     signal,
-    load: async (admission, frame) => {
+    load: async (admission) => {
       if (!isSameConnection()) {
         throw createRuntimeRpcAbortError()
       }
@@ -74,20 +77,24 @@ export async function readPairedChatTab(args: {
           expectedEnvironmentPairingRevision: registration?.revision
         }
       )
-      const reply = response.result
-      const replyRuntimeId = getSessionTabsRuntimeIdFromResponse(response)
-      if (
-        canMoveWebChatReadMarks() &&
-        isSameConnection() &&
-        reply?.worktree === worktreeId &&
-        !isWebSessionTabsWorktreeRemovalFrame(reply) &&
-        hostSnapshotAffirmsWorktreeContents(reply)
-      ) {
-        recordWebSessionTabsReplyForChatReadMarks(environmentId, reply, frame, replyRuntimeId)
-      }
-      return { snapshot: reply, runtimeId: replyRuntimeId }
+      return { snapshot: response.result, runtimeId: getSessionTabsRuntimeIdFromResponse(response) }
     }
   })
+  if (args.prefetchOnly) {
+    return
+  }
+  const { snapshot, receivedFrame, runtimeId } = answer
+  if (
+    !markedReplies.has(answer) &&
+    canMoveWebChatReadMarks() &&
+    isSameConnection() &&
+    snapshot?.worktree === worktreeId &&
+    !isWebSessionTabsWorktreeRemovalFrame(snapshot) &&
+    hostSnapshotAffirmsWorktreeContents(snapshot)
+  ) {
+    markedReplies.add(answer)
+    recordWebSessionTabsReplyForChatReadMarks(environmentId, snapshot, receivedFrame, runtimeId)
+  }
   if (
     signal.aborted ||
     !current() ||

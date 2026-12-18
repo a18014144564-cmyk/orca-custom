@@ -1,6 +1,5 @@
 import {
   openStructuredAgentSession,
-  structuredSessionOpenFailure,
   type StructuredSessionOpenSource,
   type StructuredSessionOpenResult,
   type StructuredSessionOpenDeps,
@@ -17,14 +16,13 @@ import { runtimeEnvironmentIdOrLocalUnlessTwin } from '../../workspace/ownership
 import { runtimeTargetForOwnerEnvironment } from '@/runtime/rpc/targets/runtime-client-target'
 import { executionHostIdForStructuredTarget } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
 import type { RuntimeClientTarget } from '../../../../../shared/remote-runtime/host-catalog/runtime-client-target'
-import { throwIfSignalAborted } from '../../../../../shared/concurrency/abort-signal-reason'
 import {
   captureBotGroupMemberTarget,
   wrapLocateForBotGroupMember,
   type LocatedBotGroupMember
 } from './open-bot-group-member-room'
 import {
-  callStructuredSessionParty,
+  structuredSessionPartyRequest,
   refreshSessionInventory,
   refreshPairedStructuredSessionTab,
   revealStructuredSession,
@@ -35,6 +33,7 @@ import {
 import { pairedBotThreadRecovery, revealedChat } from './paired-bot-thread-recovery'
 import { nextReceivedSessionTabsFrame } from '@/runtime/web-session-tabs-sync/state'
 import { refreshLocalStructuredSessionWorktreeTabs } from '@/runtime/local-structured-session-tabs-sync/inventory-refresh'
+import { takeHistoryChatRead } from './history-chat-preload'
 import { historyChatOpenKey, watchChatOpenIntent } from './chat-open-intent'
 import { historyOpenConnectionFence, withChatOpenPickFence } from './chat-open-still-wanted'
 
@@ -251,34 +250,20 @@ async function executeDesktopStructuredSession(
 ): Promise<StructuredSessionOpenResult> {
   const { locate, onGroupMember } = options
   let minimumReceivedFrame: number | undefined
-  const party = (method: 'orchestration.partyLocation' | 'orchestration.partyOpen') =>
-    wrapLocateForBotGroupMember(
-      async (address, messageIds) => {
-        try {
-          return await withStructuredSessionRestoreTimeout(
-            callStructuredSessionParty(
-              owner,
-              method,
-              address,
-              messageIds,
-              deps.signal ? { beforeSend: () => throwIfSignalAborted(deps.signal) } : undefined
-            ),
-            { signal: deps.signal }
-          )
-        } catch (error) {
-          return structuredSessionOpenFailure(error)
-        }
-      },
-      owner,
-      onGroupMember
-    )
   const baseLocate = locate ?? deps.locate
+  const openParty = structuredSessionPartyRequest(owner, 'orchestration.partyOpen', deps.signal)
+  const lookup = structuredSessionPartyRequest(owner, 'orchestration.partyLocation', deps.signal)
+  const historyAddress =
+    source.kind === 'history' && !baseLocate && deps.refresh === defaultDeps.refresh
+      ? `orca_session_id:${source.structuredSession.sessionId}`
+      : undefined
+  let location: ReturnType<typeof lookup> | undefined
+  const resolveLocation: typeof lookup = (address, ids) =>
+    address === historyAddress && !ids.length && location ? location : lookup(address, ids)
   return openStructuredAgentSession(source, {
     current: deps.current,
-    locate: baseLocate
-      ? wrapLocateForBotGroupMember(baseLocate, owner, onGroupMember)
-      : party('orchestration.partyLocation'),
-    ...(locate ? {} : { open: party('orchestration.partyOpen') }),
+    locate: wrapLocateForBotGroupMember(baseLocate ?? resolveLocation, owner, onGroupMember),
+    ...(locate ? {} : { open: wrapLocateForBotGroupMember(openParty, owner, onGroupMember) }),
     tabs: (target) =>
       captureBotGroupMemberTarget(target, owner, onGroupMember) ? [] : deps.tabs(target, owner),
     activate: (tab, target) =>
@@ -290,6 +275,17 @@ async function executeDesktopStructuredSession(
       if (captureBotGroupMemberTarget(target, owner, onGroupMember)) {
         return
       }
+      // Overlap the two cold history reads. Only consume the lookup if the tab is still missing.
+      if (historyAddress && !location && deps.current?.() !== false) {
+        const read = takeHistoryChatRead(owner, target.worktreeId, target.sessionId)
+        location = read?.location ?? lookup(historyAddress, [])
+        if (read?.localTabs) {
+          await withStructuredSessionRestoreTimeout(
+            refreshLocalStructuredSessionWorktreeTabs(target.worktreeId, {}, read.localTabs)
+          )
+          return
+        }
+      }
       await refreshSessionInventory(deps, target, owner, source.kind, minimumReceivedFrame)
     },
     reveal: async (target) => {
@@ -297,9 +293,9 @@ async function executeDesktopStructuredSession(
         return { reason: 'unknown', beforeEffects: true }
       }
       const outcome = await deps.reveal({ ...target, target: owner })
-      if (owner.kind === 'environment' && revealedChat(outcome)) {
+      if (revealedChat(outcome)) {
         // A list already in flight before the reveal may predate the new tab.
-        minimumReceivedFrame = nextReceivedSessionTabsFrame()
+        minimumReceivedFrame = owner.kind === 'environment' ? nextReceivedSessionTabsFrame() : 0
       }
       return typeof outcome === 'object'
         ? outcome

@@ -1,3 +1,4 @@
+import { preloadArchivedCodexThread } from './sidebar-codex-reopen'
 import { projectThreadTitle } from './sidebar-project-chats'
 import { useTranslate, useIntlLocale } from '@/i18n/use-translate'
 import React, { useMemo, useState } from 'react'
@@ -83,6 +84,11 @@ export const CodexThreadRowItem = React.memo(function CodexThreadRowItem({
             event.stopPropagation()
             event.dataTransfer.setData(CODEX_THREAD_DRAG_MIME, thread.key)
             event.dataTransfer.effectAllowed = 'move'
+          }}
+          onPointerDown={(event) => {
+            if (event.isPrimary && event.button === 0 && !event.ctrlKey && !isReopening) {
+              preloadArchivedCodexThread(thread)
+            }
           }}
           onClick={() => onSelectThread(thread)}
           title={title === thread.title ? title : `${title}\n${thread.title}`}
