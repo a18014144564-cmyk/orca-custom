@@ -18,12 +18,16 @@ import {
 import * as WorkspaceLayoutLoad from '../../../../shared/workspace-layout/persistence/workspace-layout-load'
 import { publishWorkspaceLayout } from '../../../../shared/workspace-layout/published-layout/workspace-layout-published'
 import {
+  addTerminal,
   fleet,
   key,
   leaf
 } from '../../../persistence/terminal-topology/pane-admission/pane-admission-slice.test-fixture'
 import { tieWorkspaces } from '../../../../shared/workspace-layout/persistence/workspace-layout-load-ties'
-import { hasPendingSessionPatchDeltaFor } from '../../../../shared/workspace-layout/persistence/workspace-layout-session-refs-cache'
+import {
+  hasPendingSessionPatchDeltaFor,
+  invalidateCachedSessionRefs
+} from '../../../../shared/workspace-layout/persistence/workspace-layout-session-refs-cache'
 import { loadWholePartition, reloadWorkspaces } from './workspace-layout-partition-reload'
 import {
   MAX_PARTIAL_RELOAD_DELTA_CHAIN,
@@ -35,6 +39,7 @@ beforeEach(() => {
   vi.stubEnv(LAYOUT_CACHE_ORACLE_ENV, '1')
 })
 afterEach(() => {
+  invalidateCachedSessionRefs(LOCAL_EXECUTION_HOST_ID)
   vi.unstubAllEnvs()
 })
 
@@ -226,6 +231,12 @@ it('keeps partial reload and session patch delta chains bounded after writes pas
   expect(recentKeys!.size).toBe(Math.min(12, MAX_PARTIAL_RELOAD_DELTA_CHAIN))
 
   // Single-slot pending session patch delta never retains earlier sessions, and clears once consumed.
+  // Exercise the small-session path even when this test runs without a preceding large partition.
+  const large = fleet()
+  for (let i = 100; i < 180; i++) {
+    addTerminal(large, key(i), `t${i}`, [leaf(i)])
+  }
+  expect(tieWorkspaces([large], [key(0)], [], LOCAL_EXECUTION_HOST_ID)).not.toBeNull()
   const latestSession = sessions[totalSteps]!
   for (let i = 0; i < totalSteps; i++) {
     expect(hasPendingSessionPatchDeltaFor(sessions[i]!)).toBe(false)

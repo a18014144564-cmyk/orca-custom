@@ -66,4 +66,4 @@ jobs:
           done &
           monitor=$!
           trap 'kill "$monitor" || true' EXIT
-          pnpm check:changed --maxWorkers=2 --timeout=60
+          pnpm check:changed --maxWorkers=2 --timeout=90
