@@ -2,12 +2,7 @@ import React from 'react'
 import { Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
-import { WorktreeSidebarDropIndicator } from '@/components/sidebar/worktree-list/drag/WorktreeSidebarDropIndicator'
-import { BotSidebarHostGroups } from './BotSidebarHostGroups'
-import { BotSidebarVirtualRows } from './BotSidebarVirtualRows'
-import { BotWindowUnresolvedBotRow } from './BotWindowOfflineRows'
 import type { getHostKeyedBotSidebarEntries } from './bot-sidebar-entry-keys'
-import type { collectUnresolvedBotWindowClaims } from './bot-window-scope'
 import { SidebarBotsEmptyState } from './SidebarBotsEmptyState'
 import type { SidebarBotsSectionProps } from './SidebarBotsSection'
 
@@ -23,7 +18,7 @@ export function filterBotEntries(entries: SidebarEntry[], filter: Filter) {
     : entries.filter((entry) => entry.kind === (filter === 'groups' ? 'group' : 'bot'))
 }
 
-export function SidebarBotGroupsEmptyCard({
+function SidebarBotGroupsEmptyCard({
   disabled,
   onNewGroup
 }: {
@@ -50,68 +45,6 @@ export function SidebarBotGroupsEmptyCard({
   )
 }
 
-export function SidebarBotsListContent({
-  standalone,
-  entryFilter,
-  hasEntries,
-  showEmptyBot,
-  groupDisabled,
-  onNewGroup,
-  onNewBot,
-  unresolvedClaims,
-  dropIndicatorY,
-  ...rows
-}: React.ComponentProps<typeof BotSidebarVirtualRows<SidebarEntry>> & {
-  standalone: boolean
-  entryFilter: Filter
-  hasEntries: boolean
-  showEmptyBot: boolean
-  groupDisabled: boolean
-  onNewGroup: () => void
-  onNewBot: () => void
-  unresolvedClaims: readonly ReturnType<typeof collectUnresolvedBotWindowClaims>[number][]
-  dropIndicatorY: number | null
-}): React.JSX.Element | null {
-  const t = useTranslate()
-  const { entries, renderEntry } = rows
-  if (hasEntries && !entries.length) {
-    return (
-      <div className="px-4 text-xs text-muted-foreground">
-        {t('bots.options.noneMatch', 'No bots match these filters.')}
-      </div>
-    )
-  }
-  if (!entries.length && !unresolvedClaims.length) {
-    return entryFilter === 'groups' ? (
-      <SidebarBotGroupsEmptyCard disabled={groupDisabled} onNewGroup={onNewGroup} />
-    ) : showEmptyBot ? (
-      <SidebarBotsEmptyState onNewBot={onNewBot} />
-    ) : null
-  }
-  const grouped =
-    standalone &&
-    new Set(entries.map((entry) => (entry.kind === 'bot' ? entry.bot.hostId : entry.group.hostId)))
-      .size > 1
-  return (
-    <>
-      {grouped ? (
-        <BotSidebarHostGroups
-          entries={entries}
-          renderEntry={(entry, index) => renderEntry(entry, index, null)}
-        />
-      ) : entries.length ? (
-        <BotSidebarVirtualRows {...rows} />
-      ) : null}
-      {unresolvedClaims.map(({ claim, bot }) => (
-        <BotWindowUnresolvedBotRow key={`${claim.hostId}|${claim.botId}`} claim={claim} bot={bot} />
-      ))}
-      {rows.draggingId !== null && dropIndicatorY !== null ? (
-        <WorktreeSidebarDropIndicator y={dropIndicatorY} />
-      ) : null}
-    </>
-  )
-}
-
 export function sidebarEntryDrag(
   drag: ReturnType<typeof useBotSidebarReorder>,
   entry: SidebarEntry,
@@ -127,4 +60,24 @@ export function sidebarEntryDrag(
         onPointerDown: (event) => drag.onHandlePointerDown(event, entry.id)
       }
     : undefined
+}
+
+export function SidebarBotsListEmpty({
+  groups,
+  knownNoBot,
+  disabled,
+  onNewGroup,
+  onNewBot
+}: {
+  groups: boolean
+  knownNoBot: boolean
+  disabled: boolean
+  onNewGroup: () => void
+  onNewBot: () => void
+}) {
+  return groups ? (
+    <SidebarBotGroupsEmptyCard {...{ disabled, onNewGroup }} />
+  ) : knownNoBot ? (
+    <SidebarBotsEmptyState onNewBot={onNewBot} />
+  ) : null
 }

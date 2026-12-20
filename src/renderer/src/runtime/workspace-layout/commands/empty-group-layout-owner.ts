@@ -4,6 +4,22 @@ import type { AppState } from '@/store/types'
 import { newGroupSplitOf } from './layout-owner-new-group-split'
 import { sendLayoutApply } from './layout-apply-send'
 
+const DRAWN = { apply: () => {}, asToday: () => {}, drawn: true } as const
+
+const pendingEmptyGroupCreates = new Map<string, Promise<boolean>>()
+
+function emptyGroupKey(worktreeId: string, groupId: string): string {
+  return `${worktreeId}\0${groupId}`
+}
+
+/** Resolves once an in-flight `createEmptyGroup` finishes (true when main applied it), or null if none is pending. */
+export function pendingEmptyGroupCreation(
+  worktreeId: string,
+  groupId: string
+): Promise<boolean> | null {
+  return pendingEmptyGroupCreates.get(emptyGroupKey(worktreeId, groupId)) ?? null
+}
+
 /** After the window drew `groupId` empty; the workspace's only group needs no main copy. */
 export function sendEmptyGroupCreated(
   state: AppState,
@@ -14,30 +30,48 @@ export function sendEmptyGroupCreated(
   if (!placed) {
     return Promise.resolve(null)
   }
-  return new Promise((resolve) => {
-    const skip = () => resolve(null)
-    const sent = sendLayoutApply(
+  const key = emptyGroupKey(worktreeId, groupId)
+  let resolve!: (created: boolean) => void
+  let settled = false
+  const promise = new Promise<boolean>((done) => {
+    resolve = done
+  })
+  const finish = (created: boolean): void => {
+    if (settled) {
+      return
+    }
+    settled = true
+    if (pendingEmptyGroupCreates.get(key) === promise) {
+      pendingEmptyGroupCreates.delete(key)
+    }
+    resolve(created)
+  }
+  pendingEmptyGroupCreates.set(key, promise)
+  let owner: string | null = null
+  let sent = false
+  try {
+    sent = sendLayoutApply(
       state,
       worktreeId,
       { type: 'createEmptyGroup', groupId, split: placed.split },
       {
-        drawn: true,
-        apply: (_result, origin) => resolve(origin.routed ? origin.framesKey : null),
-        refused: skip,
-        asToday: skip
+        apply: (_result, origin) => {
+          owner = origin.routed ? origin.framesKey : null
+          finish(true)
+        },
+        asToday: () => finish(false),
+        refused: () => finish(false),
+        drawn: true
       }
     )
+  } finally {
     if (!sent) {
-      skip()
+      finish(false)
     }
-  })
+  }
+  return promise.then(() => owner)
 }
 
 export function sendEmptyGroupClosed(state: AppState, worktreeId: string, groupId: string): void {
-  sendLayoutApply(
-    state,
-    worktreeId,
-    { type: 'closeEmptyGroup', groupId },
-    { apply: () => {}, asToday: () => {}, drawn: true }
-  )
+  sendLayoutApply(state, worktreeId, { type: 'closeEmptyGroup', groupId }, DRAWN)
 }

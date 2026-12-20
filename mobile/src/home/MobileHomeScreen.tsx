@@ -55,7 +55,8 @@ export function MobileHomeScreen() {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const data = useMobileHomeData()
-  useHomeSparePage(data.hostCatalogLoaded ? data.sortedHosts.map((host) => host.id) : [])
+  const { sortedHosts, applyAgentActivity } = data
+  useHomeSparePage(data.hostCatalogLoaded ? sortedHosts.map((host) => host.id) : [])
   const insets = useSafeAreaInsets()
   const openMobileHostEdit = useOpenMobileHostEdit()
   const openMobileTasks = useOpenMobileTasks()
@@ -109,11 +110,7 @@ export function MobileHomeScreen() {
           : 0)
   // The pill floats over whatever screen is on top, so only a focused Home asks it to clear Home's bars.
   useMobileDictationClearance(focused ? bottomCovered : 0)
-  const agentActions = useAgentListRowActions(
-    bottomCovered,
-    data.sortedHosts,
-    data.applyAgentActivity
-  )
+  const agentActions = useAgentListRowActions(bottomCovered, sortedHosts, applyAgentActivity)
 
   // Android Back from another tab returns to the primary tab before it leaves the app.
   useFocusEffect(
@@ -130,7 +127,7 @@ export function MobileHomeScreen() {
   )
 
   // Stable handlers keep the memoized Feed sections and desktop rows from redrawing on every Home update.
-  const { router, setHostCatalog } = data
+  const { router, setHostCatalog, bots, allClients } = data
   const sessionsTab = useHomeSessionsSegment(useCallback(() => selectTab('agents'), [selectTab]))
   const seeAllBots = useCallback(() => selectTab('bots'), [selectTab])
 
@@ -232,7 +229,6 @@ export function MobileHomeScreen() {
             : router.push(botGroupRouteHref(row.pairedHostId, row.group.id, row.executionHost)),
     [openBotHome, router, t]
   )
-  const { bots, allClients } = data
   // + shows only when a connected computer takes a new bot; the tab's lines say why not.
   const canCreateBot = useMemo(
     () => homeNewBotComputers(bots, t).some((computer) => computer.refusal === undefined),
@@ -340,6 +336,7 @@ export function MobileHomeScreen() {
                       sessionsTab={sessionsTab}
                       feedBarHeight={feedBarHeight}
                       onFeedBarHeightChange={setFeedBarHeight}
+                      onOpenFeed={() => selectTab('feed')}
                       onSeeAllBots={seeAllBots}
                       onOpenBot={openBot}
                       onOpenHost={openHost}

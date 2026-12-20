@@ -34,6 +34,8 @@ import {
 import {
   browserSplitUnavailable,
   prepareFrameDrawnBrowserPlacement,
+  awaitFrameDrawnTargetGroup,
+  captureFrameDrawnTargetGroup,
   settleFrameDrawnBrowserCreate,
   waitForLayoutFrame
 } from './web-runtime-browser-frame-drawn-create'
@@ -64,13 +66,16 @@ export async function createWebRuntimeSessionBrowserTabOnHost(
     return false
   }
   const context = createWebRuntimeBrowserCreationContext(args, environmentId)
+  const targetGroup = captureFrameDrawnTargetGroup(context)
   let stagedPageId: string | undefined
   let materializedPageId: string | undefined
   try {
     assertCurrentNavigationRequest(args)
     if (context.frameDrawn && !context.hostSupportsKnownPageId) {
       // Frames name the tab by its page, so the host must take this desktop's id.
-      throw new Error('This host does not support browser panes.')
+      throw Object.assign(new Error('This host does not support browser panes.'), {
+        code: 'capability_unsupported'
+      })
     }
     stageWebRuntimeBrowserCreation(context)
     stagedPageId = context.staged?.pageId
@@ -102,7 +107,10 @@ export async function createWebRuntimeSessionBrowserTabOnHost(
     if (placementPreference === 'client' && placement.kind !== 'client') {
       throw new Error('browser_client_host_unavailable')
     }
-    const framePlace = context.frameDrawn ? await prepareFrameDrawnBrowserPlacement(context) : {}
+    await awaitFrameDrawnTargetGroup(context, targetGroup)
+    const framePlace = context.frameDrawn
+      ? await prepareFrameDrawnBrowserPlacement(context, targetGroup)
+      : {}
     assertCurrentNavigationRequest(args)
     restageWebRuntimeBrowserCreation(context, placement.kind === 'client')
     context.createAttempted = true

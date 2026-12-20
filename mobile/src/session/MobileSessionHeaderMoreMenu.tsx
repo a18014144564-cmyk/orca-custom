@@ -42,6 +42,7 @@ import {
 } from './mobile-header-menu-target'
 import { AGENT_SESSION_PHONE_RENAME_RUNTIME_CAPABILITY } from '../../../src/shared/agent-session/capabilities/structured-agent-session-surface-capabilities'
 import { useRouteCapability } from '../worktree/execution-hosts/use-route-capability'
+import { isOwnBotHome } from '../../../src/shared/bots/bot-home-of'
 
 type Props = {
   controller: MobileSessionController
@@ -299,6 +300,11 @@ export function MobileSessionHeaderMoreMenu({ controller, anchorRef, align }: Pr
           : []
     }
   }
+  // A bot's Home stays open, as desktop's tab menu keeps it; the others still close from it.
+  const closeActions = (tab: MobileSessionTab) =>
+    tab.type === 'agent-session' && isOwnBotHome(controller.routeBot?.bot ?? null, tab.sessionId)
+      ? controller.bulkCloseActions(tab.id)
+      : controller.closeWithBulkActions(tab)
   return (
     <PullDownMenu
       visible={menu.visible}
@@ -310,7 +316,7 @@ export function MobileSessionHeaderMoreMenu({ controller, anchorRef, align }: Pr
         [...tabRows(), ...workerActions],
         chatDisplayActions,
         workspace,
-        menuTab ? controller.closeWithBulkActions(menuTab) : []
+        menuTab ? closeActions(menuTab) : []
       ]}
       onClose={() => setHeaderMoreActionsTarget(null)}
     />

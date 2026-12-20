@@ -4,7 +4,6 @@ import { isTeamMemberAgent } from '../../agents/agent-list-row-filters'
 import type { BotGroup } from '../../../../src/shared/bots/bot-group-schema'
 import { botGroupStatusOf } from '../../../../src/shared/bots/bot-group-status'
 import { foldBotStatus, type BotRowStatus } from '../../../../src/shared/bots/bot-row-status'
-import { botGroupMemberBots } from '../../../../src/shared/bots/bot-sidebar-entries'
 import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
@@ -14,7 +13,7 @@ import type { RuntimeWorktreeAgentRow } from '../../../../src/shared/worktree/ca
 import type { WorktreeStatus } from '../../../../src/shared/worktree/row-display/worktree-status-rollup'
 import { agentStatusGroup, listedAgentVerdict } from '../../agents/agent-list-rows'
 import type { BotComputerAnswer } from '../../bots/bot-link-host-reads'
-import { mobileBotAvatarSource, type MobileBotAvatarSource } from '../../bots/host-bot-row-facts'
+import { mobileBotGroupFaces, type MobileBotAvatarSource } from '../../bots/host-bot-row-facts'
 import type { PhoneBot } from '../../bots/host-bots-operations'
 import {
   mobileBotGroupLine,
@@ -253,18 +252,14 @@ export function botRow(
 export function groupRow(
   place: Place,
   group: BotGroup,
-  bots: readonly PhoneBot[] | ReadonlyMap<string, PhoneBot>,
+  bots: readonly PhoneBot[],
   agentOf: (paneKey: string) => RuntimeWorktreeAgentRow | undefined,
   unread: boolean,
   now: number,
   t: Translate
 ): HomeBotRow {
-  const faces = botGroupMemberBots(group, bots).map((bot) => ({
-    id: bot.id,
-    name: bot.name,
-    avatar: mobileBotAvatarSource(bot, place.computerKey)
-  }))
-  const line = mobileBotGroupLine(group, faces.length + (group.remoteMembers?.length ?? 0), t)
+  const faces = mobileBotGroupFaces(group, bots, place.computerKey)
+  const line = mobileBotGroupLine(group, faces.length, t)
   return {
     ...place,
     kind: 'group',
@@ -312,7 +307,7 @@ export function keptRows(
       ...(offline ? { offline: true as const } : {})
     }
   }
-  const botsById = groups.length > 0 ? new Map(answer.bots.map((bot) => [bot.id, bot])) : undefined
+  const bots = answer.bots
   return [
     ...answer.bots.map((bot): HomeBotRow => ({
       ...kept(`${place.placeKey}\nbot:${bot.id}`, bot.name),
@@ -326,11 +321,7 @@ export function keptRows(
       ...kept(`${place.placeKey}\ngroup:${group.id}`, group.name),
       kind: 'group',
       group,
-      faces: botGroupMemberBots(group, botsById ?? answer.bots).map((bot) => ({
-        id: bot.id,
-        name: bot.name,
-        avatar: mobileBotAvatarSource(bot, place.computerKey)
-      })),
+      faces: mobileBotGroupFaces(group, bots, place.computerKey),
       dot: null
     }))
   ]

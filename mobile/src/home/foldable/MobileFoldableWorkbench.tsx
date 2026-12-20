@@ -360,6 +360,8 @@ export function MobileFoldableWorkbench(props: {
           {visitedMidTabs.has('bots') ? (
             <View style={props.activeTab === 'bots' ? styles.fill : styles.hidden}>
               <MobileHomeBotsTab
+                onOpenSettings={props.onOpenSettings}
+                onPairDesktop={props.onPairDesktop}
                 data={data}
                 bottomInset={16}
                 onNewBot={props.canCreateBot ? props.onOpenNewBot : undefined}

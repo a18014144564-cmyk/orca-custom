@@ -27,6 +27,10 @@ import { framesDrawWorkspace } from '@/runtime/workspace-layout/frames/workspace
 import { isServerFrameDrawnWorkspace } from '@/runtime/web-session-tabs-sync/frame-drawn/frame-drawn-server-workspace-set'
 import { delayUnlessAborted } from '../../../../../shared/concurrency/abort-aware-delay'
 import type { StructuredSessionOpenAdapterDeps } from './open-existing-structured-session'
+import {
+  captureWebSessionCloseIntentSequence,
+  clearWebSessionCloseIntentsForSession
+} from '@/runtime/web-session-tabs-sync/closing/web-session-close-intent'
 
 export const STRUCTURED_SESSION_RESTORE_TIMEOUT_MS = 5_000
 
@@ -105,6 +109,7 @@ export async function revealStructuredSession(target: {
   admissionSignal?: AbortSignal
   beforeSend?: () => void
 }): Promise<StructuredSessionRevealOutcome> {
+  const closeIntentCutoff = captureWebSessionCloseIntentSequence()
   const host =
     target.target ??
     runtimeTargetForOwnerEnvironment(
@@ -158,7 +163,19 @@ export async function revealStructuredSession(target: {
     return unreachableOpenFailure(error)
   }
   if (result?.ok === true) {
-    return { sessionId: result.sessionId, worktreeId: result.workspaceId, agent: result.agent }
+    const opened = {
+      sessionId: result.sessionId,
+      worktreeId: result.workspaceId,
+      agent: result.agent
+    }
+    if (host.kind === 'environment') {
+      clearWebSessionCloseIntentsForSession(
+        { environmentId: host.environmentId },
+        opened,
+        closeIntentCutoff
+      )
+    }
+    return opened
   }
   // Distinguish a missing record from an existing record the host cannot open; only the first means gone.
   if (result?.refusal?.code === 'agent_session_workspace_removed') {

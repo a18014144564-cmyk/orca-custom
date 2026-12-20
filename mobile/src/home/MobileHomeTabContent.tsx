@@ -50,6 +50,7 @@ export function MobileHomeTabContent(props: {
   feedBarHeight: number
   onFeedBarHeightChange: (height: number) => void
   onSeeAllAgents: () => void
+  onOpenFeed: () => void
   onSeeAllBots: () => void
   onOpenBot: (row: HomeBotRow) => void
   onOpenHost: (host: HostCatalogEntry) => void
@@ -144,6 +145,9 @@ export function MobileHomeTabContent(props: {
   if (id === 'bots') {
     return (
       <MobileHomeBotsTab
+        onOpenFeed={layoutMode === 'classic' ? props.onOpenFeed : undefined}
+        onOpenSettings={props.onOpenSettings}
+        onPairDesktop={props.onPairDesktop}
         data={data}
         bottomInset={contentBottom}
         active={active}

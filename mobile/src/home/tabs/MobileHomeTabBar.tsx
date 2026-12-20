@@ -7,7 +7,7 @@ import Animated, {
   withTiming
 } from 'react-native-reanimated'
 import { pressFeedbackStyle } from '../../components/controls/press-feedback'
-import { NavBarBadge } from '../../components/nav-bar/NavBarButton'
+import { CountBadge } from '../../components/feedback/CountBadge'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useReduceMotion } from '../../platform/accessibility/use-reduced-motion'
 import { spacing, type } from '../../theme/mobile-theme'
@@ -160,12 +160,7 @@ function TabBadge({ count }: { count: number }) {
   }))
   return (
     <Animated.View style={[styles.badgeAnchor, style]} pointerEvents="none">
-      <NavBarBadge
-        count={shown ? count : lastCount}
-        color={colors.agentQuestion}
-        ringColor={colors.bgBase}
-        style={styles.badge}
-      />
+      <CountBadge count={shown ? count : lastCount} ringColor={colors.bgBase} />
     </Animated.View>
   )
 }
@@ -188,15 +183,15 @@ const stylesSheet = themedStyleSheet((colors) => ({
   },
   icon: { width: 30, height: 26, alignItems: 'center', justifyContent: 'center' },
   label: type.tabLabel,
-  // Over the glyph's top-right shoulder, with room past the 30 pt icon box so "99+" never wraps.
+  // The pill starts 3 pt right of the glyph's centre and rises 5 pt over its top, so the glyph stays readable;
+  // the anchor offsets the 2 pt ring and runs past the 30 pt icon box so "99+" never wraps.
   badgeAnchor: {
     position: 'absolute',
-    top: -spacing.xs,
-    left: 20,
+    top: -6,
+    left: 16,
     right: -36,
     alignItems: 'flex-start'
-  },
-  badge: { position: 'relative', top: 0, right: 0 }
+  }
 }))
 
 export function AdaptiveHomeNavigation({
