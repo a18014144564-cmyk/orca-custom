@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useEffectEvent } from 'react'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import {
@@ -7,9 +7,10 @@ import {
 } from './sidebar-codex-project-groups'
 
 export function useRemoteCodexProjectGroups(hostIds: readonly ExecutionHostId[]): void {
+  const readHostIds = useEffectEvent(() => hostIds)
   const hostIdsKey = hostIds.join('\u0000')
   useEffect(() => {
-    const targets = hostIdsKey ? (hostIdsKey.split('\u0000') as ExecutionHostId[]) : []
+    const targets = readHostIds()
     const controller = new AbortController()
     const pending = new Set<string>()
     const refresh = (): void => {

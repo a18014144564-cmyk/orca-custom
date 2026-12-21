@@ -15,6 +15,50 @@ import { getSpeculativeStructuredAgentSessionReadOwner } from './structured-agen
 import { nativeChatShowsPromptSuggestions } from '../../../../../../../shared/native-chat/settings/native-chat-appearance-settings'
 import type { StructuredAgentSessionReadSnapshot } from './structured-agent-session-read-owner-contract'
 
+const STATUS_RETRY_MIN_INTERVAL_MS = 500
+
+export function createStructuredSessionRetryNow(
+  sessionId: string,
+  target: RuntimeClientTarget
+): (retry: () => void) => () => void {
+  const environmentId = target.kind === 'environment' ? target.environmentId : null
+  return (retry) => {
+    const stopContact = environmentId
+      ? subscribeRuntimeHostContactRegained(environmentId, retry)
+      : () => {}
+    const feed = getStructuredAgentSessionStatusFeed(target)
+    const readPhase = (): string => {
+      const summary = feed.getSnapshot().get(sessionId)
+      return `${summary?.status ?? ''}:${summary?.hostExecutionOwned ? '1' : '0'}`
+    }
+    let lastObs = feed.getSessionObservation(sessionId)
+    let lastPhase = readPhase()
+    let lastRetryAt = 0
+    // Wake a stalled/reconnecting transcript stream on status phase transitions (e.g. turn completion)
+    // or when live observation is regained, without hammering retries on streaming preview ticks.
+    const stopStatus = feed.subscribeSession(sessionId, () => {
+      const obs = feed.getSessionObservation(sessionId)
+      const phase = readPhase()
+      const transitioned = lastObs !== 'live' || phase !== lastPhase
+      lastObs = obs
+      lastPhase = phase
+      if (obs !== 'live' || !transitioned) {
+        return
+      }
+      const now = Date.now()
+      if (now - lastRetryAt < STATUS_RETRY_MIN_INTERVAL_MS) {
+        return
+      }
+      lastRetryAt = now
+      retry()
+    })
+    return () => {
+      stopContact()
+      stopStatus()
+    }
+  }
+}
+
 function useReadOwnerSnapshot(
   sessionId: string,
   target: RuntimeClientTarget
@@ -43,7 +87,6 @@ export function useStructuredAgentSessionRead(args: {
   const { owner, snapshot } = useReadOwnerSnapshot(sessionId, target)
   const tab = useContext(NativeChatViewTabContext)
   const isViewed = args.isViewed ?? isVisible
-  const environmentId = target.kind === 'environment' ? target.environmentId : null
   const observationKey = structuredAttentionReadObservation(snapshot.state)
   const lastView = useRef<{ owner: typeof owner; observationKey: string } | null>(null)
   // Read at start; a change re-runs the read so the host learns whether this reader shows them.
@@ -59,41 +102,11 @@ export function useStructuredAgentSessionRead(args: {
         hasReadingPosition: tab
           ? () => hasNativeChatViewMemoryPrefix(tab, 'reading-position:')
           : undefined,
-        subscribeRetryNow: (retry) => {
-          const stopContact = environmentId
-            ? subscribeRuntimeHostContactRegained(environmentId, retry)
-            : () => {}
-          // Wake a stalled/reconnecting transcript stream as soon as the host's status feed reports
-          // fresh activity (e.g. turn completion) for this session, avoiding multi-second backoff lag.
-          const stopStatus = getStructuredAgentSessionStatusFeed(target).subscribeSession(
-            sessionId,
-            () => {
-              if (
-                getStructuredAgentSessionStatusFeed(target).getSessionObservation(sessionId) ===
-                'live'
-              ) {
-                retry()
-              }
-            }
-          )
-          return () => {
-            stopContact()
-            stopStatus()
-          }
-        }
+        subscribeRetryNow: createStructuredSessionRetryNow(sessionId, target)
       })
     }
     return undefined
-  }, [
-    isVisible,
-    owner,
-    environmentId,
-    sessionId,
-    showsPromptSuggestions,
-    showsReplyText,
-    tab,
-    target
-  ])
+  }, [isVisible, owner, sessionId, showsPromptSuggestions, showsReplyText, tab, target])
   useEffect(() => {
     const observedCursor = snapshot.state.cursor
     if (!isViewed) {

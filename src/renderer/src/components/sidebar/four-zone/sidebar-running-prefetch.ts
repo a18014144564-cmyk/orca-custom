@@ -3,6 +3,7 @@ import { selectFrontTab } from '@/store/slices/tabs/active-tab-selection'
 import type { AppState } from '@/store/types'
 import { getStructuredAgentSessionReadOwner } from '@/components/native-chat/session/structured/read/structured-agent-session-read-owner'
 import { findStructuredAgentSessionReadOwner } from '@/components/native-chat/session/structured/read/structured-agent-session-read-owner-registry'
+import { createStructuredSessionRetryNow } from '@/components/native-chat/session/structured/read/use-structured-agent-session-read'
 import { structuredAgentSessionTargetForHost } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
 import {
   chatPaneKey,
@@ -175,7 +176,7 @@ export function prewarmDesktopRunningItem(item: DesktopRunningWindowItem, mode: 
   deactivate = owner.activate({
     getState: useAppStore.getState,
     showsReplyText: false,
-    subscribeRetryNow: () => () => {}
+    subscribeRetryNow: createStructuredSessionRetryNow(sessionId, target)
   })
   if (owner.getSnapshot().current) {
     stop()
@@ -190,15 +191,6 @@ export function prewarmDesktopRunningItems(
     prewarmDesktopRunningItem(item, mode)
   }
 }
-
-export const RUNNING_FRONT_TAB_FIELDS = [
-  'activeView',
-  'activeWorkspaceKey',
-  'activeWorktreeId',
-  'activeGroupIdByWorktree',
-  'groupsByWorktree',
-  'unifiedTabsByWorktree'
-] as const
 
 export function selectActiveRunningFrontPaneKey(
   state: Pick<
@@ -244,6 +236,23 @@ export function isDesktopRunningItemSelected(
     selection.activeGroupId === null &&
     selection.activeWorktreeId === folderWorkspaceKey(item.bot!.folderWorkspaceId)
   )
+}
+
+export function formatDesktopRunningSummaryText(
+  activeCount: number,
+  idleCount: number,
+  timeoutLabel: string
+): string {
+  if (activeCount > 0 && idleCount > 0) {
+    return `${activeCount} 个运行中 · ${idleCount} 个最近活跃`
+  }
+  if (activeCount > 0) {
+    return `${activeCount} 个窗口正在运行`
+  }
+  if (idleCount > 0) {
+    return `${idleCount} 个最近聊过（${timeoutLabel === '常驻' ? '常驻' : `${timeoutLabel}后自动消失`}）`
+  }
+  return '全部设备当前均空闲'
 }
 
 export function resetDesktopRunningPrefetchForTests(): void {

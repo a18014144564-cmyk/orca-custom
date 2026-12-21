@@ -29,8 +29,8 @@ function pickDefaultProjectAgent(settings: unknown, detectedAgents: unknown[]): 
     return firstOption
   }
   const configured =
-    settings && typeof settings === 'object' && 'defaultTuiAgent' in settings
-      ? (settings as { defaultTuiAgent?: unknown }).defaultTuiAgent
+    settings && typeof settings === 'object'
+      ? Object.getOwnPropertyDescriptor(settings, 'defaultTuiAgent')?.value
       : null
   return typeof configured === 'string' && isTuiAgent(configured) ? configured : null
 }
@@ -42,7 +42,7 @@ export async function startNewTaskInMobileProject(args: {
   const [capabilities, context] = await Promise.all([
     readHostStatusReply(args.client)
       .then((reply) => decodeHostStatusReply(reply)?.status?.capabilities ?? [])
-      .catch(() => [] as string[]),
+      .catch((): string[] => []),
     loadMobileAgentLaunchContext({ client: args.client, worktreeId: args.worktreeId }).catch(
       () => null
     )

@@ -45,10 +45,10 @@ import {
 import { isDefaultDesktopRunningSectionOrder } from './sidebar-running-section-order'
 import { dismissAndCloseDesktopRunningItems } from './sidebar-running-tab-close'
 import {
+  formatDesktopRunningSummaryText,
   isDesktopRunningItemSelected,
   prewarmDesktopRunningItem,
   prewarmDesktopRunningItems,
-  RUNNING_FRONT_TAB_FIELDS,
   selectActiveRunningFrontPaneKey
 } from './sidebar-running-prefetch'
 import type { DesktopRunningWindowItem, DesktopRunningWindowTree } from './sidebar-running-windows'
@@ -71,9 +71,26 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     updateFolderWorkspace
   } = appStoreActions
   const activeWorktreeId = useAppStoreKey('activeWorktreeId')
-  const activeRoomId = useAppStoreFields(RUNNING_FRONT_TAB_FIELDS, selectActiveBotGroupRoomId)
+  const activeRoomId = useAppStoreFields(
+    [
+      'activeView',
+      'activeWorkspaceKey',
+      'activeWorktreeId',
+      'activeGroupIdByWorktree',
+      'groupsByWorktree',
+      'unifiedTabsByWorktree'
+    ],
+    selectActiveBotGroupRoomId
+  )
   const activeFrontPaneKey = useAppStoreFields(
-    RUNNING_FRONT_TAB_FIELDS,
+    [
+      'activeView',
+      'activeWorkspaceKey',
+      'activeWorktreeId',
+      'activeGroupIdByWorktree',
+      'groupsByWorktree',
+      'unifiedTabsByWorktree'
+    ],
     selectActiveRunningFrontPaneKey
   )
   const groups = useBotGroups()
@@ -269,14 +286,11 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   }
 
   const timeoutLabel = formatDesktopIdleHideShortLabel(prefs.idleHideMs)
-  const summaryText =
-    model.activeCount > 0 && model.idleCount > 0
-      ? `${model.activeCount} 个运行中 · ${model.idleCount} 个最近活跃`
-      : model.activeCount > 0
-        ? `${model.activeCount} 个窗口正在运行`
-        : model.idleCount > 0
-          ? `${model.idleCount} 个最近聊过（${timeoutLabel === '常驻' ? '常驻' : `${timeoutLabel}后自动消失`}）`
-          : '全部设备当前均空闲'
+  const summaryText = formatDesktopRunningSummaryText(
+    model.activeCount,
+    model.idleCount,
+    timeoutLabel
+  )
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

@@ -35,11 +35,11 @@ export function closeDesktopChatTabsForDismissedRunningItems<TTab extends Closea
     const worktreeId = thread.worktree.id
     const itemHostId = thread.worktree.hostId ?? item.hostId
     const tabs = store.unifiedTabsByWorktree[worktreeId] ?? []
-    const matchedTabs = matchingTabs(item, tabs).filter((candidate): candidate is TTab => {
-      if (candidate.contentType !== 'agent-session') {
+    const matchedIds = new Set(matchingTabs(item, tabs).map((candidate) => candidate.id))
+    const matchedTabs = tabs.filter((tab) => {
+      if (!matchedIds.has(tab.id) || tab.contentType !== 'agent-session') {
         return false
       }
-      const tab = candidate as TTab
       const tabHostId = tab.executionHostId ?? LOCAL_EXECUTION_HOST_ID
       return tabHostId === itemHostId || tabHostId === item.hostId
     })
