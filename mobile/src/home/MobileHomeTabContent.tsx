@@ -55,7 +55,7 @@ export function MobileHomeTabContent(props: {
   onOpenBot: (row: HomeBotRow) => void
   onOpenHost: (host: HostCatalogEntry) => void
   onOpenHostActions: (host: HostCatalogEntry) => void
-  onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
+  onOpenWorktree: (host: HostCatalogEntry, row: Worktree, paneKey?: string) => void
   onOpenAgent: (row: AgentListRow) => void
   onPairDesktop: () => void
   onPastePairingCode: (code: string) => void

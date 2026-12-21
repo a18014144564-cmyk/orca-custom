@@ -146,7 +146,7 @@ export function MobileFoldableWorkbench(props: {
   }, [data.bots.rows, data.connectedHosts, data.worktreeInfo, splitActive])
 
   const handleOpenWorktreeInStage = useCallback(
-    (host: HostCatalogEntry, row: Worktree) => {
+    (host: HostCatalogEntry, row: Worktree, paneKey?: string) => {
       if (
         host.credentialStatus === 'missing' ||
         host.credentialStatus === 'temporarily-unavailable'
@@ -159,7 +159,8 @@ export function MobileFoldableWorkbench(props: {
         source: 'project',
         hostId: host.id,
         worktreeId: row.worktreeId,
-        name: row.displayName?.trim() || row.repo
+        name: row.displayName?.trim() || row.repo,
+        ...(paneKey ? { paneKey } : {})
       })
       if (splitActive) {
         setMidCollapsed(true)

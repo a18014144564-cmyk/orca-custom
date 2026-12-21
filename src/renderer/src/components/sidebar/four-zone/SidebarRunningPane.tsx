@@ -6,6 +6,7 @@ import { Activity, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
 import { openBotFromSidebar } from '@/components/bots/BotRow'
+import { isBotChatTab } from '@/components/bots/bot-workspace'
 import { openBotGroup, selectActiveBotGroupRoomId } from '@/lib/bot-group-catalog'
 import { cn } from '@/lib/class-names'
 import { useAppStore } from '@/store'
@@ -34,7 +35,6 @@ import {
   type DesktopRunningStatusFilter
 } from './SidebarRunningSection'
 import {
-  dismissDesktopRunningWindows,
   formatDesktopIdleHideShortLabel,
   markDesktopRunningWindowSeen,
   moveDesktopRunningSection,
@@ -46,6 +46,7 @@ import {
   useTrackDesktopRunningCompletion
 } from './sidebar-running-prefs'
 import { isDefaultDesktopRunningSectionOrder } from './sidebar-running-section-order'
+import { dismissAndCloseDesktopRunningItems } from './sidebar-running-tab-close'
 import type { DesktopRunningWindowItem, DesktopRunningWindowTree } from './sidebar-running-windows'
 import { useDesktopRunningWindows } from './use-desktop-running-windows'
 
@@ -122,16 +123,12 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
   )
 
   const dismissRunningItems = useLatestHandler((items: readonly DesktopRunningWindowItem[]) => {
-    const eligible = new Map(
-      model.items
-        .filter((item) => item.status === 'idle' && !item.pinned)
-        .map((item) => [item.key, item.lastActivityAt])
-    )
-    dismissDesktopRunningWindows(
-      items.flatMap((item) => {
-        const lastActivityAt = eligible.get(item.key)
-        return lastActivityAt === undefined ? [] : [{ key: item.key, lastActivityAt }]
-      })
+    const state = useAppStore.getState()
+    dismissAndCloseDesktopRunningItems(
+      items,
+      model.items,
+      state,
+      (tab) => !isBotChatTab(tab, state)
     )
   })
 

@@ -1,19 +1,11 @@
-import {
-  ChevronsDownUp,
-  ChevronsUpDown,
-  Clock,
-  FolderTree,
-  SlidersHorizontal
-} from 'lucide-react-native'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native'
+import { Alert, ScrollView, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import type { AgentListRow } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useResponsiveLayout } from '../../layout/responsive-layout'
 import { useThemedStyles } from '../../theme/themed-styles'
-import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { Worktree } from '../../worktree/workspace-list/workspace-list-types'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import {
@@ -53,6 +45,8 @@ import { MobileFourZoneTrailing } from '../MobileHomeTabContent'
 import { MobileHomeTabHeader } from './MobileHomeTabHeader'
 import { MobileProjectsAttentionSection } from './MobileProjectsAttentionSection'
 import { partitionProjectAttentionRows } from './mobile-project-attention'
+import { useMobileProjectNewTask } from './mobile-codex-project-new-task'
+import { MobileProjectsSectionToolbar } from './MobileProjectNewTaskButton'
 
 const SWIPE_THRESHOLD_PX = 42
 const INITIAL_RECENT_LIMIT = 24
@@ -67,14 +61,13 @@ export function MobileHomeProjectsTab(props: {
   bottomInset: number
   onOpenHost: (host: HostCatalogEntry) => void
   onOpenHostActions: (host: HostCatalogEntry) => void
-  onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
+  onOpenWorktree: (host: HostCatalogEntry, row: Worktree, paneKey?: string) => void
   onOpenAgent: (row: AgentListRow) => void
   onPairDesktop: () => void
   onOpenSettings: () => void
   onToggleClassicLayout: () => void
 }) {
   const t = useMobileTranslation()
-  const colors = useMobileColors()
   const styles = useThemedStyles(mobileHomeProjectsStyles)
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
   const { data, platform, winHosts, macHosts, onSelectPlatform } = props
@@ -89,6 +82,12 @@ export function MobileHomeProjectsTab(props: {
     (hostId: string) => data.allClients.find((entry) => entry.hostId === hostId)?.client ?? null,
     [data.allClients]
   )
+  const { creatingProjectKey, handleNewTask } = useMobileProjectNewTask({
+    clientOf,
+    hostStates,
+    onOpenHost: props.onOpenHost,
+    onOpenWorktree: props.onOpenWorktree
+  })
 
   const botHomeWorktreeIds = useMemo(
     () => collectBotHomeWorktreeIds(data.bots.rows, true),
@@ -144,10 +143,8 @@ export function MobileHomeProjectsTab(props: {
     () => new Map(currentHosts.map((host) => [host.id, host.name])),
     [currentHosts]
   )
-
   const multiHost = currentHosts.length > 1
   const currentConnecting = currentHosts.some((host) => hostStates[host.id] === 'connecting')
-
   const visibleProjects = useMemo(
     () =>
       onlyActive ? currentModel.projects.filter(projectHasLiveActivity) : currentModel.projects,
@@ -181,7 +178,6 @@ export function MobileHomeProjectsTab(props: {
     visibleGroupCollapseKeys.some((key) =>
       resolveMobileCodexProjectGroupExpanded(key, groupExpandOverrides)
     )
-
   const openHistory = useMobileProjectHistoryIntent(
     platform,
     clientOf,
@@ -230,7 +226,6 @@ export function MobileHomeProjectsTab(props: {
       props.onPairDesktop()
     }
   }
-
   const header = (
     <MobileHomeTabHeader
       title={t('fourZone.projects', 'Projects')}
@@ -243,7 +238,6 @@ export function MobileHomeProjectsTab(props: {
       }
     />
   )
-
   const switcher = (
     <View
       style={[
@@ -273,7 +267,6 @@ export function MobileHomeProjectsTab(props: {
       </View>
     </View>
   )
-
   if (!data.hostCatalogLoaded) {
     return (
       <>
@@ -315,72 +308,21 @@ export function MobileHomeProjectsTab(props: {
           multiHost={multiHost}
           onOpenAgent={props.onOpenAgent}
         />
-        <View style={[styles.sectionHeaderRow, styles.sectionHeaderFirst]}>
-          <Text style={styles.sectionHeaderTitle}>
-            {viewMode === 'tree'
-              ? t('fourZone.projectDirectory', 'Project directory')
-              : t('fourZone.recentTasks', 'Recent tasks')}
-          </Text>
-          <View style={styles.headerActions}>
-            {viewMode === 'tree' &&
-            (collapsibleProjectKeys.length > 0 || visibleGroupCollapseKeys.length > 0) ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  anyCollapsibleExpanded
-                    ? t('fourZone.collapseAllFolders', 'Collapse all folders')
-                    : t('fourZone.expandAllFolders', 'Expand all folders')
-                }
-                onPress={() =>
-                  setMobileCodexAllProjectsExpanded(
-                    collapsibleProjectKeys,
-                    !anyCollapsibleExpanded,
-                    visibleGroupCollapseKeys
-                  )
-                }
-                style={styles.filterButton}
-              >
-                {anyCollapsibleExpanded ? (
-                  <ChevronsDownUp size={14} color={colors.textMuted} />
-                ) : (
-                  <ChevronsUpDown size={14} color={colors.textMuted} />
-                )}
-              </Pressable>
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                viewMode === 'tree'
-                  ? t('fourZone.switchToRecentTasks', 'Switch to recent tasks')
-                  : t('fourZone.switchToProjectDirectory', 'Switch to project directory')
-              }
-              onPress={() => setMobileCodexViewMode(viewMode === 'tree' ? 'recent' : 'tree')}
-              style={styles.filterButton}
-            >
-              {viewMode === 'tree' ? (
-                <Clock size={14} color={colors.textMuted} />
-              ) : (
-                <FolderTree size={14} color={colors.textMuted} />
-              )}
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                onlyActive
-                  ? t('fourZone.showAllAlt', 'Show all')
-                  : t('fourZone.activeOnly', 'Active only')
-              }
-              accessibilityState={{ selected: onlyActive }}
-              onPress={toggleMobileCodexOnlyActive}
-              style={[styles.filterButton, onlyActive && styles.filterButtonActive]}
-            >
-              <SlidersHorizontal
-                size={14}
-                color={onlyActive ? colors.textPrimary : colors.textMuted}
-              />
-            </Pressable>
-          </View>
-        </View>
+        <MobileProjectsSectionToolbar
+          viewMode={viewMode}
+          canToggleAll={collapsibleProjectKeys.length > 0 || visibleGroupCollapseKeys.length > 0}
+          anyExpanded={anyCollapsibleExpanded}
+          onlyActive={onlyActive}
+          onToggleAllExpanded={() =>
+            setMobileCodexAllProjectsExpanded(
+              collapsibleProjectKeys,
+              !anyCollapsibleExpanded,
+              visibleGroupCollapseKeys
+            )
+          }
+          onToggleViewMode={() => setMobileCodexViewMode(viewMode === 'tree' ? 'recent' : 'tree')}
+          onToggleOnlyActive={toggleMobileCodexOnlyActive}
+        />
 
         <MobileCodexProjectsContentBody
           viewMode={viewMode}
@@ -395,10 +337,12 @@ export function MobileHomeProjectsTab(props: {
           projectExpandOverrides={projectExpandOverrides}
           groupExpandOverrides={groupExpandOverrides}
           onlyActive={onlyActive}
+          creatingProjectKey={creatingProjectKey}
           onToggleHost={toggleMobileCodexHostCollapsed}
           onToggleGroup={toggleMobileCodexProjectGroupExpanded}
           onToggleProject={toggleMobileCodexProjectExpanded}
           onOpenWorktree={props.onOpenWorktree}
+          onNewTask={handleNewTask}
           onSelectThread={handlePressRecent}
           onShowAllRecent={() => setShowAllRecent(true)}
         />

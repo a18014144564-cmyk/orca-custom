@@ -27,6 +27,7 @@ import {
 import { useMobileProjectVaultSync } from './mobile-codex-vault-sync'
 import type { PlatformConnectionHealth } from './mobile-four-zone'
 import { mobileHomeProjectsStyles } from './mobile-home-projects-styles'
+import { MobileProjectNewTaskButton } from './MobileProjectNewTaskButton'
 
 const INITIAL_PROJECT_THREADS = 3
 
@@ -74,8 +75,10 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
   expanded: boolean
   onlyActive: boolean
   separated: boolean
+  creatingTask?: boolean
   onToggleExpand: () => void
   onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
+  onNewTask?: (project: MobileCodexProjectRow) => void
   onSelectThread: (item: MobileCodexRecentRow) => void
 }) {
   const t = useMobileTranslation()
@@ -111,40 +114,51 @@ export const MobileCodexProjectRowView = memo(function MobileCodexProjectRowView
   return (
     <View>
       {props.separated ? <View style={homeListStyles.separator} /> : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        onPress={() => {
-          if (hasChildren) {
-            props.onToggleExpand()
-          } else {
-            props.onOpenWorktree(project.host, project.primaryItem.row)
-          }
-        }}
-        onLongPress={() => props.onOpenWorktree(project.host, project.primaryItem.row)}
-        style={({ pressed }) => [styles.codexProjectRow, pressed && styles.rowPressed]}
-      >
-        <View style={styles.folderIconWrap}>
-          {childrenVisible ? (
-            <FolderOpen size={16} color={colors.textMuted} />
-          ) : (
-            <Folder size={16} color={colors.textMuted} />
-          )}
-        </View>
-        <Text style={styles.codexProjectTitle} numberOfLines={1}>
-          {label}
-        </Text>
-        <View style={styles.codexTrailing}>
-          <ProjectActivityDots
-            working={projectIsWorking(project)}
-            attention={project.statusTone === 'attention'}
+      <View style={styles.codexProjectRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          onPress={() => {
+            if (hasChildren) {
+              props.onToggleExpand()
+            } else {
+              props.onOpenWorktree(project.host, project.primaryItem.row)
+            }
+          }}
+          onLongPress={() => props.onOpenWorktree(project.host, project.primaryItem.row)}
+          style={({ pressed }) => [styles.codexProjectMain, pressed && styles.rowPressed]}
+        >
+          <View style={styles.folderIconWrap}>
+            {childrenVisible ? (
+              <FolderOpen size={16} color={colors.textMuted} />
+            ) : (
+              <Folder size={16} color={colors.textMuted} />
+            )}
+          </View>
+          <Text style={styles.codexProjectTitle} numberOfLines={1}>
+            {label}
+          </Text>
+          <View style={styles.codexTrailing}>
+            <ProjectActivityDots
+              working={projectIsWorking(project)}
+              attention={project.statusTone === 'attention'}
+            />
+            {!childrenVisible && project.unread ? <View style={styles.unreadDot} /> : null}
+            {!childrenVisible && filteredThreads.length + extraItems.length > 0 ? (
+              <Text style={styles.hostGroupCount}>
+                {filteredThreads.length + extraItems.length}
+              </Text>
+            ) : null}
+          </View>
+        </Pressable>
+        {props.onNewTask ? (
+          <MobileProjectNewTaskButton
+            projectLabel={label}
+            creating={props.creatingTask}
+            onPress={() => props.onNewTask?.(project)}
           />
-          {!childrenVisible && project.unread ? <View style={styles.unreadDot} /> : null}
-          {!childrenVisible && filteredThreads.length + extraItems.length > 0 ? (
-            <Text style={styles.hostGroupCount}>{filteredThreads.length + extraItems.length}</Text>
-          ) : null}
-        </View>
-      </Pressable>
+        ) : null}
+      </View>
 
       {childrenVisible ? (
         <View style={styles.treeThreadList}>

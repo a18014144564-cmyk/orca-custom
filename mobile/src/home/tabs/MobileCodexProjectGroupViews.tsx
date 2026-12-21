@@ -68,9 +68,11 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
   projectExpandOverrides: Readonly<Record<string, boolean>>
   onlyActive: boolean
   separated: boolean
+  creatingProjectKey?: string | null
   onToggleGroup: () => void
   onToggleProject: (projectKey: string, currentlyExpanded: boolean) => void
   onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
+  onNewTask?: (project: MobileCodexProjectRow) => void
   onSelectThread: (item: MobileCodexRecentRow) => void
 }) {
   const t = useMobileTranslation()
@@ -138,8 +140,10 @@ const MobileCodexProjectGroupSectionView = memo(function MobileCodexProjectGroup
                   expanded={projectExpanded}
                   onlyActive={props.onlyActive}
                   separated={index > 0}
+                  creatingTask={props.creatingProjectKey === project.key}
                   onToggleExpand={() => props.onToggleProject(project.key, projectExpanded)}
                   onOpenWorktree={props.onOpenWorktree}
+                  onNewTask={props.onNewTask}
                   onSelectThread={props.onSelectThread}
                 />
               )
@@ -158,9 +162,11 @@ export const MobileCodexHostGroupedProjectsView = memo(
     projectExpandOverrides: Readonly<Record<string, boolean>>
     groupExpandOverrides: Readonly<Record<string, boolean>>
     onlyActive: boolean
+    creatingProjectKey?: string | null
     onToggleGroup: (collapseKey: string, currentlyExpanded: boolean) => void
     onToggleProject: (projectKey: string, currentlyExpanded: boolean) => void
     onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
+    onNewTask?: (project: MobileCodexProjectRow) => void
     onSelectThread: (item: MobileCodexRecentRow) => void
   }) {
     const homeListStyles = useThemedStyles(homeListStylesSheet)
@@ -182,8 +188,10 @@ export const MobileCodexHostGroupedProjectsView = memo(
                 expanded={expanded}
                 onlyActive={props.onlyActive}
                 separated={index > 0}
+                creatingTask={props.creatingProjectKey === project.key}
                 onToggleExpand={() => props.onToggleProject(project.key, expanded)}
                 onOpenWorktree={props.onOpenWorktree}
+                onNewTask={props.onNewTask}
                 onSelectThread={props.onSelectThread}
               />
             )
@@ -208,9 +216,11 @@ export const MobileCodexHostGroupedProjectsView = memo(
               projectExpandOverrides={props.projectExpandOverrides}
               onlyActive={props.onlyActive}
               separated={index > 0}
+              creatingProjectKey={props.creatingProjectKey}
               onToggleGroup={() => props.onToggleGroup(section.collapseKey, expanded)}
               onToggleProject={props.onToggleProject}
               onOpenWorktree={props.onOpenWorktree}
+              onNewTask={props.onNewTask}
               onSelectThread={props.onSelectThread}
             />
           )
@@ -232,8 +242,10 @@ export const MobileCodexHostGroupedProjectsView = memo(
                   expanded={expanded}
                   onlyActive={props.onlyActive}
                   separated={index > 0}
+                  creatingTask={props.creatingProjectKey === project.key}
                   onToggleExpand={() => props.onToggleProject(project.key, expanded)}
                   onOpenWorktree={props.onOpenWorktree}
+                  onNewTask={props.onNewTask}
                   onSelectThread={props.onSelectThread}
                 />
               )
@@ -258,10 +270,12 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
   projectExpandOverrides: Readonly<Record<string, boolean>>
   groupExpandOverrides: Readonly<Record<string, boolean>>
   onlyActive: boolean
+  creatingProjectKey?: string | null
   onToggleHost: (hostId: string) => void
   onToggleGroup: (collapseKey: string, currentlyExpanded: boolean) => void
   onToggleProject: (projectKey: string, currentlyExpanded: boolean) => void
   onOpenWorktree: (host: HostCatalogEntry, row: Worktree) => void
+  onNewTask?: (project: MobileCodexProjectRow) => void
   onSelectThread: (item: MobileCodexRecentRow) => void
   onShowAllRecent: () => void
 }) {
@@ -298,9 +312,11 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
                 projectExpandOverrides={props.projectExpandOverrides}
                 groupExpandOverrides={props.groupExpandOverrides}
                 onlyActive={props.onlyActive}
+                creatingProjectKey={props.creatingProjectKey}
                 onToggleGroup={props.onToggleGroup}
                 onToggleProject={props.onToggleProject}
                 onOpenWorktree={props.onOpenWorktree}
+                onNewTask={props.onNewTask}
                 onSelectThread={props.onSelectThread}
               />
             </MobileCodexHostGroupView>
@@ -319,9 +335,11 @@ export const MobileCodexProjectsContentBody = memo(function MobileCodexProjectsC
           projectExpandOverrides={props.projectExpandOverrides}
           groupExpandOverrides={props.groupExpandOverrides}
           onlyActive={props.onlyActive}
+          creatingProjectKey={props.creatingProjectKey}
           onToggleGroup={props.onToggleGroup}
           onToggleProject={props.onToggleProject}
           onOpenWorktree={props.onOpenWorktree}
+          onNewTask={props.onNewTask}
           onSelectThread={props.onSelectThread}
         />
       </View>

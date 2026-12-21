@@ -90,17 +90,8 @@ export const mobileHomeProjectsStyles = themedStyleSheet((colors) => ({
   },
   attentionTagText: { fontSize: 10.5, fontWeight: '600', color: colors.statusAmber },
   content: { paddingHorizontal: spacing.lg },
-  loadingWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  emptyWrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingBottom: spacing.xl
-  },
+  loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  emptyWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: spacing.xl },
   pairButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -158,9 +149,16 @@ export const mobileHomeProjectsStyles = themedStyleSheet((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 42,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.sm
+  },
+  codexProjectMain: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 10,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10
+    paddingVertical: 10,
+    paddingRight: spacing.xs
   },
   folderIconWrap: {
     width: 20,

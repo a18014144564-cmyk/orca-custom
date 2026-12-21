@@ -191,7 +191,9 @@
     "loadingAvailableModelsForValue": "正在读取 {{label}} 的可用模型…",
     "afterReply": "当前回复结束后，",
     "valueTheNextMessageWillUseValueValue": "{{value0}}下一条消息将由 {{label}}{{value2}} 接续本对话。",
-    "model": "Model"
+    "model": "Model",
+    "newTaskInValue": "在 {{name}} 中新建任务",
+    "connectDeviceForNewTask": "请先连接该设备再新建任务。"
   },
   "runningPanel": {
     "success": "运行成功",

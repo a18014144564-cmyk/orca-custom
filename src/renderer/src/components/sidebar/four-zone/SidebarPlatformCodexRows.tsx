@@ -61,6 +61,7 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   onToggleExpand,
   onActivateWorktree,
   onSelectThread,
+  onNewTask,
   onCreateWorkspace,
   onRenameProject,
   onMoveThread,
@@ -80,6 +81,7 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
   onToggleExpand: (projectKey: string, currentlyExpanded: boolean) => void
   onActivateWorktree: (worktreeId: string, hostId: ExecutionHostId) => void
   onSelectThread: (item: CodexRecentRow) => void
+  onNewTask: (project: CodexProjectRow) => void
   onCreateWorkspace: (project: CodexProjectRow) => void
   onRenameProject: (project: CodexProjectRow, nextName: string) => void | Promise<void>
   onMoveThread: (threadKey: string, targetProjectKey: string) => void
@@ -257,7 +259,7 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
                   })}
                   onClick={(event) => {
                     event.stopPropagation()
-                    onCreateWorkspace(project)
+                    onNewTask(project)
                   }}
                   className="hidden size-5 items-center justify-center rounded text-muted-foreground hover:bg-worktree-sidebar-foreground/10 hover:text-foreground group-hover:flex focus-visible:flex"
                 >
@@ -273,10 +275,16 @@ export const CodexProjectRowItem = React.memo(function CodexProjectRowItem({
               <Pencil className="mr-2 size-3.5" />
               {t('fourZone.renameProject', 'Rename project')}
             </ContextMenuItem>
-            <ContextMenuItem onSelect={() => onCreateWorkspace(project)}>
+            <ContextMenuItem onSelect={() => onNewTask(project)}>
               <SquarePen className="mr-2 size-3.5" />
-              {t('fourZone.newChatOrWorkspace', 'New chat or workspace')}
+              {t('fourZone.newTask', 'New task')}
             </ContextMenuItem>
+            {project.repo ? (
+              <ContextMenuItem onSelect={() => onCreateWorkspace(project)}>
+                <GitBranch className="mr-2 size-3.5" />
+                {t('fourZone.newWorkspace', 'New workspace')}
+              </ContextMenuItem>
+            ) : null}
             <ContextMenuSeparator />
             <ContextMenuSub>
               <ContextMenuSubTrigger>

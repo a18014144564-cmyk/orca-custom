@@ -1,5 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
+import {
+  isStructuredAgentSessionHostTabId,
+  structuredAgentSessionHostTabId
+} from '../../../../../shared/agent-session/view/structured-agent-session-host-tab-id'
+import { structuredAgentSessionIdOfTab } from '../../../../../shared/agent-session/view/structured-agent-session-tab'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import { pickNextActiveTab } from '@/store/slices/tabs/tab-selection-history'
@@ -7,6 +12,19 @@ import { dismissDesktopRunningWindows } from './sidebar-running-prefs'
 import type { DesktopRunningWindowItem } from './sidebar-running-tree'
 import { matchingTabs } from './sidebar-running-tab-lookup'
 import { getSidebarZoneMode } from './sidebar-zone-store'
+
+const HOST_TAB_PREFIX = structuredAgentSessionHostTabId('')
+
+function structuredSessionIdFromPaneKey(paneKey: string): string | null {
+  const lastColon = paneKey.lastIndexOf(':')
+  const tabId = lastColon > 0 ? paneKey.slice(0, lastColon) : paneKey
+  return (
+    structuredAgentSessionIdOfTab(tabId) ??
+    (isStructuredAgentSessionHostTabId(tabId) && tabId.length > HOST_TAB_PREFIX.length
+      ? tabId.slice(HOST_TAB_PREFIX.length)
+      : null)
+  )
+}
 
 type RunningKeyRef = Readonly<{ key: string; lastActivityAt: number; hostId: string }>
 type SyncTabLike = Pick<Tab, 'id' | 'entityId' | 'contentType' | 'agentSessionAgent'>
@@ -83,6 +101,13 @@ export function publishDesktopRunningTabIndex(
     }
     if (item.thread) {
       addWorktreeToken(tabIdsByWorktree, entriesByToken, worktreeId, item.thread.tab.id, ref)
+      addWorktreeToken(
+        tabIdsByWorktree,
+        entriesByToken,
+        worktreeId,
+        structuredSessionIdFromPaneKey(item.thread.paneKey),
+        ref
+      )
       addTokenRef(entriesByToken, item.thread.paneKey, ref)
     } else if (item.bot?.chatSessionId) {
       addWorktreeToken(tabIdsByWorktree, entriesByToken, worktreeId, item.bot.chatSessionId, ref)
@@ -141,7 +166,10 @@ export function filterTabBarItemsForRunningMode<
   sortableIds: string[]
   activeVisibleTabId: string | null
   pinnedHomeId: string | null
-  unifiedTabByVisibleId: ReadonlyMap<string, Pick<Tab, 'id' | 'entityId'>>
+  unifiedTabByVisibleId: ReadonlyMap<
+    string,
+    Pick<Tab, 'id' | 'entityId'> & { readonly contentType?: Tab['contentType'] }
+  >
   runningTabIds: ReadonlySet<string> | null
   runningModeActive: boolean
 }): { orderedItems: T[]; sortableIds: string[]; filtered: boolean } {
@@ -152,7 +180,8 @@ export function filterTabBarItemsForRunningMode<
   const keptIds = new Set<string>()
   for (const item of args.orderedItems) {
     const unified = args.unifiedTabByVisibleId.get(item.id)
-    const isTaskTab = item.type === 'agent-session' || item.type === 'terminal'
+    const isTaskTab =
+      (item.type === 'agent-session' && unified?.contentType !== 'room') || item.type === 'terminal'
     const keep =
       !isTaskTab ||
       (args.pinnedHomeId !== null && item.id === args.pinnedHomeId) ||
@@ -244,6 +273,35 @@ export function dismissDesktopRunningForClosedTab(
     } else {
       nextMap.delete(worktreeId)
     }
+    emitSnapshot({ ...snapshot, tabIdsByWorktree: nextMap })
+  }
+}
+
+export function removeClosedTabsFromRunningSnapshot(
+  closingByWorktree: ReadonlyMap<string, ReadonlySet<string>>
+): void {
+  if (closingByWorktree.size === 0) {
+    return
+  }
+  let changed = false
+  const nextMap = new Map(snapshot.tabIdsByWorktree)
+  for (const [worktreeId, tokens] of closingByWorktree) {
+    const existing = nextMap.get(worktreeId)
+    if (!existing || ![...tokens].some((token) => existing.has(token))) {
+      continue
+    }
+    const nextSet = new Set(existing)
+    for (const token of tokens) {
+      nextSet.delete(token)
+    }
+    if (nextSet.size > 0) {
+      nextMap.set(worktreeId, nextSet)
+    } else {
+      nextMap.delete(worktreeId)
+    }
+    changed = true
+  }
+  if (changed) {
     emitSnapshot({ ...snapshot, tabIdsByWorktree: nextMap })
   }
 }

@@ -1,10 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
+import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import {
   getDesktopRunningWindowsPrefs,
   toggleDesktopRunningWindowPinned
 } from './sidebar-running-prefs'
+import { closeDesktopChatTabsForDismissedRunningItems } from './sidebar-running-tab-close'
 import {
   dismissDesktopRunningForClosedTab,
   filterTabBarItemsForRunningMode,
@@ -227,5 +229,162 @@ describe('sidebar-running-tab-sync', () => {
     const { dismissedAtByKey } = getDesktopRunningWindowsPrefs()
     expect(dismissedAtByKey[local.key]).toBe(120_000)
     expect(dismissedAtByKey[paired.key]).toBeUndefined()
+  })
+
+  it('closes matching idle chat tabs on left Running dismiss without touching working, Bot Home, terminal, or paired-host tabs', () => {
+    const wt = 'wt-left-dismiss'
+    const remoteHost = 'runtime:mac-mini' as ExecutionHostId
+    const idleChat = makeRunningChatItem({
+      worktreeId: wt,
+      tabId: 'tab-idle-chat',
+      sessionId: 'sess-idle-chat',
+      title: '采集失败：城市观星台',
+      status: 'idle',
+      lastActivityAt: 100_000
+    })
+    const workingChat = makeRunningChatItem({
+      worktreeId: wt,
+      tabId: 'tab-working-chat',
+      sessionId: 'sess-working-chat',
+      title: '苏皖战区运力日报采集失败',
+      status: 'working',
+      lastActivityAt: 110_000
+    })
+    const botHomeChat = makeRunningChatItem({
+      worktreeId: wt,
+      tabId: 'tab-bot-home',
+      sessionId: 'sess-bot-home',
+      title: '大明白',
+      status: 'idle',
+      lastActivityAt: 105_000
+    })
+    const remoteIdleChat: DesktopRunningWindowItem = {
+      ...makeRunningChatItem({
+        worktreeId: wt,
+        tabId: 'tab-remote-idle',
+        sessionId: 'sess-remote-idle',
+        title: '采集失败：新版运力计划',
+        status: 'idle',
+        lastActivityAt: 102_000
+      }),
+      hostId: remoteHost,
+      thread: {
+        ...makeRunningChatItem({
+          worktreeId: wt,
+          tabId: 'tab-remote-idle',
+          sessionId: 'sess-remote-idle',
+          title: '采集失败：新版运力计划',
+          status: 'idle',
+          lastActivityAt: 102_000
+        }).thread!,
+        worktree: {
+          id: wt,
+          hostId: remoteHost
+        } as NonNullable<DesktopRunningWindowItem['thread']>['worktree']
+      }
+    }
+
+    const tabs: Pick<
+      Tab,
+      'id' | 'entityId' | 'contentType' | 'agentSessionAgent' | 'executionHostId'
+    >[] = [
+      {
+        id: 'tab-idle-chat',
+        entityId: 'sess-idle-chat',
+        contentType: 'agent-session',
+        agentSessionAgent: 'claude',
+        executionHostId: 'local'
+      },
+      {
+        id: 'tab-idle-chat-other-host',
+        entityId: 'sess-idle-chat',
+        contentType: 'agent-session',
+        agentSessionAgent: 'claude',
+        executionHostId: remoteHost
+      },
+      {
+        id: 'tab-working-chat',
+        entityId: 'sess-working-chat',
+        contentType: 'agent-session',
+        agentSessionAgent: 'claude',
+        executionHostId: 'local'
+      },
+      {
+        id: 'tab-bot-home',
+        entityId: 'sess-bot-home',
+        contentType: 'agent-session',
+        agentSessionAgent: 'claude',
+        executionHostId: 'local'
+      },
+      {
+        id: 'tab-remote-idle',
+        entityId: 'sess-remote-idle',
+        contentType: 'agent-session',
+        agentSessionAgent: 'antigravity',
+        executionHostId: remoteHost
+      },
+      {
+        id: 'tab-term-1',
+        entityId: 'term-1',
+        contentType: 'terminal',
+        executionHostId: 'local'
+      }
+    ]
+
+    publishDesktopRunningTabIndex([idleChat, workingChat, botHomeChat, remoteIdleChat], {
+      [wt]: tabs
+    })
+    setSidebarZoneMode('running')
+
+    const closedTabIds: string[] = []
+    const closeUnifiedTab = vi.fn((tabId: string) => {
+      closedTabIds.push(tabId)
+    })
+
+    closeDesktopChatTabsForDismissedRunningItems(
+      [idleChat, workingChat, botHomeChat, remoteIdleChat],
+      {
+        unifiedTabsByWorktree: { [wt]: tabs },
+        closeUnifiedTab
+      },
+      (tab) => tab.id !== 'tab-bot-home'
+    )
+
+    expect(closedTabIds).toEqual(['tab-idle-chat', 'tab-remote-idle'])
+    // Batch close removes all dismissed tabs from the running index immediately so next-tab selection lands on the live sibling.
+    expect(
+      pickNextRunningTabId(
+        wt,
+        'tab-idle-chat',
+        ['tab-idle-chat', 'tab-remote-idle', 'tab-working-chat'],
+        ['tab-remote-idle', 'tab-idle-chat'],
+        tabs
+      )
+    ).toBe('tab-working-chat')
+  })
+
+  it('keeps room tabs visible in running mode tab bar filtering', () => {
+    const items = [
+      { id: 'room-1', unifiedTabId: 'room-1', type: 'agent-session' },
+      { id: 'tab-old', unifiedTabId: 'tab-old', type: 'agent-session' },
+      { id: 'tab-run', unifiedTabId: 'tab-run', type: 'agent-session' }
+    ]
+    const unifiedTabByVisibleId = new Map<string, Pick<Tab, 'id' | 'entityId' | 'contentType'>>([
+      ['room-1', { id: 'room-1', entityId: 'group-1', contentType: 'room' }],
+      ['tab-old', { id: 'tab-old', entityId: 'sess-old', contentType: 'agent-session' }],
+      ['tab-run', { id: 'tab-run', entityId: 'sess-run', contentType: 'agent-session' }]
+    ])
+
+    const filtered = filterTabBarItemsForRunningMode({
+      orderedItems: items,
+      sortableIds: items.map((item) => item.id),
+      activeVisibleTabId: 'tab-run',
+      pinnedHomeId: null,
+      unifiedTabByVisibleId,
+      runningTabIds: new Set(['tab-run', 'sess-run']),
+      runningModeActive: true
+    })
+
+    expect(filtered.orderedItems.map((item) => item.id)).toEqual(['room-1', 'tab-run'])
   })
 })

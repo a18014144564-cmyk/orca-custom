@@ -58,6 +58,8 @@
     "startAChatInValue": "在 {{name}} 新建对话",
     "newChatInValue": "在 {{name}} 中新建对话",
     "renameProject": "重命名项目",
+    "newTask": "新建任务",
+    "newWorkspace": "新建工作区",
     "newChatOrWorkspace": "新建对话 / 工作区",
     "openWorkspace": "打开工作区",
     "renameSubtab": "修改子标签名称",

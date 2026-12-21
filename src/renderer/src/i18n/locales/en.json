@@ -58,6 +58,8 @@
     "startAChatInValue": "Start a chat in {{name}}",
     "newChatInValue": "New chat in {{name}}",
     "renameProject": "Rename project",
+    "newTask": "New task",
+    "newWorkspace": "New workspace",
     "newChatOrWorkspace": "New chat or workspace",
     "openWorkspace": "Open workspace",
     "renameSubtab": "Rename subtab",

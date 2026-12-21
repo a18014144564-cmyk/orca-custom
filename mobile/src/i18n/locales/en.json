@@ -191,7 +191,9 @@
     "loadingAvailableModelsForValue": "Loading available models for {{label}}…",
     "afterReply": "After this reply, ",
     "valueTheNextMessageWillUseValueValue": "{{value0}}The next message will use {{label}}{{value2}} in this chat.",
-    "model": "Model"
+    "model": "Model",
+    "newTaskInValue": "New task in {{name}}",
+    "connectDeviceForNewTask": "Connect this device to start a new task."
   },
   "runningPanel": {
     "success": "Run successful",

@@ -23,6 +23,7 @@ import { loadHostCatalog } from '../host-catalog/host-store'
 import type { HostCatalogEntry, HostProfile } from '../host-catalog/host-profile'
 import { useOpenMobileHostEdit } from '../host-screen/identity/use-open-mobile-host-edit'
 import { newWorkspaceOverlayHref } from '../new-workspace/new-workspace-overlay-route'
+import { nextPaneIntent } from '../session/session-pane-intent'
 import { handOffPastedPairingCode } from '../pairing/pasted-pairing-code'
 import { useMobileHomeData } from './use-mobile-home-data'
 import { useHomeSparePage } from './use-home-spare-page'
@@ -152,7 +153,7 @@ export function MobileHomeScreen() {
   )
 
   const openWorktree = useCallback(
-    (host: HostCatalogEntry, row: Worktree) => {
+    (host: HostCatalogEntry, row: Worktree, paneKey?: string) => {
       if (
         host.credentialStatus === 'missing' ||
         host.credentialStatus === 'temporarily-unavailable'
@@ -161,8 +162,11 @@ export function MobileHomeScreen() {
         return
       }
       const name = row.displayName?.trim() || row.repo
+      const paneParams = paneKey
+        ? `&paneKey=${encodeURIComponent(paneKey)}&paneIntent=${encodeURIComponent(nextPaneIntent())}`
+        : ''
       router.push(
-        `/h/${encodeURIComponent(host.id)}/session/${encodeURIComponent(row.worktreeId)}?name=${encodeURIComponent(name)}`
+        `/h/${encodeURIComponent(host.id)}/session/${encodeURIComponent(row.worktreeId)}?name=${encodeURIComponent(name)}${paneParams}`
       )
     },
     [openHost, router]

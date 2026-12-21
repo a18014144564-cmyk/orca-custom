@@ -2,8 +2,12 @@ import { useTranslate } from '@/i18n/use-translate'
 import { BoundedHostListRows } from '@/components/host-picker/BoundedHostListRows'
 import React, { useCallback, useMemo, useState } from 'react'
 import { appStoreActions } from '@/store/actions'
+import { useAppStore } from '@/store/index'
 import { activateAndRevealWorkspace } from '@/lib/workspace/activation/worktree-activation'
+import { resolveDefaultAgentForWorktreeNewTab } from '@/lib/agent-session/launch/shortcuts/agent-tab-shortcuts'
 import { createActivityThreadActions } from '@/components/activity/thread-list/activity-thread-actions'
+import { launchAgentTabShortcut } from '@/components/terminal/keyboard-shortcuts/agent-tab-shortcut-launch'
+import { readNewAgentTabDefault } from '@/components/terminal/keyboard-shortcuts/terminal-agent-tab-shortcut'
 import { openHeaderCreateComposer } from '../worktree-list/rows/header-create-workspace-target'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { CodexProjectRow, CodexRecentRow } from './sidebar-codex-model'
@@ -146,6 +150,25 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
     [openModal]
   )
 
+  const handleNewProjectTask = useCallback(
+    (project: CodexProjectRow) => {
+      const { id: worktreeId, hostId } = project.primaryWorktree
+      handleActivateWorktree(worktreeId, hostId)
+      const agent = readNewAgentTabDefault(useAppStore.getState(), worktreeId)
+      launchAgentTabShortcut(
+        worktreeId,
+        {
+          agent,
+          pendingAgent: agent
+            ? undefined
+            : resolveDefaultAgentForWorktreeNewTab(useAppStore.getState, worktreeId)
+        },
+        () => useAppStore.getState().activeWorktreeId === worktreeId
+      )
+    },
+    [handleActivateWorktree]
+  )
+
   const handleRenameProject = useCallback(
     async (project: CodexProjectRow, nextName: string) => {
       if (project.kind === 'repo' && project.repo) {
@@ -265,6 +288,7 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
       onToggleExpand={toggleCodexProjectExpanded}
       onActivateWorktree={handleActivateWorktree}
       onSelectThread={handleSelectThread}
+      onNewTask={handleNewProjectTask}
       onCreateWorkspace={handleProjectCreate}
       onRenameProject={handleRenameProject}
       onMoveThread={moveCodexThreadToProject}
