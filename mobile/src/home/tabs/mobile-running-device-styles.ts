@@ -14,8 +14,15 @@ export const runningDeviceStyles = themedStyleSheet((c, scheme) => {
       paddingVertical: spacing.md,
       gap: spacing.sm
     },
-    title: { ...type.pageTitle, flex: 1, color: c.textPrimary },
-    heading: { ...type.navTitle, flex: 1, color: c.textPrimary },
+    headerCompact: {
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      gap: spacing.xs
+    },
+    title: { ...type.pageTitle, flex: 1, minWidth: 0, color: c.textPrimary },
+    titleCompact: { fontSize: 18, lineHeight: 22, minWidth: 52 },
+    heading: { ...type.navTitle, flex: 1, minWidth: 0, color: c.textPrimary },
+    headingCompact: { fontSize: 14.5, lineHeight: 19 },
     text: { ...type.rowTitle, color: c.textPrimary, fontWeight: '500' },
     meta: { ...type.meta, color: c.textMuted },
     secondary: { ...type.footnote, color: c.textSecondary },
@@ -27,24 +34,47 @@ export const runningDeviceStyles = themedStyleSheet((c, scheme) => {
       marginBottom: spacing.xs,
       overflow: 'hidden'
     },
+    metricsCompact: {
+      flexWrap: 'wrap'
+    },
     metric: {
       flex: 1,
+      minWidth: 0,
       minHeight: 56,
       alignItems: 'center',
       justifyContent: 'center',
       gap: 3,
       paddingHorizontal: spacing.xs,
+      paddingVertical: spacing.xs,
+      overflow: 'hidden'
+    },
+    metricCompact: {
+      flex: 0,
+      width: '50%',
+      minHeight: 46,
+      paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs
     },
-    metricTop: { ...line, justifyContent: 'center', gap: spacing.xs },
+    metricRightBorder: {
+      borderRightWidth: StyleSheet.hairlineWidth,
+      borderRightColor: c.borderSubtle
+    },
+    metricBottomBorder: {
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.borderSubtle
+    },
+    metricTop: { ...line, justifyContent: 'center', gap: 3, maxWidth: '100%' },
     metricLabel: { fontSize: 11, fontWeight: '500', color: c.textSecondary },
-    metricCount: { ...type.navTitle, color: c.textPrimary },
+    metricCount: { ...type.navTitle, color: c.textPrimary, flexShrink: 1 },
+    metricCountCompact: { fontSize: 15, lineHeight: 19 },
     divider: { height: 18, width: StyleSheet.hairlineWidth, backgroundColor: c.separator },
     content: { paddingHorizontal: spacing.lg },
+    contentCompact: { paddingHorizontal: spacing.sm + 2 },
     row: { ...line, gap: spacing.sm },
     device: { ...line, paddingHorizontal: spacing.xs, gap: spacing.xsm, minHeight: 44 },
     deviceHead: { ...line, flex: 1, minWidth: 0, gap: spacing.xsm, minHeight: 44 },
-    orderControls: { ...line, gap: 2 },
+    orderControls: { ...line, gap: 2, flexShrink: 0 },
+    orderControlsCompact: { gap: 0 },
     orderBtn: {
       width: 28,
       height: 28,
@@ -52,8 +82,12 @@ export const runningDeviceStyles = themedStyleSheet((c, scheme) => {
       alignItems: 'center',
       justifyContent: 'center'
     },
+    orderBtnCompact: {
+      width: 24,
+      height: 24
+    },
     orderBtnDisabled: { opacity: 0.25 },
-    deviceTitle: { ...type.button, color: c.textPrimary },
+    deviceTitle: { ...type.button, color: c.textPrimary, flexShrink: 0 },
     groups: { gap: spacing.sm },
     group: { backgroundColor: card, borderRadius: radii.surface, overflow: 'hidden' },
     branchDivider: {
@@ -70,10 +104,18 @@ export const runningDeviceStyles = themedStyleSheet((c, scheme) => {
       paddingHorizontal: 7,
       paddingVertical: 2,
       borderRadius: radii.pill,
-      overflow: 'hidden'
+      overflow: 'hidden',
+      flexShrink: 0
+    },
+    sourceTagCompact: {
+      fontSize: 10,
+      paddingHorizontal: 5,
+      paddingVertical: 1
     },
     groupHead: { ...line, paddingRight: spacing.sm, backgroundColor: card, gap: spacing.xs },
+    groupHeadCompact: { paddingRight: spacing.xs + 2, gap: spacing.xxs },
     fold: { alignItems: 'center', justifyContent: 'center', width: 40, minHeight: 48 },
+    foldCompact: { width: 28, minHeight: 42 },
     parent: {
       ...line,
       minHeight: 48,
@@ -82,15 +124,28 @@ export const runningDeviceStyles = themedStyleSheet((c, scheme) => {
       minWidth: 0,
       paddingRight: spacing.xs
     },
+    parentCompact: {
+      minHeight: 42,
+      gap: spacing.xs + 2,
+      paddingRight: 2
+    },
     quiet: {
       ...line,
       minHeight: 44,
       gap: spacing.xxs,
       paddingHorizontal: spacing.xs,
-      maxWidth: '42%'
+      maxWidth: '42%',
+      flexShrink: 0
+    },
+    quietCompact: {
+      minHeight: 38,
+      paddingHorizontal: 4,
+      gap: 2
     },
     branches: { paddingBottom: spacing.sm, paddingRight: spacing.sm },
+    branchesCompact: { paddingBottom: spacing.xs + 2, paddingRight: spacing.xs + 2 },
     branch: { ...line, paddingLeft: 48, minHeight: 44, backgroundColor: card },
+    branchCompact: { paddingLeft: 30, minHeight: 40 },
     stem: {
       position: 'absolute',
       left: spacing.lgx,
@@ -99,6 +154,7 @@ export const runningDeviceStyles = themedStyleSheet((c, scheme) => {
       width: 1,
       backgroundColor: c.separator
     },
+    stemCompact: { left: 13 },
     elbow: {
       position: 'absolute',
       left: spacing.lgx,
@@ -110,6 +166,7 @@ export const runningDeviceStyles = themedStyleSheet((c, scheme) => {
       borderBottomWidth: 1,
       borderColor: c.separator
     },
+    elbowCompact: { left: 13, width: 15 },
     leaf: {
       ...line,
       gap: spacing.sm,

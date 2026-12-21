@@ -11,12 +11,14 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
     justifyContent: 'space-between',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs + 2,
-    gap: spacing.sm
+    gap: 6
   },
   actionGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
     flexShrink: 1
   },
   expiredPill: {
@@ -70,9 +72,11 @@ export const mobileRunningStyles = themedStyleSheet((colors) => ({
     backgroundColor: colors.bgPanel,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderSubtle,
-    flexShrink: 0
+    flexShrink: 1,
+    minWidth: 0,
+    overflow: 'hidden'
   },
-  timeoutPillText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary },
+  timeoutPillText: { fontSize: 12, fontWeight: '600', color: colors.textSecondary, flexShrink: 1 },
   card: {
     backgroundColor: colors.bgPanel,
     borderRadius: radii.surface,

@@ -73,11 +73,11 @@ export const mobileFoldableStyles = themedStyleSheet((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm + 2,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderSubtle,
     backgroundColor: colors.bgPanel,
-    gap: spacing.sm
+    gap: spacing.xs + 2
   },
   stageTitleWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
   stageKindBadge: {
@@ -86,11 +86,12 @@ export const mobileFoldableStyles = themedStyleSheet((colors) => ({
     borderRadius: radii.pill,
     backgroundColor: colors.bgBase,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle
+    borderColor: colors.borderSubtle,
+    flexShrink: 0
   },
   stageKindBadgeText: { fontSize: 10.5, fontWeight: '600', color: colors.textSecondary },
-  stageTitle: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.textPrimary },
-  stageActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stageTitle: { flex: 1, minWidth: 0, fontSize: 14, fontWeight: '600', color: colors.textPrimary },
+  stageActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
   stageChip: {
     height: 28,
     paddingHorizontal: 9,
@@ -158,15 +159,20 @@ export const mobileFoldableStyles = themedStyleSheet((colors) => ({
     height: '100%',
     backgroundColor: colors.borderSubtle
   },
-  auxTabBar: {
+  auxTabBarScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
     height: 36,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderSubtle,
     backgroundColor: colors.bgPanel
+  },
+  auxTabBar: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.sm
   },
   auxTab: {
     height: 26,

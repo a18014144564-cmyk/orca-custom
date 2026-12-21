@@ -6,6 +6,7 @@ import {
   Circle,
   CircleCheck,
   Folder,
+  History,
   MessageCircleMore,
   Pin,
   Users
@@ -51,12 +52,14 @@ export function RunningSessionRow({
   item,
   actions,
   last,
-  list = false
+  list = false,
+  compact = false
 }: {
   item: Item
   actions: Actions
   last?: boolean
   list?: boolean
+  compact?: boolean
 }) {
   const t = useMobileTranslation()
   const s = useThemedStyles(runningDeviceStyles)
@@ -97,12 +100,16 @@ export function RunningSessionRow({
           accessibilityState={{ selected: actions.isSelected(item) }}
           onPress={guard(() => actions.handleOpenItem(item))}
           onLongPress={() => actions.handleLongPressItems(item, clearable ? [item] : [])}
-          style={({ pressed }) => [!list && s.branch, pressed && pressedStyle]}
+          style={({ pressed }) => [
+            !list && s.branch,
+            !list && compact && s.branchCompact,
+            pressed && pressedStyle
+          ]}
         >
           {!list && (
             <>
-              {!last && <View style={s.stem} />}
-              <View style={s.elbow} />
+              {!last && <View style={[s.stem, compact && s.stemCompact]} />}
+              <View style={[s.elbow, compact && s.elbowCompact]} />
             </>
           )}
           <View
@@ -157,11 +164,13 @@ export function RunningSessionRow({
 export function RunningBranch({
   tree,
   actions,
+  compact = false,
   embedded = false,
   sourceTag
 }: {
   tree: Tree
   actions: Actions
+  compact?: boolean
   embedded?: boolean
   sourceTag?: string
 }) {
@@ -209,29 +218,37 @@ export function RunningBranch({
         onClear={() => actions.handleDismissItems(dismissible)}
       >
         {(guard) => (
-          <View style={s.groupHead}>
+          <View style={[s.groupHead, compact && s.groupHeadCompact]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={foldLabel + ' ' + name}
               accessibilityState={{ expanded: open }}
+              hitSlop={compact ? 6 : undefined}
               onPress={guard(toggle)}
-              style={s.fold}
+              style={[s.fold, compact && s.foldCompact]}
             >
-              <Arrow size={17} color={c.textMuted} />
+              <Arrow size={compact ? 15 : 17} color={c.textMuted} />
             </Pressable>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={name}
               onPress={guard(onParent)}
               onLongPress={() => actions.handleLongPressItems(parent, dismissible)}
-              style={({ pressed }) => [s.parent, pressed && pressedStyle]}
+              style={({ pressed }) => [
+                s.parent,
+                compact && s.parentCompact,
+                pressed && pressedStyle
+              ]}
             >
-              <Icon size={21} color={parent.kind === 'bot' ? c.skillToken : c.textPrimary} />
-              <Text style={s.heading} numberOfLines={1}>
+              <Icon
+                size={compact ? 17 : 21}
+                color={parent.kind === 'bot' ? c.skillToken : c.textPrimary}
+              />
+              <Text style={[s.heading, compact && s.headingCompact]} numberOfLines={1}>
                 {name}
               </Text>
               {sourceTag ? (
-                <Text style={s.sourceTag} numberOfLines={1}>
+                <Text style={[s.sourceTag, compact && s.sourceTagCompact]} numberOfLines={1}>
                   {sourceTag}
                 </Text>
               ) : null}
@@ -246,13 +263,24 @@ export function RunningBranch({
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ expanded: showIdle }}
+                accessibilityLabel={t('session.smartKeys.history', 'History') + ' ' + hidden}
+                hitSlop={compact ? 4 : undefined}
                 onPress={guard(() => setShowIdle((v) => !v))}
-                style={s.quiet}
+                style={[s.quiet, compact && s.quietCompact]}
               >
-                <Text style={s.meta} numberOfLines={1}>
-                  {t('session.smartKeys.history', 'History')} {hidden}
-                </Text>
-                <IdleArrow size={14} color={c.textMuted} />
+                {compact ? (
+                  <>
+                    <History size={12} color={c.textMuted} />
+                    <Text style={s.meta} numberOfLines={1}>
+                      {hidden}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={s.meta} numberOfLines={1}>
+                    {t('session.smartKeys.history', 'History')} {hidden}
+                  </Text>
+                )}
+                <IdleArrow size={compact ? 13 : 14} color={c.textMuted} />
               </Pressable>
             ) : !open && (active.length > 0 || !successes.length) ? (
               <Text style={[s.meta, waiting.length > 0 && s.accent]}>
@@ -267,7 +295,7 @@ export function RunningBranch({
         )}
       </MobileRunningSwipeClearRow>
       {open && (
-        <View style={s.branches}>
+        <View style={[s.branches, compact && s.branchesCompact]}>
           {visible.map((item, index) =>
             item.status === 'attention' &&
             item.botRow?.kind === 'bot' &&
@@ -284,6 +312,7 @@ export function RunningBranch({
                 key={item.key}
                 item={item}
                 actions={actions}
+                compact={compact}
                 last={index === visible.length - 1}
               />
             )

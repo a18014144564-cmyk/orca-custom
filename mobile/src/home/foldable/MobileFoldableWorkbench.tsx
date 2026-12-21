@@ -275,11 +275,9 @@ export function MobileFoldableWorkbench(props: {
     if (isUsageTab) {
       props.onSelectTab('teams')
     }
-    setSplitActive((prev) => {
-      const next = !prev
-      setMidCollapsed(next)
-      return next
-    })
+    const next = !splitActive
+    setSplitActive(next)
+    setMidCollapsed(next)
   }
 
   const handleToggleMid = () => {
@@ -351,6 +349,7 @@ export function MobileFoldableWorkbench(props: {
                 winHosts={props.winHosts}
                 macHosts={props.macHosts}
                 bottomInset={16}
+                compact
                 selectedTarget={stageTarget}
                 onOpenAgent={handleOpenAgentInStage}
                 onOpenBot={handleOpenBotInStage}

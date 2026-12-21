@@ -2,9 +2,6 @@ import { MobileRunningRecent } from './MobileRunningRecent'
 import { MobileRunningCleanupBar } from './MobileRunningCleanupBar'
 import { useFocusEffect } from 'expo-router'
 import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
   AudioLines,
   BrushCleaning,
   ChevronLeft,
@@ -32,7 +29,7 @@ import { setMobileAppearancePreference } from '../../theme/mobile-appearance'
 import { pressedStyle } from '../../theme/mobile-theme'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors, useMobileColorScheme } from '../../theme/use-mobile-color-scheme'
-import { RunningDevice } from './MobileRunningDeviceSection'
+import { RunningDevice, RunningSectionReorderSheet } from './MobileRunningDeviceSection'
 import { RunningLayoutSwitch } from './MobileRunningHeader'
 import type { RunningViewProps } from './MobileHomeRunningTab'
 import {
@@ -43,23 +40,20 @@ import {
   runningDeviceId,
   type RunningCardSectionKind
 } from './mobile-running-display'
-import {
-  moveMobileRunningSection,
-  moveMobileRunningSectionToTop,
-  resetMobileRunningSectionOrder
-} from './mobile-running-prefs'
+import { moveMobileRunningSection, resetMobileRunningSectionOrder } from './mobile-running-prefs'
 import { runningDeviceStyles } from './mobile-running-device-styles'
 
 export function MobileRunningDeviceTree(props: RunningViewProps) {
-  const { model } = props
+  const { model, compact = false } = props
   const t = useMobileTranslation()
   const c = useMobileColors()
   const dark = useMobileColorScheme() === 'dark'
   const s = useThemedStyles(runningDeviceStyles)
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
-  const wide = isWideLayout
-    ? { width: '100%' as const, maxWidth: contentMaxWidth, alignSelf: 'center' as const }
-    : undefined
+  const wide =
+    !compact && isWideLayout
+      ? { width: '100%' as const, maxWidth: contentMaxWidth, alignSelf: 'center' as const }
+      : undefined
   const [device, setDevice] = useState<string | null>(null)
   const [sheet, setSheet] = useState<'manage' | 'device' | null>(null)
   const [reorderSection, setReorderSection] = useState<{
@@ -151,7 +145,7 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
   return (
     <View style={s.screen}>
       <NavBarButtonOnSheetContext value>
-        <View style={[s.header, wide]}>
+        <View style={[s.header, compact && s.headerCompact, wide]}>
           {recentOpen ? (
             <>
               <NavBarButton
@@ -169,12 +163,12 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
                 accessibilityRole="header"
                 numberOfLines={1}
                 adjustsFontSizeToFit
-                style={s.title}
+                style={[s.title, compact && s.titleCompact]}
               >
                 {t('chat.eventRow.running', 'Running')}
               </Text>
-              <MobileCustomBuildBadge onPress={props.onOpenSettings} />
-              <RunningLayoutSwitch classic={false} onSwitch={props.onSwitch} />
+              {!compact && <MobileCustomBuildBadge onPress={props.onOpenSettings} />}
+              <RunningLayoutSwitch classic={false} compact={compact} onSwitch={props.onSwitch} />
             </>
           )}
           <NavBarButton
@@ -194,10 +188,15 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         style={recentOpen ? { display: 'none' } : s.flex}
-        contentContainerStyle={[s.content, { paddingBottom: props.bottomInset }, wide]}
+        contentContainerStyle={[
+          s.content,
+          compact && s.contentCompact,
+          { paddingBottom: props.bottomInset },
+          wide
+        ]}
       >
-        <View style={s.metrics}>
-          {metrics.map(({ id, label, icon: Icon, color }) => (
+        <View style={[s.metrics, compact && s.metricsCompact]}>
+          {metrics.map(({ id, label, icon: Icon, color }, index) => (
             <Pressable
               key={id}
               accessibilityRole="button"
@@ -205,6 +204,9 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
               accessibilityLabel={label + ' ' + counts[id]}
               style={({ pressed }) => [
                 s.metric,
+                compact && s.metricCompact,
+                compact && index % 2 === 0 && s.metricRightBorder,
+                compact && index < 2 && s.metricBottomBorder,
                 statusFilter === id && s.selected,
                 pressed && pressedStyle
               ]}
@@ -217,9 +219,16 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
               }}
             >
               <View style={s.metricTop}>
-                <Icon size={15} color={color} />
-                <Text style={s.metricCount}>{counts[id]}</Text>
-                {id === 'idle' && <ChevronRight size={13} color={c.textMuted} />}
+                <Icon size={compact ? 14 : 15} color={color} />
+                <Text
+                  style={[s.metricCount, compact && s.metricCountCompact]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.75}
+                >
+                  {counts[id]}
+                </Text>
+                {id === 'idle' && <ChevronRight size={compact ? 12 : 13} color={c.textMuted} />}
               </View>
               <Text style={s.metricLabel} numberOfLines={1} adjustsFontSizeToFit>
                 {label}
@@ -229,6 +238,7 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
         </View>
         <MobileRunningCleanupBar
           inset
+          compact={compact}
           model={model}
           timeoutLabel={props.timeoutLabel}
           onExpired={props.onExpired}
@@ -241,6 +251,7 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
             key={section.id}
             section={section}
             actions={props}
+            compact={compact}
             canMoveUp={index > 0}
             canMoveDown={index < shown.length - 1}
             onMoveUp={shown.length > 1 ? () => handleMoveSection(section.kind, -1) : undefined}
@@ -335,60 +346,12 @@ export function MobileRunningDeviceTree(props: RunningViewProps) {
           }
         ]}
       />
-      <ActionSheetModal
-        visible={reorderSection !== null}
-        title={
-          reorderSection
-            ? t('fourZone.reorderTheValueCard', 'Reorder the {{title}} card', {
-                title: reorderSection.title
-              })
-            : undefined
-        }
+      <RunningSectionReorderSheet
+        target={reorderSection}
+        visibleSectionKinds={visibleSectionKinds}
+        sectionOrder={props.prefs.sectionOrder}
+        onMoveSection={handleMoveSection}
         onClose={() => setReorderSection(null)}
-        actions={
-          reorderSection
-            ? (() => {
-                const idx = visibleSectionKinds.indexOf(reorderSection.kind)
-                const acts: { label: string; icon?: typeof ArrowUp; onPress: () => void }[] = []
-                if (idx > 0) {
-                  acts.push({
-                    label: t('fourZone.moveToTop', 'Move to top'),
-                    icon: ArrowUpDown,
-                    onPress: () => {
-                      triggerSelection()
-                      moveMobileRunningSectionToTop(reorderSection.kind)
-                    }
-                  })
-                  acts.push({
-                    label: t('fourZone.moveUpOnePosition', 'Move up one position'),
-                    icon: ArrowUp,
-                    onPress: () => handleMoveSection(reorderSection.kind, -1)
-                  })
-                }
-                if (idx !== -1 && idx < visibleSectionKinds.length - 1) {
-                  acts.push({
-                    label: t('fourZone.moveDownOnePosition', 'Move down one position'),
-                    icon: ArrowDown,
-                    onPress: () => handleMoveSection(reorderSection.kind, 1)
-                  })
-                }
-                if (!isDefaultRunningSectionOrder(props.prefs.sectionOrder)) {
-                  acts.push({
-                    label: t(
-                      'fourZone.restoreDefaultOrderWinBotMac',
-                      'Restore default order (Win → Bot → Mac)'
-                    ),
-                    icon: RotateCcw,
-                    onPress: () => {
-                      triggerSelection()
-                      resetMobileRunningSectionOrder()
-                    }
-                  })
-                }
-                return acts
-              })()
-            : []
-        }
       />
     </View>
   )

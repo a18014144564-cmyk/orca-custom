@@ -59,7 +59,7 @@ export function MobileNativeChatLivePill({
       style={[styles.pill, pill.lone ? styles.lone : styles.capped, toneStyle]}
       testID={`live-pill-${pill.kind}`}
     >
-      <ArrivalFade animate={animate}>
+      <ArrivalFade animate={animate} style={styles.fade}>
         <View style={styles.inner}>
           <Pressable
             accessibilityRole="button"
@@ -168,7 +168,8 @@ const stylesSheet = themedStyleSheet((colors) => ({
   // In a row that scrolls, a long name cuts off inside its pill instead of widening it.
   capped: { maxWidth: CAPPED_WIDTH },
   // Alone, it takes the row's width, whatever its words: a zero basis keeps them from widening the row.
-  lone: { flexGrow: 1, flexBasis: 0 },
+  lone: { flexGrow: 1, flexShrink: 1, flexBasis: 0, maxWidth: '100%' },
+  fade: { flex: 1, minWidth: 0 },
   amber: {
     backgroundColor: `${colors.statusAmber}22`,
     borderColor: `${colors.statusAmber}66`

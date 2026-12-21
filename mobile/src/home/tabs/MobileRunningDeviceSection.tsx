@@ -2,25 +2,39 @@ import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   Bot,
   ChevronDown,
   ChevronRight,
   Laptop,
   Monitor,
+  RotateCcw,
   Server
 } from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
+import { ActionSheetModal } from '../../components/sheets/ActionSheetModal'
+import { triggerSelection } from '../../platform/haptics/haptics'
 import { pressedStyle } from '../../theme/mobile-theme'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
-import { runningSourceTag, type RunningCardSection } from './mobile-running-display'
+import {
+  isDefaultRunningSectionOrder,
+  runningSourceTag,
+  type RunningCardSection,
+  type RunningCardSectionKind
+} from './mobile-running-display'
+import {
+  moveMobileRunningSectionToTop,
+  resetMobileRunningSectionOrder
+} from './mobile-running-prefs'
 import { runningDeviceStyles } from './mobile-running-device-styles'
 import { RunningBranch, type RunningBranchActions } from './MobileRunningBranch'
 
 export function RunningDevice({
   section,
   actions,
+  compact = false,
   canMoveUp = false,
   canMoveDown = false,
   onMoveUp,
@@ -29,6 +43,7 @@ export function RunningDevice({
 }: {
   section: RunningCardSection
   actions: RunningBranchActions
+  compact?: boolean
   canMoveUp?: boolean
   canMoveDown?: boolean
   onMoveUp?: () => void
@@ -73,7 +88,7 @@ export function RunningDevice({
           </Text>
         </Pressable>
         {showOrder ? (
-          <View style={s.orderControls}>
+          <View style={[s.orderControls, compact && s.orderControlsCompact]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('fourZone.moveValueUp', 'Move {{title}} up', {
@@ -84,11 +99,12 @@ export function RunningDevice({
               onPress={onMoveUp}
               style={({ pressed }) => [
                 s.orderBtn,
+                compact && s.orderBtnCompact,
                 !canMoveUp && s.orderBtnDisabled,
                 pressed && pressedStyle
               ]}
             >
-              <ArrowUp size={14} color={c.textMuted} />
+              <ArrowUp size={compact ? 13 : 14} color={c.textMuted} />
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -100,11 +116,12 @@ export function RunningDevice({
               onPress={onMoveDown}
               style={({ pressed }) => [
                 s.orderBtn,
+                compact && s.orderBtnCompact,
                 !canMoveDown && s.orderBtnDisabled,
                 pressed && pressedStyle
               ]}
             >
-              <ArrowDown size={14} color={c.textMuted} />
+              <ArrowDown size={compact ? 13 : 14} color={c.textMuted} />
             </Pressable>
           </View>
         ) : null}
@@ -113,9 +130,9 @@ export function RunningDevice({
           accessibilityState={{ expanded: !closed }}
           hitSlop={8}
           onPress={() => setClosed((v) => !v)}
-          style={s.orderBtn}
+          style={[s.orderBtn, compact && s.orderBtnCompact]}
         >
-          <Arrow size={16} color={c.textMuted} />
+          <Arrow size={compact ? 15 : 16} color={c.textMuted} />
         </Pressable>
       </View>
       <View style={[s.groups, closed && { display: 'none' }]}>
@@ -126,6 +143,7 @@ export function RunningDevice({
               <RunningBranch
                 tree={tree}
                 actions={actions}
+                compact={compact}
                 embedded
                 sourceTag={section.showSourceTag ? runningSourceTag(tree.parent) : undefined}
               />
@@ -134,5 +152,77 @@ export function RunningDevice({
         </View>
       </View>
     </View>
+  )
+}
+
+export function RunningSectionReorderSheet(props: {
+  target: { kind: RunningCardSectionKind; title: string } | null
+  visibleSectionKinds: readonly RunningCardSectionKind[]
+  sectionOrder: readonly RunningCardSectionKind[] | undefined
+  onMoveSection: (kind: RunningCardSectionKind, delta: -1 | 1) => void
+  onClose: () => void
+}) {
+  const t = useMobileTranslation()
+  const { target, visibleSectionKinds, sectionOrder, onMoveSection, onClose } = props
+  const idx = target ? visibleSectionKinds.indexOf(target.kind) : -1
+  return (
+    <ActionSheetModal
+      visible={target !== null}
+      title={
+        target
+          ? t('fourZone.reorderTheValueCard', 'Reorder the {{title}} card', {
+              title: target.title
+            })
+          : undefined
+      }
+      onClose={onClose}
+      actions={
+        target
+          ? [
+              ...(idx > 0
+                ? [
+                    {
+                      label: t('fourZone.moveToTop', 'Move to top'),
+                      icon: ArrowUpDown,
+                      onPress: () => {
+                        triggerSelection()
+                        moveMobileRunningSectionToTop(target.kind)
+                      }
+                    },
+                    {
+                      label: t('fourZone.moveUpOnePosition', 'Move up one position'),
+                      icon: ArrowUp,
+                      onPress: () => onMoveSection(target.kind, -1)
+                    }
+                  ]
+                : []),
+              ...(idx !== -1 && idx < visibleSectionKinds.length - 1
+                ? [
+                    {
+                      label: t('fourZone.moveDownOnePosition', 'Move down one position'),
+                      icon: ArrowDown,
+                      onPress: () => onMoveSection(target.kind, 1)
+                    }
+                  ]
+                : []),
+              ...(!isDefaultRunningSectionOrder(sectionOrder)
+                ? [
+                    {
+                      label: t(
+                        'fourZone.restoreDefaultOrderWinBotMac',
+                        'Restore default order (Win → Bot → Mac)'
+                      ),
+                      icon: RotateCcw,
+                      onPress: () => {
+                        triggerSelection()
+                        resetMobileRunningSectionOrder()
+                      }
+                    }
+                  ]
+                : [])
+            ]
+          : []
+      }
+    />
   )
 }

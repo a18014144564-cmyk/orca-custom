@@ -61,7 +61,7 @@ export function MobileRunningClassic(props: RunningViewProps) {
     <View style={styles.screen}>
       <NavBar
         grouped
-        leading={<RunningLayoutSwitch classic onSwitch={props.onSwitch} />}
+        leading={<RunningLayoutSwitch classic compact={props.compact} onSwitch={props.onSwitch} />}
         title={t('chat.eventRow.running', 'Running')}
         subtitle={summaryText}
         trailing={
@@ -86,6 +86,7 @@ export function MobileRunningClassic(props: RunningViewProps) {
       />
 
       <MobileRunningCleanupBar
+        compact={props.compact}
         model={model}
         timeoutLabel={props.timeoutLabel}
         onExpired={props.onExpired}

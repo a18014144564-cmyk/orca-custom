@@ -12,7 +12,7 @@ import {
   SquareTerminal
 } from 'lucide-react-native'
 import { memo, useMemo, useState } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, ScrollView, Text, View } from 'react-native'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { FoldableBrowserPane } from './FoldableBrowserPane'
@@ -265,7 +265,12 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
               <View style={styles.hingeHairlineV} />
             </View>
             <View style={styles.stagePane}>
-              <View style={styles.auxTabBar}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.auxTabBarScroll}
+                contentContainerStyle={styles.auxTabBar}
+              >
                 {AUX_TABS.map((tab) => {
                   const Icon = tab.icon
                   const active = auxMode === tab.id
@@ -283,13 +288,16 @@ export const MobileFoldableStage = memo(function MobileFoldableStage(props: {
                       style={[styles.auxTab, active && styles.auxTabActive]}
                     >
                       <Icon size={13} color={active ? colors.textPrimary : colors.textMuted} />
-                      <Text style={[styles.auxTabText, active && styles.auxTabTextActive]}>
+                      <Text
+                        style={[styles.auxTabText, active && styles.auxTabTextActive]}
+                        numberOfLines={1}
+                      >
                         {tab.label(t)}
                       </Text>
                     </Pressable>
                   )
                 })}
-              </View>
+              </ScrollView>
               <View style={styles.stagePane}>
                 {browserMounted ? (
                   <View style={auxMode === 'browser' ? styles.fill : styles.hidden}>

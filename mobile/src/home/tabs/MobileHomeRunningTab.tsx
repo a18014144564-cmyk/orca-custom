@@ -33,6 +33,7 @@ import { MobileRunningSheets } from './MobileRunningSheets'
 export type RunningViewProps = {
   clients: MobileHomeData['allClients']
   runningHomeRef: React.RefObject<(() => void) | null>
+  compact?: boolean
   model: MobileRunningWindowsModel
   prefs: ReturnType<typeof useMobileRunningWindowsPrefs>
   now: number
@@ -61,6 +62,7 @@ export function MobileHomeRunningTab(props: {
   winHosts: readonly HostCatalogEntry[]
   macHosts: readonly HostCatalogEntry[]
   bottomInset: number
+  compact?: boolean
   selectedTarget?: FoldableStageTarget | null
   onOpenAgent: (row: AgentListRow) => void
   onOpenBot: (row: HomeBotRow) => void
@@ -252,6 +254,7 @@ export function MobileHomeRunningTab(props: {
       <Panel
         clients={props.data.allClients}
         runningHomeRef={props.runningHomeRef}
+        compact={props.compact}
         {...{
           model,
           prefs,

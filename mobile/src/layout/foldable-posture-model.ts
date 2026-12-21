@@ -69,7 +69,7 @@ export function resolveFoldablePosture(args: {
     const hingeGap = clamp(rawGap, MIN_HINGE_GAP, MAX_HINGE_GAP)
     const hingeCenter =
       firstDivision && isVerticalDiv ? firstDivision.x + firstDivision.width / 2 : width / 2
-    const midPaneWidth = clamp(Math.round(width * 0.33), 248, 286)
+    const midPaneWidth = clamp(Math.round(width * 0.36), 268, 286)
     return {
       width,
       height,

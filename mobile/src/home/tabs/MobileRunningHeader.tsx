@@ -23,15 +23,17 @@ export function useRunningLayout() {
 }
 export function RunningLayoutSwitch({
   classic,
+  compact = false,
   onSwitch
 }: {
   classic: boolean
+  compact?: boolean
   onSwitch: () => void
 }) {
   const s = useThemedStyles(styles)
   const t = useMobileTranslation()
   return (
-    <View style={s.track}>
+    <View style={[s.track, compact && s.trackCompact]}>
       {[t('runningPanel.classic', 'Classic'), t('runningPanel.tree', 'New')].map((name, i) => {
         const selected = classic === (i === 0)
         return (
@@ -59,6 +61,10 @@ const styles = themedStyleSheet((c, scheme) => ({
     borderRadius: radii.control,
     width: 88,
     backgroundColor: c.cardPillFill
+  },
+  trackCompact: {
+    width: 72,
+    padding: 2
   },
   option: {
     flex: 1,

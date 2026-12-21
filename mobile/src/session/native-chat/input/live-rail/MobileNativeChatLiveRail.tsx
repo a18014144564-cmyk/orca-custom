@@ -158,9 +158,10 @@ function Rail({
     // Scrolls sideways when the pills outgrow the row; a page's tab swipe yields to a row that scrolls.
     <ScrollView
       horizontal
+      scrollEnabled={pills.length > 1}
       showsHorizontalScrollIndicator={false}
       style={styles.rail}
-      contentContainerStyle={styles.railContent}
+      contentContainerStyle={[styles.railContent, pills.length === 1 && styles.railContentLone]}
       testID="live-rail"
     >
       {pills.map((pill) => {
@@ -306,5 +307,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg
+  },
+  // Bound a lone pill to the viewport width so long titles ellipsize cleanly instead of clipping off-screen.
+  railContentLone: {
+    width: '100%',
+    maxWidth: '100%'
   }
 })

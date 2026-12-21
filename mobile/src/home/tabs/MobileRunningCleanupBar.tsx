@@ -12,20 +12,26 @@ export function MobileRunningCleanupBar(
     items: RunningViewProps['clearableIdleItems']
     onClear: RunningViewProps['handleClearIdle']
     inset?: boolean
+    compact?: boolean
   }
 ) {
-  const { model, timeoutLabel, items: clearableIdleItems } = props
+  const { model, timeoutLabel, items: clearableIdleItems, compact = false } = props
   const expiredCount = model.expiredItems.length
   const t = useMobileTranslation()
   const styles = useThemedStyles(mobileRunningStyles)
   const colors = useMobileColors()
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
+  const timeoutDisplay =
+    props.inset && !compact
+      ? `${t('runningPanel.autoHide', 'Hide when idle')} ${timeoutLabel}`
+      : timeoutLabel
   return (
     <View
       style={[
         styles.statusBar,
         props.inset && { paddingHorizontal: 0 },
-        isWideLayout && { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' }
+        !compact &&
+          isWideLayout && { maxWidth: contentMaxWidth, width: '100%', alignSelf: 'center' }
       ]}
     >
       <View style={styles.actionGroup}>
@@ -66,13 +72,8 @@ export function MobileRunningCleanupBar(
           style={({ pressed }) => [styles.timeoutPill, pressed && styles.clearBtnPressed]}
         >
           <Clock size={13} color={colors.textSecondary} />
-          {props.inset && (
-            <Text style={styles.timeoutPillText}>
-              {t('runningPanel.autoHide', 'Hide when idle')}
-            </Text>
-          )}
-          <Text style={styles.timeoutPillText} numberOfLines={1}>
-            {timeoutLabel}
+          <Text style={styles.timeoutPillText} numberOfLines={1} ellipsizeMode="tail">
+            {timeoutDisplay}
           </Text>
         </Pressable>
       </View>
