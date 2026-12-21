@@ -19,10 +19,7 @@ import {
   getWorktreeExecutionHostId,
   LOCAL_EXECUTION_HOST_ID
 } from '../../../../../shared/execution-host/execution-host'
-import {
-  folderWorkspaceKey,
-  parseWorkspaceKey
-} from '../../../../../shared/workspace/identity/workspace-scope'
+import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { SidebarRunningBranchRow } from './SidebarRunningBranchRow'
 import { usePublishRunningCounts } from './sidebar-running-badge'
@@ -47,6 +44,13 @@ import {
 } from './sidebar-running-prefs'
 import { isDefaultDesktopRunningSectionOrder } from './sidebar-running-section-order'
 import { dismissAndCloseDesktopRunningItems } from './sidebar-running-tab-close'
+import {
+  isDesktopRunningItemSelected,
+  prewarmDesktopRunningItem,
+  prewarmDesktopRunningItems,
+  RUNNING_FRONT_TAB_FIELDS,
+  selectActiveRunningFrontPaneKey
+} from './sidebar-running-prefetch'
 import type { DesktopRunningWindowItem, DesktopRunningWindowTree } from './sidebar-running-windows'
 import { useDesktopRunningWindows } from './use-desktop-running-windows'
 
@@ -67,22 +71,15 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     updateFolderWorkspace
   } = appStoreActions
   const activeWorktreeId = useAppStoreKey('activeWorktreeId')
-  const activeRoomId = useAppStoreFields(
-    [
-      'activeView',
-      'activeWorkspaceKey',
-      'activeWorktreeId',
-      'activeGroupIdByWorktree',
-      'groupsByWorktree',
-      'unifiedTabsByWorktree'
-    ],
-    selectActiveBotGroupRoomId
+  const activeRoomId = useAppStoreFields(RUNNING_FRONT_TAB_FIELDS, selectActiveBotGroupRoomId)
+  const activeFrontPaneKey = useAppStoreFields(
+    RUNNING_FRONT_TAB_FIELDS,
+    selectActiveRunningFrontPaneKey
   )
   const groups = useBotGroups()
   const activeGroupId = activeRoomId
     ? (findBotGroupRoom(groups, activeRoomId)?.group.id ?? null)
     : null
-  const [selectedPaneKey, setSelectedPaneKey] = useState<string | null>(null)
   const [expiredOpen, setExpiredOpen] = useState(false)
   const [statusFilter, setStatusFilter] = useState<DesktopRunningStatusFilter>(null)
   const { collapsedGroups, collapsedSections, toggleGroupCollapsed, toggleSectionCollapsed } =
@@ -95,8 +92,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
       createActivityThreadActions({
         getMarkAllReadThreads,
         acknowledgeAgents,
-        unacknowledgeAgents,
-        setSelectedPaneKey
+        unacknowledgeAgents
       }),
     [acknowledgeAgents, unacknowledgeAgents, getMarkAllReadThreads]
   )
@@ -137,10 +133,10 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     [dismissRunningItems]
   )
 
-  const handleTogglePin = useCallback((item: DesktopRunningWindowItem) => {
-    toggleDesktopRunningWindowPinned(item.key)
-  }, [])
-
+  const handleTogglePin = useCallback(
+    (item: DesktopRunningWindowItem) => toggleDesktopRunningWindowPinned(item.key),
+    []
+  )
   const handleRenameWindow = useCallback(
     (item: DesktopRunningWindowItem, nextName: string) => {
       const thread = item.thread
@@ -159,7 +155,6 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     },
     [setTabCustomTitle]
   )
-
   const handleRenameProject = useCallback(
     async (item: DesktopRunningWindowItem, nextName: string) => {
       const thread = item.thread
@@ -205,28 +200,19 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
     [clearableIdleItems, dismissRunningItems]
   )
 
-  const isSelected = (item: DesktopRunningWindowItem): boolean => {
-    if (item.kind === 'team' && item.group) {
-      return activeGroupId === item.group.id
-    }
-    if (item.thread) {
-      return (
-        activeGroupId === null &&
-        (selectedPaneKey
-          ? selectedPaneKey === item.thread.paneKey
-          : activeWorktreeId === item.thread.worktree.id && item.kind === 'project')
-      )
-    }
-    if (item.kind === 'bot' && item.bot) {
-      return (
-        activeGroupId === null &&
-        activeWorktreeId === folderWorkspaceKey(item.bot.folderWorkspaceId)
-      )
-    }
-    return false
-  }
+  const handlePrewarm = useCallback(
+    (item: DesktopRunningWindowItem) => prewarmDesktopRunningItem(item, 'intent'),
+    []
+  )
+  const handleCompletedItems = useCallback(
+    (completed: readonly DesktopRunningWindowItem[]) =>
+      prewarmDesktopRunningItems(completed, 'completed'),
+    []
+  )
+  const isSelected = (item: DesktopRunningWindowItem): boolean =>
+    isDesktopRunningItemSelected(item, { activeGroupId, activeFrontPaneKey, activeWorktreeId })
 
-  useTrackDesktopRunningCompletion(model.items, isSelected)
+  useTrackDesktopRunningCompletion(model.items, isSelected, handleCompletedItems)
 
   const renderTree = (
     tree: DesktopRunningWindowTree,
@@ -238,7 +224,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
       <div key={tree.groupKey} className="flex flex-col">
         <SidebarRunningCard
           item={tree.parent}
-          now={now}
+          now={tree.parent.status === 'idle' && !tree.parent.completedUnseen ? now : 0}
           showDeviceBadge={showDeviceBadge}
           embedded={embedded}
           selected={isSelected(tree.parent)}
@@ -248,6 +234,7 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
           groupKey={tree.groupKey}
           onToggleCollapse={toggleGroupCollapsed}
           onTogglePin={handleTogglePin}
+          onPrewarm={handlePrewarm}
           onSelect={handleSelect}
           onDismiss={handleDismissOne}
           onRenameWindow={handleRenameWindow}
@@ -266,8 +253,9 @@ export const SidebarRunningPane = React.memo(function SidebarRunningPane({
               <SidebarRunningBranchRow
                 key={child.key}
                 item={child}
-                now={now}
+                now={child.status === 'idle' && !child.completedUnseen ? now : 0}
                 selected={isSelected(child)}
+                onPrewarm={handlePrewarm}
                 onSelect={handleSelect}
                 onTogglePin={handleTogglePin}
                 onDismiss={handleDismissOne}

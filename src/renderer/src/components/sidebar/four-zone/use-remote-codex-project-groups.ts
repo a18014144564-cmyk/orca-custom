@@ -7,11 +7,13 @@ import {
 } from './sidebar-codex-project-groups'
 
 export function useRemoteCodexProjectGroups(hostIds: readonly ExecutionHostId[]): void {
+  const hostIdsKey = hostIds.join('\u0000')
   useEffect(() => {
+    const targets = hostIdsKey ? (hostIdsKey.split('\u0000') as ExecutionHostId[]) : []
     const controller = new AbortController()
     const pending = new Set<string>()
     const refresh = (): void => {
-      for (const hostId of hostIds) {
+      for (const hostId of targets) {
         if (
           !hostId.startsWith('runtime:') ||
           pending.has(hostId) ||
@@ -42,5 +44,5 @@ export function useRemoteCodexProjectGroups(hostIds: readonly ExecutionHostId[])
       controller.abort()
       window.removeEventListener('focus', refresh)
     }
-  }, [hostIds])
+  }, [hostIdsKey])
 }

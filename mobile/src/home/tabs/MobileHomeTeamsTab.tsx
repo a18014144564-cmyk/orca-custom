@@ -8,13 +8,28 @@ import { spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { HomeBotRow } from '../bots/home-bot-rows'
-import { homeBotRowsByComputer, MobileHomeBotRows } from '../bots/MobileHomeBotRow'
+import { MobileHomeBotRows } from '../bots/MobileHomeBotRow'
 import { MobileHomeSectionHeading } from '../MobileHomeSectionHeading'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { homeBotsNotice } from './MobileHomeBotsTab'
 import { filterHomeBotRowsByKind } from './mobile-four-zone'
 import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
 import { MobileHomeTabHeader, MobileHomeTabHeaderButton } from './MobileHomeTabHeader'
+
+function homeBotRowsByComputer(
+  rows: readonly HomeBotRow[]
+): { placeKey: string; label: string; rows: HomeBotRow[] }[] {
+  const byPlace = new Map<string, { placeKey: string; label: string; rows: HomeBotRow[] }>()
+  for (const row of rows) {
+    const place = byPlace.get(row.placeKey)
+    if (place) {
+      place.rows.push(row)
+    } else {
+      byPlace.set(row.placeKey, { placeKey: row.placeKey, label: row.hostLabel, rows: [row] })
+    }
+  }
+  return [...byPlace.values()]
+}
 
 /** 4-zone Teams tab: shows ONLY Bot Groups (team chats) across all paired desktops. */
 export function MobileHomeTeamsTab(props: {

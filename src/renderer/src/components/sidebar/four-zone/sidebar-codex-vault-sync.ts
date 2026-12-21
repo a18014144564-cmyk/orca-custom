@@ -3,7 +3,7 @@ import { projectHistoryTitle } from '../../../../../shared/ai-vault/session-disp
 import { AI_VAULT_SCOPE_PATHS_MAX_COUNT } from '../../../../../shared/ai-vault/contracts/ai-vault-types'
 import { isAnyBotGroupMemberSession } from '../../../../../shared/bots/bot-group-session-id'
 import { projectChatTabs } from './sidebar-project-chats'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useRuntimeHostStatusViewSelector } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { parseExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { isExcludedProjectSession } from './sidebar-codex-bot-filter'
@@ -19,6 +19,8 @@ import {
 import type { CodexProjectRow, CodexRecentRow } from './sidebar-codex-types'
 
 const PROJECT_HISTORY_SCAN_LIMIT = 200
+const PROJECT_HISTORY_SCAN_CACHE_TTL_MS = 30_000
+const recentProjectHistoryScans = new Map<string, number>()
 
 type HistoryScanState = 'loading' | 'ready' | 'partial' | 'error'
 
@@ -26,16 +28,12 @@ const contactStamp = (
   entry: { connectionGeneration?: number; hostContactEpoch?: number } | undefined
 ) => `${entry?.connectionGeneration ?? 0}:${entry?.hostContactEpoch ?? 0}`
 
-function toEpochMs(value: string | number | null | undefined): number {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value
-  }
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Date.parse(value)
-    return Number.isFinite(parsed) ? parsed : 0
-  }
-  return 0
-}
+const toEpochMs = (value: string | number | null | undefined): number =>
+  typeof value === 'number' && Number.isFinite(value)
+    ? value
+    : typeof value === 'string' && value.trim()
+      ? Date.parse(value) || 0
+      : 0
 
 async function scanDesktopProjectHistory(
   project: CodexProjectRow,
@@ -126,11 +124,19 @@ export function useDesktopProjectVaultSync(project: CodexProjectRow, enabled: bo
   )
   const [request, setRequest] = useState({ revision: 0, deep: false })
   const [status, setStatus] = useState<HistoryScanState>('loading')
-  const scopes = JSON.stringify(
-    project.worktrees.map((wt) => JSON.stringify([wt.hostId, wt.id])).sort()
+  const scopes = useMemo(
+    () => JSON.stringify(project.worktrees.map((wt) => JSON.stringify([wt.hostId, wt.id])).sort()),
+    [project.worktrees]
   )
   useEffect(() => {
     if (!enabled) {
+      return
+    }
+    const cacheKey = `${hostId}\u0000${key}\u0000${scopes}\u0000${stamp}`
+    const force = request.revision > 0
+    const scannedAt = !force && !request.deep ? recentProjectHistoryScans.get(cacheKey) : undefined
+    if (scannedAt !== undefined && Date.now() - scannedAt < PROJECT_HISTORY_SCAN_CACHE_TTL_MS) {
+      setStatus('ready')
       return
     }
     let current = true
@@ -143,9 +149,12 @@ export function useDesktopProjectVaultSync(project: CodexProjectRow, enabled: bo
         const result = await scanDesktopProjectHistory(
           readProject(),
           request.deep,
-          request.revision > 0,
+          force,
           () => current
         )
+        if (result === 'ready') {
+          recentProjectHistoryScans.set(cacheKey, Date.now())
+        }
         if (current) {
           setStatus(result)
         }
@@ -158,7 +167,7 @@ export function useDesktopProjectVaultSync(project: CodexProjectRow, enabled: bo
     return () => {
       current = false
     }
-  }, [enabled, key, request, scopes, stamp])
+  }, [enabled, hostId, key, request, scopes, stamp])
   return {
     status,
     deep: request.deep,

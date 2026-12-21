@@ -30,7 +30,8 @@ export function openOffscreenBrowserPageLink(
     profileId,
     url,
     activate,
-    pairedDeviceId
+    pairedDeviceId,
+    httpReferrer
   }: OffscreenBrowserTabOpenRequest
 ): void {
   const follower = activate ? pairedDeviceId : null
@@ -42,7 +43,12 @@ export function openOffscreenBrowserPageLink(
       ...(follower ? { activate: true, navigation: 'caller' as const } : { activate: false })
     },
     // Only the client that brought it forward moves to it; a background open moves no view, not even the agent's.
-    { opensPageLink: true, sourcePageId, ...(follower ? { pairedDeviceId: follower } : {}) }
+    {
+      opensPageLink: true,
+      sourcePageId,
+      ...(follower ? { pairedDeviceId: follower } : {}),
+      ...(httpReferrer ? { httpReferrer } : {})
+    }
   ).catch((error: unknown) => {
     console.warn('[browser] could not open a page link as a tab:', error)
   })

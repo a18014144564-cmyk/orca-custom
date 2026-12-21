@@ -147,7 +147,7 @@ export function useSidebarCodexPaneModel({
   useEffect(() => {
     const timer = setTimeout(() => {
       rememberLiveCodexThreads(model.recentItems, useAppStore.getState().unifiedTabsByWorktree)
-    }, 400)
+    }, 1500)
     return () => clearTimeout(timer)
   }, [model.recentItems])
 

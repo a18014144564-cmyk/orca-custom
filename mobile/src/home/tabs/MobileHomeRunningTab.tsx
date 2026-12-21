@@ -3,15 +3,7 @@ import { Alert } from 'react-native'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useMobileArchivedCodexThreads } from './mobile-codex-thread-archive'
 import { useMobileProjectHistoryIntent } from './mobile-codex-vault-sync'
-import {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useOpenRunningBotItem } from './use-open-running-bot-item'
 import type { AgentListRow } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
@@ -89,7 +81,7 @@ export function MobileHomeRunningTab(props: {
         )
       )
   )
-  const prefs = useDeferredValue(useMobileRunningWindowsPrefs())
+  const prefs = useMobileRunningWindowsPrefs()
   const [now, setNow] = useState(() => Date.now())
   const [expiredModalOpen, setExpiredModalOpen] = useState(false)
   const [timeoutSheetOpen, setTimeoutSheetOpen] = useState(false)

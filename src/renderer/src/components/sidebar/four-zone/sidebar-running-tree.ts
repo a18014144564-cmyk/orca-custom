@@ -273,12 +273,17 @@ export function useTrackDesktopRunningCompletion<
     readonly status: 'attention' | 'working' | 'idle'
     readonly lastActivityAt: number
   }
->(items: readonly T[], isItemSelected: (item: T) => boolean): void {
+>(
+  items: readonly T[],
+  isItemSelected: (item: T) => boolean,
+  onCompleted?: (items: readonly T[]) => void
+): void {
   const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
   const isSelected = useEffectEvent(isItemSelected)
+  const notifyCompleted = useEffectEvent((completed: readonly T[]) => onCompleted?.(completed))
   useEffect(() => {
     const prev = prevStatusRef.current
-    const newlyCompleted: { key: string; lastActivityAt: number }[] = []
+    const newlyCompleted: T[] = []
     const next = new Map<string, 'attention' | 'working' | 'idle'>()
     for (const item of items) {
       next.set(item.key, item.status)
@@ -288,12 +293,13 @@ export function useTrackDesktopRunningCompletion<
         item.status === 'idle' &&
         !isSelected(item)
       ) {
-        newlyCompleted.push({ key: item.key, lastActivityAt: item.lastActivityAt })
+        newlyCompleted.push(item)
       }
     }
     prevStatusRef.current = next
     if (newlyCompleted.length > 0) {
       markDesktopRunningWindowsCompleted(newlyCompleted)
+      notifyCompleted(newlyCompleted)
     }
   }, [items])
 }

@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo } from 'react'
-import { DndContext, pointerWithin } from '@dnd-kit/core'
 import { useAppStore } from '@/store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { useSidebarResize } from '@/hooks/useSidebarResize'
 import SidebarHeader from './chrome/SidebarHeader'
 import SidebarNav from './chrome/SidebarNav'
 import { ScopedWindowSidebarHost } from './chrome/TabWindowSidebarHost'
@@ -16,7 +14,7 @@ import {
   isTabWindow,
   useCurrentWindowProjectClaim
 } from '@/lib/workspace/ownership/window-ownership-client'
-import { setSidebarLiveWidth } from './chrome/sidebar-live-width'
+import { useWorkspaceSidebarResize } from './chrome/use-workspace-sidebar-resize'
 import { LazySetupScriptPromptCard } from './setup-script-prompts/LazySetupScriptPromptCard'
 import { SidebarUpdatePillGate } from './updates/SidebarUpdatePillGate'
 import WslMovedProjectsSection from '../wsl-move/WslMovedProjectsSection'
@@ -31,19 +29,15 @@ import { useWorkspaceBoardPanel } from './workspace-board/surface/useWorkspaceBo
 import { useWorkspaceRevealBodyRedirect } from './worktree-list/navigation/use-workspace-reveal-body-redirect'
 import { resolveLeftSidebarStyleVariables } from '@/app-shell/appearance/left-sidebar-appearance'
 import { isPairedWebClientWindow } from '@/app-shell/chrome/desktop-window-chrome'
-import { lazyWithPreload } from '@/app-shell/startup/lazy-with-retry'
+import { AgentDashboardSidebarHost, SidebarBotsSection } from './sidebar-lazy-sections'
 import { SidebarLoadingStatus } from './SidebarLoadingStatus'
-import { SidebarActivityBody } from './sidebar-activity-body'
+import { SidebarActivityBody, ThreadsSection } from './sidebar-activity-body'
 import { LocalGitToolchainScanBanner } from '../repo/toolchain/LocalGitToolchainScanBanner'
 import { SeveredTerminalDaemonBanner } from '../maintenance/terminal-daemon/SeveredTerminalDaemonBanner'
 import { StalledTerminalDaemonBanner } from '../maintenance/terminal-daemon/StalledTerminalDaemonBanner'
 import { WslSidebarAskSlot } from '../wsl-move/WslSidebarAskSlot'
 import { SidebarContentViewport } from './SidebarContentViewport'
-import {
-  SidebarSectionDragOverlay,
-  sidebarSectionDragModifiers,
-  useSidebarSectionDragSensors
-} from './SidebarSectionDragOverlay'
+import { SidebarSectionDragArea } from './SidebarSectionDragOverlay'
 import { PROJECTS_SECTION_GROUP_KEY } from '../../../../shared/sidebar-list/sections/group-keys'
 import { selectActivityInboxEnabled } from '@/lib/activity-center-enabled'
 import { WorktreeCardsIntroNotice } from './workspace-card/template/WorktreeCardsIntroNotice'
@@ -65,19 +59,7 @@ import {
 } from './four-zone/SidebarFourZoneLayout'
 import { isWorkspaceBoardAvailable } from '../../../../shared/settings/workspace-board-availability'
 import { appStoreActions } from '@/store/actions'
-
-const SidebarBotsSection = lazyWithPreload(() =>
-  import('@/components/bots/SidebarBotsSection').then((module) => ({
-    default: module.SidebarBotsSection
-  }))
-)
-
-const AgentDashboardSidebarHost = lazyWithPreload(
-  () => import('../dashboard/sidebar/AgentDashboardSidebarHost')
-)
-
-const MIN_WIDTH = 220
-const MAX_WIDTH = 500
+import { sidebarSectionOrder } from '../../../../shared/sidebar-section-order'
 
 type SidebarProps = {
   worktreeScrollOffsetRef: React.MutableRefObject<number>
@@ -95,8 +77,7 @@ function Sidebar({
   const rowsMounted = useAppStoreKey('sidebarOpen')
   const hiddenByRailPage = useAppStore(selectRailPageHidesWorkspaceList)
   useRailPageListFocusRelease(hiddenByRailPage)
-  const sidebarWidth = useAppStoreKey('sidebarWidth')
-  const { setSidebarWidth, setAgentDashboardDrawerOpen, fetchAllWorktrees } = appStoreActions
+  const { setAgentDashboardDrawerOpen, fetchAllWorktrees } = appStoreActions
   const repoCount = useAppStoreKey('repos', (s) => s.length)
   const startupWorktreeRefreshCompleted = useAppStoreKey('startupWorktreeRefreshCompleted')
   const settings = useAppStoreKey('settings')
@@ -165,26 +146,21 @@ function Sidebar({
     }
   }, [agentDashboardDrawerOpen, setAgentDashboardDrawerOpen, showAgentDashboard])
 
-  const { containerRef, onResizeStart } = useSidebarResize<HTMLDivElement>({
-    isOpen: sidebarOpen,
-    width: sidebarWidth,
-    minWidth: MIN_WIDTH,
-    maxWidth: MAX_WIDTH,
-    deltaSign: 1,
-    setWidth: setSidebarWidth,
-    onDraftWidthChange: setSidebarLiveWidth
-  })
+  const { containerRef, onResizeStart } = useWorkspaceSidebarResize(sidebarOpen)
 
   const drawerCoversSeam =
     workspaceBoardRenderedOpen || (showAgentDashboard && agentDashboardDrawerOpen)
 
   useWorkspaceRevealBodyRedirect(sidebarOpen && sidebarBody === 'agents')
-  const projectsFirst = useAppStoreKey('sidebarProjectsFirst')
-  const sidebarSectionDragSensors = useSidebarSectionDragSensors()
+  const sidebarProjectsFirst = useAppStoreKey('sidebarProjectsFirst')
+  const sidebarThreadsPosition = useAppStoreKey('sidebarThreadsPosition')
+  const sectionOrder = sidebarSectionOrder({ sidebarProjectsFirst, sidebarThreadsPosition })
   const appRailVisible = useAppStore(selectAppRailVisible)
   const zone = useSidebarFourZoneView(sidebarBody)
   const botsShown = !setScoped && zone.botsShown
   const { classicMode, zoneMode, showProjectsZone } = zone
+  const threadsEnabled = !setScoped && settings?.experimentalThreadsView === true
+  const threadsShown = threadsEnabled && classicMode && sidebarBody !== 'agents'
   // Projects folds only when Bots is shown, so turning bots off always brings the list back.
   const projectsCollapsed = useAppStoreKey(
     'collapsedGroups',
@@ -206,7 +182,7 @@ function Sidebar({
       classicMode={classicMode}
       zoneMode={zoneMode}
       projectsCollapsed={projectsCollapsed}
-      projectsFirst={projectsFirst}
+      projectsFirst={sidebarProjectsFirst}
       onOpenBot={closeWorkspaceBoard}
     />
   )
@@ -220,6 +196,7 @@ function Sidebar({
         activityOptionsTarget={setAgentOptionsTarget}
         activityCountTarget={setActivityCountTarget}
         collapsible={botsShown}
+        reorderable={botsShown || threadsShown}
         projectsCollapseTarget={setCollapseTarget}
         titleOverride={zone.zoneTitleOverride}
         hideWorkspaceOptions={zone.useCodexPane}
@@ -261,7 +238,7 @@ function Sidebar({
           )}
           <SidebarFourZoneProjectsBody
             visible={sidebarOpen && !projectsCollapsed}
-            botsShown={botsShown}
+            botsShown={botsShown || threadsShown}
             projectsCollapsed={projectsCollapsed}
             zone={zone}
             closeWorkspaceBoard={closeWorkspaceBoard}
@@ -280,11 +257,18 @@ function Sidebar({
       )}
     </React.Fragment>
   ) : null
-  const sections = classicMode
-    ? projectsFirst
-      ? [projectsSection, botsSection]
-      : [botsSection, projectsSection]
-    : [botsSection, projectsSection]
+  const sections = {
+    bots: botsSection,
+    projects: projectsSection,
+    threads: threadsEnabled && classicMode && (
+      <ThreadsSection
+        key="threads"
+        visible={threadsShown && sidebarOpen}
+        onOpen={closeWorkspaceBoard}
+        projectsFirst={sectionOrder.indexOf('projects') < sectionOrder.indexOf('threads')}
+      />
+    )
+  }
 
   return (
     <TooltipProvider>
@@ -295,24 +279,16 @@ function Sidebar({
           data-sidebar-content-shell=""
           data-sidebar-tinted={leftSidebarStyle ? '' : undefined}
           id={WORKSPACE_LIST_REGION_ID}
-          className="relative min-h-0 flex-shrink-0 bg-worktree-sidebar flex flex-col overflow-hidden"
+          className="relative min-h-0 flex-shrink-0 grow bg-worktree-sidebar flex flex-col overflow-hidden"
           style={leftSidebarStyle}
           inert={hiddenByRailPage || undefined}
           aria-hidden={hiddenByRailPage || undefined}
           {...(setScoped ? {} : dropHandlers)}
         >
-          {rowsMounted && (
+          {/* Keep one history owner across sidebar toggles, including clients without IndexedDB. */}
+          {(rowsMounted || threadsEnabled) && (
             <>
-              <DndContext
-                sensors={sidebarSectionDragSensors}
-                modifiers={sidebarSectionDragModifiers}
-                collisionDetection={pointerWithin}
-                onDragEnd={({ active, over }) => {
-                  if (botsShown && over && active.id !== over.id) {
-                    appStoreActions.setSidebarProjectsFirst(!projectsFirst)
-                  }
-                }}
-              >
+              <SidebarSectionDragArea sidebarStyle={leftSidebarStyle}>
                 <SidebarContentViewport>
                   {botScoped ? (
                     <SidebarBotsSection.WithFallback
@@ -339,22 +315,24 @@ function Sidebar({
                     />
                   ) : (
                     <>
-                      {/* The inbox lists only what needs you; workspace search stays with Workspaces. */}
-                      {activityInbox && sidebarBody === 'agents' ? null : (
+                      {!rowsMounted || (activityInbox && sidebarBody === 'agents') ? null : (
                         <SidebarNav projectScoped={false} />
                       )}
                       {!appRailVisible && sidebarBody !== 'agents' ? (
                         <SidebarFourZoneSwitcherBar zone={zone} />
                       ) : null}
-                      {sections}
+                      {classicMode
+                        ? sectionOrder.map((section) =>
+                            rowsMounted || section === 'threads' ? sections[section] : null
+                          )
+                        : [botsSection, projectsSection]}
                     </>
                   )}
                 </SidebarContentViewport>
-                <SidebarSectionDragOverlay sidebarStyle={leftSidebarStyle} />
-              </DndContext>
+              </SidebarSectionDragArea>
 
               {/* Popped-out windows omit setup prompts, update pills, and the bottom settings/footer bar. */}
-              {setScoped ? null : (
+              {!rowsMounted || setScoped ? null : (
                 <div className="relative mt-auto shrink-0">
                   <LazySetupScriptPromptCard />
                   <SidebarUpdatePillGate />

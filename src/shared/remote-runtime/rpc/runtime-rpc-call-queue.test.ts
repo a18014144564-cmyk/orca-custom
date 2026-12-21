@@ -37,4 +37,21 @@ describe('RuntimeRpcCallQueuePool', () => {
     }
     await Promise.all(pushes)
   })
+
+  it('keeps agentSession.liveTextShown unblocked while foreground RPCs saturate the selector', async () => {
+    const pool = new RuntimeRpcCallQueuePool()
+    const gates = Array.from({ length: 9 }, deferred)
+    const foreground = gates.map((gate) =>
+      pool.enqueue('env-1', 'session.tabs.list', () => gate.promise)
+    )
+
+    await expect(
+      pool.enqueue('env-1', 'agentSession.liveTextShown', async () => 'ok')
+    ).resolves.toBe('ok')
+
+    for (const gate of gates) {
+      gate.resolve()
+    }
+    await Promise.all(foreground)
+  })
 })

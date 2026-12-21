@@ -6,6 +6,7 @@ import {
   NativeChatViewTabContext
 } from '../../../pane/ownership/native-chat-view-memory'
 import { subscribeRuntimeHostContactRegained } from '@/runtime/hosts/connections/runtime-host-contact-regained'
+import { getStructuredAgentSessionStatusFeed } from '@/runtime/native-chat/status/structured-agent-session-status-feed'
 import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { notifyStructuredAttentionView } from '@/attention/agent-subject-read-actions'
 import { structuredAttentionReadObservation } from '../../attention/structured-attention-read-observation'
@@ -58,12 +59,41 @@ export function useStructuredAgentSessionRead(args: {
         hasReadingPosition: tab
           ? () => hasNativeChatViewMemoryPrefix(tab, 'reading-position:')
           : undefined,
-        subscribeRetryNow: (retry) =>
-          environmentId ? subscribeRuntimeHostContactRegained(environmentId, retry) : () => {}
+        subscribeRetryNow: (retry) => {
+          const stopContact = environmentId
+            ? subscribeRuntimeHostContactRegained(environmentId, retry)
+            : () => {}
+          // Wake a stalled/reconnecting transcript stream as soon as the host's status feed reports
+          // fresh activity (e.g. turn completion) for this session, avoiding multi-second backoff lag.
+          const stopStatus = getStructuredAgentSessionStatusFeed(target).subscribeSession(
+            sessionId,
+            () => {
+              if (
+                getStructuredAgentSessionStatusFeed(target).getSessionObservation(sessionId) ===
+                'live'
+              ) {
+                retry()
+              }
+            }
+          )
+          return () => {
+            stopContact()
+            stopStatus()
+          }
+        }
       })
     }
     return undefined
-  }, [isVisible, owner, environmentId, showsPromptSuggestions, showsReplyText, tab])
+  }, [
+    isVisible,
+    owner,
+    environmentId,
+    sessionId,
+    showsPromptSuggestions,
+    showsReplyText,
+    tab,
+    target
+  ])
   useEffect(() => {
     const observedCursor = snapshot.state.cursor
     if (!isViewed) {

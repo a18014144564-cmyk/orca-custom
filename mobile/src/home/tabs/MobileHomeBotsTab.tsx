@@ -39,9 +39,13 @@ import {
   homeBotsFilterCount,
   MobileHomeBotsBottomBar
 } from './MobileHomeBotsBottomBar'
+import { homeBotFolders } from '../bots/home-bot-folders'
 import { MobileHomeTabEmpty } from './MobileHomeTabEmpty'
 import { MobileHomeTabHeader, useMobileHomeTabTitle } from './MobileHomeTabHeader'
+import { FeedSkeletonRows } from './MobileHomeFeedTab'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
+
+const LOADING_ROWS = Array.from({ length: 7 }, () => 64)
 
 /** Every bot on every paired computer and the servers they relay, needs-you first. */
 export function MobileHomeBotsTab(props: {
@@ -88,12 +92,7 @@ export function MobileHomeBotsTab(props: {
     (hostId: string) => allClients.find((entry) => entry.hostId === hostId)?.client ?? null,
     [allClients]
   )
-  const onNavigateHref = useCallback(
-    (href: string) => {
-      router.push(href as never)
-    },
-    [router]
-  )
+  const onNavigateHref = useCallback((href: string) => router.push(href as never), [router])
   const enableChatTree = active && rowKind === 'bot'
   const newGroup = useHomeNewGroup({
     hosts: data.sortedHosts,
@@ -178,9 +177,11 @@ export function MobileHomeBotsTab(props: {
     </>
   )
   const listedRows = useWhileActive(rows, active)
+  const folderSource = useWhileActive(data.bots.folderSource, active)
+  const folders = useMemo(() => homeBotFolders(folderSource), [folderSource])
   const shown = useMemo(
-    () => filterHomeBotRows(listedRows, query, filter),
-    [listedRows, query, filter]
+    () => filterHomeBotRows(listedRows, query, filter, folders),
+    [listedRows, query, filter, folders]
   )
   const searchable = active && rows.length > 0
   useEffect(() => {
@@ -192,7 +193,14 @@ export function MobileHomeBotsTab(props: {
     return (
       <>
         {header}
-        <MobileStateView loading title={t('home.bots.loading', 'Loading bots…')} />
+        <View
+          accessible
+          accessibilityRole="progressbar"
+          accessibilityLabel={t('home.bots.loading', 'Loading bots…')}
+          style={styles.loading}
+        >
+          <FeedSkeletonRows kind="bots" heights={LOADING_ROWS} card plain revealed pulse={false} />
+        </View>
       </>
     )
   }
@@ -348,16 +356,17 @@ export function MobileHomeBotsTab(props: {
                     : undefined
                 }
               />
-            ) : shown.length > 0 ? (
+            ) : (
               <MobileHomeBotList
                 rows={shown}
                 listedRows={listedRows}
+                folders={folders}
+                query={query}
                 narrowed={narrowed}
-                computers={data.bots.computers}
                 {...{ enableChatTree, clientOf, onNavigateHref }}
                 onOpen={props.onOpenBot}
               />
-            ) : null}
+            )}
             {narrowed ? null : (
               <>
                 {notice.lines.length > 0 ? (
@@ -395,5 +404,6 @@ function useWhileActive<T>(value: T, active: boolean): T {
 const stylesSheet = themedStyleSheet(() => ({
   // Grouped like the Feed's Bots section: inset groups on the grey page.
   content: { paddingHorizontal: layout.screenInset },
+  loading: { paddingHorizontal: layout.screenInset, paddingTop: spacing.sm },
   empty: { flexGrow: 1 }
 }))

@@ -41,6 +41,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   groupKey,
   onToggleCollapse,
   onTogglePin,
+  onPrewarm,
   onSelect,
   onDismiss,
   onRenameWindow,
@@ -57,6 +58,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   groupKey: string
   onToggleCollapse?: (key: string) => void
   onTogglePin: (item: DesktopRunningWindowItem) => void
+  onPrewarm?: (item: DesktopRunningWindowItem) => void
   onSelect: (item: DesktopRunningWindowItem) => void
   onDismiss: (item: DesktopRunningWindowItem) => void
   onRenameWindow: (item: DesktopRunningWindowItem, nextName: string) => void
@@ -213,16 +215,10 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
     <div
       role="button"
       tabIndex={0}
-      onClick={() => {
-        if (!renameMode) {
-          onSelect(item)
-        }
-      }}
+      onPointerDown={() => !renameMode && onPrewarm?.(item)}
+      onClick={() => !renameMode && onSelect(item)}
       onKeyDown={(e) => {
-        if (renameMode) {
-          return
-        }
-        if (e.key === 'Enter' || e.key === ' ') {
+        if (!renameMode && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault()
           onSelect(item)
         }

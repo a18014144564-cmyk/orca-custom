@@ -17,6 +17,7 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
   item,
   now,
   selected,
+  onPrewarm,
   onSelect,
   onTogglePin,
   onDismiss,
@@ -25,6 +26,7 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
   item: DesktopRunningWindowItem
   now: number
   selected: boolean
+  onPrewarm?: (item: DesktopRunningWindowItem) => void
   onSelect: (item: DesktopRunningWindowItem) => void
   onTogglePin: (item: DesktopRunningWindowItem) => void
   onDismiss: (item: DesktopRunningWindowItem) => void
@@ -76,6 +78,11 @@ export const SidebarRunningBranchRow = React.memo(function SidebarRunningBranchR
     <div
       role="button"
       tabIndex={0}
+      onPointerDown={() => {
+        if (!renaming) {
+          onPrewarm?.(item)
+        }
+      }}
       onClick={() => {
         if (!renaming) {
           onSelect(item)

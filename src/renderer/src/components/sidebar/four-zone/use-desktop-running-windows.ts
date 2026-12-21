@@ -33,52 +33,78 @@ import {
 
 const EMPTY_IDENTITIES: ReadonlySet<string> = new Set()
 
-function runningStatusSelector(keys: Set<string>) {
+function createRunningStatusSelector() {
+  let keys: ReadonlySet<string> = new Set()
   let last: AppState['agentStatusByPaneKey'] | undefined
   let selected = new Map<string, AgentStatusEntry>()
-  return ({ agentStatusByPaneKey: statuses }: Pick<AppState, 'agentStatusByPaneKey'>) => {
+  const select = ({ agentStatusByPaneKey: statuses }: Pick<AppState, 'agentStatusByPaneKey'>) => {
     if (last !== statuses) {
       last = statuses
-      for (const key of keys) {
-        if (statuses.get(key) !== selected.get(key)) {
-          const next = new Map<string, AgentStatusEntry>()
-          for (const pane of keys) {
-            const status = statuses.get(pane)
-            if (status) {
-              next.set(pane, status)
-            }
+      let changed = selected.size > keys.size
+      if (!changed) {
+        for (const key of keys) {
+          if (statuses.get(key) !== selected.get(key)) {
+            changed = true
+            break
           }
-          selected = next
-          break
         }
+      }
+      if (changed) {
+        const next = new Map<string, AgentStatusEntry>()
+        for (const pane of keys) {
+          const status = statuses.get(pane)
+          if (status) {
+            next.set(pane, status)
+          }
+        }
+        selected = next
       }
     }
     return selected
+  }
+  return {
+    select,
+    updateKeys(nextKeys: ReadonlySet<string>): void {
+      if (nextKeys.size === keys.size && [...nextKeys].every((key) => keys.has(key))) {
+        return
+      }
+      keys = nextKeys
+      last = undefined
+    }
   }
 }
 
-function runningTabsSelector(items: DesktopRunningWindowsModel['items']) {
-  const ids = new Set<string>()
-  for (const item of items) {
-    if (item.thread) {
-      ids.add(item.thread.worktree.id)
-    } else if (item.bot) {
-      ids.add(folderWorkspaceKey(item.bot.folderWorkspaceId))
-    }
-  }
+function createRunningTabsSelector() {
+  let ids: ReadonlySet<string> = new Set()
   let last: AppState['unifiedTabsByWorktree'] | undefined
   let selected: AppState['unifiedTabsByWorktree'] = {}
-  return ({ unifiedTabsByWorktree: tabs }: Pick<AppState, 'unifiedTabsByWorktree'>) => {
+  const select = ({ unifiedTabsByWorktree: tabs }: Pick<AppState, 'unifiedTabsByWorktree'>) => {
     if (last !== tabs) {
       last = tabs
-      for (const id of ids) {
-        if (selected[id] !== tabs[id]) {
-          selected = Object.fromEntries(Array.from(ids, (key) => [key, tabs[key]]))
-          break
+      let changed = Object.keys(selected).length !== ids.size
+      if (!changed) {
+        for (const id of ids) {
+          if (selected[id] !== tabs[id]) {
+            changed = true
+            break
+          }
         }
+      }
+      if (changed) {
+        selected = Object.fromEntries(Array.from(ids, (key) => [key, tabs[key]]))
       }
     }
     return selected
+  }
+  return {
+    select,
+    updateIds(nextIds: ReadonlySet<string>): void {
+      if (nextIds.size === ids.size && [...nextIds].every((id) => ids.has(id))) {
+        return
+      }
+      ids = nextIds
+      last = undefined
+    }
   }
 }
 
@@ -90,9 +116,9 @@ export function useDesktopRunningWindows(): {
   const repos = useAppStoreKey('repos')
   const folderWorkspaces = useAppStoreFields(['folderWorkspaces'], selectFolderWorkspaces)
   const worktreeLineageById = useAppStoreKey('worktreeLineageById')
-  const folderActivityStamps = useDeferredValue(useAppStoreKey('folderActivityStamps'))
+  const folderActivityStamps = useAppStoreKey('folderActivityStamps')
   const defaultHostId = LOCAL_EXECUTION_HOST_ID
-  const runtimeStatusByEnvironmentId = useDeferredValue(useRuntimeStatusByEnvironmentId())
+  const runtimeStatusByEnvironmentId = useRuntimeStatusByEnvironmentId()
   const sshConnectionStates = useAppStoreKey('sshConnectionStates')
   const hostOptions = useSidebarHostInventory()
 
@@ -101,7 +127,7 @@ export function useDesktopRunningWindows(): {
   const botGroups = useBotGroups(botsEnabled)
   const { allThreads: liveAllThreads } = useAllAgentPaneThreads()
   const allThreads = useDeferredValue(liveAllThreads)
-  const prefs = useDeferredValue(useDesktopRunningWindowsPrefs())
+  const prefs = useDesktopRunningWindowsPrefs()
   const [now, setNow] = useState(() => Date.now())
 
   const classified = useMemo(
@@ -149,15 +175,17 @@ export function useDesktopRunningWindows(): {
     [bots, botGroups]
   )
 
-  const selectStatuses = useMemo(() => {
+  const [statusSelector] = useState(createRunningStatusSelector)
+  const statusKeys = useMemo(() => {
     const keys = new Set(allThreads.map((thread) => thread.paneKey))
     for (const sessionId of excludedBotSessionIds) {
       keys.add(chatPaneKey(sessionId))
     }
-    return runningStatusSelector(keys)
+    return keys
   }, [allThreads, excludedBotSessionIds])
+  statusSelector.updateKeys(statusKeys)
   const agentStatusByPaneKey = useDeferredValue(
-    useAppStoreFields(['agentStatusByPaneKey'], selectStatuses)
+    useAppStoreFields(['agentStatusByPaneKey'], statusSelector.select)
   )
 
   const model = useMemo(
@@ -218,10 +246,20 @@ export function useDesktopRunningWindows(): {
     }
   }, [model.items, now, prefs.idleHideMs])
 
-  const selectTabs = useMemo(() => runningTabsSelector(model.items), [model.items])
-  const unifiedTabsByWorktree = useDeferredValue(
-    useAppStoreFields(['unifiedTabsByWorktree'], selectTabs)
-  )
+  const [tabsSelector] = useState(createRunningTabsSelector)
+  const tabWorktreeIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const item of model.items) {
+      if (item.thread) {
+        ids.add(item.thread.worktree.id)
+      } else if (item.bot) {
+        ids.add(folderWorkspaceKey(item.bot.folderWorkspaceId))
+      }
+    }
+    return ids
+  }, [model.items])
+  tabsSelector.updateIds(tabWorktreeIds)
+  const unifiedTabsByWorktree = useAppStoreFields(['unifiedTabsByWorktree'], tabsSelector.select)
   useEffect(() => {
     publishDesktopRunningTabIndex(model.items, unifiedTabsByWorktree)
   }, [model.items, unifiedTabsByWorktree])
