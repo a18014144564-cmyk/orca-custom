@@ -163,10 +163,17 @@ export function buildRunningWindowTrees<T extends RunningTreeItemLike>(
   const trees: RunningWindowTreeNode<T>[] = [...standalone]
 
   for (const [groupKey, members] of byGroup) {
-    const primary = members.find((m) => m.isPrimaryInGroup)
-    const sortedOthers = members.filter((m) => m !== primary).sort(compareRunningTreeItems)
-    const parent = primary ?? sortedOthers[0]!
-    const children = primary ? sortedOthers : sortedOthers.slice(1)
+    // Promote running / attention / newly completed subtabs ahead of an idle primary window (e.g. Bot Home Chat),
+    // while keeping the primary window on top whenever tied in the same active/completed tier.
+    const sorted = [...members].sort(
+      (a, b) =>
+        STATUS_RANK[b.status] - STATUS_RANK[a.status] ||
+        Number(b.completedUnseen === true) - Number(a.completedUnseen === true) ||
+        Number(b.isPrimaryInGroup === true) - Number(a.isPrimaryInGroup === true) ||
+        compareRunningTreeItems(a, b)
+    )
+    const parent = sorted[0]!
+    const children = sorted.slice(1).sort(compareRunningTreeItems)
 
     let aggregateStatus: RunningTreeStatus = parent.status
     let activeChildCount = 0

@@ -441,10 +441,9 @@ describe('mobile running auto-expired windows sorting & filtering', () => {
         worktreeInfo: { 'win-1': { ...worktreeInfo['win-1']!, agents: [side, main] } }
       })
     ).toBe(2)
-    expect(botTree?.parent.title).toBe('大明白')
-    expect(botTree?.activeChildCount).toBe(1)
-    expect(botTree?.children.map((c) => `${c.status}:${c.title}`)).toEqual([
-      'working:首次打开 进去加载好慢'
-    ])
+    expect(botTree?.parent.title).toBe('首次打开 进去加载好慢')
+    expect(botTree?.parent.status).toBe('working')
+    expect(botTree?.activeChildCount).toBe(0)
+    expect(botTree?.children.map((c) => `${c.status}:${c.title}`)).toEqual(['idle:大明白'])
   })
 })

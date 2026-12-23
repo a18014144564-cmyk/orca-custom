@@ -209,7 +209,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
     Boolean(item.subtitle) &&
     item.subtitle !== item.title &&
     item.subtitle !== question &&
-    (item.kind === 'project' || !question)
+    (item.kind === 'project' || item.isPrimaryInGroup === false || !question)
 
   const cardBody = (
     <div
