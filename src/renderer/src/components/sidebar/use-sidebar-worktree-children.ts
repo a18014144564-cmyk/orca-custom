@@ -14,6 +14,7 @@ export function useSidebarWorktreeChildren(enabled: boolean) {
       'worktreeLineageById',
       'crossStoreLineageByStoreKey',
       'ownLineageInstallationId',
+      'pendingSidebarParents',
       'removedRuntimeEnvironmentIds',
       'workspaceLineageByChildKey',
       'folderWorkspaces'

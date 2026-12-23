@@ -43,7 +43,7 @@ jobs:
           fetch-depth: 64
           persist-credentials: false
       - name: Fetch the synced official release for cross-version checks
-        run: git fetch --no-tags --depth=1 https://github.com/stablyai/orca.git refs/tags/v1.4.316:refs/tags/v1.4.316
+        run: git fetch --no-tags --depth=1 https://github.com/stablyai/orca.git refs/tags/v1.4.320:refs/tags/v1.4.320
       - name: Identify last successful unified build
         shell: pwsh
         env:

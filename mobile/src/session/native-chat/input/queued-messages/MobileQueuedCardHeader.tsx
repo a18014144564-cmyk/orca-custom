@@ -15,6 +15,7 @@ import {
 
 export function MobileQueuedCardHeader({
   cards,
+  unsent,
   paused,
   open,
   foldable,
@@ -24,6 +25,7 @@ export function MobileQueuedCardHeader({
   onToggle
 }: {
   cards: readonly { submittedToTurn?: boolean }[]
+  unsent?: boolean
   paused: boolean
   open: boolean
   /** An inline editor, or an empty paused queue, keeps the card as it is. */
@@ -60,18 +62,20 @@ export function MobileQueuedCardHeader({
   )
   const stateStyle = [styles.headerLabel, paused && styles.headerLabelPaused, { flexShrink: 1 }]
   const reason = shownSendAll?.accessibilityHint
-  const submitted = paused ? 0 : cards.filter((card) => card.submittedToTurn).length
+  const submitted = unsent || paused ? 0 : cards.filter((card) => card.submittedToTurn).length
   const waiting = cards.length - submitted
   const submittedLabel = t('chat.queuedMessages.submittedToTurn', 'Submitted · {{count}}', {
     count: submitted
   })
-  const state = paused
-    ? t('chat.queuedMessages.pausedState', 'Paused')
-    : submitted === 0
-      ? t('chat.queuedMessages.queuedState', 'Queued')
-      : waiting === 0
-        ? submittedLabel
-        : submittedLabel + '   ' + t('chat.queuedMessages.queuedState', 'Queued')
+  const state = unsent
+    ? t('chat.offlineQueue.unsent', 'Unsent')
+    : paused
+      ? t('chat.queuedMessages.pausedState', 'Paused')
+      : submitted === 0
+        ? t('chat.queuedMessages.queuedState', 'Queued')
+        : waiting === 0
+          ? submittedLabel
+          : submittedLabel + '   ' + t('chat.queuedMessages.queuedState', 'Queued')
   const countLabel =
     submitted > 0 && waiting === 0
       ? submittedLabel
@@ -95,7 +99,13 @@ export function MobileQueuedCardHeader({
           testID="queued-fold-toggle"
           disabled={!foldable}
           accessibilityRole={foldable ? 'button' : undefined}
-          accessibilityLabel={submitted && waiting ? submittedLabel + ', ' + summary : summary}
+          accessibilityLabel={
+            unsent
+              ? `${state}, ${cards.length}`
+              : submitted && waiting
+                ? submittedLabel + ', ' + summary
+                : summary
+          }
           accessibilityState={foldable ? { expanded: open } : undefined}
           // react-native-web maps aria-expanded but not accessibilityState.expanded.
           aria-expanded={foldable ? open : undefined}

@@ -2,6 +2,7 @@ import { closeLocalBrowserRecord } from '../browser/tabs/browser-tab-close-throu
 import { editorTabRetirement, shouldRememberEditorTab } from '../editor/tabs/editor-tab-retirement'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import type { AppState } from '../../types'
+import { createDraftOverlay } from '../../status-transaction/draft-overlay'
 import {
   landsOnEmptiedWorktree,
   emptiedWorktreeLandingPatch,
@@ -226,13 +227,12 @@ export function createTabsCloseActions(
               ...(shouldDeactivateWorktree ? emptiedWorktreeLandingPatch(current, worktreeId) : {}),
               ...(!shouldDeactivateWorktree && ownsGlobalSelection(current, worktreeId)
                 ? buildActiveSurfacePatch(
-                    {
-                      ...current,
+                    createDraftOverlay(current, {
                       unifiedTabsByWorktree: nextUnifiedTabsByWorktree,
                       groupsByWorktree: nextGroupsByWorktree,
                       layoutByWorktree: nextLayoutByWorktree,
                       activeGroupIdByWorktree: nextActiveGroupIdByWorktree
-                    },
+                    }),
                     worktreeId,
                     nextActiveGroupIdByWorktree[worktreeId] ?? null
                   )
@@ -267,7 +267,7 @@ export function createTabsCloseActions(
                       set((current) =>
                         removeTabsAttention(current, [tabId], closedChatPaneTabIds(current, tab))
                       ),
-                    { tabsBefore: state }
+                    { before: state }
                   )
               }
             : {}),

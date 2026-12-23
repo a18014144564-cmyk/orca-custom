@@ -1,14 +1,14 @@
 import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { useMemo } from 'react'
-import { readBots, useBots, useBotsEnabled } from '@/lib/bot-catalog'
-import { selectBotsEnabled } from '@/lib/bots-enabled'
+import { readBots, useBots } from '@/lib/bot-catalog'
+import { selectBotsListed } from '@/components/sidebar/sidebar-section-visibility'
 import { readBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
 import { useBotGroups } from '@/lib/bot-group-list'
 import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import type { RuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
-import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
 import { selectSidebarChildrenByParentIdentity } from '@/store/slices/worktrees/metadata/cross-store-lineage-parents'
 import { getBotHiddenWorktreeIdentities, getBotHomes } from '../../../../shared/bots/bot-homes'
@@ -49,8 +49,8 @@ export function readBotHiddenWorktreeIdentities(
   state: AppState,
   statuses: RuntimeStatuses
 ): ReadonlySet<string> {
-  const bots = state.hideBotCreatedWorkspaces && selectBotsEnabled(state) ? readBots() : []
-  const owners = selectBotsEnabled(state) ? [...bots, ...readBotGroups()] : []
+  const bots = state.hideBotCreatedWorkspaces && selectBotsListed(state) ? readBots() : []
+  const owners = selectBotsListed(state) ? [...bots, ...readBotGroups()] : []
   if (!owners.length) {
     return NONE
   }
@@ -66,7 +66,7 @@ export function readBotHiddenWorktreeIdentities(
 /** Host identities hidden from Projects while Hide bot workspaces is on (bot-listed and top-level creates). */
 export function useBotHiddenWorktreeIdentities(): ReadonlySet<string> {
   const hideBotCreated = useAppStoreKey('hideBotCreatedWorkspaces')
-  const botsEnabled = useBotsEnabled()
+  const botsEnabled = useAppStoreFields(['settings', 'orcaProfileAuthStatus'], selectBotsListed)
   const bots = useBots(hideBotCreated && botsEnabled)
   const groups = useBotGroups(botsEnabled)
   const owners = useMemo(() => [...bots, ...groups], [bots, groups])

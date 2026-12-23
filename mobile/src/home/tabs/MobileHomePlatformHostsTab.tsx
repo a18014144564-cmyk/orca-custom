@@ -130,7 +130,14 @@ export function MobileHomePlatformHostsTab(props: {
           worktreeInfo={data.worktreeInfo}
           onOpen={props.onOpenHost}
           onOpenActions={props.onOpenHostActions}
+          onRemove={(removed) => {
+            const match = hosts.find((host) => host.id === removed.id)
+            if (match) {
+              props.onOpenHostActions(match)
+            }
+          }}
           onPairDesktop={props.onPairDesktop}
+          now={data.agentList.now}
         />
         {platformAgents.length > 0 ? (
           <>

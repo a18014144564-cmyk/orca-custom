@@ -19,7 +19,6 @@ export function BotSidebarSectionHeader({
   titleOverride,
   reorderable,
   collapsed,
-  collapseLabel,
   preview,
   toggleBots,
   collapseAll,
@@ -45,7 +44,6 @@ export function BotSidebarSectionHeader({
   titleOverride?: string
   reorderable: boolean
   collapsed: boolean
-  collapseLabel: string
   preview: { total: number; attention: number; unread: number; working: number }
   toggleBots: () => void
   collapseAll: ReturnType<typeof useBotCollapseAll>
@@ -67,8 +65,13 @@ export function BotSidebarSectionHeader({
 }): React.JSX.Element {
   const t = useTranslate()
   const folders = React.useContext(FolderMenuContext)
+  const collapseLabel = collapsed
+    ? t('bots.section.expand', 'Expand Bots')
+    : t('bots.section.collapse', 'Collapse Bots')
+
   return (
     <SidebarSectionHeader
+      customizeSection={windowScoped ? undefined : 'bots'}
       title={titleOverride ?? t('bots.section.title', 'Bots')}
       sectionId={entryFilter === 'groups' ? 'bot-teams' : 'bots'}
       reorderable={!windowScoped && !standalone && reorderable}

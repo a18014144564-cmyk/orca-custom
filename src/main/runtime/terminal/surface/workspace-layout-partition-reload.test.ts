@@ -263,6 +263,12 @@ it('keeps partial reload and session patch delta chains bounded after writes pas
     title: 'Step 42'
   }).session!
   expect(hasPendingSessionPatchDeltaFor(step41)).toBe(false)
+  // A larger cached partition forces the small session to build its own temporary index.
+  const largeCached = fleet()
+  for (let i = 100; i < 170; i++) {
+    addTerminal(largeCached, key(i), `t${i}`, [leaf(i + 1000)])
+  }
+  expect(tieWorkspaces([largeCached], [key(3)], [], LOCAL_EXECUTION_HOST_ID)).not.toBeNull()
   expect(hasPendingSessionPatchDeltaFor(step42)).toBe(true)
   expect(tieWorkspaces([step42], [key(4)], [], LOCAL_EXECUTION_HOST_ID)).not.toBeNull()
   expect(hasPendingSessionPatchDeltaFor(step42)).toBe(false)

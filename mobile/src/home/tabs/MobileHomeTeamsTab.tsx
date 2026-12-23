@@ -52,17 +52,8 @@ export function MobileHomeTeamsTab(props: {
   )
   const computers = useMemo(() => homeBotRowsByComputer(groupRows), [groupRows])
   const notice = useMemo(
-    () =>
-      homeBotsNotice(
-        {
-          rows: groupRows,
-          unavailable: data.bots.unavailable,
-          listable: data.bots.listable,
-          awaiting: data.bots.awaiting
-        },
-        t
-      ),
-    [data.bots.awaiting, data.bots.listable, data.bots.unavailable, groupRows, t]
+    () => homeBotsNotice({ ...data.bots, rows: groupRows }, t, false, false),
+    [data.bots, groupRows, t]
   )
 
   const header = (

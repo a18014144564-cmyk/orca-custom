@@ -1,38 +1,59 @@
 import { Fragment, memo, useMemo, useState } from 'react'
-import { Pressable, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, Text, View } from 'react-native'
 import { ChevronDown, ChevronRight, Users } from 'lucide-react-native'
+import { MobileBotNeedsYouCount } from '../../bots/MobileBotRowBadges'
 import { botHomeWorktreeId } from '../../bots/host-bots-read'
 import { mobileBotRowLimitAndPane } from '../../bots/mobile-bot-row-line'
 import { useMobileBotUsageLimitStop } from '../../bots/use-mobile-bot-usage-limit-stop'
-import { useSharedNowSnapshot } from '../../hooks/use-now'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../src/shared/execution-host/execution-host'
-import { mobileBotAvatarSource } from '../../bots/host-bot-row-facts'
-import { MobileBotFaceStack } from '../../bots/MobileBotFaceStack'
-import { MobileBotRowView } from '../../bots/MobileBotHomeRow'
-import {
-  MobileBotNeedsYouCount,
-  MobileBotRowAvatar,
-  MobileBotRowStatus
-} from '../../bots/MobileBotRowBadges'
+import { MobileBotRowView } from '../../bots/MobileBotRowView'
 import { intlLocaleFor } from '../../i18n/ui-intl-locale'
 import { useMobileTranslation, useMobileUiLocale } from '../../i18n/use-mobile-translation'
 import { radii, spacing } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
+import { areStructurallyEqual } from '../../worktree/catalog/structural-equality'
 import { MobileHomeBotChatSubtree } from './MobileHomeBotChatSubtree'
 import { openMobileHomeBotChat, useMobileHomeBotChats } from './use-mobile-home-bot-chats'
 import { arrangeByFolders } from '../../../../src/shared/bots/bot-folder-mirror'
 import { homeListStylesSheet } from '../home-list-styles'
 import type { HomeBotFolder } from './home-bot-folders'
 import type { HomeBots, HomeBotRow } from './home-bot-rows'
+import { botFaceState, MobileHomeBotFace } from './MobileHomeBotFace'
 import { MobileHomeBotFolderRow } from './MobileHomeBotFolderRow'
+import { sameNameKeys } from './home-bot-duplicate-names'
 
-const keepNow = (now: number): number => now
-const noClock = (): number => 0
+const NO_ASKS: ReadonlySet<string> = new Set()
+
+/** A live bot's usage-limit stop, which takes its line's place, and the pane its line opens. */
+export function useHomeBotRowLimit(row: HomeBotRow): {
+  limitText: string | null
+  previewPaneKey: string | undefined
+} {
+  const t = useMobileTranslation()
+  const intlLocale = intlLocaleFor(useMobileUiLocale())
+  // A kept row (no dot) isn't live, and a server's sessions aren't on its paired computer's feed.
+  const live =
+    row.kind === 'bot' && row.dot !== null && row.executionHost === LOCAL_EXECUTION_HOST_ID
+  const homeId = row.kind === 'bot' ? botHomeWorktreeId(row.bot) : null
+  const workspaceIds = useMemo(() => (homeId ? [homeId] : []), [homeId])
+  const stop = useMobileBotUsageLimitStop(live ? row.pairedHostId : null, workspaceIds, 60_000)
+  return row.kind === 'bot'
+    ? mobileBotRowLimitAndPane(
+        stop,
+        row.line,
+        { dot: row.dot, chatSessionId: row.bot.chatSessionId },
+        stop?.now ?? 0,
+        t,
+        // Both of Home's rows say this line, never a count, so a tap opens the chat it comes from.
+        intlLocale
+      )
+    : { limitText: null, previewPaneKey: undefined }
+}
 
 /** A bot or room on Home: the computer's Bots row. */
-export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
+function HomeBotRowComponent(props: {
   row: HomeBotRow
   divider: boolean
   /** It sits on Feed's grouped panel, which its status ring matches. */
@@ -47,7 +68,6 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
-  const intlLocale = intlLocaleFor(useMobileUiLocale())
   const { row } = props
   const [treeCollapsed, setTreeCollapsed] = useState(false)
   const chatTreeEnabled = Boolean(props.enableChatTree && row.kind === 'bot' && !row.offline)
@@ -60,58 +80,34 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
   })
   const hasBotTree = chatTreeEnabled && botChats.length > 0
   const surface = props.grouped ? colors.sheetGroup : undefined
-  // A kept row (no dot) isn't live, and a server's sessions aren't on its paired computer's feed.
-  const live =
-    row.kind === 'bot' && row.dot !== null && row.executionHost === LOCAL_EXECUTION_HOST_ID
-  // Only a live row's stop can end, so only it redraws on the clock.
-  const now = useSharedNowSnapshot(60_000, live ? keepNow : noClock)
-  const homeId = row.kind === 'bot' ? botHomeWorktreeId(row.bot) : null
-  const workspaceIds = useMemo(() => (homeId ? [homeId] : []), [homeId])
-  const stop = useMobileBotUsageLimitStop(live ? row.pairedHostId : null, workspaceIds, now)
-  const { limitText, previewPaneKey } =
-    row.kind === 'bot'
-      ? mobileBotRowLimitAndPane(
-          stop,
-          row.line,
-          { dot: row.dot, chatSessionId: row.bot.chatSessionId },
-          now,
-          t,
-          intlLocale,
-          { asking: row.asking }
-        )
-      : { limitText: null, previewPaneKey: undefined }
+  const { limitText, previewPaneKey } = useHomeBotRowLimit(row)
+  const state = botFaceState(row, NO_ASKS, row.needsYou > 0)
+  // Counted asks stay off the line, as in the Bots tab: the ring says it asks.
+  const said =
+    limitText ?? (row.kind === 'bot' && row.lineText !== undefined ? row.lineText : row.preview)
   const Chevron = treeCollapsed ? ChevronRight : ChevronDown
   const rowView = (
     <MobileBotRowView
       avatar={
-        row.kind === 'shared' ? (
-          <MobileBotRowAvatar avatar={row.avatar} dot={row.dot} surface={surface} />
-        ) : row.kind === 'bot' ? (
-          <MobileBotRowAvatar
-            avatar={mobileBotAvatarSource(row.bot, row.computerKey)}
-            dot={row.dot}
-            stopped={limitText !== null}
-            surface={surface}
-          />
-        ) : (
-          <>
-            <MobileBotFaceStack faces={row.faces} ringColor={surface} />
-            <MobileBotRowStatus dot={row.dot} surface={surface} />
-          </>
-        )
+        <MobileHomeBotFace
+          row={row}
+          state={state}
+          size="row"
+          stopped={limitText !== null}
+          surface={surface}
+        />
       }
-      avatarDimmed={row.offline}
       title={row.title}
+      strong={state === 'ask' || row.unread}
       unread={row.unread}
       preview={
         // A shared agent's row names no computer: it runs on its owner's.
         (props.nameComputer || row.offline) && row.kind !== 'shared'
-          ? [row.hostLabel, limitText ?? row.preview].filter(Boolean).join(' · ')
-          : (limitText ?? row.preview)
+          ? [row.hostLabel, said].filter(Boolean).join(' · ')
+          : said
       }
-      asking={limitText === null && row.kind === 'bot' && row.asking}
       age={row.age}
-      dimmed={row.kind === 'bot' && row.bot.paused}
+      dimmed={state === 'asleep'}
       divider={props.divider}
       onPress={() => props.onOpen(row, previewPaneKey)}
       titleMark={
@@ -182,7 +178,10 @@ export const MobileHomeBotRow = memo(function MobileHomeBotRow(props: {
       ) : null}
     </View>
   )
-})
+}
+
+// Each host refresh rebuilds the row objects, including bots whose data stayed the same.
+export const MobileHomeBotRow = memo(HomeBotRowComponent, areStructurallyEqual)
 
 /** Home's bot rows, kept from redrawing while their list is unchanged. */
 export const MobileHomeBotRows = memo(function MobileHomeBotRows(props: {
@@ -212,6 +211,8 @@ export const MobileHomeBotRows = memo(function MobileHomeBotRows(props: {
   ))
 })
 
+export { sameNameKeys, spansComputers } from './home-bot-duplicate-names'
+
 const stylesSheet = themedStyleSheet((colors) => ({
   trailingRow: {
     flexDirection: 'row',
@@ -237,22 +238,6 @@ const stylesSheet = themedStyleSheet((colors) => ({
     fontVariant: ['tabular-nums']
   }
 }))
-
-/** More than one computer's rows: stops at the second computer it meets. */
-export function spansComputers(rows: readonly HomeBotRow[]): boolean {
-  const first = rows[0]?.placeKey
-  return rows.some((row) => row.placeKey !== first)
-}
-
-/** Keys of rows whose title another computer's row also has. */
-export function sameNameKeys(rows: readonly HomeBotRow[]): Set<string> {
-  const placeOf = new Map<string, string | null>()
-  for (const { title, placeKey } of rows) {
-    const place = placeOf.get(title)
-    placeOf.set(title, place === undefined || place === placeKey ? placeKey : null)
-  }
-  return new Set(rows.filter((row) => placeOf.get(row.title) === null).map((row) => row.key))
-}
 
 function waiting(row: HomeBotRow): number {
   if (row.kind === 'group') {
@@ -285,7 +270,6 @@ export function MobileHomeBotList({
 }) {
   const list = useThemedStyles(homeListStylesSheet)
   const t = useMobileTranslation()
-  const { fontScale } = useWindowDimensions()
   const arranged = useMemo(() => {
     const { loose, folders: filed } = arrangeByFolders(
       listedRows,
@@ -360,7 +344,6 @@ export function MobileHomeBotList({
                 <MobileHomeBotFolderRow
                   {...folder}
                   t={t}
-                  fontScale={fontScale}
                   folded={folded}
                   onToggle={() => setFolds((prev) => new Map(prev).set(folder.id, !folded))}
                 />

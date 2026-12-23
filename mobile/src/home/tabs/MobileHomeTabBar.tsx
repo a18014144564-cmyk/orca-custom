@@ -223,7 +223,7 @@ export function AdaptiveHomeNavigation({
       active={tab}
       bottomInset={bottomInset}
       agentsBadge={data.agentsNeedingYou.length}
-      botsBadge={data.bots.needsYou}
+      botsBadge={data.botAsks}
       activityBadge={data.activityNeedsYou}
       connectedHosts={data.connectedHosts}
       onSelect={selectTab}
@@ -234,7 +234,7 @@ export function AdaptiveHomeNavigation({
       active={tab}
       bottomInset={bottomInset}
       agentsBadge={data.agentsNeedingYou.length}
-      botsBadge={layoutMode === 'four-zone' ? soloBotsBadge : data.bots.needsYou}
+      botsBadge={layoutMode === 'four-zone' ? soloBotsBadge : data.botAsks}
       teamsBadge={teamsBadge}
       projectsBadge={projectsBadge}
       runningBadge={runningBadge}

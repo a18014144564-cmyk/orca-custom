@@ -26,6 +26,7 @@ import { MobileHomeProjectsTab } from './tabs/MobileHomeProjectsTab'
 import { MobileHomeRunningTab } from './tabs/MobileHomeRunningTab'
 import { MobileHomeTabHeaderButton } from './tabs/MobileHomeTabHeader'
 import { MobileHomeTeamsTab } from './tabs/MobileHomeTeamsTab'
+import type { useHomeActivityHost } from './tabs/use-home-activity-host'
 import type { useHomeSessionsSegment } from './tabs/use-home-sessions-segment'
 import { MobileHomeActivityTab } from './tabs/MobileHomeActivityTab'
 import { MobileHomeUsageTab } from './tabs/MobileHomeUsageTab'
@@ -47,6 +48,7 @@ export function MobileHomeTabContent(props: {
   fourZoneTrailing: ReactNode
   onSelectProjectsPlatform: (platform: MobileProjectsPlatform) => void
   sessionsTab: ReturnType<typeof useHomeSessionsSegment>
+  activityTab: ReturnType<typeof useHomeActivityHost>
   feedBarHeight: number
   onFeedBarHeightChange: (height: number) => void
   onSeeAllAgents: () => void
@@ -55,11 +57,11 @@ export function MobileHomeTabContent(props: {
   onOpenBot: (row: HomeBotRow) => void
   onOpenHost: (host: HostCatalogEntry) => void
   onOpenHostActions: (host: HostCatalogEntry) => void
+  onRemoveHost: (host: { id: string; name: string }) => void
   onOpenWorktree: (host: HostCatalogEntry, row: Worktree, paneKey?: string) => void
   onOpenAgent: (row: AgentListRow) => void
   onPairDesktop: () => void
   onPastePairingCode: (code: string) => void
-  onOpenTasks: (hostId: string) => void
   onOpenAutomations: (hostId: string) => void
   onOpenAccounts: (hostId: string) => void
   onOpenSettings: () => void
@@ -132,11 +134,12 @@ export function MobileHomeTabContent(props: {
         onSeeAllAgents={props.onSeeAllAgents}
         onOpenBot={props.onOpenBot}
         onSeeAllBots={props.onSeeAllBots}
+        onSeeAllAsks={props.activityTab.seeAllAsks}
         onOpenHost={props.onOpenHost}
         onOpenHostActions={props.onOpenHostActions}
+        onRemoveHost={props.onRemoveHost}
         onPairDesktop={props.onPairDesktop}
         onPastePairingCode={props.onPastePairingCode}
-        onOpenTasks={props.onOpenTasks}
         onOpenSettings={props.onOpenSettings}
         active={active}
       />
@@ -184,7 +187,15 @@ export function MobileHomeTabContent(props: {
     )
   }
   if (id === 'activity') {
-    return <MobileHomeActivityTab data={data} agentHandlers={props.agentHandlers} active={active} />
+    return (
+      <MobileHomeActivityTab
+        data={data}
+        agentHandlers={props.agentHandlers}
+        active={active}
+        pickedHost={props.activityTab.hostId}
+        onPickHost={props.activityTab.setHostId}
+      />
+    )
   }
   if (id === 'usage') {
     return (

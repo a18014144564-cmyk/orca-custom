@@ -5,11 +5,12 @@ import { Alert, BackHandler, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
+import { startsWithSignIn, usePhoneAccountState } from '../account/phone-account'
+import { AccountStartScreen } from '../account/screens/AccountStartScreen'
 import { useOpenMobileAccounts } from '../accounts/use-open-mobile-accounts'
 import { triggerError, triggerMediumImpact } from '../platform/haptics/haptics'
 import { useMobileDictationClearance } from '../dictation/mobile-dictation-host-context'
 import { useAgentListRowActions } from '../agents/use-agent-list-row-actions'
-import { useOpenMobileTasks } from '../tasks/use-open-mobile-tasks'
 import { useOpenMobileAutomations } from '../automations/use-open-mobile-automations'
 import { spacing } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
@@ -41,6 +42,7 @@ import { homeNewBotComputers, type HomeBotRow } from './bots/home-bot-rows'
 import { botGroupRouteHref } from '../bots/bot-group-room-host'
 import { useOpenBotHome } from '../bots/use-open-bot-home'
 import { MobileHomeFab } from './tabs/MobileHomeFab'
+import { useHomeActivityHost } from './tabs/use-home-activity-host'
 import { useHomeSessionsSegment } from './tabs/use-home-sessions-segment'
 import { AdaptiveHomeNavigation } from './tabs/MobileHomeTabBar'
 import type { FourZoneHomeTabId } from './tabs/home-tabs'
@@ -55,12 +57,14 @@ const FAB_CLEARANCE = 56 + spacing.lg + 6 + spacing.md
 export function MobileHomeScreen() {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
-  const data = useMobileHomeData()
+  const data = useMobileHomeData({ readAllBotAsks: true })
+  const signInFirst = startsWithSignIn(usePhoneAccountState())
+  // A list that could not be read is empty too, but not proof that nothing is paired.
+  const atStart = signInFirst && data.hostCatalogAuthoritative && data.hostCatalog.length === 0
   const { sortedHosts, applyAgentActivity } = data
   useHomeSparePage(data.hostCatalogLoaded ? sortedHosts.map((host) => host.id) : [])
   const insets = useSafeAreaInsets()
   const openMobileHostEdit = useOpenMobileHostEdit()
-  const openMobileTasks = useOpenMobileTasks()
   const openMobileAutomations = useOpenMobileAutomations()
   const openMobileAccounts = useOpenMobileAccounts()
   const disconnectHostClient = useDisconnectHostClient()
@@ -73,18 +77,7 @@ export function MobileHomeScreen() {
   const [stageTarget, setStageTarget] = useState<FoldableStageTarget | null>(null)
   const foldable = useFoldablePosture()
   const zone = useMobileFourZoneHome(data)
-  const {
-    layoutMode,
-    fourZoneTabOrder,
-    reorderFourZoneTabs,
-    resetFourZoneTabOrder,
-    activeTabs,
-    defaultTab,
-    tab,
-    visitedTabs,
-    selectTab,
-    toggleLayoutMode
-  } = zone
+  const { layoutMode, fourZoneTabOrder, activeTabs, defaultTab, tab, visitedTabs, selectTab } = zone
   const [automationsHostId, setAutomationsHostId] = useState<string | null>(null)
   const [newBotOpen, setNewBotOpen] = useState(false)
   const openBotHome = useOpenBotHome({ standalone: true })
@@ -110,13 +103,13 @@ export function MobileHomeScreen() {
           ? feedBarHeight
           : 0)
   // The pill floats over whatever screen is on top, so only a focused Home asks it to clear Home's bars.
-  useMobileDictationClearance(focused ? bottomCovered : 0)
+  useMobileDictationClearance(focused && !atStart ? bottomCovered : 0)
   const agentActions = useAgentListRowActions(bottomCovered, sortedHosts, applyAgentActivity)
 
   // Android Back from another tab returns to the primary tab before it leaves the app.
   useFocusEffect(
     useCallback(() => {
-      if (tab === defaultTab) {
+      if (tab === defaultTab || atStart) {
         return undefined
       }
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -124,14 +117,14 @@ export function MobileHomeScreen() {
         return true
       })
       return () => subscription.remove()
-    }, [defaultTab, selectTab, tab])
+    }, [atStart, defaultTab, selectTab, tab])
   )
 
   // Stable handlers keep the memoized Feed sections and desktop rows from redrawing on every Home update.
   const { router, setHostCatalog, bots, allClients } = data
   const sessionsTab = useHomeSessionsSegment(useCallback(() => selectTab('agents'), [selectTab]))
   const seeAllBots = useCallback(() => selectTab('bots'), [selectTab])
-
+  const activityTab = useHomeActivityHost(useCallback(() => selectTab('activity'), [selectTab]))
   const openHost = useCallback(
     (host: HostCatalogEntry) => {
       if (host.credentialStatus === 'missing') {
@@ -181,7 +174,6 @@ export function MobileHomeScreen() {
     }
   }, [])
 
-  const openTasks = useCallback((hostId: string) => openMobileTasks(hostId), [openMobileTasks])
   const openAutomations = useCallback(
     (hostId: string) => openMobileAutomations(hostId),
     [openMobileAutomations]
@@ -271,7 +263,7 @@ export function MobileHomeScreen() {
   const contentBottom = spacing.xl + (fab ? FAB_CLEARANCE : 0)
   const fourZoneTrailing = (
     <MobileFourZoneTrailing
-      onToggleLayoutMode={toggleLayoutMode}
+      onToggleLayoutMode={zone.toggleLayoutMode}
       onOpenSettings={openSettings}
       settingsLabel={t('common.settings', 'Settings')}
     />
@@ -280,27 +272,33 @@ export function MobileHomeScreen() {
   const useFoldableShell =
     layoutMode === 'four-zone' && (foldable.isUnfoldedWorkbench || foldable.isTabletop)
 
+  if (atStart) {
+    return <AccountStartScreen />
+  }
+
   return (
     // Agent rows swipe; no gesture root sits above Home.
     <GestureHandlerRootView style={styles.fill}>
       <SafeAreaView style={styles.container} edges={['top']}>
         {useFoldableShell ? (
           <MobileFoldableWorkbench
-            foldable={foldable}
-            data={data}
-            fourZoneTabOrder={fourZoneTabOrder}
+            {...{
+              foldable,
+              data,
+              fourZoneTabOrder,
+              projectsPlatform,
+              teamsBadge,
+              soloBotsBadge,
+              projectsBadge,
+              runningBadge,
+              canCreateBot,
+              stageTarget,
+              clientOf
+            }}
             activeTab={tab}
-            projectsPlatform={projectsPlatform}
             winHosts={partitionedCatalog.winHosts}
             macHosts={partitionedCatalog.macHosts}
-            teamsBadge={teamsBadge}
-            soloBotsBadge={soloBotsBadge}
-            projectsBadge={projectsBadge}
-            runningBadge={runningBadge}
-            canCreateBot={canCreateBot}
-            stageTarget={stageTarget}
             onChangeStageTarget={setStageTarget}
-            clientOf={clientOf}
             runningHomeRef={zone.runningHomeRef}
             onSelectTab={selectTab}
             onLongPressTab={(target) => {
@@ -314,7 +312,7 @@ export function MobileHomeScreen() {
             onOpenAccounts={openMobileAccounts}
             onPairDesktop={pairDesktop}
             onOpenSettings={openSettings}
-            onToggleClassicLayout={toggleLayoutMode}
+            onToggleClassicLayout={zone.toggleLayoutMode}
           />
         ) : (
           <>
@@ -326,34 +324,37 @@ export function MobileHomeScreen() {
                       runningHomeRef={zone.runningHomeRef}
                       id={id}
                       active={id === tab && (focused || (id !== 'feed' && id !== 'activity'))}
-                      layoutMode={layoutMode}
-                      data={data}
-                      contentBottom={contentBottom}
-                      projectsPlatform={projectsPlatform}
+                      {...{
+                        layoutMode,
+                        data,
+                        contentBottom,
+                        projectsPlatform,
+                        canCreateBot,
+                        fourZoneTrailing,
+                        sessionsTab,
+                        activityTab,
+                        feedBarHeight
+                      }}
                       winHosts={partitionedCatalog.winHosts}
                       macHosts={partitionedCatalog.macHosts}
                       agentHandlers={agentActions.handlers}
-                      canCreateBot={canCreateBot}
-                      fourZoneTrailing={fourZoneTrailing}
                       onSelectProjectsPlatform={selectProjectsPlatform}
                       onSeeAllAgents={sessionsTab.seeAllAgents}
-                      sessionsTab={sessionsTab}
-                      feedBarHeight={feedBarHeight}
                       onFeedBarHeightChange={setFeedBarHeight}
                       onOpenFeed={() => selectTab('feed')}
                       onSeeAllBots={seeAllBots}
                       onOpenBot={openBot}
                       onOpenHost={openHost}
                       onOpenHostActions={openHostActions}
+                      onRemoveHost={setConfirmRemove}
                       onOpenWorktree={openWorktree}
                       onOpenAgent={agentActions.handlers.onOpen}
                       onPairDesktop={pairDesktop}
                       onPastePairingCode={pastePairingCode}
-                      onOpenTasks={openTasks}
                       onOpenAutomations={openAutomations}
                       onOpenAccounts={openMobileAccounts}
                       onOpenSettings={openSettings}
-                      onToggleLayoutMode={toggleLayoutMode}
+                      onToggleLayoutMode={zone.toggleLayoutMode}
                       onNewBot={openNewBot}
                       onNewWorkspace={newWorkspace}
                       onBotsBarHeightChange={setBotsBarHeight}
@@ -387,20 +388,17 @@ export function MobileHomeScreen() {
         <MobileTabOrderSheet
           target={reorderTabTarget}
           order={fourZoneTabOrder}
-          onReorder={reorderFourZoneTabs}
-          onReset={resetFourZoneTabOrder}
+          onReorder={zone.reorderFourZoneTabs}
+          onReset={zone.resetFourZoneTabOrder}
           onClose={() => setReorderTabTarget(null)}
         />
         <HomeNewBotSheet
+          {...{ bots, clientOf }}
           visible={newBotOpen}
-          bots={bots}
-          clientOf={clientOf}
           onClose={() => setNewBotOpen(false)}
         />
         <MobileHomeHostActionModals
-          data={data}
-          actionTarget={actionTarget}
-          confirmRemove={confirmRemove}
+          {...{ data, actionTarget, confirmRemove }}
           onCloseActionTarget={() => setActionTarget(null)}
           onSelectRemove={(host) => setConfirmRemove(host)}
           onCloseConfirmRemove={() => setConfirmRemove(null)}
