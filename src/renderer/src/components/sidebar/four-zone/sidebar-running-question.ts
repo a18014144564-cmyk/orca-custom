@@ -12,17 +12,17 @@ import { withoutNativeChatVisualDirectiveLines } from '../../../../../shared/nat
 import { isDesktopOrchestrationDispatchedPrompt } from './sidebar-running-filters'
 
 const RAW_NOISE_MARKER_RE =
-  /(?:^|[\s,，·{"])(?:orcaTabId|orcaPaneId|paneKey|toolInput|shell|exec_command|command|cmd|powershell|bash)["']?\s*[:=]|(?:[a-z]:[\\/]+windows[\\/]+|(?:powershell|pwsh|cmd)\.exe\b)|^\s*(?:\{["']|```|[$>]\s)/i
+  /(?:^|[\s,\uff0c·{"])(?:orcaTabId|orcaPaneId|paneKey|toolInput|shell|exec_command|command|cmd|powershell|bash)["']?\s*[:=]|(?:[a-z]:[\\/]+windows[\\/]+|(?:powershell|pwsh|cmd)\.exe\b)|^\s*(?:\{["']|```|[$>]\s)/i
 
 function toReadablePrompt(text: string | null | undefined): string {
   if (!text) {
     return ''
   }
   const line = withoutNativeChatVisualDirectiveLines(text.slice(0, 2048))
-    .replace(/^─+\s*From:[^\n]*\n/i, '')
+    .replace(/^\u2500+\s*From:[^\n]*\n/i, '')
     .trim()
   const marker = line.search(RAW_NOISE_MARKER_RE)
-  return (marker < 0 ? line : line.slice(0, marker).replace(/[\s,，·]+$/, ''))
+  return (marker < 0 ? line : line.slice(0, marker).replace(/[\s,\uff0c·]+$/, ''))
     .replace(/\s+/g, ' ')
     .trim()
 }

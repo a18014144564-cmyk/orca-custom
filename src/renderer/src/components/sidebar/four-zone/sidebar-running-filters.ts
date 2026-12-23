@@ -34,7 +34,7 @@ export type TeamDelegatedActivity = Readonly<{
 }>
 
 const ORCHESTRATION_MAIL_PROMPT_RE =
-  /^\s*(?:────\s*From:|---\s*Orchestration Messages\s*\(|You have \d+ (?:new )?orchestration |An item was added for you:|You are answering in the shared group )/i
+  /^\s*(?:\u2500{4}\s*From:|---\s*Orchestration Messages\s*\(|You have \d+ (?:new )?orchestration |An item was added for you:|You are answering in the shared group )/i
 
 export function isDesktopOrchestrationDispatchedPrompt(prompt: string | null | undefined): boolean {
   if (!prompt) {
