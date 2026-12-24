@@ -9,3 +9,6 @@ declare const ORCA_DIAGNOSTICS_TOKEN_URL: string | null
 
 // Full commit the build was made from (`git rev-parse HEAD`); official skill installs pin to it.
 declare const ORCA_BUILD_COMMIT: string
+
+// Custom release build tag (e.g. `b65-1224-1700-abc1234`), null outside custom CI builds.
+declare const ORCA_CUSTOM_BUILD_TAG: string | null

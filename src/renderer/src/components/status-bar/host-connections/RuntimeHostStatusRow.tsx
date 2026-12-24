@@ -147,6 +147,8 @@ function runtimeFailureExplanation(
 
 export function RuntimeHostStatusRow({
   label,
+  versionBadge,
+  versionTitle,
   state,
   detail,
   diagnostics,
@@ -156,6 +158,8 @@ export function RuntimeHostStatusRow({
   onRecover
 }: {
   label: string
+  versionBadge?: string
+  versionTitle?: string
   state: RuntimeHostConnectionState
   detail?: string
   diagnostics?: RemoteRuntimeSharedConnectionDiagnostics | null
@@ -239,7 +243,17 @@ export function RuntimeHostStatusRow({
     <>
       <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${dotColor}`} />
       <div className="min-w-0 flex-1">
-        <div className="truncate text-[12px] font-medium">{label}</div>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-[12px] font-medium">{label}</span>
+          {versionBadge ? (
+            <span
+              title={versionTitle ?? versionBadge}
+              className="shrink-0 rounded bg-foreground/[0.06] px-1 py-0.5 font-mono text-[10px] leading-none font-medium text-muted-foreground"
+            >
+              {versionBadge}
+            </span>
+          ) : null}
+        </div>
         <div className="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
           <span className="shrink-0">
             {t('auto.components.status.bar.SshStatusSegment.remote_server', 'Remote Server')}

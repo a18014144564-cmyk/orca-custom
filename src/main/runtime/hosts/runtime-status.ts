@@ -281,6 +281,10 @@ export abstract class OrcaRuntimeWithGetStatus extends RuntimeWorkspaceChangeEve
     const terminalWindowsShell =
       resolveAvailableWindowsTerminalShell(configuredShell, gitBashAvailable) ?? null
     const peerFingerprint = this.agentProjections.readPeerFingerprint()
+    const customBuildTag =
+      (typeof ORCA_CUSTOM_BUILD_TAG === 'string' && ORCA_CUSTOM_BUILD_TAG.trim()) ||
+      process.env.ORCA_CUSTOM_BUILD_TAG?.trim() ||
+      null
     return {
       runtimeId: this.runtimeId,
       rendererGraphEpoch: this.rendererGraphEpoch,
@@ -295,6 +299,7 @@ export abstract class OrcaRuntimeWithGetStatus extends RuntimeWorkspaceChangeEve
       ...(degradations ? { degradations } : {}),
       worktreeCreateIdempotency: { dedupeTtlMs: WORKTREE_CREATE_MIN_RETENTION_MS },
       ...(windowsProcessStartTimeAvailable ? { windowsProcessStartTimeAvailable } : {}),
+      ...(customBuildTag ? { customBuildTag } : {}),
       hostPlatform: process.platform,
       machineName: this.readMachineName(),
       ...(this.headlessServer ? { headlessServer: true as const } : {}),

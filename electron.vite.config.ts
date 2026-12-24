@@ -40,28 +40,24 @@ import { resolveBuildSourceCommit } from './config/scripts/build-identity/build-
 
 // Official CI alone injects ORCA_BUILD_IDENTITY (stable|rc) and ORCA_POSTHOG_WRITE_KEY secrets; other builds substitute literal null.
 // Compile-time substitution gates telemetry at module load without runtime env fallback; declarations live in src/types/build-constants.d.ts.
+const optionalEnvLiteral = (v: string | undefined) =>
+  v?.trim() ? JSON.stringify(v.trim()) : 'null'
 const orcaBuildIdentity = process.env.ORCA_BUILD_IDENTITY
 const ORCA_BUILD_IDENTITY_LITERAL =
   orcaBuildIdentity === 'stable' || orcaBuildIdentity === 'rc'
     ? JSON.stringify(orcaBuildIdentity)
     : 'null'
-const orcaPostHogWriteKey = process.env.ORCA_POSTHOG_WRITE_KEY
-const ORCA_POSTHOG_WRITE_KEY_LITERAL =
-  typeof orcaPostHogWriteKey === 'string' && orcaPostHogWriteKey.length > 0
-    ? JSON.stringify(orcaPostHogWriteKey)
-    : 'null'
-const orcaDiagnosticsTokenUrl = process.env.ORCA_DIAGNOSTICS_TOKEN_URL
-const ORCA_DIAGNOSTICS_TOKEN_URL_LITERAL =
-  typeof orcaDiagnosticsTokenUrl === 'string' && orcaDiagnosticsTokenUrl.length > 0
-    ? JSON.stringify(orcaDiagnosticsTokenUrl)
-    : 'null'
-
+const ORCA_POSTHOG_WRITE_KEY_LITERAL = optionalEnvLiteral(process.env.ORCA_POSTHOG_WRITE_KEY)
+const ORCA_DIAGNOSTICS_TOKEN_URL_LITERAL = optionalEnvLiteral(
+  process.env.ORCA_DIAGNOSTICS_TOKEN_URL
+)
+const ORCA_CUSTOM_BUILD_TAG_LITERAL = optionalEnvLiteral(
+  process.env.ORCA_CUSTOM_BUILD_TAG || process.env.VITE_ORCA_CUSTOM_BUILD_TAG
+)
 const { darkBuildDefines }: { darkBuildDefines: () => Record<string, string> } = createRequire(
   import.meta.url
 )('./config/dark-build-switches.cjs')
 const DARK_BUILD_DEFINES = darkBuildDefines()
-
-// Pin official skill installs to the bundled commit on every channel; main installs, renderer prints the command.
 const ORCA_BUILD_COMMIT_LITERAL = JSON.stringify(resolveBuildSourceCommit())
 
 function createStartupDiagnosticsBanner(chunkName: string): string {
@@ -233,6 +229,7 @@ export const electronViteConfig: UserConfig = {
       ORCA_POSTHOG_WRITE_KEY: ORCA_POSTHOG_WRITE_KEY_LITERAL,
       ORCA_DIAGNOSTICS_TOKEN_URL: ORCA_DIAGNOSTICS_TOKEN_URL_LITERAL,
       ORCA_BUILD_COMMIT: ORCA_BUILD_COMMIT_LITERAL,
+      ORCA_CUSTOM_BUILD_TAG: ORCA_CUSTOM_BUILD_TAG_LITERAL,
       ...DARK_BUILD_DEFINES
     },
     resolve: {

@@ -23,6 +23,8 @@ import {
 } from '../../../../../shared/execution-host/execution-host'
 import { buildExecutionHostRegistry } from '../../../../../shared/execution-host/execution-host-registry'
 import { pickerExecutionHosts } from '../../../../../shared/execution-host/managed-orcad-execution-host'
+import { parseCustomBuildTag } from '../../../../../shared/custom-build-info'
+import { lastVerifiedRuntimeStatus } from '../../../../../shared/remote-runtime/host-status/runtime-host-status'
 import {
   isListedRemoteServer,
   runtimePairingRepairRoute
@@ -130,9 +132,24 @@ export const SshStatusSegment = React.memo(function SshStatusSegment(): React.JS
           const blockedReason =
             registryHost?.health === 'blocked' ? registryHost.blockedReason : undefined
           const repairRoute = runtimePairingRepairRoute(environment)
+          const verifiedStatus = lastVerifiedRuntimeStatus(statusEntry)
+          const customBuild = parseCustomBuildTag(verifiedStatus?.customBuildTag)
+          const appVersion = verifiedStatus?.appVersion?.trim() || statusEntry?.appVersion?.trim()
+          const versionBadge = customBuild
+            ? customBuild.shortTag
+            : appVersion
+              ? `v${appVersion.replace(/^v/i, '')}`
+              : undefined
+          const versionTitle = customBuild
+            ? appVersion
+              ? `${customBuild.fullLabel} · v${appVersion.replace(/^v/i, '')}`
+              : customBuild.fullLabel
+            : versionBadge
           return {
             id: environment.id,
             label: registryHost?.label || environment.name || environment.id,
+            versionBadge,
+            versionTitle,
             blockedReason,
             blocked: blockedReason
               ? {
@@ -287,6 +304,8 @@ export const SshStatusSegment = React.memo(function SshStatusSegment(): React.JS
             <RuntimeHostStatusRow
               key={host.id}
               label={host.label}
+              versionBadge={host.versionBadge}
+              versionTitle={host.versionTitle}
               state={host.state}
               detail={runtimeHostConnectionDetail(host.remoteControl, t)}
               diagnostics={host.remoteControl}
@@ -308,6 +327,8 @@ export const SshStatusSegment = React.memo(function SshStatusSegment(): React.JS
             <RuntimeHostStatusRow
               key={host.id}
               label={host.label}
+              versionBadge={host.versionBadge}
+              versionTitle={host.versionTitle}
               state={host.state}
               detail={runtimeHostConnectionDetail(host.remoteControl, t)}
               diagnostics={host.remoteControl}

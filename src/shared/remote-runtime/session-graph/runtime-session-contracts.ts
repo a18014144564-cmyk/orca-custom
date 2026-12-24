@@ -91,6 +91,8 @@ export type RuntimeStatus = {
   /** Absent on older hosts; missing degradation reports never prove all optional features work. */
   degradations?: RuntimeDegradation[]
   appVersion?: string
+  /** Custom release build tag reported by custom builds (e.g. `b65-1224-1700-abc1234`). */
+  customBuildTag?: string
   remoteUpdateSupport?: RemoteServerUpdateSupport
   remoteControl?: RemoteRuntimeSharedConnectionDiagnostics | null
   hostPlatform?: NodeJS.Platform
