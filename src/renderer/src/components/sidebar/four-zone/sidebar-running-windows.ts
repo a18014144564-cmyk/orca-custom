@@ -81,6 +81,7 @@ export function buildDesktopRunningWindows(args: {
   excludedBotSessionIds: ReadonlySet<string>
   worktreeLineageById?: Readonly<Record<string, WorktreeLineage | undefined>>
   agentStatusByPaneKey: ReadonlyMap<string, AgentStatusEntry>
+  acknowledgedAgentsByPaneKey?: Readonly<Record<string, number>>
   folderActivityStamps: ActivityStamps
   hostPlatformById: ReadonlyMap<ExecutionHostId, HostPlatformBucket>
   hostLabelById: ReadonlyMap<ExecutionHostId, string>
@@ -99,13 +100,12 @@ export function buildDesktopRunningWindows(args: {
       botHomeWorktreeIds.add(folderWorkspaceKey(folder.id))
     }
   }
-  const repoById = new Map<string, Repo>(args.repos.map((r) => [r.id, r]))
-  const canonicalOf = (hostId: ExecutionHostId): ExecutionHostId =>
-    args.canonicalHostById?.get(hostId) ?? hostId
-  const platformOf = (hostId: ExecutionHostId): HostPlatformBucket =>
-    args.hostPlatformById.get(hostId) ?? args.hostPlatformById.get(canonicalOf(hostId)) ?? 'other'
-  const labelOf = (hostId: ExecutionHostId): string =>
-    args.hostLabelById.get(canonicalOf(hostId)) ?? args.hostLabelById.get(hostId) ?? '本机'
+  const repoById = new Map(args.repos.map((r) => [r.id, r]))
+  const canonicalOf = (id: ExecutionHostId) => args.canonicalHostById?.get(id) ?? id
+  const platformOf = (id: ExecutionHostId): HostPlatformBucket =>
+    args.hostPlatformById.get(id) ?? args.hostPlatformById.get(canonicalOf(id)) ?? 'other'
+  const labelOf = (id: ExecutionHostId) =>
+    args.hostLabelById.get(canonicalOf(id)) ?? args.hostLabelById.get(id) ?? '本机'
 
   const botByHomeKey = new Map<string, Bot>()
   for (const bot of args.bots) {
@@ -120,13 +120,16 @@ export function buildDesktopRunningWindows(args: {
   const keepOrExpire = (candidate: DesktopRunningWindowItem, forceKeep = false): boolean => {
     if (forceKeep || shouldKeepDesktopRunningWindow(candidate, args.prefs, now)) {
       const effectiveActivityAt = resolveDesktopEffectiveActivityAt(candidate, args.prefs)
-      const completedUnseen = isDesktopRunningWindowCompletedUnseen(candidate, args.prefs)
-      const pinned = args.prefs.pinnedAtByKey?.[candidate.key] !== undefined
-      rawItems.push(
-        effectiveActivityAt > candidate.lastActivityAt
-          ? { ...candidate, lastActivityAt: effectiveActivityAt, completedUnseen, pinned }
-          : { ...candidate, completedUnseen, pinned }
-      )
+      rawItems.push({
+        ...candidate,
+        lastActivityAt: Math.max(effectiveActivityAt, candidate.lastActivityAt),
+        completedUnseen: isDesktopRunningWindowCompletedUnseen(
+          candidate,
+          args.prefs,
+          args.acknowledgedAgentsByPaneKey
+        ),
+        pinned: args.prefs.pinnedAtByKey?.[candidate.key] !== undefined
+      })
       return true
     }
     const disappearedAt = getDesktopAutoExpiredAt(candidate, args.prefs, now)

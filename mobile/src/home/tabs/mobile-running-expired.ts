@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import {
+  markMobileRunningWindowSeen,
   markMobileRunningWindowsCompleted,
   type MobileRunningWindowsPrefs
 } from './mobile-running-prefs'
@@ -145,21 +146,29 @@ export function useTrackMobileRunningCompletion(
     readonly key: string
     readonly status: 'attention' | 'working' | 'idle'
     readonly lastActivityAt: number
+    readonly unread?: boolean
   }[]
 ): void {
   const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
+  const prevUnreadRef = useRef<Map<string, boolean>>(new Map())
   useEffect(() => {
     const prev = prevStatusRef.current
+    const prevUnread = prevUnreadRef.current
     const newlyCompleted: { key: string; lastActivityAt: number }[] = []
     const next = new Map<string, 'attention' | 'working' | 'idle'>()
+    const nextUnread = new Map<string, boolean>()
     for (const item of items) {
       next.set(item.key, item.status)
+      nextUnread.set(item.key, item.unread === true)
       const oldStatus = prev.get(item.key)
       if ((oldStatus === 'working' || oldStatus === 'attention') && item.status === 'idle') {
         newlyCompleted.push({ key: item.key, lastActivityAt: item.lastActivityAt })
+      } else if (item.status === 'idle' && prevUnread.get(item.key) === true && !item.unread) {
+        markMobileRunningWindowSeen(item)
       }
     }
     prevStatusRef.current = next
+    prevUnreadRef.current = nextUnread
     if (newlyCompleted.length > 0) {
       markMobileRunningWindowsCompleted(newlyCompleted)
     }

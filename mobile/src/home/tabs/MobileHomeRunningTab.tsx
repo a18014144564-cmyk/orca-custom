@@ -114,6 +114,7 @@ export function MobileHomeRunningTab(props: {
         worktreeInfo: props.data.worktreeInfo,
         botRows: props.data.runningBotRows,
         botHomeWorktreeIds,
+        pendingActivity: props.data.agentList.pendingActivity,
         prefs,
         now
       }),
@@ -123,6 +124,7 @@ export function MobileHomeRunningTab(props: {
       macHostIds,
       now,
       prefs,
+      props.data.agentList.pendingActivity,
       props.data.runningBotRows,
       props.data.hostStates,
       props.data.sortedHostCatalog,
@@ -169,6 +171,7 @@ export function MobileHomeRunningTab(props: {
   useTrackMobileRunningCompletion(tracked)
 
   const { onOpenAgent, onOpenBot } = props
+  const { applyAgentActivity } = props.data
   const { open, cancel } = useOpenRunningBotItem(props.data.allClients)
   const handleOpenItem = useCallback(
     (item: MobileRunningWindowItem) => {
@@ -187,12 +190,15 @@ export function MobileHomeRunningTab(props: {
       }
       markMobileRunningWindowSeen(item)
       if (item.agentRow) {
+        if (item.unread || item.completedUnseen) {
+          void applyAgentActivity([item.agentRow], { unread: false })
+        }
         onOpenAgent(item.agentRow)
       } else if (item.botRow) {
         onOpenBot(item.botRow)
       }
     },
-    [onOpenAgent, onOpenBot, open, cancel, openHistory]
+    [applyAgentActivity, onOpenAgent, onOpenBot, open, cancel, openHistory]
   )
 
   const handleOpenExpiredItem = useCallback(
@@ -227,18 +233,26 @@ export function MobileHomeRunningTab(props: {
   useLayoutEffect(() => {
     eligible.current = [...clearableIdleItems, ...model.expiredItems.map((entry) => entry.item)]
   }, [clearableIdleItems, model.expiredItems])
-  const handleDismissItems = useCallback((items: readonly MobileRunningWindowItem[]) => {
-    const available = new Map(eligible.current.map((item) => [item.key, item.lastActivityAt]))
-    const dismissible = items
-      .filter((item) => available.has(item.key))
-      .map((item) => ({
+  const handleDismissItems = useCallback(
+    (items: readonly MobileRunningWindowItem[]) => {
+      const available = new Map(eligible.current.map((item) => [item.key, item.lastActivityAt]))
+      const eligibleItems = items.filter((item) => available.has(item.key))
+      const dismissible = eligibleItems.map((item) => ({
         key: item.key,
         lastActivityAt: Math.max(item.lastActivityAt, available.get(item.key) ?? 0)
       }))
-    if (dismissible.length > 0) {
-      dismissMobileRunningWindows(dismissible)
-    }
-  }, [])
+      if (dismissible.length > 0) {
+        dismissMobileRunningWindows(dismissible)
+      }
+      const agentRows = eligibleItems.flatMap((item) => (item.agentRow ? [item.agentRow] : []))
+      if (agentRows.length > 0) {
+        void applyAgentActivity(agentRows, { unread: false }).then(() =>
+          applyAgentActivity(agentRows, { cleared: true })
+        )
+      }
+    },
+    [applyAgentActivity]
+  )
   const handleClearIdle = useCallback(
     (items: readonly MobileRunningWindowItem[]) => {
       triggerMediumImpact()

@@ -7,6 +7,7 @@ import {
   agentStatusGroup,
   agentListRowKey,
   listedAgentVerdict,
+  type AgentListInput,
   type AgentListRow
 } from '../../agents/agent-list-rows'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
@@ -23,9 +24,10 @@ export function collectMobileBotHomeSideChats(args: {
   info: HostWorktreeInfo | undefined
   botRowByHome: ReadonlyMap<string, HomeBotRow>
   botSessionIds: ReadonlySet<string>
+  pendingActivity?: AgentListInput['pendingActivity']
   now: number
 }): readonly { ownerBot: HomeBotRow; agentRow: AgentListRow; workerCount?: number }[] {
-  const { hostId, connected, info, botRowByHome, botSessionIds, now } = args
+  const { hostId, connected, info, botRowByHome, botSessionIds, pendingActivity, now } = args
   if (!info || botRowByHome.size === 0) {
     return []
   }
@@ -40,6 +42,19 @@ export function collectMobileBotHomeSideChats(args: {
       continue
     }
     const { agent } = entry
+    if (agent.activity?.listed === false) {
+      continue
+    }
+    const rowKey = agentListRowKey(hostId, agent.paneKey, entry.executionHost?.id)
+    const verdict = listedAgentVerdict(agent)
+    const write = pendingActivity?.[rowKey]
+    const pendingChange =
+      write && verdict && Math.max(verdict.sortAt, agent.stateStartedAt) <= write.through
+        ? write.change
+        : undefined
+    if (pendingChange && 'cleared' in pendingChange) {
+      continue
+    }
     if (
       agent.paneKey.includes('bot-group-member-') ||
       agent.paneKey.includes(REMOTE_BOT_GROUP_MEMBER_SESSION_PREFIX) ||
@@ -55,7 +70,6 @@ export function collectMobileBotHomeSideChats(args: {
     ) {
       continue
     }
-    const verdict = listedAgentVerdict(agent)
     const workers =
       live &&
       ownerBot.kind === 'bot' &&
@@ -70,11 +84,17 @@ export function collectMobileBotHomeSideChats(args: {
           ? 'permission'
           : 'working'
     const title = verdict?.title.trim() || agentListTitle(agent)
+    const unread =
+      pendingChange && 'unread' in pendingChange
+        ? pendingChange.unread
+        : live && verdict
+          ? verdict.unread
+          : undefined
     out.push({
       ownerBot,
       workerCount: workers?.count,
       agentRow: {
-        key: agentListRowKey(hostId, agent.paneKey),
+        key: rowKey,
         hostId,
         entry,
         title,
@@ -83,8 +103,8 @@ export function collectMobileBotHomeSideChats(args: {
         timeAt: verdict?.sortAt ?? agentRowTimeAt(agent),
         stale: !live,
         offline: !connected,
-        unread: live && verdict ? verdict.unread : undefined,
-        clearable: false,
+        unread,
+        clearable: live && verdict ? verdict.clearable : false,
         depth: 0,
         workers: []
       }

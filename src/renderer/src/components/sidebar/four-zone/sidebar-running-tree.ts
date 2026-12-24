@@ -5,6 +5,7 @@ import type { BotGroup } from '../../../../../shared/bots/bot-group'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
 import {
+  markDesktopRunningWindowSeen,
   markDesktopRunningWindowsCompleted,
   type DesktopRunningWindowsPrefs
 } from './sidebar-running-prefs'
@@ -279,6 +280,7 @@ export function useTrackDesktopRunningCompletion<
     readonly key: string
     readonly status: 'attention' | 'working' | 'idle'
     readonly lastActivityAt: number
+    readonly unread?: boolean
   }
 >(
   items: readonly T[],
@@ -286,14 +288,18 @@ export function useTrackDesktopRunningCompletion<
   onCompleted?: (items: readonly T[]) => void
 ): void {
   const prevStatusRef = useRef<Map<string, 'attention' | 'working' | 'idle'>>(new Map())
+  const prevUnreadRef = useRef<Map<string, boolean>>(new Map())
   const isSelected = useEffectEvent(isItemSelected)
   const notifyCompleted = useEffectEvent((completed: readonly T[]) => onCompleted?.(completed))
   useEffect(() => {
     const prev = prevStatusRef.current
+    const prevUnread = prevUnreadRef.current
     const newlyCompleted: T[] = []
     const next = new Map<string, 'attention' | 'working' | 'idle'>()
+    const nextUnread = new Map<string, boolean>()
     for (const item of items) {
       next.set(item.key, item.status)
+      nextUnread.set(item.key, item.unread === true)
       const oldStatus = prev.get(item.key)
       if (
         (oldStatus === 'working' || oldStatus === 'attention') &&
@@ -301,9 +307,12 @@ export function useTrackDesktopRunningCompletion<
         !isSelected(item)
       ) {
         newlyCompleted.push(item)
+      } else if (item.status === 'idle' && prevUnread.get(item.key) === true && !item.unread) {
+        markDesktopRunningWindowSeen(item)
       }
     }
     prevStatusRef.current = next
+    prevUnreadRef.current = nextUnread
     if (newlyCompleted.length > 0) {
       markDesktopRunningWindowsCompleted(newlyCompleted)
       notifyCompleted(newlyCompleted)

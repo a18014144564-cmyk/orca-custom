@@ -117,6 +117,7 @@ export function useDesktopRunningWindows(): {
   const folderWorkspaces = useAppStoreFields(['folderWorkspaces'], selectFolderWorkspaces)
   const worktreeLineageById = useAppStoreKey('worktreeLineageById')
   const folderActivityStamps = useAppStoreKey('folderActivityStamps')
+  const acknowledgedAgentsByPaneKey = useAppStoreKey('acknowledgedAgentsByPaneKey')
   const defaultHostId = LOCAL_EXECUTION_HOST_ID
   const runtimeStatusByEnvironmentId = useRuntimeStatusByEnvironmentId()
   const sshConnectionStates = useAppStoreKey('sshConnectionStates')
@@ -200,6 +201,7 @@ export function useDesktopRunningWindows(): {
         excludedBotSessionIds,
         worktreeLineageById,
         agentStatusByPaneKey,
+        acknowledgedAgentsByPaneKey,
         folderActivityStamps,
         hostPlatformById: classified.hostPlatformById,
         hostLabelById,
@@ -218,6 +220,7 @@ export function useDesktopRunningWindows(): {
       excludedBotSessionIds,
       worktreeLineageById,
       agentStatusByPaneKey,
+      acknowledgedAgentsByPaneKey,
       folderActivityStamps,
       classified.hostPlatformById,
       hostLabelById,

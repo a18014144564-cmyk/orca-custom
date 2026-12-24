@@ -1,7 +1,12 @@
+import { planClearCompletedActivity } from '@/components/activity/thread-list/activity-clear-completed'
+import { readWebChatMark } from '@/store/slices/agent-status/structured-sessions/chat-read-mark-aliases'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../../shared/execution-host/execution-host'
 import type { Tab } from '../../../../../shared/workspace-layout/tab-groups/tab-types'
 import { mergeExternalArchivedCodexThreads } from './sidebar-codex-thread-archive'
-import { dismissDesktopRunningWindows } from './sidebar-running-prefs'
+import {
+  dismissDesktopRunningWindows,
+  type DesktopRunningWindowsPrefs
+} from './sidebar-running-prefs'
 import { matchingTabs } from './sidebar-running-tab-lookup'
 import { removeClosedTabsFromRunningSnapshot } from './sidebar-running-tab-sync'
 import type { DesktopRunningWindowItem } from './sidebar-running-tree'
@@ -87,6 +92,13 @@ export function dismissAndCloseDesktopRunningItems<TTab extends CloseableRunning
   store: {
     readonly unifiedTabsByWorktree: Readonly<Record<string, readonly TTab[] | undefined>>
     readonly closeUnifiedTab: (tabId: string) => unknown
+    readonly activityClearedAtByPaneKey?: Record<string, number>
+    readonly acknowledgeAgents?: (
+      paneKeys: string[],
+      reads?: undefined,
+      intent?: 'explicit'
+    ) => void
+    readonly applyActivityClearedAt?: (patch: Record<string, number | null>) => void
   },
   canCloseTab: (tab: TTab) => boolean
 ): void {
@@ -102,8 +114,62 @@ export function dismissAndCloseDesktopRunningItems<TTab extends CloseableRunning
   if (eligibleItems.length === 0) {
     return
   }
+  const now = Date.now()
   dismissDesktopRunningWindows(
-    eligibleItems.map((item) => ({ key: item.key, lastActivityAt: item.lastActivityAt }))
+    eligibleItems.map((item) => ({ key: item.key, lastActivityAt: item.lastActivityAt })),
+    now
   )
+  const dismissedThreads = eligibleItems.flatMap((item) => (item.thread ? [item.thread] : []))
+  if (dismissedThreads.length > 0) {
+    store.acknowledgeAgents?.(
+      dismissedThreads.map((thread) => thread.paneKey),
+      undefined,
+      'explicit'
+    )
+    if (store.applyActivityClearedAt) {
+      const plan = planClearCompletedActivity(
+        dismissedThreads,
+        { activityClearedAtByPaneKey: store.activityClearedAtByPaneKey ?? {} },
+        now,
+        () => true
+      )
+      if (plan.clearedThreadCount > 0) {
+        store.applyActivityClearedAt(plan.cutoffPatch)
+      }
+    }
+  }
   closeDesktopChatTabsForDismissedRunningItems(eligibleItems, store, canCloseTab)
+}
+
+export function isDesktopRunningWindowCompletedUnseen(
+  item: {
+    readonly key: string
+    readonly status: 'attention' | 'working' | 'idle'
+    readonly unread: boolean
+    readonly lastActivityAt: number
+    readonly thread?: { readonly paneKey: string }
+    readonly acknowledgedAt?: number
+  },
+  prefs: DesktopRunningWindowsPrefs,
+  acknowledgedAgentsByPaneKey?: Readonly<Record<string, number>>
+): boolean {
+  if (item.status !== 'idle') {
+    return false
+  }
+  const ack =
+    item.acknowledgedAt ??
+    (item.thread && acknowledgedAgentsByPaneKey
+      ? readWebChatMark(
+          { acknowledgedAgentsByPaneKey },
+          'acknowledgedAgentsByPaneKey',
+          item.thread.paneKey
+        )
+      : 0) ??
+    0
+  const effectiveSeenAt = Math.max(prefs.seenAtByKey?.[item.key] ?? 0, ack)
+  const completedAt = prefs.completedAtByKey?.[item.key] ?? 0
+  return (
+    (completedAt > 0 && completedAt > effectiveSeenAt) ||
+    (item.unread && (effectiveSeenAt === 0 || item.lastActivityAt > effectiveSeenAt + 1000))
+  )
 }

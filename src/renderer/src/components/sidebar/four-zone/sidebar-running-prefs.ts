@@ -13,6 +13,7 @@ import {
 } from './sidebar-running-section-order'
 
 export { useTrackDesktopRunningCompletion } from './sidebar-running-tree'
+export { isDesktopRunningWindowCompletedUnseen } from './sidebar-running-tab-close'
 
 const STORAGE_KEY = 'orca.custom.desktopRunningWindowsPrefs.v2'
 const LEGACY_STORAGE_KEY = 'orca.custom.desktopRunningWindowsPrefs.v1'
@@ -148,13 +149,15 @@ export function moveDesktopRunningSection(
   visibleBuckets?: readonly DesktopRunningSectionBucket[]
 ): void {
   loadOnce()
-  const sectionOrder = moveDesktopRunningSectionOrder(
-    currentPrefs.sectionOrder,
-    bucket,
-    delta,
-    visibleBuckets
-  )
-  commitPrefs({ ...currentPrefs, sectionOrder })
+  commitPrefs({
+    ...currentPrefs,
+    sectionOrder: moveDesktopRunningSectionOrder(
+      currentPrefs.sectionOrder,
+      bucket,
+      delta,
+      visibleBuckets
+    )
+  })
 }
 
 export function moveDesktopRunningSectionToTop(bucket: DesktopRunningSectionBucket): void {
@@ -247,26 +250,6 @@ export function markDesktopRunningWindowSeen(
     seenAtByKey: normalizeDismissedMap(nextSeen),
     completedAtByKey: nextCompleted
   })
-}
-
-export function isDesktopRunningWindowCompletedUnseen(
-  item: {
-    readonly key: string
-    readonly status: 'attention' | 'working' | 'idle'
-    readonly unread: boolean
-    readonly lastActivityAt: number
-  },
-  prefs: DesktopRunningWindowsPrefs
-): boolean {
-  if (item.status !== 'idle') {
-    return false
-  }
-  const seenAt = prefs.seenAtByKey?.[item.key] ?? 0
-  const completedAt = prefs.completedAtByKey?.[item.key] ?? 0
-  if (completedAt > 0 && completedAt > seenAt) {
-    return true
-  }
-  return item.unread && (seenAt === 0 || item.lastActivityAt > seenAt + 1000)
 }
 
 export function toggleDesktopRunningWindowPinned(key: string, now: number = Date.now()): boolean {

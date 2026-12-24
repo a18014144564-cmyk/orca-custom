@@ -1,7 +1,7 @@
 import { collectMobileBotHomeSideChats } from './mobile-running-side-chats'
 import { splitWorktreeId } from '../../../../src/shared/worktree/id'
 import { resolveRunningHomeChat, runningWorktreeInfo } from './mobile-running-summary'
-import { agentStatusGroup, hostAgents } from '../../agents/agent-list-rows'
+import { agentStatusGroup, hostAgents, type AgentListInput } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
@@ -65,6 +65,7 @@ export function buildMobileRunningWindows(args: {
   worktreeInfo: Readonly<Record<string, HostWorktreeInfo | undefined>>
   botRows: readonly HomeBotRow[]
   botHomeWorktreeIds: ReadonlySet<string>
+  pendingActivity?: AgentListInput['pendingActivity']
   prefs: MobileRunningWindowsPrefs
   archivedThreads?: readonly MobileArchivedCodexThread[]
   now?: number
@@ -121,6 +122,7 @@ export function buildMobileRunningWindows(args: {
       info,
       botRowByHome,
       botSessionIds,
+      pendingActivity: args.pendingActivity,
       now
     })) {
       seenSideChatKeys.add(agentRow.key)
@@ -167,7 +169,13 @@ export function buildMobileRunningWindows(args: {
       }
     }
     const agentRows = hostAgents(
-      { hosts: args.hosts, hostStates: args.hostStates, worktreeInfo: safeWorktreeInfo, now },
+      {
+        hosts: args.hosts,
+        hostStates: args.hostStates,
+        worktreeInfo: safeWorktreeInfo,
+        pendingActivity: args.pendingActivity,
+        now
+      },
       host.id,
       'single-chat'
     ).roots
