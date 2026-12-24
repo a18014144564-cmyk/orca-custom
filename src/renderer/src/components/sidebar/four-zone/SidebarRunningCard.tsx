@@ -12,6 +12,7 @@ import { cn } from '@/lib/class-names'
 import { isImeOwnedKeyboardEvent } from '@/lib/text-input/ime/ime-composition-keyboard-event'
 import { parseWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
 import { RunningDeviceBadge } from './SidebarRunningExpiredList'
+import { AgentMarkIcon } from '../workspace-card/activity/AgentMarkIcon'
 import { SidebarRunningSwipeRow } from './SidebarRunningSwipeRow'
 import { formatDesktopRunningAge, type DesktopRunningWindowItem } from './sidebar-running-windows'
 
@@ -20,13 +21,13 @@ const KIND_LABELS = { project: '项目', bot: 'Bot', team: '团队' } as const
 type RenameMode = 'window' | 'project' | null
 
 function canRenameProject(item: DesktopRunningWindowItem): boolean {
-  if (item.kind !== 'project' || !item.thread) {
-    return false
-  }
-  if (item.thread.repo) {
-    return true
-  }
-  return parseWorkspaceKey(item.thread.worktree.id)?.type === 'folder'
+  return (
+    item.kind === 'project' &&
+    Boolean(
+      item.thread?.repo ||
+      (item.thread && parseWorkspaceKey(item.thread.worktree.id)?.type === 'folder')
+    )
+  )
 }
 
 export const SidebarRunningCard = React.memo(function SidebarRunningCard({
@@ -89,23 +90,12 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
   const commitRename = () => {
     const mode = renameMode
     setRenameMode(null)
-    if (!mode) {
-      return
-    }
     const trimmed = draftName.trim()
     const current = mode === 'window' ? item.title : item.subtitle
-    if (!trimmed || trimmed === current) {
+    if (!mode || !trimmed || trimmed === current) {
       return
     }
-    if (mode === 'window') {
-      onRenameWindow(item, trimmed)
-    } else {
-      void onRenameProject(item, trimmed)
-    }
-  }
-
-  const cancelRename = () => {
-    setRenameMode(null)
+    void (mode === 'window' ? onRenameWindow(item, trimmed) : onRenameProject(item, trimmed))
   }
 
   const completed = item.status === 'idle' && item.completedUnseen === true
@@ -196,7 +186,7 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
           commitRename()
         } else if (e.key === 'Escape') {
           e.preventDefault()
-          cancelRename()
+          setRenameMode(null)
         }
       }}
       aria-label={ariaLabel}
@@ -251,6 +241,12 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
               )
             ) : (
               <>
+                {item.thread?.agentType ? (
+                  <AgentMarkIcon
+                    agentType={item.thread.agentType}
+                    active={item.status !== 'idle'}
+                  />
+                ) : null}
                 <span
                   className={cn(
                     'min-w-0 truncate text-xs text-foreground',
@@ -287,13 +283,18 @@ export const SidebarRunningCard = React.memo(function SidebarRunningCard({
               'h-5 w-full rounded bg-background px-1.5 text-xs font-medium text-foreground ring-1 ring-ring outline-none'
             )
           ) : (
-            <div
-              className={cn(
-                'truncate text-xs text-foreground',
-                (item.unread || item.status !== 'idle') && 'font-medium'
-              )}
-            >
-              {item.title}
+            <div className="flex min-w-0 items-center gap-1.5">
+              {item.thread?.agentType ? (
+                <AgentMarkIcon agentType={item.thread.agentType} active={item.status !== 'idle'} />
+              ) : null}
+              <div
+                className={cn(
+                  'min-w-0 truncate text-xs text-foreground',
+                  (item.unread || item.status !== 'idle') && 'font-medium'
+                )}
+              >
+                {item.title}
+              </div>
             </div>
           )}
         </>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo } from 'react'
 import { useShallow } from '@/store/shallow'
 import { AttachedWorktreeCards } from '@/components/sidebar/AttachedWorktreeCards'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
@@ -62,6 +62,7 @@ export function BotSidebarChats({
   showOlder,
   onToggleOlder,
   onOpen,
+  onFrontRowShown,
   onShortcutWorkersChange
 }: {
   bot: Bot
@@ -79,6 +80,8 @@ export function BotSidebarChats({
   showOlder: boolean
   onToggleOlder: () => void
   onOpen: () => void
+  /** Whether one of the rows drawn here is the chat in front. */
+  onFrontRowShown?: (shown: boolean) => void
   onShortcutWorkersChange?: BotWindowEntryWorkersHandler
 }): React.JSX.Element | null {
   const { chats, workspaceChats, workspaceChatsByHost: byHost } = tree
@@ -167,7 +170,8 @@ export function BotSidebarChats({
     activeLineId: activeLine?.id ?? null,
     reveal: revealHeld,
     front,
-    fresh: tree.state === 'ready' && tree.landed && !tree.refreshFailed && !tree.changeUnread,
+    fresh: tree.state === 'ready' && tree.landed && !tree.refreshFailed,
+    changes: tree.changes,
     held
   })
   const entryKey = botSidebarEntryKey(bot)
@@ -182,6 +186,16 @@ export function BotSidebarChats({
     () => (showOlder ? allOpenViews : allOpenViews.slice(0, INITIAL_BOT_SIDEBAR_CHATS)),
     [allOpenViews, showOlder]
   )
+  const frontRowShown =
+    front !== null && visibleOpenViews.some(({ chat }) => chat.chatId === front.entityId)
+  // Before paint, so the bot's card and the row never both draw as current.
+  useLayoutEffect(() => {
+    if (!frontRowShown || !onFrontRowShown) {
+      return
+    }
+    onFrontRowShown(true)
+    return () => onFrontRowShown(false)
+  }, [frontRowShown, onFrontRowShown])
   const remainingSlots = Math.max(0, INITIAL_BOT_SIDEBAR_CHATS - visibleOpenViews.length)
   const visibleClosedChats = showOlder ? closedChats : closedChats.slice(0, remainingSlots)
   const hiddenCount = totalChats - visibleOpenViews.length - visibleClosedChats.length
@@ -234,14 +248,16 @@ export function BotSidebarChats({
         />
       ) : null}
       {strayLines.length > 0 ? (
-        <AttachedWorktreeCards
-          roots={strayLines}
-          lineageChildrenByParentIdentity={lineageChildrenByParentIdentity}
-          compactLine
-          lineOwnerHostId={bot.hostId}
-          {...workerLines}
-          onOpen={onOpen}
-        />
+        <div className="-ml-1 flex flex-col gap-1">
+          <AttachedWorktreeCards
+            roots={strayLines}
+            lineageChildrenByParentIdentity={lineageChildrenByParentIdentity}
+            compactLine
+            lineOwnerHostId={bot.hostId}
+            {...workerLines}
+            onOpen={onOpen}
+          />
+        </div>
       ) : null}
     </div>
   )
@@ -349,7 +365,7 @@ function BotSidebarChat({
         </div>
       </BotChatContextMenu>
       {open ? (
-        <div className="ml-3 flex flex-col gap-1">
+        <div className="-ml-1 flex flex-col gap-1">
           <AttachedWorktreeCards
             roots={lines}
             lineageChildrenByParentIdentity={lineageChildrenByParentIdentity}
@@ -370,7 +386,7 @@ function BotSidebarChat({
                 : []
             }
             onFewer={steps > 0 ? () => onStep(0) : null}
-            className="pr-2 pb-1 pl-4.75"
+            className="pr-2 pb-1 pl-8.75"
           />
         </div>
       ) : null}

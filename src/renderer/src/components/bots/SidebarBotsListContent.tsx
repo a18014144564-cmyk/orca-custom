@@ -1,13 +1,13 @@
 import React from 'react'
-import { Users } from 'lucide-react'
+import { FolderMinus, Users } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
+import type { Bot } from '../../../../shared/bot-types'
+import type { BotGroup } from '../../../../shared/bots/bot-group'
 import type { getHostKeyedBotSidebarEntries } from './bot-sidebar-entry-keys'
+import { LazyBotCreationDialog, LazyBotGroupMembersDialog } from './lazy-bot-dialogs'
 import { SidebarBotsEmptyState } from './SidebarBotsEmptyState'
 import type { SidebarBotsSectionProps } from './SidebarBotsSection'
-
-import type { useBotSidebarReorder } from './use-bot-sidebar-reorder'
-import type { BotSidebarEntryDrag } from './BotSidebarDragFrame'
 
 type SidebarEntry = ReturnType<typeof getHostKeyedBotSidebarEntries>[number]
 type Filter = SidebarBotsSectionProps['entryFilter']
@@ -45,21 +45,55 @@ function SidebarBotGroupsEmptyCard({
   )
 }
 
-export function sidebarEntryDrag(
-  drag: ReturnType<typeof useBotSidebarReorder>,
-  entry: SidebarEntry,
-  index: number,
-  enabled: boolean
-): BotSidebarEntryDrag | undefined {
-  return enabled
-    ? {
-        index,
-        dragging: drag.state.draggingGroupId === entry.id,
-        settling: drag.state.draggingGroupId !== null,
-        offset: drag.offsets?.get(entry.id) ?? 0,
-        onPointerDown: (event) => drag.onHandlePointerDown(event, entry.id)
-      }
-    : undefined
+export function SidebarBotsNoFolderBanner(): React.JSX.Element {
+  const t = useTranslate()
+  return (
+    <div
+      data-bot-no-folder=""
+      className="sticky bottom-0 z-10 flex h-8 shrink-0 items-center justify-center gap-2 rounded-md border border-dashed border-worktree-sidebar-border bg-worktree-sidebar text-sm text-worktree-sidebar-foreground"
+    >
+      <FolderMinus className="size-4" />
+      {t('bots.folders.none', 'No folder')}
+    </div>
+  )
+}
+
+export function SidebarBotsDialogs({
+  creation,
+  editingGroup,
+  windowScoped,
+  bots,
+  onOpenBot,
+  onSetCreation,
+  onCloseGroup
+}: {
+  creation: 'new' | 'import' | null
+  editingGroup: BotGroup | 'new' | null
+  windowScoped: boolean
+  bots: readonly Bot[]
+  onOpenBot: () => void
+  onSetCreation: (mode: 'new' | 'import' | null) => void
+  onCloseGroup: () => void
+}): React.JSX.Element {
+  return (
+    <>
+      {creation ? (
+        <LazyBotCreationDialog
+          mode={creation}
+          onClose={() => onSetCreation(null)}
+          onCreated={onOpenBot}
+          onImport={() => onSetCreation('import')}
+        />
+      ) : null}
+      {editingGroup ? (
+        <LazyBotGroupMembersDialog
+          group={editingGroup === 'new' ? undefined : editingGroup}
+          availableBots={windowScoped && editingGroup === 'new' ? bots : undefined}
+          onClose={onCloseGroup}
+        />
+      ) : null}
+    </>
+  )
 }
 
 export function SidebarBotsListEmpty({

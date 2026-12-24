@@ -12,6 +12,7 @@ import { retireNativeChatTab } from '@/components/native-chat/session/native-cha
 import { releaseRemovedChatTabsLater } from '@/components/native-chat/session/native-chat-removed-tab-releaser'
 import { retireStructuredAgentSessionReadOwner } from '@/components/native-chat/session/structured/read/structured-agent-session-read-owner-registry'
 import { anotherChatTabInWorktree, closedChatPaneTabIds } from './closed-chat-pane-ownership'
+import { closedChatRecording } from './recently-closed-chat-tabs'
 import type { TabsSlice, TabsSliceGet, TabsSliceSet } from './tabs-slice-contract'
 import { collapseWorktreeGroupLayout } from '../../../../../shared/workspace-layout/tab-groups/tab-group-layout-tree'
 import { findGroupForTab, findTabAndWorktree } from './tab-group-state'
@@ -95,6 +96,11 @@ export function createTabsCloseActions(
           worktreeId,
           (other) => other.executionHostId === tab.executionHostId
         )
+      const recordClosedChat = closedChatRecording(
+        get,
+        tab,
+        opts?.recordClose === 'user' && !retainedChatView
+      )
       if (tab.contentType === 'agent-session' && !retainedChatView) {
         const provisional =
           shouldRetainStructuredAgentSessionLaunchTab(worktreeId, tab.entityId) ||
@@ -250,6 +256,7 @@ export function createTabsCloseActions(
           closeHere: () => {
             closeHere()
             retireEditor()
+            recordClosedChat()
           },
           // An editor close lands through closeFile, which owns its content.
           ...(isEditorTabContentType(tab.contentType) || opts?.preserveWorktreeSelection
@@ -258,7 +265,8 @@ export function createTabsCloseActions(
           // A chat tab owns its markers; nothing else retires them.
           ...(tab.contentType === 'agent-session'
             ? {
-                closed: () =>
+                closed: () => {
+                  recordClosedChat()
                   settleAttentionRemovedBy(
                     set,
                     get,
@@ -269,6 +277,7 @@ export function createTabsCloseActions(
                       ),
                     { before: state }
                   )
+                }
               }
             : {}),
           ...(isEditorTabContentType(tab.contentType) ? { closed: retireEditor } : {})
@@ -281,6 +290,7 @@ export function createTabsCloseActions(
       }
       closeHere()
       retireEditor()
+      recordClosedChat()
       if (opts?.recordInteraction !== false) {
         get().recordFeatureInteraction?.('terminal-tabs')
       }

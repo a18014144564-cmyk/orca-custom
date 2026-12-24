@@ -10,6 +10,11 @@
       "pluginKey": "stablyai.orca-vscode-default-themes",
       "path": "stablyai.orca-vscode-default-themes",
       "contentHash": "ce11b29f4c21bedeaa3613e7ce9c4a6863f800e6945754ad1e36d04e24991139"
+    },
+    {
+      "pluginKey": "cherrylover.multi-machine-usage",
+      "path": "cherrylover.multi-machine-usage",
+      "contentHash": "5cf65c6edfd4599270538ef391e8717f3398b03d36e264d903712ce76b85b3c6"
     }
   ]
 }

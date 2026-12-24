@@ -22,6 +22,7 @@ import type { HomeBotFolder } from './home-bot-folders'
 import type { HomeBots, HomeBotRow } from './home-bot-rows'
 import { botFaceState, MobileHomeBotFace } from './MobileHomeBotFace'
 import { MobileHomeBotFolderRow } from './MobileHomeBotFolderRow'
+import { homeBotFolderSummary } from './home-bot-folders'
 import { sameNameKeys } from './home-bot-duplicate-names'
 
 const NO_ASKS: ReadonlySet<string> = new Set()
@@ -43,7 +44,7 @@ export function useHomeBotRowLimit(row: HomeBotRow): {
     ? mobileBotRowLimitAndPane(
         stop,
         row.line,
-        { dot: row.dot, chatSessionId: row.bot.chatSessionId },
+        { dot: row.dot, chatSessionId: row.bot.chatSessionId, chats: row.chats },
         stop?.now ?? 0,
         t,
         // Both of Home's rows say this line, never a count, so a tap opens the chat it comes from.
@@ -343,9 +344,10 @@ export function MobileHomeBotList({
               <Fragment key={folder.id}>
                 <MobileHomeBotFolderRow
                   {...folder}
+                  {...homeBotFolderSummary(folder.rows, folded)}
                   t={t}
                   folded={folded}
-                  onToggle={() => setFolds((prev) => new Map(prev).set(folder.id, !folded))}
+                  onFoldChange={(id, next) => setFolds((prev) => new Map(prev).set(id, next))}
                 />
                 {folded ? null : (
                   <View style={{ paddingLeft: spacing.md }}>{plainRows(folder.rows)}</View>

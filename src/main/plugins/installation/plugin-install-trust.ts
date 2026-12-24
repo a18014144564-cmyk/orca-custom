@@ -6,12 +6,18 @@ import {
   isReservedPluginIdentity
 } from '../../../shared/plugins/catalog/plugin-marketplace'
 
+const CUSTOM_BUNDLED_PLUGIN_KEYS = new Set(['cherrylover.multi-machine-usage'])
+
+export function isAllowedBundledPluginKey(pluginKey: string): boolean {
+  return hasOfficialPluginPublisher(pluginKey) || CUSTOM_BUNDLED_PLUGIN_KEYS.has(pluginKey)
+}
+
 export function pluginInstallTrustError(
   pluginKey: string,
   source: PluginInstallSource
 ): string | null {
   if (source.kind === 'bundled') {
-    return source.bundleId === pluginKey && hasOfficialPluginPublisher(pluginKey)
+    return source.bundleId === pluginKey && isAllowedBundledPluginKey(pluginKey)
       ? null
       : 'bundled plugins must use the official stablyai publisher'
   }

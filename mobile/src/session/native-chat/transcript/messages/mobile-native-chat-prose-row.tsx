@@ -2,8 +2,74 @@ import { View } from 'react-native'
 import * as Chat from '../../../../../../src/shared/native-chat/native-chat-types'
 import type { MobileNativeChatVisualRender } from '../../visual/mobile-native-chat-visual-context'
 import { MobileNativeChatSubagentGroup } from './MobileNativeChatSubagentGroup'
+import { MobileNativeChatTurnStatus } from './MobileNativeChatTurnStatus'
+import type { MobileNativeChatMessageProps } from './mobile-native-chat-message-props'
+import { MobileNativeChatAwaitingInputRow } from './MobileNativeChatAwaitingInputRow'
+import { nativeChatAskRunSubject } from '../../../../../../src/shared/native-chat/input/questions/native-chat-ask-row'
 import { Prose, userProseText } from '../message-content/MobileNativeChatProse'
 import { TextAttachmentActions } from '../message-actions/MobileNativeChatTextAttachmentActions'
+
+const ASK_PROMPT_TARGET = { kind: 'ask' } as const
+
+export function renderMobileNativeChatAskRow(
+  asks: Parameters<typeof nativeChatAskRunSubject>[0],
+  pending: boolean,
+  fontScale: number,
+  keyId: string
+) {
+  return asks.length > 0 ? (
+    <MobileNativeChatAwaitingInputRow
+      subject={nativeChatAskRunSubject(asks)}
+      pending={pending}
+      promptTarget={ASK_PROMPT_TARGET}
+      fontScale={fontScale}
+      listsQuestions={false}
+      disclosureKey={`ask:${keyId}`}
+    />
+  ) : null
+}
+
+export function renderMobileNativeChatStatusRow({
+  turnStatus,
+  turnStatusAbove,
+  turnStatusGap,
+  turnExpanded,
+  fontScale,
+  turnKey,
+  onToggleTurn,
+  turnStatusLive,
+  turnSummary
+}: {
+  turnStatus?: MobileNativeChatMessageProps['turnStatus']
+  turnStatusAbove: boolean
+  turnStatusGap: number
+  turnExpanded?: boolean
+  fontScale: number
+  turnKey?: string
+  onToggleTurn?: (turnKey: string) => void
+  turnStatusLive: boolean
+  turnSummary?: MobileNativeChatMessageProps['turnSummary']
+}) {
+  if (!turnStatus) {
+    return null
+  }
+  return (
+    <View
+      style={turnStatusAbove ? { paddingBottom: turnStatusGap } : { paddingTop: turnStatusGap }}
+    >
+      <MobileNativeChatTurnStatus
+        startedAt={turnStatus.startedAt}
+        workedSeconds={turnStatus.workedSeconds}
+        verdict={turnStatus.verdict}
+        expanded={turnExpanded ?? false}
+        fontScale={fontScale}
+        onToggleExpanded={turnKey && onToggleTurn ? () => onToggleTurn(turnKey) : undefined}
+        live={turnStatusLive}
+        summary={turnSummary}
+      />
+    </View>
+  )
+}
 
 export function createMobileNativeChatProseRow({
   message,

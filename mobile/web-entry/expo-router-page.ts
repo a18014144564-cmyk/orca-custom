@@ -11,5 +11,6 @@ export {
   useSegments
 } from 'expo-router/build/hooks/index'
 export { useNavigation } from 'expo-router/build/useNavigation'
+export { useRoute } from 'expo-router/build/react-navigation/core/useRoute'
 export { useFocusEffect } from 'expo-router/build/useFocusEffect'
 export { Redirect } from 'expo-router/build/link/Redirect'

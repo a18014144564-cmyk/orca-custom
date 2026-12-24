@@ -1,31 +1,35 @@
-import { useAppStoreWithHostStatuses } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { useMemo } from 'react'
 import { readBots, useBots } from '@/lib/bot-catalog'
 import { selectBotsListed } from '@/components/sidebar/sidebar-section-visibility'
 import { readBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
 import { useBotGroups } from '@/lib/bot-group-list'
-import { useAppStore } from '@/store'
 import type { AppState } from '@/store/types'
 import type { RuntimeStatuses } from '@/store/slices/runtime-status/views/runtime-status-owner'
-import { useAppStoreFields, useAppStoreKey } from '@/store/use-app-store-keys'
+import { useAppStoreFields, useAppStoreKey, useAppStoreKeyWhen } from '@/store/use-app-store-keys'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
 import { selectSidebarChildrenByParentIdentity } from '@/store/slices/worktrees/metadata/cross-store-lineage-parents'
 import { getBotHiddenWorktreeIdentities, getBotHomes } from '../../../../shared/bots/bot-homes'
 import type { Bot } from '../../../../shared/bot-types'
 import type { FolderWorkspace } from '../../../../shared/folder-workspaces/folder-workspace-types'
 import type { Worktree } from '../../../../shared/worktree/types'
-import { selectBotStoreInstallationId, selectStampedBotWorktrees } from './use-bot-worker-statuses'
+import {
+  type BotStoreInstallations,
+  selectBotStoreInstallations,
+  selectStampedBotWorktrees,
+  useBotLineageChildren,
+  useBotStoreInstallations,
+  useStampedBotWorktrees
+} from './use-bot-worker-statuses'
 
+const NO_FOLDERS: readonly FolderWorkspace[] = []
 const NONE: ReadonlySet<string> = new Set()
-const NO_CHILDREN: ReadonlyMap<string, readonly Worktree[]> = new Map()
-const EMPTY_ROWS: readonly Worktree[] = []
 
 function hiddenIdentities(
   botHomes: ReturnType<typeof getBotHomes<Bot | BotGroup, FolderWorkspace>>,
   childrenByParent: ReadonlyMap<string, readonly Worktree[]>,
   rows: readonly Worktree[],
-  installationIds: readonly string[]
+  installations: BotStoreInstallations
 ): ReadonlySet<string> {
   if (botHomes.length === 0) {
     return NONE
@@ -35,10 +39,10 @@ function hiddenIdentities(
     childrenByParent,
     {
       rows,
-      owners: botHomes.map(({ bot }, index) => ({
+      owners: botHomes.map(({ bot }) => ({
         botId: bot.id,
         hostId: bot.hostId,
-        installationId: installationIds[index] || undefined
+        installationId: installations.get(bot.hostId)
       }))
     }
   )
@@ -59,7 +63,7 @@ export function readBotHiddenWorktreeIdentities(
     homes,
     selectSidebarChildrenByParentIdentity(state, statuses),
     selectStampedBotWorktrees(state),
-    homes.map(({ bot }) => selectBotStoreInstallationId(state, statuses, bot.hostId) ?? '')
+    selectBotStoreInstallations(state, statuses, new Set(homes.map(({ bot }) => bot.hostId)))
   )
 }
 
@@ -70,22 +74,19 @@ export function useBotHiddenWorktreeIdentities(): ReadonlySet<string> {
   const bots = useBots(hideBotCreated && botsEnabled)
   const groups = useBotGroups(botsEnabled)
   const owners = useMemo(() => [...bots, ...groups], [bots, groups])
-  const folderWorkspaces = useAppStore((s) => selectFolderWorkspaces(s))
-  const stampedRows = useAppStore((s) =>
-    owners.length === 0 ? EMPTY_ROWS : selectStampedBotWorktrees(s)
+  const folderWorkspaces = useAppStoreKeyWhen(
+    owners.length > 0,
+    'folderWorkspaces',
+    (folders) => folders,
+    NO_FOLDERS
   )
+  const stampedRows = useStampedBotWorktrees(owners.length > 0)
   // With no bot/group to list, Projects skip the sidebar-wide children projection.
-  const childrenByParent = useAppStoreWithHostStatuses((s, statuses) =>
-    owners.length === 0 ? NO_CHILDREN : selectSidebarChildrenByParentIdentity(s, statuses)
-  )
+  const childrenByParent = useBotLineageChildren(owners.length > 0)
   const botHomes = useMemo(() => getBotHomes(owners, folderWorkspaces), [owners, folderWorkspaces])
-  const installationKey = useAppStoreWithHostStatuses((s, statuses) =>
-    botHomes
-      .map(({ bot }) => selectBotStoreInstallationId(s, statuses, bot.hostId) ?? '')
-      .join('\n')
-  )
+  const installations = useBotStoreInstallations(botHomes, ({ bot }) => bot.hostId)
   return useMemo(
-    () => hiddenIdentities(botHomes, childrenByParent, stampedRows, installationKey.split('\n')),
-    [botHomes, stampedRows, childrenByParent, installationKey]
+    () => hiddenIdentities(botHomes, childrenByParent, stampedRows, installations),
+    [botHomes, stampedRows, childrenByParent, installations]
   )
 }

@@ -1,0 +1,2852 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Usage</title>
+<style>/* ==========================================================================
+   颜色取 Orca 主题变量（--orca-*），缺省时用设计稿的深色值
+   ========================================================================== */
+:root {
+  --bg: var(--orca-background, #1f2125);
+  --fg: var(--orca-foreground, #e8e9ec);
+  --card: var(--orca-card, #17181b);
+  --muted: var(--orca-muted-foreground, #9a9fa8);
+  --line: var(--orca-border, #2c2f35);
+  --line2: var(--orca-input, #3a3d44);
+  --accent: var(--orca-accent, #26282d);
+  --on: var(--orca-secondary, #3a3d44);
+  --off: #4a4d55;
+  --soft: color-mix(in srgb, var(--fg) 78%, var(--bg));
+  /* 热力图：蓝紫；Token 四类：同一色系由深到浅。都避开设备的颜色 */
+  --h0: #282a30; --h1: #343b66; --h2: #4a57a3; --h3: #6b7ade; --h4: #a3adff; --deep: #17181b;
+  --cr: #434e94; --cw: #6676d6; --in: #9ea9ff; --out: #e3e6ff; --past: #8b919c;
+  --warn: #e8b339;
+  --good: #7fc99a;
+  --link: #8fb8ff;
+  --radius: var(--orca-radius, 8px);
+}
+html.light { --h0: #eceef2; --h1: #d3d9f6; --h2: #aab5ee; --h3: #7181de; --h4: #3e4fc4; --deep: #ffffff; --cr: #333e8c; --cw: #5b6cd0; --in: #95a1f0; --out: #c9d0fa; --past: #8a90a0; --warn: #a6760a; --good: #2f8a55; --link: #2f63c4; --off: #b8bbc2; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+h2 { margin: 0; font-size: 13px; font-weight: 600; }
+svg { display: block; }
+button:disabled { cursor: default; }
+:is(button, [tabindex='0'], input, textarea):focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+body { font: 13px/1.45 var(--orca-font-sans, Inter, -apple-system, 'PingFang SC', sans-serif); }
+button { font: inherit; color: inherit; cursor: pointer; }
+.num { font-variant-numeric: tabular-nums; }
+.mono { font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: 11px; color: var(--muted); font-style: normal; }
+.mut, .muted, em { color: var(--muted); font-style: normal; font-size: 11px; }
+.warn { color: var(--warn) !important; }
+.good { color: var(--good) !important; }
+.manual { color: var(--link); }
+.strong { font-weight: 600; }
+.soft { color: var(--soft); }
+.small { font-size: 12px; }
+.link { color: var(--link); }
+.cut { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wrap { flex-wrap: wrap; }
+.pair { flex: none; text-align: right; }
+.pair b { font-weight: 600; }
+.pair .soft { margin-left: 6px; }
+.sub { font-size: 11px; color: var(--muted); }
+.empty { color: var(--muted); padding: 12px 0; font-size: 12px; }
+.pad { padding: 16px; }
+.foot { font-size: 11px; color: var(--muted); line-height: 1.6; }
+
+/* ---- 顶栏 ---- */
+.stick { position: sticky; top: 0; z-index: 10; background: var(--bg); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px 6px; }
+.top:has(.back) { padding-bottom: 12px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 10; }
+.tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 16px; border-bottom: 1px solid var(--line); }
+.tabs button { min-height: 38px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-weight: 500; transition: color .2s, border-color .2s; }
+.tabs button[aria-selected=true] { color: var(--fg); border-color: var(--fg); font-weight: 600; }
+.title { font-size: 15px; font-weight: 600; }
+.tools, .back { display: flex; align-items: center; gap: 6px; }
+.top .tools { flex: none; }
+.icon { width: 32px; height: 32px; padding: 0; border-radius: 8px; border: 1px solid var(--line); background: transparent; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 18px; transition: background .15s, border-color .15s, color .15s; }
+.icon:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 9%, var(--bg)); border-color: color-mix(in srgb, var(--fg) 26%, var(--bg)); color: var(--fg); }
+.icon.busy { color: var(--link); }
+.back .icon { flex: none; }
+.icon:disabled { opacity: .4; color: var(--muted); }
+.feedback { padding: 4px 0; border: 0; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
+.feedback:hover { color: var(--link); }
+.note { padding: 8px 16px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.update { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; padding: 4px 16px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.update b { font-weight: 600; }
+.update button { padding: 4px 0; border: 0; background: transparent; color: var(--link); }
+.update button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.seg { display: flex; gap: 2px; padding: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+.seg button { border: 0; border-radius: 6px; padding: 5px 10px; white-space: nowrap; font-size: 12px; background: transparent; color: var(--muted); }
+.seg button.on { background: var(--on); color: var(--fg); }
+.btn { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line2); background: var(--accent); font-size: 12px; }
+.btn.primary { background: var(--orca-primary, #e8e9ec); color: var(--orca-primary-foreground, #17181b); border-color: transparent; }
+.btn svg { width: 13px; height: 13px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { display: inline-flex; animation: spin .9s linear infinite; }
+
+/* ---- 区块 ---- */
+section { padding: 16px; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--line); }
+.row-b { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.row-b > * { min-width: 0; }
+.tools, .seg, .btn { flex: none; }
+.big { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.big.small { display: flex; align-items: baseline; gap: 10px; font-weight: 400; letter-spacing: 0; }
+.big.small > .num:first-child { font-size: 20px; font-weight: 600; }
+.list { display: flex; flex-direction: column; gap: 6px; }
+i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; flex: none; }
+
+/* ---- 刷新进度 ---- */
+.strip { margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); display: flex; flex-direction: column; gap: 6px; }
+.strip-head { display: flex; justify-content: space-between; font-size: 12px; }
+.strip-head button { border: 0; background: transparent; color: var(--muted); font-size: 12px; }
+.srow { display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 8px; font-size: 12px; }
+.srow i { border-radius: 50%; }
+.srow { min-width: 0; } .srow > span { min-width: 0; }
+.srow > span:nth-child(2) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- 设置 ---- */
+.setrow { display: grid; grid-template-columns: 10px 1fr auto 20px; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--accent); cursor: pointer; }
+.setrow i { border-radius: 50%; }
+.grow { display: flex; flex-direction: column; min-width: 0; }
+.grow > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prov { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; border-top: 1px solid var(--accent); }
+.prov label { cursor: pointer; }
+.prices { width: 100%; border-collapse: collapse; font-size: 12px; }
+.prices th { text-align: left; font-weight: 500; font-size: 11px; color: var(--muted); padding: 4px 4px 6px; }
+.prices td { padding: 6px 4px; border-top: 1px solid var(--accent); vertical-align: top; }
+.prices td.num { white-space: nowrap; }
+.pen { border: 0; background: transparent; color: var(--muted); padding: 2px 4px; }
+.diff, .edit { border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; }
+.fields label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+.fields input { background: var(--bg); color: var(--fg); border: 1px solid var(--line2); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.actions { display: flex; gap: 6px; }
+
+/* ---- 筛选区 ---- */
+.group { display: flex; flex-direction: column; gap: 6px; }
+.filters { padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--card) 60%, var(--bg)); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 10px; border-radius: 15px; border: 1px solid var(--line2); background: transparent; font-size: 12px; white-space: nowrap; max-width: 100%; }
+.chip i, .dot { border-radius: 50%; }
+.chip.off { color: var(--muted); text-decoration: line-through; }
+.chip.ghost { border-color: transparent; color: var(--muted); }
+.turn { display: inline-block; transition: transform .2s; font-weight: 400; }
+[aria-expanded=true] > .turn { transform: rotate(90deg); }
+.daychip { flex: none; display: flex; align-items: center; border: 1px solid var(--line2); border-radius: 8px; transition: background .2s, border-color .2s; }
+.daychip button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 30px; padding: 0 10px; border: 0; background: transparent; font-size: 12px; white-space: nowrap; }
+.daychip.on { border-color: var(--link); background: color-mix(in srgb, var(--link) 16%, transparent); }
+.daychip .clear { width: 30px; padding: 0; border-left: 1px solid color-mix(in srgb, var(--link) 40%, transparent); color: var(--link); }
+.cal { display: flex; flex-direction: column; gap: 6px; padding: 4px 0; }
+.icon.small { width: 28px; height: 28px; border: 0; }
+.icon.small:disabled { opacity: .3; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal-head span { text-align: center; font-size: 10px; color: var(--muted); }
+.cal-day { height: 36px; padding: 0; border-radius: 6px; border: 1.5px solid transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 11px; }
+.cal-day em { font-size: 9px; line-height: 1; color: inherit; }
+.cal-day.deep { color: var(--deep); }
+.cal-day.today { border-color: var(--line2); }
+.cal-day.sel { border-color: var(--fg); }
+.cal-day.none { color: var(--muted); opacity: .6; }
+
+/* ---- 概览 ---- */
+.roomy-gap { gap: 14px; }
+.lead { display: flex; flex-direction: column; gap: 3px; text-wrap: pretty; }
+.say { font-size: 18px; font-weight: 600; line-height: 1.35; }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.two > div { display: flex; flex-direction: column; }
+.split { display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); }
+.split > div { flex: 1 1 0; transition: flex-grow .4s; }
+.split.tall { height: 14px; border-radius: 3px; gap: 1px; background: transparent; }
+.drow { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto 62px 38px; align-items: center; gap: 8px; }
+.drow .num { text-align: right; }
+.worth { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; }
+.worth > div { display: flex; flex-direction: column; gap: 1px; }
+.worth b { font-size: 16px; font-weight: 600; }
+.care { display: grid; grid-template-columns: 132px minmax(0, 1fr); border-radius: 10px; overflow: hidden; background: var(--h0); }
+.care-art { position: relative; min-height: 84px; overflow: hidden; }
+.care-art svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.care-text { padding: 12px 14px; display: flex; flex-direction: column; justify-content: center; gap: 3px; text-wrap: pretty; }
+.care-text b { font-size: 14px; font-weight: 600; }
+.care-text span { font-size: 12px; color: var(--soft); }
+.rest { padding: 0 0 20px; gap: 14px; }
+.rest > .row-b, .blank-say { padding: 0 16px; }
+.blank-say { display: flex; flex-direction: column; gap: 6px; text-wrap: pretty; }
+.rest > .blank-say:first-child { padding-top: 24px; }
+.blank-say b { font-size: 20px; font-weight: 600; line-height: 1.35; }
+.blank-say span { font-size: 14px; color: var(--soft); }
+.blank { padding: 24px 16px; align-items: flex-start; }
+.kind-cr { background: var(--cr); } .kind-cw { background: var(--cw); } .kind-in { background: var(--in); } .kind-out { background: var(--out); }
+.mix { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 8px; align-items: center; }
+.krow { display: grid; grid-template-columns: 8px minmax(0, 1fr) 56px 36px 62px 36px; gap: 6px; align-items: center; text-align: right; }
+.krow > span:nth-child(2) { text-align: left; }
+.krow b { font-weight: 600; }
+
+/* ---- 趋势 ---- */
+.chart { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 4px 8px; }
+.yaxis { display: flex; flex-direction: column; justify-content: space-between; height: 134px; margin: -7px 0; font-size: 11px; color: var(--muted); text-align: right; }
+.yaxis span { line-height: 14px; }
+.plot { position: relative; height: 120px; border-bottom: 1px solid var(--off); display: flex; }
+.grid { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line2); opacity: .7; pointer-events: none; }
+.g0 { top: 0; } .g1 { top: 60px; }
+.xaxis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.xaxis.even span { flex: 1 1 0; }
+.bar { flex: 1 1 0; min-width: 0; height: 120px; padding: 0; border: 0; background: transparent; display: flex; flex-direction: column; justify-content: flex-end; position: relative; cursor: default; transform-origin: bottom; animation: grow-y .5s cubic-bezier(.2,.8,.2,1); }
+.bar[data-act] { cursor: pointer; }
+.bar span { display: block; width: 100%; transition: height .4s cubic-bezier(.2,.8,.2,1); }
+.bar span:first-child { border-radius: 2px 2px 0 0; }
+.bar:hover span, .cell:hover:not(.later, .gone), .hrow > span[data-tip]:hover { filter: brightness(1.3); }
+
+/* ---- 模型、项目、会话 ---- */
+.mrow { display: flex; flex-direction: column; gap: 4px; }
+.meter { display: flex; gap: 1px; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); }
+.meter > div { flex: none; transition: width .45s cubic-bezier(.2,.8,.2,1); }
+.grow-x { transform-origin: left; animation: grow-x .5s cubic-bezier(.2,.8,.2,1); }
+.tight { gap: 6px; }
+.sorts { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.sorts button { border: 0; border-radius: 6px; min-height: 28px; padding: 0 8px; font-size: 12px; background: transparent; color: var(--muted); }
+.sorts button.on { background: var(--on); color: var(--fg); }
+.sess { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.stitle, .smeta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.stitle > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sess .last { text-align: right; }
+.badge { flex: none; font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line2); color: var(--muted); }
+.badge.bot { background: #3b3756; color: #d6caff; border-color: transparent; font-weight: 600; }
+.more { align-self: flex-start; border: 0; background: transparent; color: var(--link); font-size: 12px; padding: 6px 0; text-align: left; }
+
+/* ---- 活动 ---- */
+.heat0 { background: var(--h0); } .heat1 { background: var(--h1); } .heat2 { background: var(--h2); } .heat3 { background: var(--h3); } .heat4 { background: var(--h4); }
+.years { display: flex; align-items: center; gap: 4px; margin-left: -8px; }
+.picked-day { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.picked-day button { min-height: 28px; padding: 0 10px; border-radius: 14px; border: 1px solid var(--link); background: color-mix(in srgb, var(--link) 16%, transparent); color: var(--link); font-size: 12px; }
+.year { display: grid; grid-auto-flow: column; grid-auto-columns: calc((100% - 50px) / 26); gap: 2px; overflow-x: auto; padding: 2px 2px 10px; margin: 0 -2px; }
+.year::-webkit-scrollbar { height: 6px; } .year::-webkit-scrollbar-track { background: var(--h0); border-radius: 3px; } .year::-webkit-scrollbar-thumb { background: var(--off); border-radius: 3px; }
+.week { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.week > span:first-child { height: 15px; width: 0; font-size: 10px; color: var(--muted); white-space: nowrap; }
+.cell { display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 2px; transition: background-color .35s; }
+.cell.later { border: 1px solid var(--line); } .cell.gone { visibility: hidden; }
+.cell.inside { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 55%, transparent); }
+.cell.picked { box-shadow: 0 0 0 2px var(--fg); }
+.legend { flex: none; display: flex; align-items: center; gap: 3px; }
+.legend i { width: 10px; height: 10px; }
+.stats { display: grid; grid-template-columns: 1fr 1fr 1.5fr; gap: 12px; }
+.stats > div { display: flex; flex-direction: column; }
+.stats b { font-size: 18px; font-weight: 600; }
+.hours { display: flex; flex-direction: column; gap: 2px; }
+.hrow { display: grid; grid-template-columns: 36px repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; }
+.hrow > span:not(.mut) { height: 14px; border-radius: 2px; transition: background-color .35s; }
+.hrow > .mut { white-space: nowrap; }
+.hscale { display: grid; grid-template-columns: 36px repeat(4, minmax(0, 1fr)); gap: 2px; font-size: 10px; }
+
+/* ---- 额度 ---- */
+.large { font-size: 15px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; }
+.foot.line { border-bottom: 1px solid var(--line); padding: 10px 16px; }
+.quota { display: flex; flex-direction: column; gap: 6px; }
+.quota + .quota, .past { padding-top: 12px; border-top: 1px solid var(--line); }
+.lead-quota .row-b:first-child b { font-size: 24px; font-weight: 700; margin: 0 2px; }
+.lead-quota .row-b:first-child { align-items: baseline; }
+.gauge { position: relative; }
+.track { position: relative; height: 6px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.lead-quota .gauge { padding: 5px 0; } .lead-quota .track { height: 10px; }
+.track > div { position: absolute; inset: 0 auto 0 0; transition: width .45s cubic-bezier(.2,.8,.2,1); }
+.pace { background: repeating-linear-gradient(135deg, var(--off) 0 3px, var(--line2) 3px 6px); }
+.now { position: absolute; top: 0; width: 2px; height: 20px; background: var(--fg); }
+.past { display: flex; flex-direction: column; gap: 6px; }
+.prow { display: grid; grid-template-columns: 100px minmax(0, 1fr) 36px 50px 52px; gap: 8px; align-items: center; font-size: 12px; text-align: right; }
+.prow > span:first-child { text-align: left; white-space: nowrap; }
+.none { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+.none > .mut { grid-column: 1 / -1; }
+
+/* ---- 悬停详情 ---- */
+.tip { position: fixed; z-index: 40; min-width: 120px; max-width: 220px; padding: 8px 10px; border-radius: 8px; background: var(--orca-popover, #0f1012); color: var(--orca-popover-foreground, var(--fg)); border: 1px solid var(--line2); box-shadow: 0 6px 18px rgba(0,0,0,.45); pointer-events: none; display: flex; flex-direction: column; gap: 2px; font-size: 11px; }
+.tip[hidden] { display: none; }
+.tip > b { font-size: 14px; font-weight: 600; }
+.tip-row { display: flex; align-items: center; gap: 6px; }
+.tip-row i { width: 6px; height: 6px; }
+.tip-row span { margin-left: auto; padding-left: 14px; font-weight: 600; }
+
+/* ---- 分享 ---- */
+.veil { position: fixed; inset: 0; z-index: 30; overflow-y: auto; overscroll-behavior: contain; background: rgba(12,13,15,.78); }
+.sheet { max-width: 520px; margin: 0 auto; padding: 14px 16px 18px; background: var(--bg); border-bottom: 1px solid var(--line2); display: flex; flex-direction: column; gap: 12px; }
+.sheet > .seg { align-self: flex-start; }
+.card { position: relative; border-radius: 4px; overflow: hidden; color: #17181b; container-type: inline-size; }
+.card.night { color: #ffffff; }
+.card svg { width: 100%; height: auto; }
+.card input { position: absolute; left: 5.93%; top: 90%; width: 58%; height: 5.2%; padding: 0; border: 0; border-bottom: 1px dashed color-mix(in srgb, currentColor 40%, transparent); border-radius: 0; background: transparent; color: inherit; font: 600 3.7cqw/1.2 Inter, -apple-system, 'PingFang SC', sans-serif; }
+.card input::placeholder { color: inherit; opacity: .6; }
+.card input:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.show { display: flex; align-items: center; gap: 14px; font-size: 12px; }
+.show label { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.show input { accent-color: #6b7ade; }
+textarea { width: 100%; resize: vertical; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--card); color: var(--fg); font: inherit; line-height: 1.5; }
+#xleft { text-align: right; }
+.send { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.send button { min-height: 42px; border: 0; border-radius: 8px; }
+.send .x { background: var(--orca-primary, #f4f5f7); color: var(--orca-primary-foreground, #0f1012); font-size: 14px; font-weight: 600; }
+.send .save { padding: 0 12px; background: transparent; color: var(--muted); font-size: 12px; }
+.send button:disabled { opacity: .5; }
+
+/* ---- 窄侧边栏、动效 ---- */
+@media (max-width: 379px) {
+  .daychip .roomy { display: none; }
+  .drow { grid-template-columns: 8px minmax(0, 1fr) auto 54px 32px; gap: 6px; }
+  .krow { grid-template-columns: 8px minmax(0, 1fr) 48px 32px 52px 32px; gap: 4px; font-size: 12px; }
+  .care { grid-template-columns: 104px minmax(0, 1fr); }
+  .prow { grid-template-columns: 88px minmax(0, 1fr) 34px 44px 46px; gap: 6px; font-size: 11px; }
+  .seg button { padding: 5px 8px; }
+  .stats b { font-size: 16px; white-space: nowrap; }
+}
+.rise { animation: rise .3s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes grow-y { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>;(() => {
+'use strict'
+// ---- src/shared/i18n.js
+// ============================================================================
+//  界面文案：中英两套，键必须一一对应（test/i18n.test.mjs 守着）
+//  面板用 L（当前语言，useLang 切换）；worker 只画状态栏，直接取 WORDS[语言]
+//
+//  语言 = 用户在设置里选的 zh / en；选 auto 时跟随 Orca 的界面语言，中文以外都用英文
+// ============================================================================
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const pad = (n) => String(n).padStart(2, '0')
+const s = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`
+
+// 等价物：顺序和 panel/core/insight.js 的 GOODS_PRICE 一致
+const GOODS_ZH = ['杯咖啡', '张电影票', '束鲜花', '顿火锅', '双跑鞋', '副降噪耳机', '辆自行车', '次周末短途旅行', '部手机', '台笔记本电脑', '台相机', '次长途旅行', '辆摩托车', '架钢琴', '辆小汽车', '次环球旅行', '辆房车', '艘帆船', '次太空旅行', '栋海边小屋', '座小岛']
+const GOODS_EN = [['cup of coffee', 'cups of coffee'], ['movie ticket'], ['bouquet of flowers', 'bouquets of flowers'], ['hot pot dinner'], ['pair of running shoes', 'pairs of running shoes'], ['pair of noise-canceling headphones', 'pairs of noise-canceling headphones'], ['bike'], ['weekend trip'], ['phone'], ['laptop'], ['camera'], ['long-haul trip'], ['motorcycle'], ['piano'], ['car'], ['trip around the world', 'trips around the world'], ['camper van'], ['sailboat'], ['trip to space', 'trips to space'], ['beach house'], ['small island']]
+// 一段时间的叫法，结论句和标题共用：who = today / day / span / all
+// 分享文案里的那一天：今天，或者选中的日期
+const dayZh = (p) => (p.day ? `${p.day} ` : '今天')
+const dayEn = (p) => (p.day ? `on ${p.day}` : 'today')
+const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const spanZh = (p) => ({ today: '今天', day: p.day, span: `近 ${p.n} 天`, all: '全部时间' })[p.who]
+const spanEn = (p) => ({ today: 'Today', day: p.day, span: `The last ${p.n} days`, all: 'All time' })[p.who]
+const subjectZh = (p) => spanZh(p) + (p.who === 'day' ? ' ' : '') // 日期和汉字之间空一格
+const oneDay = (p) => p.who === 'today' || p.who === 'day'
+const refZh = (p) => (oneDay(p) ? '平时' : '上一段')
+const refEn = (p) => (oneDay(p) ? 'your daily average' : `the ${p.n} days before`)
+const beEn = (p) => ({ today: 'is', day: 'was' })[p.who] || 'are'
+
+const zh = {
+  // ---- 日期 ----
+  date: (m, d) => `${pad(m)}/${pad(d)}`,
+  dateTime: (m, d, time) => `${pad(m)}/${pad(d)} ${time}`,
+  week: ['日', '一', '二', '三', '四', '五', '六'],
+  dateWeek: (date, w) => `${date} 周${w}`,
+  month: (y, m) => `${y} 年 ${pad(m)} 月`,
+
+  // ---- 顶栏、刷新 ----
+  loading: '正在读取用量…',
+  nothing: '还没有读到用量。',
+  nothingRead: '这次没读到用量',
+  loadFailed: (e) => `读取失败：${e}`,
+  noOrca: 'Orca 不可用',
+  usage: '用量',
+  token: 'Token',
+  cost: '费用',
+  refreshing: '正在刷新…',
+  headline: (n, time) => `${n} 台设备 · 更新于 ${time}`,
+  refreshTip: '重新读取已开启设备的用量',
+  refreshUsage: '刷新用量',
+  settings: '数据来源与价格',
+  reading: '读取中…',
+  syncedAt: (time) => `已同步 · ${time}`,
+  offline: (e) => `连不上 · ${e}`,
+  noWorkspace: 'Orca 里没有这台的工作区',
+  queued: '排队',
+  thisMachine: '本机',
+  viaOrca: '经 Orca 连接',
+  remote: '远程环境',
+  syncDone: (ok, bad) => `刷新完成 · ${ok} 台设备已同步${bad ? `，${bad} 台读不了` : ''}`,
+  syncRunning: '正在读取各设备的用量…',
+  close: '收起',
+  unreadable: '读不了',
+  errors: { 'no-node': '这台机器上找不到 Node', 'collect-failed': '采集失败', timeout: '超时', cancelled: '已取消', 'cli-failed': 'orca 命令行失败', 'no-workspace': 'Orca 里没有这台的工作区', expired: '数据已过期，请重新打开面板' },
+
+  // ---- 筛选 ----
+  today: '今天',
+  ranges: { 7: '7 天', 30: '30 天', all: '全部' },
+  pickDay: '选日期',
+  invite: (n) => `还有 ${n} 台远程设备没开启，去设置里选择 ›`,
+  unpriced: '未定价',
+  providersFoot: '这里列的是在这几台电脑上读到了用量的 provider，不是写死的名单。用了新的 provider，会自动出现在这里。',
+  prevMonth: '上个月',
+  nextMonth: '下个月',
+  calHead: ['一', '二', '三', '四', '五', '六', '日'],
+  calFoot: '点一天只看这一天；格子里是当天的用量。',
+
+  allTime: '全部时间',
+  titleAll: (day) => `全部时间 · ${day} 起`,
+  stale: '连不上，显示上次数据',
+
+  busiest: (a, b, pct) => `最忙时段 ${a}:00–${b}:00，占 ${pct}%`,
+  less: '少',
+  more: '多',
+
+  // ---- 模型、会话 ----
+  notInOrca: 'Orca 目录里没有',
+  sessions: '会话与 Bot',
+  sort: '排序',
+  sorts: { use: '用量', cost: '费用', last: '最近使用' },
+  orders: { use: ['从少到多', '从多到少'], last: ['最早的在前', '最新的在前'] },
+  sortOn: (word) => `${word}，再点一下反过来`,
+  sortBy: (name) => `按${name}排序`,
+  kinds: { all: '全部', sess: '会话', bot: 'Bot' },
+  botMeta: (tasks, n) => `${tasks} 个任务 / ${n} 个会话`,
+  firstMsg: '首句',
+  firstMsgTip: 'Orca 里没有这个会话的名字，用第一句话代替',
+  untitled: '(无标题)',
+  noSessions: '这个时间段没有会话。',
+  showMore: (n) => `显示更多（共 ${n} 条）`,
+  mainFoot: '设备名、provider、模型名、会话名都取自 Orca。Bot 名下的会话合并在 Bot 那一行，不重复计算。费用按设置页的价格表估算，是按 API 标价算的参考值，不是账单。',
+
+  // ---- 设置 ----
+  back: '返回用量',
+  settingsSub: '设备、provider、模型都以 Orca 识别的为准',
+  language: '语言',
+  languageSub: '默认跟随 Orca 的界面语言',
+  langAuto: '跟随 Orca',
+  machines: '设备',
+  machinesSub: (state) => `来自 Orca 的环境列表 · ${state}`,
+  readingNow: '正在读取…',
+  lastRefresh: (time) => `上次刷新 ${time}`,
+  refreshingBtn: '刷新中',
+  notCounted: '不计入',
+  off: '未开启',
+  connectFailed: '连接失败',
+  noWorkspaceShort: '没有工作区，读不了',
+  syncedShort: (time) => `${time} 已同步`,
+  notRead: '未读取',
+  include: (name) => `计入 ${name}`,
+  turnOn: (name) => `开启 ${name}`,
+  machinesFoot: (path) => `<b>远程设备默认关闭。</b>勾选一台，表示允许插件经 Orca 的连接，在那台机器的一个工作区里开后台终端、运行采集脚本，并在它的 ${path} 里存脚本和缓存。脚本还会在那台机器上跑一次 <span class="mono">orca account list --json</span>，只带回额度的百分比和重置时间，账号邮箱和 ID 不带回来。勾选后马上读一次，之后打开 Orca 时和每 15 分钟各读一次；取消勾选就不再连接。连不上的保留上次读到的数据。Orca 里没有任何工作区的环境读不了，在那台机器上打开一个文件夹就行。`,
+  providers: 'Provider',
+  providersSub: 'Orca 用过、或在这几台机器上读到了用量的',
+  noReader: '有记录，还不会读',
+  unread: (names, all) => `还没算进来：${names.join('、')}${all > names.length ? ` 等 ${all} 个工具` : ''}`,
+  unreadTip: '这台设备上有它们的会话记录，插件还不会读，所以上面的数字不含它们',
+  lostNoTool: (name, n) => `${name} 有 ${n} 个压缩过的会话没算进来：这台设备缺少解压工具，装上 zstd 后刷新就能读`,
+  lostBroken: (name, n) => `${name} 有 ${n} 个压缩过的会话读不出来，没算进来`,
+  lostNoSqlite: (name) => `${name} 没算进来：这台设备的 Node 太旧，读不了它的数据库（需要 22.13 以上）`,
+  lostDb: (name, n) => `${name} 有 ${n} 个数据库这次没读出来，先显示以前读到的，下次刷新再试`,
+  githubTip: '在浏览器里打开 GitHub 仓库',
+  linkFailed: (url) => `没能打开浏览器，可以自己打开这个地址：${url}`,
+  update: { found: (v) => `有新版本 ${v}`, open: '看看更新了什么' },
+  feedback: {
+    button: '反馈',
+    tip: '在浏览器里打开 GitHub，提建议或报问题',
+    body: (env) => `**遇到了什么问题，或者有什么建议？**\n\n\n---\n${env}`
+  },
+  updatedOn: (day) => `记录更新于 ${day}`,
+  in30: (v) => `${v} · 30 天`,
+  orcaSessions: (n) => `Orca 会话 ${n} 个`,
+  providersSetFoot: '列表不是写死的：先看每台机器上 Orca 的会话记录用过哪些 provider，再按 Orca 记下的账号目录去读各家自己的记录。Orca 认识的其他工具，只看它们的会话文件在不在，有就列出来。「Orca 会话 0 个」表示这台机器上的用量来自 Orca 之外（直接用 CLI 或 IDE），不想算进来就取消勾选。',
+
+  // ---- 价格 ----
+  kinds5: { in: '输入', out: '输出', cr: '缓存读', cw5: '缓存写 5m', cw1h: '缓存写 1h' },
+  prices: '价格',
+  fetched: (time) => `上次拉取 ${time || '还没有'} · 每天自动拉一次`,
+  refreshPrices: '刷新价格',
+  estimate30: (n) => `最近 30 天，按 API 标价估算${n ? ` · ${n} 个模型未定价不计` : ''}`,
+  model: '模型',
+  cacheWrite: '缓存写 5m/1h',
+  official: (site) => `官网 · ${site}`,
+  publicList: (site) => `公开价格表 · ${site}`,
+  snapshot: (date) => `内置快照 · ${date}`,
+  manual: '手动',
+  borrowed: (src, id) => `${src} · 套用 ${id}`,
+  noPrice: '官网和公开价格表都没有 · 点笔填价',
+  editPrice: (name) => `改 ${name} 的价格`,
+  editTitle: (name) => `改价：${name}`,
+  editSub: 'USD / 百万 Token。手动价优先于官方价，刷新价格时不会被覆盖。',
+  save: '保存',
+  resetPrice: '恢复自动价格',
+  cancel: '取消',
+  pulling: '正在从官网和公开价格表拉取…',
+  applied: '已应用新价格，费用已按新价格重算。',
+  noChange: '价格没有变化。',
+  pullErrors: (list) => `拉取失败的来源：${list}（沿用上次的）`,
+  ok: '好',
+  changes: (n) => `拉到了新价格，有 ${n} 处变化`,
+  apply: '应用',
+  ignore: '忽略',
+  pricesFoot: '官网优先，公开价格表兜底：手动改价 &gt; 官方价格页（Anthropic / OpenAI / Google / DeepSeek）&gt; LiteLLM / models.dev &gt; 内置快照。官网上找不到的模型套用同系列价格，标黄。DeepSeek 分时段计价，按高峰价算。单位都是 USD / 百万 Token。',
+
+  // ---- 页签、筛选 ----
+  tabs: { overview: '概览', activity: '活动', quota: '额度' },
+  chipTip: '点一下剔除或加回',
+  providersCap: (n) => (n ? `来源 · 去掉 ${n} 个` : '来源'),
+  clearDay: '清除，回到今天',
+  onlyDay: (day) => `只看 ${day}`,
+  noMatch: '按现在的筛选没有用量',
+  backAll: '把设备和来源都加回来',
+  see7: '看最近 7 天',
+  lastUse: (day, proj) => `上一次用是 ${day}${proj ? `，在忙 ${proj}` : ''}`,
+
+  // ---- 概览 ----
+  spanName: spanZh,
+  until: (time) => `今天 · 截至 ${time}`,
+  head: {
+    none: (p) => `${subjectZh(p)}没有用量`,
+    total: (p) => `${p.who === 'all' ? '' : subjectZh(p)}一共用了 ${p.v}`,
+    same: (p) => `${subjectZh(p)}和${refZh(p)}差不多`,
+    times: (p) => `${subjectZh(p)}是${refZh(p)}的 ${p.x} 倍`,
+    more: (p) => `${subjectZh(p)}比${refZh(p)}多 ${p.pct}%`,
+    less: (p) => `${subjectZh(p)}比${refZh(p)}少 ${p.pct}%`
+  },
+  topProject: (machine, proj, pct) => `用得最多的是 ${machine} 上的 ${proj}，占 ${pct}`,
+  base: (p, v) => (oneDay(p) ? `前 7 日日均 ${v}` : `上一个 ${p.n} 天 ${v}`),
+  listPrice: '按标价估算',
+  unpricedNote: (n) => `${n} 个模型没有价格，没算进费用`,
+  noUse: '没有用量',
+  worthCap: '这些费用相当于',
+  goods: (n, i) => `${n} ${GOODS_ZH[i]}`,
+  about: (x) => `约 ${x}`,
+  underGoods: '还不到一杯咖啡',
+
+  // ---- 关怀：标题和正文的键一样，正文每条按日子轮着用 ----
+  careTitle: {
+    restToday: () => '今天还没有用量', restDay: (p) => `${p.day} 这天没有用量`, restSpan: () => '这段时间没有用量',
+    lateToday: () => '昨晚忙到很晚', lateDay: () => '那天忙到很晚',
+    heavyToday: () => '今天干了不少活', heavyDay: () => '那天干了不少活',
+    lightToday: () => '今天用得不多', lightDay: () => '那天用得不多',
+    backToday: (p) => `歇了 ${p.n} 天，欢迎回来`, streakToday: (p) => `已经连着用了 ${p.n} 天`
+  },
+  careText: {
+    restToday: ['挺好的。活可以明天再干，今天先过自己的。', '歇一歇也是正事。'],
+    restDay: ['那天大概在忙生活里的事，真好。', '歇一歇也是正事。'],
+    restSpan: ['歇一歇也是正事。'],
+    lateToday: ['今天早点收工，睡个好觉。', '天亮再说，活不会跑。'],
+    lateDay: ['希望第二天补了个好觉。'],
+    heavyToday: ['起来走走，喝口水。剩下的，明天也来得及。', '辛苦了。晚饭吃点好的。'],
+    heavyDay: ['辛苦了。后来有好好休息吗？'],
+    lightToday: ['省下来的时间，留给自己。', '今天轻轻松松的，挺好。', '花浇了吗？'],
+    lightDay: ['省下来的时间，留给自己。'],
+    backToday: ['慢慢来，不急。', '休息得怎么样？', '先喝杯咖啡，再开工。'],
+    streakToday: ['挑一天出去走走吧，活不会跑。', '周末留给自己吧。', '约个朋友见一面？']
+  },
+
+  // ---- Token 构成、趋势、模型 ----
+  mix: 'Token 构成',
+  cacheHit: '缓存命中',
+  count: '数量',
+  kinds4: { cr: '缓存读', cw: '缓存写', in: '新输入', out: '输出' },
+  ofCount: '占数量',
+  ofCost: '占费用',
+  saved: (v) => `没有缓存的话，大约要多付 ${v}`,
+  trend: '趋势',
+  byHour: '按小时',
+  byDay: '按天，点柱子看那一天',
+  byWeek: '按周',
+  drill: '点一下只看这天',
+  models: '模型',
+  colorNote: '颜色是哪台设备在用',
+  moreModels: (n, v) => `另外 ${n} 个模型共 ${v}`,
+
+  // ---- 活动 ----
+  year: (y) => `${y} 年`,
+  prevYear: '上一年',
+  nextYear: '下一年',
+  yearHint: '点一天，下面就只看那天',
+  yearAria: (y) => `${y} 年每天的用量，可以左右滑动`,
+  yearFoot: (day) => `左右滑动看全年 · 最早的记录是 ${day}`,
+  shortMonth: (m) => `${m}月`,
+  clearTip: '再点一下清除',
+  nDays: (n) => `${n} 天`,
+  statUsed: '有用量',
+  statStreak: (today) => (today ? '连续到今天' : '连续到昨天'),
+  statMost: (day) => `最多的一天 · ${day}`,
+  hours: '什么时候在用',
+  byWeekday: (span) => `${span}，按星期合并`,
+  weekdays: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+  night: (pct) => `0–6 点占 ${pct}`,
+  ofSpan: (pct) => `占这段时间 ${pct}`,
+  projects: '项目',
+  nProjects: (n) => `共 ${n} 个`,
+  nSessions: (n) => `${n} 个会话`,
+  noProject: '没有项目信息',
+  noProjectTip: '这些记录里没有写项目',
+  total: (span, n, word) => `${span} · ${n} 条，${word}`,
+  sessionsGone: '这段时间的会话明细已经被清理了，只剩总量。',
+
+  // ---- 额度 ----
+  quota: {
+    note: '每台机器各自读到的额度。几台机器登的是同一个账号时会重复出现，不要相加。',
+    left: (name, num) => `${name}还剩 ${num}`,
+    hours: (n) => `${n} 小时额度`,
+    weekly: '本周', fableWeekly: '本周 Fable ', monthly: '本月', bucket: '分项额度',
+    resets: (when) => `${when} 重置`,
+    at: (weekday, time) => `周${weekday} ${time}`,
+    over: '照现在的速度，重置前会用完',
+    pace: (pct) => `照现在的速度，重置时大约用到 ${pct}%`,
+    legend: '竖线是时间过到哪了，斜纹是预计还会用的部分',
+    here: '这一段这台机器用了',
+    old: (n) => `${n} 小时前读到的，可能已经变了`,
+    expired: (pct) => `上次读到时用了 ${pct}%，之后已经重置，等 Orca 下次更新`,
+    past: '前几期', pastNote: '每期用到多少', full: '用满',
+    partial: (day) => `最后一次读到是 ${day}，之后没有记录`,
+    pastSoon: '从装上这一版起自己记录，过完一期后会出现在这里。',
+    none: '没有额度的来源', noneNote: '近 7 天用量',
+    empty: '最近 7 天没有用量，也没有读到额度。',
+    why: {
+      absent: 'Orca 没有这个来源的额度', 'no-window': '没有给出额度', unavailable: '这台机器上读不到额度', error: '这次没读到额度', 'cli-failed': '这台机器上的 Orca 没有回应，读不到额度', 'not-read': '刷新后才会读额度',
+      'missing-credentials': '这台机器上没有登录官方账号，或者走的是中转', 'stale-token': '登录过期了，在 Orca 里重新登录后就能读到', 'cli-unavailable': '这台机器上没有它的命令行，读不到额度'
+    }
+  },
+
+  // ---- 分享 ----
+  share: {
+    title: '分享', kinds: { 1: '今天', 7: '7 天', 30: '30 天', year: '今年' },
+    show: '图上显示', name: '图上的名字，可以改', namePlaceholder: '写上你的名字',
+    text: '发到 X 的文字', another: '换一句', left: (n) => (n < 0 ? `超了 ${-n}` : `还能写 ${n}`),
+    toX: '分享到 X', save: '保存图片', busy: '正在画图…',
+    copied: (key) => `图片已经复制好。X 打开后按 ${key} 贴上，就能发了。`,
+    openedOnly: '图片没能复制到剪贴板。先点「保存图片」，再把它拖进 X。',
+    copiedOnly: '图片已经复制好，但浏览器没有打开。',
+    failed: '图片没有复制成功，浏览器也没有打开。可以先保存图片。',
+    saved: '图片已保存。', notSaved: '没有保存。', saveFailed: '保存失败，图片没有写下来。',
+    // 图上的字
+    plugin: 'Orca 插件', busiest: (h) => `最忙 ${h} 点`, week: (span) => `这一周 · ${span}`, rest: '休息',
+    worked: (n) => `${n} 天在干活`, lived: (n) => (n ? `${n} 天在生活` : '下个月留几天空圈'), mine: (y) => `我的 ${y}`, best: (day) => `最忙的一天 ${day}`,
+    money: (usd, worth) => `${usd}，${worth}`, worth: (goods) => `相当于 ${goods}`,
+    // 文案：每个周期 6 句，点「换一句」轮着来。返回空字符串 = 这一句现在不合适，跳过
+    // p = { day, tok, usd, worth, goods, peak, hot, calm, work, rest, best, year }
+    //   day 空 = 今天；usd、worth 空 = 不提费用；goods 空 = 不提费用或不到第一档；hot / calm 是星期几（0 = 周日），-1 = 分不出来
+    lines: {
+      1: [
+        (p) => `${dayZh(p)}和 Orca 一起干了 ${p.tok} Token 的活${p.usd && `，按标价算约 ${p.usd}，${p.worth}`}。\n忙完了，去好好吃顿饭。`,
+        (p) => `最忙的是 ${p.peak} 点。${dayZh(p)}一共 ${p.tok} Token${p.usd && `，约 ${p.usd}`}。\n剩下的交给明天。`,
+        (p) => `${p.day || '今天'} Orca 替我跑了 ${p.tok} Token。\n我负责想，它负责跑，配合得还行。`,
+        (p) => `Orca ${dayZh(p)}吃掉了 ${p.tok} Token${p.usd && `，约 ${p.usd}`}。\n它吃饱了，该我吃饭了。`,
+        (p) => p.goods && `${p.day ? `${p.day} ` : '今日'}收工：按标价算，在 Orca 里用掉了 ${p.goods}。\n东西没见着，活是真干完了。`,
+        (p) => `把${p.day ? ` ${p.day} ` : '今天'}画成了一个钟：和 Orca 一起用了 ${p.tok} Token，每根柱子是一个小时。\n空着的地方，是我在过日子。`
+      ],
+      7: [
+        (p) => `这一周和 Orca 一起用了 ${p.tok} Token${p.usd && `，约 ${p.usd}，${p.worth}`}。\n${p.rest ? `歇了 ${p.rest} 天，不亏。` : '一天没歇，周末得补上。'}`,
+        (p) => `七个杯子，每天倒一点。这周 Orca 帮我倒了 ${p.tok} Token。\n你们这周倒了多少？`,
+        (p) => `Orca 的周报：${p.tok} Token${p.usd && `，约 ${p.usd}`}。\n我的周报：还活着。`,
+        (p) => (p.calm < 0 ? '' : `周${zh.week[p.hot]}最忙，周${zh.week[p.calm]}最闲。这周和 Orca 一起用了 ${p.tok} Token。\n下周想多几天像周${zh.week[p.calm]}那样的。`),
+        (p) => `一个我，一个 Orca，七天，${p.tok} Token。\n周末见，别找我。`,
+        (p) => `这周的重活交给了 Orca，${p.tok} Token。\n我的任务：周末把手机调成静音。`
+      ],
+      30: [
+        (p) => `过去 30 天，${p.work} 天在干活，${p.rest ? `${p.rest} 天在生活。` : '一天没歇。下个月留几天给自己。'}\n和 Orca 一共用了 ${p.tok} Token${p.usd && `，约 ${p.usd}`}。`,
+        (p) => `这个月和 Orca 一起用了 ${p.tok} Token${p.usd && `，${p.worth}`}。\n圆圈越大那天越忙，下个月想多几个空心的。`,
+        (p) => `Orca 这个月跑了 ${p.tok} Token${p.usd && `，按标价约 ${p.usd}`}。\n省下来的时间，记得花在自己身上。`,
+        (p) => `最大的那个圆是 ${p.best}，那天我和 Orca 都挺拼。\n${p.rest ? `最好看的，是空心的那${p.rest === 1 ? '个' : '几个'}。` : '这个月一个空心的都没有，下个月补上。'}`,
+        (p) => `这个月把重活交给了 Orca：${p.tok} Token。\n自己留了件轻的：想清楚要做什么。`,
+        (p) => `${p.tok} Token 过去了，人还在，头发也还在。\n谢谢 Orca，下个月慢一点。`
+      ],
+      year: [
+        (p) => `我的 ${p.year}：和 Orca 一起干了 ${p.work} 天活，${p.tok} Token${p.usd && `，约 ${p.usd}`}。\n明年想多留点时间给自己。`,
+        (p) => `把这一年用 Orca 的日子画成了一张图：${p.tok} Token。\n最忙的一天是 ${p.best}。`,
+        (p) => `${p.year} 年，亮着的格子是我和 Orca 在干活，一共 ${p.work} 天。\n暗着的格子，是生活。`,
+        (p) => `年终总结，一句话版：${p.work} 天，${p.tok} Token，一个 Orca。\n剩下的日子，都是自己的。`,
+        (p) => p.goods && `按标价算，今年在 Orca 里用掉了 ${p.goods}。\n最值的，是那些按时下班的晚上。`,
+        (p) => `如果 Token 是星星，我和 Orca 今年攒了 ${p.tok} 颗。\n明年少熬夜，多看真的星星。`
+      ]
+    }
+  },
+
+  // ---- 设置里新增的 ----
+  careSetting: '关怀',
+  careSettingSub: '歇着、熬夜、用多了的时候说一句，一天最多一句',
+  careOn: '开',
+  careOff: '关',
+  historySince: (day) => `每天的用量会留在插件里，原始记录被清掉以后也查得到。最早的一天是 ${day}。`,
+  historyFailed: '历史没能存进插件，原始记录被清掉的日子可能会丢。',
+
+  // ---- 状态栏 ----
+  barToday: (v) => `今日 ${v}`,
+  barTip: (tok, usd) => `今天 ${tok} · ≈${usd}`,
+  barStale: '（连不上，显示上次数据）'
+}
+
+const en = {
+  date: (m, d) => `${MON[m - 1]} ${d}`,
+  dateTime: (m, d, time) => `${MON[m - 1]} ${d} ${time}`,
+  week: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  dateWeek: (date, w) => `${w}, ${date}`,
+  month: (y, m) => `${MONTHS[m - 1]} ${y}`,
+
+  loading: 'Reading usage…',
+  nothing: 'No usage found yet.',
+  nothingRead: 'Couldn’t read any usage this time',
+  loadFailed: (e) => `Couldn’t read usage: ${e}`,
+  noOrca: 'Orca is not available',
+  usage: 'Usage',
+  token: 'Tokens',
+  cost: 'Cost',
+  refreshing: 'Refreshing…',
+  headline: (n, time) => `${s(n, 'machine')} · updated ${time}`,
+  refreshTip: 'Read usage again from every machine you turned on',
+  refreshUsage: 'Refresh usage',
+  settings: 'Sources and prices',
+  reading: 'Reading…',
+  syncedAt: (time) => `Synced · ${time}`,
+  offline: (e) => `Can’t connect · ${e}`,
+  noWorkspace: 'No workspace in Orca',
+  queued: 'Queued',
+  thisMachine: 'This machine',
+  viaOrca: 'Via Orca',
+  remote: 'Remote',
+  syncDone: (ok, bad) => `Done · ${s(ok, 'machine')} synced${bad ? `, ${bad} can’t be read` : ''}`,
+  syncRunning: 'Reading usage from your machines…',
+  close: 'Dismiss',
+  unreadable: 'No data',
+  errors: { 'no-node': 'Node was not found on this machine', 'collect-failed': 'the collector failed', timeout: 'timed out', cancelled: 'cancelled', 'cli-failed': 'the orca command failed', 'no-workspace': 'No workspace in Orca', expired: 'the data expired, reopen the panel' },
+
+  today: 'Today',
+  ranges: { 7: '7d', 30: '30d', all: 'All' },
+  pickDay: 'Pick a day',
+  invite: (n) => (n === 1 ? '1 remote machine is off. Turn it on in settings ›' : `${n} remote machines are off. Turn them on in settings ›`),
+  unpriced: 'No price',
+  providersFoot: 'These are the providers with usage on your machines. The list isn’t fixed: use a new provider in Orca and it shows up here.',
+  prevMonth: 'Previous month',
+  nextMonth: 'Next month',
+  calHead: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+  calFoot: 'Click a day to see only that day. Each cell shows that day’s total.',
+
+  allTime: 'All time',
+  titleAll: (day) => `All time · since ${day}`,
+  stale: 'can’t connect, showing last data',
+
+  busiest: (a, b, pct) => `Busiest ${a}:00–${b}:00 (${pct}%)`,
+  less: 'Less',
+  more: 'More',
+
+  notInOrca: 'Not in Orca',
+  sessions: 'Sessions and bots',
+  sort: 'Sort',
+  sorts: { use: 'Usage', cost: 'Cost', last: 'Last used' },
+  orders: { use: ['least first', 'most first'], last: ['oldest first', 'newest first'] },
+  sortOn: (word) => `${word}, click again to reverse`,
+  sortBy: (name) => `Sort by ${name.toLowerCase()}`,
+  kinds: { all: 'All', sess: 'Sessions', bot: 'Bots' },
+  botMeta: (tasks, n) => `${s(tasks, 'task')}, ${s(n, 'session')}`,
+  firstMsg: '1st msg',
+  firstMsgTip: 'Orca has no name for this session, so its first message is shown',
+  untitled: '(untitled)',
+  noSessions: 'No sessions in this period.',
+  showMore: (n) => `Show more (${n} total)`,
+  mainFoot: 'Machine, provider, model and session names come from Orca. A bot’s sessions are combined in its row and counted once. Costs are estimates from API list prices, not a bill.',
+
+  back: 'Back to usage',
+  settingsSub: 'Machines, providers and models as Orca sees them',
+  language: 'Language',
+  languageSub: 'Auto follows Orca',
+  langAuto: 'Auto',
+  machines: 'Machines',
+  machinesSub: (state) => `From Orca · ${state}`,
+  readingNow: 'reading…',
+  lastRefresh: (time) => `refreshed ${time}`,
+  refreshingBtn: 'Refreshing',
+  notCounted: 'Not counted',
+  off: 'Off',
+  connectFailed: 'Can’t connect',
+  noWorkspaceShort: 'No workspace',
+  syncedShort: (time) => `Synced ${time}`,
+  notRead: 'Not read yet',
+  include: (name) => `Include ${name}`,
+  turnOn: (name) => `Turn on ${name}`,
+  machinesFoot: (path) => `<b>Remote machines are off by default.</b> Turning one on lets the plugin open a background terminal in one of its workspaces through Orca’s connection, run a collector script there, and keep that script and a cache in ${path}. The script also runs <span class="mono">orca account list --json</span> there and brings back only the limit percentages and reset times, never the account email or ID. It reads once right away, then when Orca opens and every 15 minutes. Turn it off to stop connecting. If a machine can’t be reached, the last reading stays. A machine with no workspace in Orca can’t be read; open a folder on it first.`,
+  providers: 'Providers',
+  providersSub: 'Used in Orca or found on these machines',
+  noReader: 'Has records, not supported yet',
+  unread: (names, all) => `Not counted yet: ${names.join(', ')}${all > names.length ? ` and ${all - names.length} more` : ''}`,
+  unreadTip: 'These tools have sessions on this machine that the plugin can’t read yet, so the numbers above leave them out',
+  lostNoTool: (name, n) => `${n} compressed ${name} ${n === 1 ? 'session isn’t' : 'sessions aren’t'} counted: this machine can’t unpack them. Install zstd, then refresh`,
+  lostBroken: (name, n) => `${n} compressed ${name} ${n === 1 ? 'session' : 'sessions'} couldn’t be read and ${n === 1 ? 'isn’t' : 'aren’t'} counted`,
+  lostNoSqlite: (name) => `${name} isn’t counted: Node on this machine is too old to read its database (22.13 or later is needed)`,
+  lostDb: (name, n) => `${n} ${name} ${n === 1 ? 'database' : 'databases'} couldn’t be read this time. Showing the last numbers; the next refresh tries again`,
+  githubTip: 'Open the GitHub repository in your browser',
+  linkFailed: (url) => `Couldn’t open the browser. You can open this address yourself: ${url}`,
+  update: { found: (v) => `Version ${v} is available`, open: 'See what’s new' },
+  feedback: {
+    button: 'Feedback',
+    tip: 'Open GitHub in your browser to report a problem or suggest something',
+    body: (env) => `**What went wrong, or what would you like to see?**\n\n\n---\n${env}`
+  },
+  updatedOn: (day) => `Updated ${day}`,
+  in30: (v) => `${v} · 30 days`,
+  orcaSessions: (n) => s(n, 'Orca session'),
+  providersSetFoot: 'This list isn’t fixed. The plugin checks which providers Orca has used on each machine, then reads each provider’s own records. For other tools Orca knows, it only checks whether session files exist. “0 Orca sessions” means the usage came from outside Orca, such as a CLI or IDE. Untick it to leave it out.',
+
+  kinds5: { in: 'Input', out: 'Output', cr: 'Cache read', cw5: 'Cache write 5m', cw1h: 'Cache write 1h' },
+  prices: 'Prices',
+  fetched: (time) => (time ? `Fetched ${time} · daily` : 'Not fetched yet · daily'),
+  refreshPrices: 'Refresh prices',
+  estimate30: (n) => `Last 30 days at API list prices${n ? ` · ${s(n, 'model')} without a price not counted` : ''}`,
+  model: 'Model',
+  cacheWrite: 'Cache write 5m/1h',
+  official: (site) => `Official · ${site}`,
+  publicList: (site) => `Public list · ${site}`,
+  snapshot: (date) => `Built-in · ${date}`,
+  manual: 'Your price',
+  borrowed: (src, id) => `Priced as ${id} · ${src}`,
+  noPrice: 'No price yet · click the pencil to add one',
+  editPrice: (name) => `Edit the price of ${name}`,
+  editTitle: (name) => `Edit price: ${name}`,
+  editSub: 'USD per 1M tokens. Your price wins over the official one and stays when prices refresh.',
+  save: 'Save',
+  resetPrice: 'Use automatic price',
+  cancel: 'Cancel',
+  pulling: 'Fetching official and public price lists…',
+  applied: 'New prices applied. Costs are recalculated.',
+  noChange: 'No price changes.',
+  pullErrors: (list) => `Couldn’t fetch: ${list} (keeping the last prices)`,
+  ok: 'OK',
+  changes: (n) => `${s(n, 'price')} changed`,
+  apply: 'Apply',
+  ignore: 'Ignore',
+  pricesFoot: 'Order used: your price &gt; official pricing page (Anthropic / OpenAI / Google / DeepSeek) &gt; LiteLLM / models.dev &gt; built-in snapshot. A model with no listed price borrows one from its family, shown in yellow. DeepSeek charges by time of day; its peak price is used. All prices are USD per 1M tokens.',
+
+  tabs: { overview: 'Overview', activity: 'Activity', quota: 'Limits' },
+  chipTip: 'Click to leave out or add back',
+  providersCap: (n) => (n ? `Providers · ${n} left out` : 'Providers'),
+  clearDay: 'Clear, back to today',
+  onlyDay: (day) => `Only ${day}`,
+  noMatch: 'No usage with these filters',
+  backAll: 'Add back all machines and providers',
+  see7: 'See the last 7 days',
+  lastUse: (day, proj) => `Last used ${day}${proj ? `, working on ${proj}` : ''}`,
+
+  spanName: spanEn,
+  until: (time) => `Today, as of ${time}`,
+  head: {
+    none: (p) => `${spanEn(p)}: no usage`,
+    total: (p) => (p.who === 'all' ? `${p.v} tokens in total` : `${spanEn(p)}: ${p.v} tokens`),
+    same: (p) => `${spanEn(p)} ${beEn(p)} about the same as ${refEn(p)}`,
+    times: (p) => `${spanEn(p)} ${beEn(p)} ${p.x}× ${refEn(p)}`,
+    more: (p) => `${spanEn(p)} ${beEn(p)} ${p.pct}% above ${refEn(p)}`,
+    less: (p) => `${spanEn(p)} ${beEn(p)} ${p.pct}% below ${refEn(p)}`
+  },
+  topProject: (machine, proj, pct) => `Most of it went to ${proj} on ${machine} (${pct})`,
+  base: (p, v) => (oneDay(p) ? `Daily average, 7 days before: ${v}` : `Previous ${p.n} days: ${v}`),
+  listPrice: 'at list prices',
+  unpricedNote: (n) => `${s(n, 'model')} without a price, not in the cost`,
+  noUse: 'No usage',
+  worthCap: 'That would buy',
+  goods: (n, i) => `${n} ${n === '1' ? GOODS_EN[i][0] : GOODS_EN[i][1] || GOODS_EN[i][0] + 's'}`,
+  about: (x) => `about ${x}`,
+  underGoods: 'not quite a cup of coffee',
+
+  careTitle: {
+    restToday: () => 'No usage yet today', restDay: (p) => `Nothing on ${p.day}`, restSpan: () => 'No usage in this period',
+    lateToday: () => 'You were up late last night', lateDay: () => 'You were up late that day',
+    heavyToday: () => 'You got a lot done today', heavyDay: () => 'You got a lot done that day',
+    lightToday: () => 'A quiet day', lightDay: () => 'That was a quiet day',
+    backToday: (p) => `Welcome back after ${p.n} days off`, streakToday: (p) => `${p.n} days in a row`
+  },
+  careText: {
+    restToday: ['Good. The work can wait. Today is yours.', 'Rest counts too.'],
+    restDay: ['Hopefully you were busy living.', 'Rest counts too.'],
+    restSpan: ['Rest counts too.'],
+    lateToday: ['Wrap up early today and get some sleep.', 'It can wait until morning.'],
+    lateDay: ['Hope you slept in the next day.'],
+    heavyToday: ['Stretch your legs and drink some water. The rest can wait until tomorrow.', 'Nice work. Have a good dinner.'],
+    heavyDay: ['Nice work. Did you get some rest after?'],
+    lightToday: ['More time for yourself.', 'Nice and easy today.', 'Have you watered the plants?'],
+    lightDay: ['More time for yourself.'],
+    backToday: ['Take it slow.', 'How was the break?', 'Coffee first, then work.'],
+    streakToday: ['Take a day to get outside. The work will still be here.', 'Keep the weekend for yourself.', 'Maybe see a friend?']
+  },
+
+  mix: 'Token mix',
+  cacheHit: 'Cache hit rate',
+  count: 'Count',
+  kinds4: { cr: 'Cache read', cw: 'Cache write', in: 'New input', out: 'Output' },
+  ofCount: 'Share of tokens',
+  ofCost: 'Share of cost',
+  saved: (v) => `Without the cache you would pay about ${v} more`,
+  trend: 'Trend',
+  byHour: 'By hour',
+  byDay: 'By day, click a bar for that day',
+  byWeek: 'By week',
+  drill: 'Click to see only this day',
+  models: 'Models',
+  colorNote: 'Colors show the machine',
+  moreModels: (n, v) => `${s(n, 'more model')}, ${v} in total`,
+
+  year: (y) => String(y),
+  prevYear: 'Previous year',
+  nextYear: 'Next year',
+  yearHint: 'Click a day to see only that day',
+  yearAria: (y) => `Usage for each day of ${y}, scrolls sideways`,
+  yearFoot: (day) => `Scroll for the full year · records start ${day}`,
+  shortMonth: (m) => MON[m - 1],
+  clearTip: 'Click again to clear',
+  nDays: (n) => s(n, 'day'),
+  statUsed: 'with usage',
+  statStreak: (today) => (today ? 'in a row, to today' : 'in a row, to yesterday'),
+  statMost: (day) => `busiest day · ${day}`,
+  hours: 'When you use it',
+  byWeekday: (span) => `${span}, by weekday`,
+  weekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+  night: (pct) => `${pct} between 0:00 and 6:00`,
+  ofSpan: (pct) => `${pct} of this period`,
+  projects: 'Projects',
+  nProjects: (n) => s(n, 'project'),
+  nSessions: (n) => s(n, 'session'),
+  noProject: 'No project recorded',
+  noProjectTip: 'These records don’t name a project',
+  total: (span, n, word) => `${span} · ${n}, ${word}`,
+  sessionsGone: 'The session records for this period have been cleaned up. Only the totals are left.',
+
+  quota: {
+    note: 'Limits as each machine sees them. Machines signed in to the same account show the same limit, so don’t add them up.',
+    left: (name, num) => `${num} left ${name}`,
+    hours: (n) => `in the ${n}-hour limit`,
+    weekly: 'this week', fableWeekly: 'for Fable this week', monthly: 'this month', bucket: 'in this limit',
+    resets: (when) => `Resets ${when}`,
+    at: (weekday, time) => `${weekday} ${time}`,
+    over: 'At this pace it runs out before the reset',
+    pace: (pct) => `At this pace you’ll reach about ${pct}% by the reset`,
+    legend: 'Vertical line: time passed. Stripes: expected use.',
+    here: 'Used on this machine in this window',
+    old: (n) => `Read ${s(n, 'hour')} ago and may have changed`,
+    expired: (pct) => `Was ${pct}% used at the last reading. It has reset since; waiting for Orca to update.`,
+    past: 'Earlier periods', pastNote: 'How much was used', full: 'Full',
+    partial: (day) => `Last read on ${day}, nothing after that`,
+    pastSoon: 'The plugin records this from now on. Finished periods will show up here.',
+    none: 'Providers without a limit', noneNote: 'Usage, last 7 days',
+    empty: 'No usage in the last 7 days and no limits found.',
+    why: {
+      absent: 'Orca has no limit for this provider', 'no-window': 'No limit was reported', unavailable: 'The limit can’t be read on this machine', error: 'Couldn’t read the limit this time', 'cli-failed': 'Orca on this machine didn’t answer', 'not-read': 'Refresh to read the limit',
+      'missing-credentials': 'Not signed in to an official account here, or using a relay', 'stale-token': 'The sign-in has expired. Sign in again in Orca.', 'cli-unavailable': 'Its command-line tool isn’t on this machine'
+    }
+  },
+
+  share: {
+    title: 'Share', kinds: { 1: 'Today', 7: '7 days', 30: '30 days', year: 'This year' },
+    show: 'Show on image', name: 'Name on the image, editable', namePlaceholder: 'Your name',
+    text: 'Post text', another: 'Try another', left: (n) => (n < 0 ? `${-n} over` : `${n} left`),
+    toX: 'Share on X', save: 'Save image', busy: 'Drawing…',
+    copied: (key) => `Image copied. When X opens, press ${key} to paste it, then post.`,
+    openedOnly: 'The image couldn’t be copied. Click Save image, then drag it into X.',
+    copiedOnly: 'Image copied, but the browser didn’t open.',
+    failed: 'The image wasn’t copied and the browser didn’t open. You can save the image instead.',
+    saved: 'Image saved.', notSaved: 'Not saved.', saveFailed: 'The image couldn’t be saved.',
+    plugin: 'Orca plugin', busiest: (h) => `Busiest at ${h}:00`, week: (span) => `This week · ${span}`, rest: 'rest',
+    worked: (n) => `${s(n, 'day')} at work`, lived: (n) => (n ? `${s(n, 'day')} off` : 'Leave some open circles'), mine: (y) => `My ${y}`, best: (day) => `Busiest day ${day}`,
+    money: (usd, worth) => `${usd}, ${worth}`, worth: (goods) => `or ${goods}`,
+    lines: {
+      1: [
+        (p) => `${p.tok} tokens of work with Orca ${dayEn(p)}${p.usd && `, about ${p.usd} at list prices, ${p.worth}`}.\nDone. Time for a proper dinner.`,
+        (p) => `Busiest at ${p.peak}:00. ${p.tok} tokens ${dayEn(p)}${p.usd && `, about ${p.usd}`}.\nThe rest can wait until tomorrow.`,
+        (p) => `Orca ran ${p.tok} tokens for me ${dayEn(p)}.\nI did the thinking, it did the running. Not a bad team.`,
+        (p) => `Orca ate ${p.tok} tokens ${dayEn(p)}${p.usd && `, about ${p.usd}`}.\nIt’s full. My turn for dinner.`,
+        (p) => p.goods && `Done for ${p.day || 'today'}. At list prices, Orca and I went through ${p.goods}.\nNothing to ride home on, but the work is finished.`,
+        (p) => `My ${p.day || 'day'} with Orca as a clock: ${p.tok} tokens, one bar per hour.\nThe gaps are me having a life.`
+      ],
+      7: [
+        (p) => `This week with Orca: ${p.tok} tokens${p.usd && `, about ${p.usd}, ${p.worth}`}.\n${p.rest ? `Took ${s(p.rest, 'day')} off. Worth it.` : 'No days off. I owe myself a weekend.'}`,
+        (p) => `Seven cups, a little poured in each day. Orca and I got to ${p.tok} tokens this week.\nHow full were yours?`,
+        (p) => `Orca’s weekly report: ${p.tok} tokens${p.usd && `, about ${p.usd}`}.\nMine: still alive.`,
+        (p) => (p.calm < 0 ? '' : `Busiest on ${WEEKDAY[p.hot]}, quietest on ${WEEKDAY[p.calm]}. ${p.tok} tokens with Orca this week.\nNext week I’d like more ${WEEKDAY[p.calm]}s.`),
+        (p) => `One me, one Orca, seven days, ${p.tok} tokens.\nSee you after the weekend.`,
+        (p) => `Orca did the heavy lifting this week: ${p.tok} tokens.\nMy job is to put my phone on silent this weekend.`
+      ],
+      30: [
+        (p) => `The last 30 days: ${p.work} at work, ${p.rest ? `${p.rest} off.` : 'none off. Next month I’m keeping a few for myself.'}\n${p.tok} tokens with Orca${p.usd && `, about ${p.usd}`}.`,
+        (p) => `My month with Orca: ${p.tok} tokens${p.usd && `, ${p.worth}`}.\nBigger circles are busier days. I’d like more open ones next month.`,
+        (p) => `Orca ran ${p.tok} tokens this month${p.usd && `, about ${p.usd} at list prices`}.\nNote to self: spend the saved time on yourself.`,
+        (p) => `The biggest circle is ${p.best}. Orca and I both went hard that day.\n${p.rest ? `The best-looking ${p.rest === 1 ? 'one is the open one' : 'ones are the open ones'}.` : 'Not one open circle this month. I’ll fix that next month.'}`,
+        (p) => `I gave Orca the heavy work this month: ${p.tok} tokens.\nI kept the light part: figuring out what to do.`,
+        (p) => `${p.tok} tokens later, I’m still here, and so is my hair.\nThanks, Orca. Let’s slow down next month.`
+      ],
+      year: [
+        (p) => `My ${p.year}: ${s(p.work, 'day')} of work with Orca, ${p.tok} tokens${p.usd && `, about ${p.usd}`}.\nNext year I want more time for myself.`,
+        (p) => `A year with Orca in one picture: ${p.tok} tokens.\nBusiest day: ${p.best}.`,
+        (p) => `${p.year}. The bright squares are Orca and me at work, ${s(p.work, 'day')} of them.\nThe dark ones are life.`,
+        (p) => `My year in one line: ${s(p.work, 'day')}, ${p.tok} tokens, one Orca.\nThe other days were mine.`,
+        (p) => p.goods && `At list prices, Orca and I went through ${p.goods} this year.\nThe best part was the evenings I finished on time.`,
+        (p) => `If tokens were stars, Orca and I collected ${p.tok} this year.\nNext year: fewer late nights, more real stars.`
+      ]
+    }
+  },
+
+  careSetting: 'Kind words',
+  careSettingSub: 'A short note when you rest, stay up late or work a lot. One a day at most.',
+  careOn: 'On',
+  careOff: 'Off',
+  historySince: (day) => `Daily totals are kept in the plugin, so they stay after the original records are cleaned up. The earliest day is ${day}.`,
+  historyFailed: 'The history couldn’t be saved. Days whose original records are cleaned up may be lost.',
+
+  barToday: (v) => `Today ${v}`,
+  barTip: (tok, usd) => `Today ${tok} · ≈${usd}`,
+  barStale: '(can’t connect, showing last data)'
+}
+
+const WORDS = { zh, en }
+const LANGS = ['auto', 'zh', 'en']
+
+const langOf = (choice, locale) => (WORDS[choice] ? choice : /^zh\b/i.test(locale || '') ? 'zh' : 'en')
+
+// 面板当前语言；用 let 导出，切换后所有视图下次渲染就是新语言
+let L = en
+const useLang = (lang) => { L = WORDS[lang] || en }
+
+// ---- src/shared/cost.js
+// ============================================================================
+//  费用公式：worker 算总数、面板拆四类构成，用的是同一条
+//  五类 Token 的顺序到处一致：[输入, 输出, 缓存读, 缓存写 5m, 缓存写 1h]
+// ============================================================================
+
+// 一个模型的五个单价（USD / 百万 Token）；缓存没有单价时按输入价算，没定价是 null
+function ratesOf(p) {
+  if (!p) return null
+  const pin = p.in || 0
+  return [pin, p.out || 0, p.cr ?? pin, p.cw5 ?? pin, p.cw1h ?? p.cw5 ?? pin]
+}
+
+function costOf(v, p) {
+  const r = ratesOf(p)
+  return r ? r.reduce((s, x, i) => s + v[i] * x, 0) / 1e6 : 0
+}
+
+const totalOf = (v) => v[0] + v[1] + v[2] + v[3] + v[4]
+
+// ---- src/panel/core/format.js
+// ============================================================================
+//  格式化：Token 走 K/M/B，费用走 $；悬停用精确值（Token 到个位、费用到分）；日期写法跟着语言
+// ============================================================================
+
+function fmtTok(n) {
+  if (n >= 1e9) return (n / 1e9).toFixed(n >= 1e10 ? 1 : 2).replace(/\.?0+$/, '') + 'B'
+  if (n >= 1e6) return (n >= 1e8 ? Math.round(n / 1e6) : (n / 1e6).toFixed(1).replace(/\.0$/, '')) + 'M'
+  if (n >= 1e3) return Math.round(n / 1e3) + 'K'
+  return n > 0 ? String(Math.round(n)) : '0'
+}
+
+function fmtUsd(v) {
+  if (v >= 100) return '$' + Math.round(v).toLocaleString('en-US')
+  return v > 0 ? '$' + v.toFixed(2) : '$0'
+}
+
+// 有一点点也要看得出来，不能四舍五入成 0%
+function pct(a, b) {
+  const p = b ? (a / b) * 100 : 0
+  return p > 0 && p < 1 ? '<1%' : Math.round(p) + '%'
+}
+
+const exactTok = (n) => Math.round(n).toLocaleString('en-US') + ' tokens'
+const exactUsd = (v) => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+}
+
+function hm(ms) {
+  if (!ms) return '—'
+  const d = new Date(ms)
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0')
+}
+
+function md(ms) {
+  const d = new Date(ms)
+  return L.dateTime(d.getMonth() + 1, d.getDate(), hm(ms))
+}
+
+const dayLabel = (day) => L.date(Number(day.slice(5, 7)), Number(day.slice(8)))
+
+// 时间戳 → 日期；不是今年的带上年份
+function shortDate(ms) {
+  const d = new Date(ms)
+  const [y, m, n] = [d.getFullYear(), d.getMonth() + 1, d.getDate()]
+  return y === new Date().getFullYear() ? L.date(m, n) : `${y}-${String(m).padStart(2, '0')}-${String(n).padStart(2, '0')}`
+}
+
+function priceText(v) {
+  if (v === null || v === undefined) return '—'
+  return '$' + (v >= 1 ? +v.toFixed(2) : +v.toFixed(4))
+}
+
+// 悬停详情用：保留两位小数，一眼看清量级（212.22M、1.65B）
+function shortTok(n) {
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B'
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M'
+  if (n >= 1e3) return (n / 1e3).toFixed(2) + 'K'
+  return n > 0 ? String(Math.round(n)) : '0'
+}
+
+// 0 = 周日
+const weekday = (day) => new Date(day + 'T00:00:00Z').getUTCDay()
+const dayWeek = (day) => L.dateWeek(dayLabel(day), L.week[weekday(day)])
+
+// ---- src/panel/core/model.js
+// ============================================================================
+//  面板的数据运算：筛选、时间段、时间桶、汇总。纯函数，输入是 worker 给的报表 R 和面板状态 S
+//  combos 的 key 是 "<设备 id>|<provider>"；heat 每项是 [天序号, 小时, Token, 费用]
+//
+//  时间段由 S.range 决定：today（默认）/ day（S.day = 'YYYY-MM-DD'）/ 7 / 30 / all
+//  概览、活动、分享全部读同一个 period() 和同一组 keys，筛选只有一个真相源
+// ============================================================================
+
+const WEEKLY_OVER = 60 // 「全部」超过这么多天就按周画
+const DAY_MS = 86400000
+
+function splitKey(k) {
+  const i = k.lastIndexOf('|')
+  return [k.slice(0, i), k.slice(i + 1)]
+}
+
+// 计入的组合：设置里勾掉的设备/provider 永远不算；筛选区点掉的设备、来源只影响当前视图
+function comboKeys(R, S) {
+  const machineOn = new Set(shownMachines(R, S).map((m) => m.id))
+  const providerOn = new Set(R.providers.filter((p) => p.included && !S.offSrc[p.id]).map((p) => p.id))
+  return Object.keys(R.combos).filter((k) => {
+    const [mid, p] = splitKey(k)
+    return machineOn.has(mid) && providerOn.has(p)
+  })
+}
+
+const shownMachines = (R, S) => R.machines.filter((m) => m.included && !S.offDev[m.id])
+
+function isFiltered(R, S) {
+  return R.machines.some((m) => m.included && S.offDev[m.id]) || R.providers.some((p) => p.included && S.offSrc[p.id])
+}
+
+function period(R, S) {
+  const last = R.days.length - 1
+  const span = (from, to, who) => ({ from: Math.max(0, from), to, who, single: who === 'today' || who === 'day', len: to - from + 1 })
+  const picked = S.range === 'day' ? R.days.indexOf(S.day) : -1
+  if (picked >= 0 && picked !== last) return span(picked, picked, 'day')
+  if (S.range === 'today' || S.range === 'day') return span(last, last, 'today')
+  if (S.range === 'all') return span(0, last, 'all')
+  return span(last - Number(S.range) + 1, last, 'span')
+}
+
+// 趋势的桶：单日 24 小时；多天按日；「全部」太长就按周（从今天往回每 7 天一桶）
+function buckets(R, P) {
+  if (P.single) return Array.from({ length: 24 }, (_, h) => ({ hour: h, from: P.from, to: P.from }))
+  const step = P.to - P.from >= WEEKLY_OVER ? 7 : 1
+  const out = []
+  for (let e = P.to; e >= P.from; e -= step) out.unshift({ from: Math.max(P.from, e - step + 1), to: e })
+  return out
+}
+
+function sum(R, k, a, b, unit) {
+  const arr = R.combos[k][unit === 'usd' ? 'usd' : 'tok']
+  let s = 0
+  for (let i = Math.max(0, a); i <= b; i++) s += arr[i] || 0
+  return s
+}
+
+const total = (R, keys, a, b, unit) => keys.reduce((s, k) => s + sum(R, k, a, b, unit), 0)
+const byMachine = (R, keys, mid, a, b, unit) => total(R, keys.filter((k) => splitKey(k)[0] === mid), a, b, unit)
+
+// 每天的总量，下标就是天序号
+const daily = (R, keys, unit) => R.days.map((_, i) => total(R, keys, i, i, unit))
+
+// 一个桶里每台设备的量，顺序和 machines 一致
+function bucketSplit(R, keys, machines, B, unit) {
+  const col = unit === 'usd' ? 3 : 2
+  const at = new Map(machines.map((m, j) => [m.id, j]))
+  const out = B.map(() => machines.map(() => 0))
+  for (const k of keys) {
+    const j = at.get(splitKey(k)[0])
+    if (B[0].hour === undefined) B.forEach((b, i) => { out[i][j] += sum(R, k, b.from, b.to, unit) })
+    else for (const h of R.combos[k].heat) if (h[0] === B[0].from) out[h[1]][j] += h[col]
+  }
+  return out
+}
+
+// 小时 × 行：单日一行，多天按星期合并成七行（周一在前）
+function hourGrid(R, keys, P) {
+  const rows = Array.from({ length: P.single ? 1 : 7 }, () => new Array(24).fill(0))
+  for (const k of keys) {
+    for (const [i, h, t] of R.combos[k].heat) if (i >= P.from && i <= P.to) rows[P.single ? 0 : (weekday(R.days[i]) + 6) % 7][h] += t
+  }
+  return rows
+}
+
+// 从 a 到 b（毫秒）这台设备这个 provider 用了多少，按小时算；报表的天和小时都是 R.tz 的
+function usedBetween(R, key, a, b) {
+  const combo = R.combos[key]
+  if (!combo) return { tok: 0, usd: 0 }
+  const [lo, hi] = [hourIndex(R, a), hourIndex(R, b)]
+  const hit = combo.heat.filter(([i, h]) => i * 24 + h >= lo && i * 24 + h < hi)
+  return { tok: hit.reduce((s, x) => s + x[2], 0), usd: hit.reduce((s, x) => s + x[3], 0) }
+}
+
+function hourIndex(R, ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: R.tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]))
+  return ((Date.parse(`${p.year}-${p.month}-${p.day}T00:00:00Z`) - Date.parse(R.days[0] + 'T00:00:00Z')) / DAY_MS) * 24 + Number(p.hour)
+}
+
+// ---------------------------------------------------------------- 模型、项目 ----
+const inSpan = (days, P) => days.filter((d) => d[0] >= P.from && d[0] <= P.to)
+const blank = () => ({ tok: 0, usd: 0, dev: {} })
+
+function addUp(o, mid, t, u) {
+  o.tok += t
+  o.usd += u
+  const d = (o.dev[mid] ||= { tok: 0, usd: 0 })
+  d.tok += t
+  d.usd += u
+}
+
+function groupBy(list, R, keys, P, idOf, each = () => {}) {
+  const on = new Set(keys)
+  const map = new Map()
+  for (const x of list) {
+    if (!on.has(`${x.mid}|${x.p}`)) continue
+    for (const d of inSpan(x.days, P)) {
+      const o = map.get(idOf(x)) || blank()
+      addUp(o, x.mid, d[1], d[2])
+      each(o, d)
+      map.set(idOf(x), o)
+    }
+  }
+  return [...map].map(([id, o]) => ({ id, ...o }))
+}
+
+// 每个模型：总量、费用、按设备、五类 Token
+function modelRows(R, keys, P) {
+  return groupBy(R.models, R, keys, P, (m) => m.model, (o, d) => { o.v = (o.v || [0, 0, 0, 0, 0]).map((x, i) => x + d[3 + i]) })
+}
+
+const projectRows = (R, keys, P) => groupBy(R.projects, R, keys, P, (x) => x.proj)
+
+// Token 四类构成。缓存命中 = 缓存读 / 所有输入；省下 = 缓存读按原价的差额 - 缓存写多付的
+function kindTotals(R, rows) {
+  const price = new Map(R.prices.map((p) => [p.model, ratesOf(p.price)]))
+  const t = [0, 0, 0, 0, 0], u = [0, 0, 0, 0, 0]
+  let full = 0
+  for (const m of rows) {
+    const r = price.get(m.id) || [0, 0, 0, 0, 0]
+    m.v.forEach((x, i) => { t[i] += x; u[i] += (x * r[i]) / 1e6 })
+    full += ((m.v[2] + m.v[3] + m.v[4]) * r[0]) / 1e6
+  }
+  const kinds = [['cr', t[2], u[2]], ['cw', t[3] + t[4], u[3] + u[4]], ['in', t[0], u[0]], ['out', t[1], u[1]]].map(([id, tok, usd]) => ({ id, tok, usd }))
+  return { kinds, input: t[0] + t[2] + t[3] + t[4], saved: Math.max(0, full - u[2] - u[3] - u[4]) }
+}
+
+// ---------------------------------------------------------------- 会话 ----
+function liveSessions(R, keys, P) {
+  const on = new Set(keys)
+  return R.sessions.filter((s) => on.has(`${s.mid}|${s.p}`)).map((s) => {
+    const d = inSpan(s.days, P)
+    return { ...s, tok: d.reduce((a, x) => a + x[1], 0), usd: d.reduce((a, x) => a + x[2], 0) }
+  }).filter((s) => s.tok > 0)
+}
+
+// ---------------------------------------------------------------- 年历 ----
+// 一年排成 53～54 列，每列从周一到周日；不在这一年的格子是 null。i 是天序号，没有数据的日子是 -1
+function yearWeeks(R, year) {
+  const index = new Map(R.days.map((d, i) => [d, i]))
+  const first = Date.UTC(year, 0, 1)
+  const lead = (new Date(first).getUTCDay() + 6) % 7
+  const days = (Date.UTC(year + 1, 0, 1) - first) / DAY_MS
+  return Array.from({ length: Math.ceil((lead + days) / 7) }, (_, w) => Array.from({ length: 7 }, (_, r) => {
+    const n = w * 7 + r - lead
+    if (n < 0 || n >= days) return null
+    const day = new Date(first + n * DAY_MS).toISOString().slice(0, 10)
+    return { day, i: index.get(day) ?? -1 }
+  }))
+}
+
+// 连着用了几天：今天还没开始用就从昨天数起
+function streak(tok) {
+  const end = tok[tok.length - 1] > 0 ? tok.length - 1 : tok.length - 2
+  let i = end
+  while (i >= 0 && tok[i] > 0) i--
+  return { days: end - i, today: end === tok.length - 1 }
+}
+
+const level = (v, max) => (v <= 0 ? 0 : Math.min(4, 1 + Math.floor(Math.sqrt(v / max) * 3.999)))
+
+const unpricedModels = (R) => new Set(R.prices.filter((p) => !p.price).map((p) => p.model))
+const modelLabel = (R, id) => (R.labels && R.labels[id]) || id
+const rangeText = (R, a, b) => `${dayLabel(R.days[Math.max(0, a)])} – ${dayLabel(R.days[b])}`
+
+// ---- src/panel/core/dom.js
+// ============================================================================
+//  画到页面上：按新的 HTML 原地修补旧的节点，不整块重写
+//    输入框的光标、年历的滚动位置、正在走的过渡动画都因此留得住；
+//    换页签的内容 data-key 不同，会整块换掉，入场动画只在这时播一次
+//  另外两件事：数字滚动（data-roll）、悬停详情（data-tip）
+// ============================================================================
+
+const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+// ---------------------------------------------------------------- 修补 ----
+function paint(root, html) {
+  const next = document.createElement(root.tagName || 'main')
+  next.innerHTML = html
+  patchChildren(root, next)
+}
+
+const sameKind = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && (a.nodeType !== 1 || a.dataset?.key === b.dataset?.key)
+
+function patchChildren(old, next) {
+  const a = [...old.childNodes], b = [...next.childNodes]
+  b.forEach((n, i) => {
+    if (!a[i]) old.appendChild(n)
+    else if (!sameKind(a[i], n)) a[i].replaceWith(n)
+    else patchNode(a[i], n)
+  })
+  a.slice(b.length).forEach((n) => n.remove())
+}
+
+function patchNode(old, next) {
+  if (old.nodeType !== 1) { if (old.data !== next.data) old.data = next.data; return }
+  for (const { name } of [...old.attributes]) if (!next.hasAttribute(name)) old.removeAttribute(name)
+  for (const { name, value } of next.attributes) if (old.getAttribute(name) !== value) old.setAttribute(name, value)
+  patchField(old, next)
+  if (old.nodeName !== 'TEXTAREA') patchChildren(old, next)
+}
+
+// 表单控件的当前值不是属性：勾选跟着新的走，正在打字的那个不动
+function patchField(old, next) {
+  if (old.nodeName === 'INPUT' && old.type === 'checkbox') old.checked = next.hasAttribute('checked')
+  else if ('value' in next && old !== document.activeElement && old.value !== next.value && old.nodeName !== 'BUTTON') old.value = next.value
+}
+
+// ---------------------------------------------------------------- 画完以后 ----
+function settle(root) {
+  for (const el of root.querySelectorAll('[data-roll]')) roll(el, Number(el.dataset.roll), el.dataset.fmt === 'usd' ? fmtUsd : fmtTok)
+  for (const el of root.querySelectorAll('[data-scroll]')) {
+    if (el.scrolledTo === el.dataset.scroll) continue
+    el.scrolledTo = el.dataset.scroll
+    el.scrollLeft = Math.max(0, el.scrollWidth * Number(el.dataset.scroll) - el.clientWidth)
+  }
+}
+
+// 数字从现在显示的值走到新值；第一次画、或系统要求减少动态时直接到位
+function roll(el, goal, fmt) {
+  if (el.goal === goal) { if (!el.rolling) el.shown = goal; else el.textContent = fmt(el.shown); return }
+  const from = el.shown ?? goal
+  const start = performance.now()
+  el.goal = goal
+  cancelAnimationFrame(el.rolling)
+  if (from === goal || still()) { el.shown = goal; el.rolling = 0; return }
+  const step = (now) => {
+    const k = Math.min(1, Math.max(0, (now - start) / 450))
+    el.shown = from + (goal - from) * (1 - (1 - k) ** 3)
+    el.textContent = fmt(el.shown)
+    el.rolling = k < 1 ? requestAnimationFrame(step) : 0
+  }
+  el.textContent = fmt(from)
+  el.rolling = requestAnimationFrame(step)
+}
+
+// ---------------------------------------------------------------- 悬停详情 ----
+//  渲染时登记内容，节点上只留序号；移上去或键盘聚焦就显示
+let tips = []
+const resetTips = () => { tips = [] }
+function tip(title, value, rows = [], hint = '') {
+  tips.push({ title, value, rows, hint })
+  return `data-tip="${tips.length - 1}"`
+}
+
+const tipHtml = (t) => `<span class="mut">${esc(t.title)}</span><b>${esc(t.value)}</b>
+  ${t.rows.map((r) => `<span class="tip-row">${r.c ? `<i class="dot" style="background:${r.c}"></i>` : ''}${esc(r.n)}<span>${esc(r.v)}</span></span>`).join('')}${t.hint ? `<span class="link">${esc(t.hint)}</span>` : ''}`
+
+function watchTips(root) {
+  const box = document.createElement('div')
+  box.className = 'tip num'
+  box.hidden = true
+  document.body.appendChild(box)
+  const hide = () => { box.hidden = true }
+  const show = (ev) => {
+    const el = ev.target.closest('[data-tip]')
+    const t = el && tips[el.dataset.tip]
+    if (!t) return hide()
+    box.innerHTML = tipHtml(t)
+    box.hidden = false
+    const a = el.getBoundingClientRect(), b = box.getBoundingClientRect(), w = document.documentElement.clientWidth
+    const x = Math.min(w - b.width - 6, Math.max(6, a.left + a.width / 2 - b.width / 2))
+    box.style.left = `${x}px`
+    box.style.top = `${a.top > b.height + 8 ? a.top - b.height - 6 : a.bottom + 6}px`
+  }
+  root.addEventListener('mouseover', show)
+  root.addEventListener('focusin', (ev) => { if (ev.target.matches(':focus-visible')) show(ev) })
+  for (const e of ['mouseleave', 'focusout', 'click']) root.addEventListener(e, hide)
+  addEventListener('scroll', hide, true)
+}
+
+// ---- src/panel/core/insight.js
+// ============================================================================
+//  读数背后的一句话：结论、相当于什么、关怀。纯函数，只决定说哪一句，字都在 i18n.js
+// ============================================================================
+
+// 等价物的参考价（USD），由低到高；名字在 i18n 的 goods，图在 share/goods.js，三处顺序一致
+const GOODS_PRICE = [5, 12, 30, 60, 120, 200, 350, 500, 800, 1500, 2500, 4000, 7000, 12000, 30000, 60000, 120000, 250000, 600000, 1200000, 5000000]
+
+// 费用落在哪一档就用哪一样；不到第一档只说「还不到」
+function worth(usd) {
+  const i = Math.max(0, GOODS_PRICE.findLastIndex((p) => usd >= p))
+  const n = usd / GOODS_PRICE[i]
+  const count = n < 10 ? n.toFixed(1).replace('.0', '') : Math.round(n).toLocaleString('en-US')
+  const under = usd < GOODS_PRICE[0]
+  return { i, under, count, text: under ? L.underGoods : L.about(L.goods(count, i)) }
+}
+
+// 对比的基准：单日看前 7 日日均，一段时间看上一段；「全部」没有可比的
+// 记录还没有那么长时不比：拿半截的数据当基准，只会说出「多了 300%」这种假话
+function baseline(R, keys, P) {
+  if (P.who === 'all') return 0
+  const n = P.single ? 7 : P.len
+  if (P.to - P.len + 1 < n) return 0
+  return total(R, keys, P.from - n, P.from - 1, 'tok') / (P.single ? 7 : 1)
+}
+
+function headline(R, keys, P) {
+  const tok = total(R, keys, P.from, P.to, 'tok')
+  const base = baseline(R, keys, P)
+  const d = base ? Math.round(((tok - base) / base) * 100) : 0
+  const say = !tok ? 'none' : !base ? 'total' : Math.abs(d) < 8 ? 'same' : d >= 100 ? 'times' : d > 0 ? 'more' : 'less'
+  return L.head[say]({ who: P.who, day: dayLabel(R.days[P.to]), n: P.len, v: fmtTok(tok), pct: Math.abs(d), x: base ? (tok / base).toFixed(1).replace('.0', '') : '' })
+}
+
+// 用得最多的项目在哪台机器上；记录里没有项目信息的不参与
+function topProject(R, keys, P) {
+  const tok = total(R, keys, P.from, P.to, 'tok')
+  const best = projectRows(R, keys, P).filter((p) => p.id).sort((a, b) => b.tok - a.tok)[0]
+  if (!best || !tok) return ''
+  const mid = Object.keys(best.dev).sort((a, b) => best.dev[b].tok - best.dev[a].tok)[0]
+  return L.topProject(R.machines.find((m) => m.id === mid).name, best.id, pct(best.tok, tok))
+}
+
+// ---------------------------------------------------------------- 关怀 ----
+//  只在看某一天时说，一天最多一句；从上往下第一条成立的说。没有一条成立就不说
+const EVENING = 20 // 今天还没过完，晚上以后才谈得上「用得不多」
+const RULES = [
+  ['late', (c) => c.early > c.tok * 0.15],
+  ['heavy', (c) => c.base && c.tok >= c.base * 1.8],
+  ['back', (c) => c.today && c.gap >= 3],
+  ['streak', (c) => c.today && c.streak >= 14],
+  ['light', (c) => c.base && c.tok <= c.base * 0.4 && (!c.today || c.hour >= EVENING)]
+]
+const ART = { rest: 'rest', late: 'late', heavy: 'heavy', back: 'back', streak: 'back', light: 'light' }
+
+function phrase(R, P, rule, n) {
+  const id = rule + (P.who === 'today' ? 'Today' : P.single ? 'Day' : 'Span')
+  const lines = L.careText[id]
+  return { art: ART[rule], title: L.careTitle[id]({ day: dayLabel(R.days[P.to]), n }), text: lines[P.to % lines.length] }
+}
+
+function care(R, S, keys, P) {
+  const tok = daily(R, keys, 'tok')
+  const used = total(R, keys, P.from, P.to, 'tok')
+  if (!used) return isFiltered(R, S) ? null : phrase(R, P, 'rest', 0)
+  if (!P.single || S.reading) return null // 还没读完，不急着评价
+  const before = tok.slice(0, P.to)
+  const lastUsed = before.findLastIndex((x) => x > 0)
+  const c = {
+    tok: used, base: baseline(R, keys, P), early: hourGrid(R, keys, P)[0].slice(0, 5).reduce((a, b) => a + b, 0),
+    today: P.who === 'today', gap: lastUsed < 0 ? 0 : P.to - lastUsed - 1, streak: streak(tok).days, hour: new Date(R.generatedAt).getHours()
+  }
+  const hit = RULES.find(([, ok]) => ok(c))
+  return hit ? phrase(R, P, hit[0], hit[0] === 'back' ? c.gap : c.streak) : null
+}
+
+// 空的那天：上一次用是哪天、在忙什么
+function lastUse(R, keys, P) {
+  const i = daily(R, keys, 'tok').slice(0, P.from).findLastIndex((x) => x > 0)
+  if (i < 0) return ''
+  const top = projectRows(R, keys, { from: i, to: i }).filter((p) => p.id).sort((a, b) => b.tok - a.tok)[0]
+  return L.lastUse(dayLabel(R.days[i]), top ? top.id : '')
+}
+
+const todayPeriod = (R) => period(R, { range: 'today' })
+
+// ---- src/panel/share/shapes.js
+// ============================================================================
+//  画图的基本形状：返回 SVG 片段或 path 的 d。面板插画和分享图共用
+// ============================================================================
+const r2 = (x) => Math.round(x * 100) / 100
+
+const tone = (o) => (o === undefined ? '' : ` opacity="${o}"`)
+const area = (d, fill, o) => `<path d="${d}" fill="${fill}"${tone(o)}/>`
+const ink = (d, stroke, w, o) => `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${tone(o)}/>`
+
+const oval = (x, y, a, b) => `M${r2(x - a)} ${y}a${a} ${b} 0 1 0 ${2 * a} 0a${a} ${b} 0 1 0 ${-2 * a} 0z`
+const disc = (x, y, r) => oval(x, y, r, r)
+
+function slab(x, y, w, h, r) {
+  const arc = (dx, dy) => `a${r} ${r} 0 0 1 ${dx} ${dy}`
+  return `M${r2(x + r)} ${y}h${r2(w - 2 * r)}${arc(r, r)}v${r2(h - 2 * r)}${arc(-r, r)}h${r2(2 * r - w)}${arc(-r, -r)}v${r2(2 * r - h)}${arc(r, -r)}z`
+}
+
+// n 角星
+function spark(x, y, R, r, n) {
+  const at = (i) => { const q = -Math.PI / 2 + (i * Math.PI) / n, k = i % 2 ? r : R; return `${r2(x + k * Math.cos(q))} ${r2(y + k * Math.sin(q))}` }
+  return `M${Array.from({ length: 2 * n }, (_, i) => at(i)).join('L')}z`
+}
+
+// 圆里 y 以下的一块，上边是 n 段波浪（amp = 0 就是平的）
+function water(cx, cy, r, y, amp, n) {
+  const h = Math.sqrt(Math.max(0, r * r - (y - cy) ** 2)), x = r2(cx - h), step = (2 * h) / n
+  const top = Array.from({ length: n }, (_, i) => `q${r2(step / 2)} ${i % 2 ? amp : -amp} ${r2(step)} 0`).join('')
+  return `M${x} ${y}${top}A${r} ${r} 0 ${y < cy ? 1 : 0} 1 ${x} ${y}z`
+}
+
+const picture = (viewBox, body, extra = '') => `<svg viewBox="${viewBox}" aria-hidden="true" ${extra}>${body}</svg>`
+
+// ---- src/panel/share/goods.js
+// ============================================================================
+//  等价物插画：120×120，圆底 + 一样东西。顺序和 insight.js 的 GOODS_PRICE、i18n 的 goods 一致
+// ============================================================================
+
+const shade = (y, w) => area(oval(60, y, w, 5), '#17181b', 0.12)
+
+// [底色, 画法]
+const GOODS = [
+  // 咖啡
+  ['#f3dcc0', () => [
+    shade(94, 30), ink('M50 34q-5-6 0-12M62 34q-5-6 0-12', '#ffffff', 4), ink('M78 56q16-2 14 10t-18 12', '#b5603a', 6),
+    area('M32 48h48v20q0 24-24 24t-24-24z', '#d9774a'), area('M62 48h18v20q0 24-24 24q10-8 8-24z', '#b5603a'), area(oval(56, 48, 24, 6), '#f7ede0'),
+    area(oval(56, 48.6, 19, 4), '#5b3422'), area('M56 63q-8-8-10-1t10 13q12-6 10-13t-10 1z', '#ffe9d6')
+  ]],
+  // 电影票
+  ['#d9e4ff', () => [
+    shade(94, 34), area('M26 44l66-14l5 24l-4 1l1 6l4-1l5 24L37 98l-5-24l4-1l-1-6l-4 1z', '#4a62c9'), area('M26 44l66-14l2 9L28 53z', '#364aa6'),
+    ink('M76 38l12 50', '#ffffff', 2, .8), area(spark(56, 66, 13, 5.4, 5), '#ffe27a')
+  ]],
+  // 鲜花
+  ['#ffdfe2', () => [
+    shade(98, 22), ink('M60 62L52 90M60 62V92M60 62L68 90', '#4f8a5b', 4), area(disc(42, 44, 13), '#ff7d8b'), area(disc(42, 44, 6), '#ffd0d5'),
+    area(disc(78, 44, 13), '#ffb25c'), area(disc(78, 44, 6), '#ffe9c9'), area(disc(60, 32, 14), '#a58bff'), area(disc(60, 32, 6.5), '#e6dcff'),
+    area('M34 56q10 10 26 6q16 4 26-6L70 96H50z', '#ffffff'), area('M60 62q16 4 26-6L70 96H60z', '#e9dfe6'),
+    area('M50 76q10 6 21 0l-1 6q-10 5-19 0z', '#e0566a')
+  ]],
+  // 火锅
+  ['#ffe0c2', () => [
+    shade(94, 34), ink('M44 30q-5-6 0-12M60 28q-5-6 0-12M76 30q-5-6 0-12', '#ffffff', 4), area(slab(20, 50, 12, 8, 3), '#3b2a2a'),
+    area(slab(88, 50, 12, 8, 3), '#3b2a2a'), area('M28 48h64l-5 34q-1 10-12 10H45q-11 0-12-10z', '#4b3636'),
+    area('M66 48h26l-5 34q-1 10-12 10H62q8-20 4-44z', '#352424'), area(oval(60, 48, 32, 10), '#e2574c'),
+    area('M60 38a32 10 0 0 1 0 20q-5-10 0-20z', '#f7ede0'), area(oval(76, 48, 13, 6), '#f3c98a'), area(disc(42, 47, 4), '#ffb25c'),
+    area(disc(49, 52, 3), '#7fae5a'), area(disc(70, 47, 3), '#ffffff'), area(disc(78, 50, 3), '#7fae5a')
+  ]],
+  // 跑鞋
+  ['#d3f0e6', () => [
+    shade(90, 42), area('M22 48q8 6 17-2l5-4q10 18 30 22q22 3 24 16v2H22z', '#2fa58a'), area('M22 60q18 14 40 12t36 8v2H22z', '#1f7f6a'),
+    area(slab(19, 80, 82, 9, 4.5), '#ffffff'), ink('M50 54l9-6M57 60l8-7M65 64l6-7', '#ffffff', 3), ink('M30 66q14 6 28 0', '#ffe27a', 3.4)
+  ]],
+  // 降噪耳机
+  ['#dfe0ff', () => [
+    shade(98, 28), ink('M32 66V56a28 28 0 0 1 56 0v10', '#3b3f8f', 7), ink('M36 52a25 25 0 0 1 18-20', '#8f99ff', 3),
+    area(slab(24, 60, 18, 32, 8), '#5a62d6'), area(slab(78, 60, 18, 32, 8), '#454cb0'), area(slab(36, 62, 9, 28, 4.5), '#23265a'),
+    area(slab(75, 62, 9, 28, 4.5), '#23265a'), ink('M54 74v8M60 70v16M66 74v8', '#5a62d6', 3.6)
+  ]],
+  // 自行车
+  ['#fdebb5', () => [
+    shade(94, 42),
+    ...[36, 85].flatMap((x) => [ink(disc(x, 74, 17), '#3a4050', 4), ink(`M${x} 57v34M${x - 17} 74h34`, '#aeb6c6', 1.4), area(disc(x, 74, 3), '#3a4050')]),
+    ink('M36 74l14-26h27l-18 26zM50 48l9 26M85 74L75 40', '#e2574c', 4.4), ink('M75 40l10-3q5 0 4 5', '#3a4050', 4),
+    ink('M44 42h13M50 48l-1-6', '#3a4050', 4.4), area(disc(59, 74, 4.6), '#ffb25c')
+  ]],
+  // 露营
+  ['#cdeedd', () => [
+    area(disc(86, 36, 9), '#ffe27a'), area('M6 78L40 38L58 60L72 44L114 76A56 56 0 0 1 6 78z', '#7bb894'), area('M40 38l9 11l-9 6l-8-7z', '#ffffff'),
+    area('M10 85q50-12 100 0A56 56 0 0 1 10 85z', '#4f8a5b'), area('M60 58L86 94H34z', '#f08a5d'), area('M60 58L86 94H66z', '#cf6a40'),
+    area('M60 70l9 24H51z', '#5d2c43'), ink('M60 58v-5', '#5d2c43', 2.6)
+  ]],
+  // 手机
+  ['#ffdccf', () => [
+    shade(100, 22), area(slab(39, 20, 42, 78, 8), '#2f3342'), area(slab(43, 25, 34, 68, 4), '#7a86e8'),
+    area('M43 74q10-10 18-3t16-6v24q0 4-4 4H47q-4 0-4-4z', '#4a57a3'), area(disc(66, 44, 7), '#ffe27a'), area(slab(54, 27.5, 12, 3.6, 1.8), '#2f3342'),
+    ink('M54 89h12', '#ffffff', 2)
+  ]],
+  // 笔记本电脑
+  ['#d6e8f5', () => [
+    shade(94, 42), area(slab(30, 32, 60, 44, 4), '#3a4050'), area(slab(34, 36, 52, 36, 1.5), '#7ab8ff'), area('M34 72V60q12-14 24-3t28-7v22z', '#4a80c0'),
+    area(disc(74, 46, 5), '#fff0b8'), area('M20 80h80l-6 10H26z', '#c3cad8'), area('M20 78h80v4H20z', '#e8ecf4'), area(slab(51, 78, 18, 3, 1.5), '#8c95a8')
+  ]],
+  // 相机
+  ['#e6dcf7', () => [
+    shade(93, 40), area(slab(24, 42, 72, 48, 7), '#3a3d4d'), area('M46 42l5-10h18l5 10z', '#51556a'), area(slab(24, 52, 72, 26, 0.01), '#7a5bc4'),
+    area(disc(60, 66, 20), '#ffffff'), area(disc(60, 66, 16), '#23253a'), area(disc(60, 66, 10), '#5b9cf5'), area(disc(56, 62, 3.6), '#ffffff', .85),
+    area(slab(30, 36, 11, 7, 2), '#e2574c'), area(disc(87, 47.5, 2.6), '#ffe27a')
+  ]],
+  // 飞机
+  ['#c8e6fb', () => [
+    area(oval(36, 82, 18, 7), '#ffffff', .9), area(oval(50, 87, 20, 7), '#ffffff', .9), area(oval(86, 40, 12, 5), '#ffffff', .8),
+    area('M22 66L90 34q10-3 12 2t-6 10L34 78z', '#ffffff'), area('M34 78L96 46q7-5 6-10q6 8-6 16L40 80z', '#b9c7da'),
+    area('M56 56L34 34l8-3l32 16z', '#5b9cf5'), area('M64 62l4 32l7-4l6-38z', '#3f78cc'), area('M24 66l-8-14l7-2l12 11z', '#ff7d6b'),
+    ink('M88 40l4-1.6', '#3a4050', 3.4), ink('M70 50.5l12-5.6', '#7ab8ff', 2.6)
+  ]],
+  // 摩托车
+  ['#ffe3c9', () => [
+    shade(95, 44),
+    ...[32, 89].flatMap((x) => [area(disc(x, 78, 16), '#2b2e36'), area(disc(x, 78, 8), '#c3cad8'), area(disc(x, 78, 3), '#2b2e36')]),
+    ink('M89 78L77 44l-8-4', '#8c95a8', 4.6), area('M46 74h28l4-14H42z', '#51556a'), area('M46 56q4-12 18-12h12l5 14q-16 8-35 4z', '#e2574c'),
+    area('M62 44h14l5 14q-8 4-16 5q3-10-3-19z', '#b83e36'), area('M18 54q14-4 30 0l2 7q-16 5-28 1z', '#3a4050'), ink('M36 80h32', '#c3cad8', 5),
+    area(disc(83, 50, 5), '#ffe27a')
+  ]],
+  // 钢琴
+  ['#f6dfe6', () => [
+    shade(97, 36),
+    area(slab(28, 26, 64, 66, 4), '#4b3247'), area(slab(28, 26, 64, 7, 3), '#6d4a66'), area(slab(48, 37, 24, 15, 2), '#ffffff'),
+    ink('M52 42h16M52 47h11', '#a58bff', 2), area(slab(22, 58, 76, 16, 3), '#38232f'), area(slab(26, 62, 68, 10, 1), '#ffffff'),
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((q) => ink(`M${34.5 + q * 8.5} 62v10`, '#c9c3cc', 1)),
+    ...[0, 1, 3, 4, 5].map((q) => area(slab(32.5 + q * 8.5, 62, 4, 6, 0.6), '#2b1a24')),
+    area(slab(27, 74, 6, 20, 1), '#38232f'), area(slab(87, 74, 6, 20, 1), '#38232f'), area(slab(54, 88, 12, 4, 2), '#ffc04d')
+  ]],
+  // 小汽车
+  ['#ffe9b8', () => [
+    shade(88, 44), area('M14 80V68q0-6 8-8l12-3l12-15q3-4 9-4h18q6 0 10 4l13 15l8 2q6 2 6 9v12z', '#e2574c'), area('M14 72h96v8H14z', '#b83e36'),
+    area('M42 57l9-11q2-2 5-2h4v13zM64 44h9q3 0 5 2l9 11H64z', '#cdeaf7'), area(disc(34, 80, 10), '#2b2e36'), area(disc(34, 80, 4.4), '#c3cad8'),
+    area(disc(88, 80, 10), '#2b2e36'), area(disc(88, 80, 4.4), '#c3cad8'), area(slab(104, 64, 6, 5, 2), '#ffe27a'), ink('M66 62h7', '#ffffff', 2.4)
+  ]],
+  // 环球
+  ['#cfe3ff', () => [
+    area(disc(60, 62, 32), '#4a8fe0'), area('M36 41q10-10 22-10q6 6-2 12t-6 12q-8 6-12 2t-9 1q0-10 7-17z', '#6fbf7f'),
+    area('M66 54q12-6 25 2q2 14-6 24q-8 4-10-6t-9-8q-6-6 0-12z', '#6fbf7f'), area('M40 72q10-2 14 6t-2 15q-12-4-17-14z', '#6fbf7f'),
+    area('M60 30a32 32 0 0 1 0 64q22-14 22-32t-22-32z', '#1d3f78', .16), ink('M18 76q30 26 66 0t18-44', '#ffffff', 2.6),
+    area('M108 22l-17 7l6 3l1 7z', '#e2574c')
+  ]],
+  // 房车
+  ['#d5efdf', () => [
+    shade(90, 46), area('M16 40q0-6 6-6h58q8 0 13 8l11 18q2 3 2 7v15H16z', '#ffffff'), area('M16 62h89q1 2 1 5v15H16z', '#3f9d78'),
+    area('M80 42h5q4 0 6 4l7 12H80z', '#8fd0ee'), area(slab(24, 42, 22, 14, 2.5), '#8fd0ee'), area(slab(54, 41, 18, 40, 2), '#e3e8ee'),
+    area(slab(57, 45, 12, 12, 1.5), '#8fd0ee'), area('M22 34h28l-3-6H25z', '#ffb25c'), area(disc(34, 82, 9.5), '#2b2e36'), area(disc(34, 82, 4), '#c3cad8'),
+    area(disc(88, 82, 9.5), '#2b2e36'), area(disc(88, 82, 4), '#c3cad8')
+  ]],
+  // 帆船
+  ['#c5ebf5', () => [
+    area(disc(88, 34, 8), '#ffe27a'), area(water(60, 60, 56, 82, 4, 5), '#3f8fc4'), area('M57 20v52H28q22-20 29-52z', '#ffffff'),
+    area('M62 28q22 18 26 44H62z', '#e2574c'), ink('M59.5 18v62', '#5d3c2c', 3), area('M24 77h74q-6 15-18 15H42q-12 0-18-15z', '#7a4a34'),
+    area('M24 77h74l-2 5H26z', '#a06a4a'), area(water(60, 60, 56, 91, 3, 6), '#2f76ab')
+  ]],
+  // 太空
+  ['#1f1d4d', () => [
+    ...[[26, 40], [92, 48], [84, 24], [36, 84], [96, 80]].map(([x, y]) => area(spark(x, y, 4, 1.4, 4), '#ffffff')),
+    area('M9 84a56 56 0 0 0 102 0q-50-22-102 0z', '#4a8fe0'), area('M30 94q16-10 30-4t26-4q6 6-2 12q-24 14-54-4z', '#6fbf7f'),
+    area('M52 74h16l-8 18z', '#ffb25c'), area('M56 74h8l-4 10z', '#fff0b8'), area('M46 58l-9 18l12-4zM74 58l9 18l-12-4z', '#e2574c'),
+    area('M60 18q18 16 14 56H46q-4-40 14-56z', '#ffffff'), area('M60 18q18 16 14 56H62q6-30-2-56z', '#d3d9e8'),
+    area('M60 18q8 7 11.5 18h-23q3.5-11 11.5-18z', '#e2574c'), area(disc(60, 48, 7.5), '#3a4050'), area(disc(60, 48, 5), '#7ab8ff')
+  ]],
+  // 海边小屋
+  ['#ffe3c2', () => [
+    area(disc(28, 36, 9), '#ffb25c'), area(water(60, 60, 56, 74, 3, 5), '#4aa6cf'), area(water(60, 60, 56, 88, 0, 1), '#f3cf95'),
+    area('M34 88V56h50v32z', '#ffffff'), area('M64 88V56h20v32z', '#dfe4ec'), area('M26 58l33-26l33 26z', '#e2574c'), area('M59 32l33 26H66z', '#b83e36'),
+    area(slab(42, 64, 13, 12, 1.5), '#8fd0ee'), area(slab(67, 66, 11, 22, 1.5), '#a0623c'), ink('M48.5 64v12M42 70h13', '#ffffff', 1.6),
+    ink('M98 90q2-16-2-28', '#8a5a3c', 4), area('M96 62q-12-8-16 3q8-4 16-3q-6-12 4-15q0 8-4 15q10-8 15 0q-7 0-15 0z', '#4f9a62')
+  ]],
+  // 小岛
+  ['#bfe9f2', () => [
+    area(disc(86, 36, 9), '#ffe27a'), area(oval(32, 38, 12, 5), '#ffffff', .9), area(water(60, 60, 56, 74, 3, 6), '#3f9dc4'),
+    area('M24 82q12-20 36-20t38 20q-38 12-74 0z', '#f3cf95'), area('M38 74q8-12 24-12t26 12q-24 6-50 0z', '#6fbf7f'), ink('M58 68q4-18-3-32', '#8a5a3c', 5),
+    area('M55 36q-16-12-25 3q12-5 25-3zM55 36q-14 0-15 16q7-10 15-16zM55 36q2-18 18-15q-9 5-18 15zM55 36q18-8 24 8q-11-8-24-8z', '#3f8a55'),
+    area(disc(54, 40, 3), '#7a4a34'), area(disc(59, 41, 3), '#7a4a34'), ink('M28 92q8-4 16 0t16 0t16 0', '#ffffff', 2, .7)
+  ]]
+]
+
+const goodArt = (i) => area(disc(60, 60, 56), GOODS[i][0]) + GOODS[i][1]().join('')
+
+// ---- src/panel/share/care.js
+// ============================================================================
+//  关怀插画：360×150。整页空着时画全图，放进卡片时按 crop 裁一块
+// ============================================================================
+
+function tree(x, y, s, c, d) {
+  return ink(`M${x} ${y}V${r2(y - 60 * s)}`, '#6b4630', r2(7 * s)) + area(disc(x, r2(y - 74 * s), r2(27 * s)), c) + area(disc(x - 20 * s, r2(y - 58 * s), r2(19 * s)), c)
+    + area(disc(x + 20 * s, r2(y - 58 * s), r2(20 * s)), d) + area(disc(x + 6 * s, r2(y - 82 * s), r2(17 * s)), d, 0.6)
+}
+
+const CARE_ART = {
+  rest: { crop: '80 20 200 130', draw: () => [
+    area('M0 0h360v150H0z', '#ffd9b0'), area(disc(180, 92, 46), '#ffb978', .5), area(disc(180, 92, 32), '#fff0c4'),
+    area('M0 104q60-34 130-10t120-6q60-20 110 4v58H0z', '#9ac28d'), area('M0 122q90-20 180-6t180-4v38H0z', '#6d9f6c'),
+    tree(66, 132, 1.12, '#4f8a5b', '#64a06b'), tree(296, 132, 1.12, '#4f8a5b', '#64a06b'), ink('M72 74Q96 84 112 94M290 74Q264 84 248 94', '#fff6e6', 2.4),
+    area('M110 92Q180 140 250 92Q240 128 180 130Q120 128 110 92z', '#e2574c'), area('M110 92Q180 126 250 92Q180 117 110 92z', '#ff8f7a'),
+    area(disc(136, 95, 9), '#5a3a2a'), area(disc(138, 97, 7.4), '#f3c19a'), area('M146 103q28 12 56 8l18-8l3 6l-20 11q-34 6-60-8z', '#4a62c9'),
+    area('M130 88q10-9 19 0l6 2q-12 4-26 2z', '#ffe27a'), ink('M300 30q6-7 10 0q5-7 10 0M326 44q4-5 7 0q4-5 7 0', '#a8673f', 2)
+  ] },
+  light: { crop: '40 0 200 150', draw: () => [
+    area('M0 0h360v150H0z', '#dbe7d3'), area(slab(196, 14, 116, 92, 4), '#ffffff'), area(slab(202, 20, 50, 80, 1), '#bfe3f2'),
+    area(slab(256, 20, 50, 80, 1), '#bfe3f2'), area('M202 84q22-18 50-6v22h-50zM256 78q28-12 50 4v18h-50z', '#8fc09a'), area(disc(284, 40, 9), '#fff0b8'),
+    area('M0 116h360v34H0z', '#c98f5e'), area('M0 116h360v6H0z', '#dda873'), area('M66 84h44l-6 34H72z', '#d9774a'), area('M88 84h22l-6 34H88z', '#b5603a'),
+    area('M62 78h52v9H62z', '#e88b5e'), ink('M88 78Q86 52 92 34', '#4f8a5b', 4),
+    area('M90 50Q66 48 62 28Q88 26 90 50zM90 60Q112 58 122 38Q94 34 90 60zM91 36Q88 16 104 8Q112 26 91 36z', '#64a06b'),
+    area('M150 94h32v14q0 11-16 11t-16-11z', '#ffffff'), ink('M182 98q9 0 8 6t-10 6', '#ffffff', 3.6),
+    ink('M160 86q-3-5 0-9M170 86q-3-5 0-9', '#ffffff', 2.6)
+  ] },
+  heavy: { crop: '190 0 170 150', draw: () => [
+    area('M0 0h360v150H0z', '#3a3566'), area(slab(30, 12, 104, 86, 4), '#5a5394'), area(slab(36, 18, 92, 74, 1), '#1d1b42'),
+    area(disc(100, 42, 13), '#ffe5a3'), area(disc(94, 38, 11), '#1d1b42'), area(spark(54, 36, 4, 1.4, 4), '#ffffff'),
+    area(spark(70, 62, 3, 1.1, 4), '#ffffff'), ink('M82 18v74M36 55h92', '#5a5394', 3), area('M0 116h360v34H0z', '#8a5a3c'),
+    area('M0 116h360v6H0z', '#a87048'), area('M262 40L330 116H214z', '#ffd58a', .28), ink('M300 116L286 74L262 44', '#e2574c', 5),
+    area('M244 46l22-18l16 20l-26 14z', '#e2574c'), area(slab(284, 110, 34, 7, 3), '#b83e36'), area('M206 86h36v18q0 13-18 13t-18-13z', '#ffffff'),
+    area('M228 86h14v18q0 13-18 13q8-12 4-31z', '#d9d3e8'), ink('M242 91q10-1 9 7t-12 7', '#d9d3e8', 4),
+    ink('M216 77q-5-7 0-13M228 77q-5-7 0-13', '#ffffff', 3), area(slab(150, 109, 44, 7, 2), '#5b9cf5'), area(slab(154, 102, 38, 7, 2), '#ffb25c')
+  ] },
+  late: { crop: '60 10 200 140', draw: () => [
+    area('M0 0h360v150H0z', '#1c2250'), area(disc(292, 40, 30), '#ffe5a3', .12), area('M302 18a24 24 0 1 0 14 34a20 20 0 0 1-14-34z', '#ffe5a3'),
+    ...[[40, 26], [92, 44], [150, 20], [214, 38], [248, 84], [340, 88]].map(([x, y]) => area(spark(x, y, 3.6, 1.3, 4), '#ffffff')),
+    area('M0 116q80-22 170-8t190-6v48H0z', '#2c356f'), area('M96 118V84l28-22l28 22v34z', '#4a57a3'), area('M124 62l28 22v34h-22z', '#3a4589'),
+    area('M88 88l36-30l36 30l-5 5l-31-25l-31 25z', '#e2574c'), area(slab(108, 90, 14, 14, 1), '#ffd58a'), ink('M115 90v14M108 97h14', '#8a5a3c', 1.4),
+    area(slab(130, 96, 12, 22, 1), '#8a5a3c'), area('M0 130q120-16 360 2v18H0z', '#212861'), area(disc(198, 124, 11), '#3d7a5a'),
+    area(disc(212, 120, 14), '#4f8a5b'), area(disc(228, 125, 10), '#3d7a5a')
+  ] },
+  back: { crop: '40 10 200 140', draw: () => [
+    area('M0 0h360v150H0z', '#bfe3f2'), area(disc(70, 36, 17), '#fff0b8'), area(oval(250, 32, 28, 8), '#ffffff', .9),
+    area(oval(270, 26, 18, 8), '#ffffff', .9), area('M0 96q80-40 170-14t190-10v78H0z', '#9ac28d'),
+    area('M150 150q50-22 26-36t22-28q10-4 8-12h9q9 12-9 20t10 22q26 16-10 34z', '#f6ead0'), area('M0 120q50-14 110 0l34 30H0z', '#6d9f6c'),
+    area('M360 112q-60-10-120 12l-24 26h144z', '#6d9f6c'), tree(310, 124, .8, '#4f8a5b', '#64a06b'), ink('M86 132V96', '#7a4c2b', 5),
+    area('M60 78h48l10 9l-10 9H60z', '#ffffff'), ink('M70 87h30', '#e2574c', 3)
+  ] }
+}
+
+const careArt = (id) => CARE_ART[id].draw().join('')
+
+// ---- src/panel/share/card.js
+// ============================================================================
+//  分享图：540×675 的 SVG，预览和导出是同一张，导出时才写上名字
+//    1     24 小时表盘       7     七个杯子
+//    30    月历气泡          year  夜空年历
+//  图上只有用量、费用和自己写的名字，没有设备、项目、会话
+// ============================================================================
+
+const CARD = { w: 540, h: 675 }
+const [LEFT, RIGHT] = [32, 508]
+const HOT = '#e2574c'
+const FONT = "Inter, -apple-system, 'PingFang SC', 'Segoe UI', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif"
+const SKIN = {
+  1: { bg: '#c9cffb', fg: '#17181b', line: 'rgba(23,24,27,.22)' }, 7: { bg: '#ffe0c2', fg: '#17181b', line: 'rgba(23,24,27,.22)' },
+  30: { bg: '#cdeedd', fg: '#17181b', line: 'rgba(23,24,27,.22)' }, year: { bg: '#1d1b42', fg: '#ffffff', line: '#4a4784' }
+}
+
+function text(x, y, size, weight, body, { anchor = 'start', fill = '', spacing = 0 } = {}) {
+  return `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}"${fill ? ` fill="${fill}"` : ''}${spacing ? ` letter-spacing="${spacing}"` : ''}>${esc(body)}</text>`
+}
+
+// ---- 这个周期的数字 ----
+function shareData(R, keys, P, kind) {
+  const last = R.days.length - 1
+  const to = kind === '1' && P.single ? P.to : last
+  const year = Number(R.today.slice(0, 4))
+  const jan = R.days.findIndex((d) => d >= `${year}-01-01`)
+  const from = kind === 'year' ? jan : to - Number(kind) + 1
+  const tok = daily(R, keys, 'tok')
+  const at = (i) => tok[i] || 0
+  const list = Array.from({ length: to - from + 1 }, (_, j) => from + j)
+  const span = { from: Math.max(0, from), to }
+  const hours = hourGrid(R, keys, { ...span, single: true })[0]
+  const usd = total(R, keys, span.from, to, 'usd')
+  const best = list.reduce((a, i) => (at(i) > at(a) ? i : a), to)
+  const calm = list.slice(0, -1).reduce((a, i) => (at(i) < at(a) ? i : a), from) // 最后一天可能还没过完，不算最闲
+  const work = list.filter((i) => at(i) > 0).length
+  const first = tok.findIndex((x, i) => i >= span.from && x > 0)
+  return { kind, from, to, year, tok, at, list, hours, usd, best, calm, work, first, total: total(R, keys, span.from, to, 'tok'), rest: list.length - work, peak: hours.indexOf(Math.max(...hours)), like: worth(usd), today: to === last }
+}
+
+const dateAt = (R, i) => new Date(Date.parse(R.days[R.days.length - 1] + 'T00:00:00Z') + (i - R.days.length + 1) * 86400000).toISOString().slice(0, 10)
+
+// ---- 四种画法 ----
+function dial(d) {
+  const [cx, cy, k] = [270, 262, 1.5]
+  const at = (r, deg) => { const a = (deg * Math.PI) / 180; return `${r2(cx + r * k * Math.sin(a))} ${r2(cy - r * k * Math.cos(a))}` }
+  const max = Math.max(1, ...d.hours)
+  const wedge = (v, h) => {
+    if (!v) return ''
+    const R = 46 + 66 * Math.sqrt(v / max), [a, b] = [h * 15 + 1.6, h * 15 + 13.4]
+    return area(`M${at(46, a)}L${at(R, a)}A${r2(R * k)} ${r2(R * k)} 0 0 1 ${at(R, b)}L${at(46, b)}A${46 * k} ${46 * k} 0 0 0 ${at(46, a)}z`, h === d.peak ? HOT : '#28306e')
+  }
+  const mark = (h, x, y) => text(x, y, 13.5, 400, String(h), { anchor: 'middle', fill: '#3a4180' })
+  return area(disc(cx, cy, 112 * k), '#dfe3ff') + area(disc(cx, cy, 46 * k), SKIN[1].bg) + d.hours.map(wedge).join('') + mark(0, cx, 213) + mark(6, 324, 267) + mark(12, cx, 322) + mark(18, 217, 267)
+}
+
+function drawDay(R, d, money) {
+  return text(LEFT, 52, 18.5, 500, dayWeek(R.days[d.to])) + (d.total ? text(RIGHT, 52, 18.5, 500, L.share.busiest(d.peak), { anchor: 'end' }) : '') + dial(d)
+    + text(LEFT - 2, 494, 58, 700, fmtTok(d.total), { spacing: -2.3 }) + text(LEFT, 519, 17, 400, L.token) + text(LEFT, 553, 22.5, 600, money)
+}
+
+function drawWeek(R, d, money) {
+  const max = Math.max(1, ...d.list.map(d.at))
+  const [w, step, top, h] = [60, 69.3, 218, 150]
+  const cup = (i, j) => {
+    const x = r2(LEFT + j * step), v = d.at(i), full = r2((h - 7) * (v / max))
+    const fill = v ? `<clipPath id="cup${j}">${area(slab(x + 5, top - 2, w - 10, h - 3, 11), '#000')}</clipPath><g clip-path="url(#cup${j})">${area(slab(x + 5, r2(top + h - 5 - full), w - 10, full + 4, Math.min(3, full / 2)), v === max ? HOT : '#f0a04b')}</g>` : ''
+    return fill + ink(`M${x + 1} ${top}v${h - 17}a16 16 0 0 0 16 16h${w - 34}a16 16 0 0 0 16 -16v${17 - h}`, '#6b3d22', 2.6)
+      + text(r2(x + w / 2), 394, 17, 600, L.week[weekday(dateAt(R, i))], { anchor: 'middle' }) + text(r2(x + w / 2), 420, 13, 400, v ? fmtTok(v) : L.share.rest, { anchor: 'middle' })
+  }
+  return text(LEFT, 52, 18.5, 500, L.share.week(`${dayLabel(dateAt(R, d.from))} – ${dayLabel(dateAt(R, d.to))}`)) + text(LEFT - 3, 122, 69, 700, fmtTok(d.total), { spacing: -2.8 }) + text(LEFT, 154, 17, 400, L.token)
+    + d.list.map(cup).join('') + text(LEFT, 505, 22.5, 600, money)
+}
+
+function drawMonth(R, d, money) {
+  const max = Math.max(1, ...d.list.map(d.at))
+  const lead = (weekday(dateAt(R, d.from)) + 6) % 7
+  const row = lead + d.list.length > 35 ? 52 : 61 // 有时要排六行
+  const bubble = (i, j) => {
+    const n = j + lead, x = r2(LEFT + 47 + (n % 7) * 63.6), y = 184 + Math.floor(n / 7) * row, size = Math.sqrt(d.at(i) / max)
+    return d.at(i) ? area(disc(x, y, r2(7.4 + (row / 2 - 9.5) * size)), size === 1 ? HOT : '#2d7a5c') : `<circle cx="${x}" cy="${y}" r="7.4" fill="none" stroke="#2d7a5c" stroke-width="2"/>`
+  }
+  return text(LEFT, 64, 31.5, 700, L.share.worked(d.work)) + text(LEFT, 106, 31.5, 700, L.share.lived(d.rest), { fill: '#1f6b4e' })
+    + text(RIGHT, 80, 27, 700, fmtTok(d.total), { anchor: 'end' }) + text(RIGHT, 108, 17, 400, L.token, { anchor: 'end' }) + d.list.map(bubble).join('') + text(LEFT, 521, 22.5, 600, money)
+}
+
+// 记录从年中才开始时，只画有记录的这一段，格子大一些
+const NIGHT = ['#2f2c60', '#4a4a92', '#7a6fd0', '#ffb978', '#ffe5a3']
+function drawYear(R, d, money) {
+  const weeks = yearWeeks(R, d.year)
+  const start = weeks.findIndex((w) => w.some((c) => c && c.i === d.first))
+  const shown = weeks.slice(start > 20 ? start : 0)
+  const step = (RIGHT - LEFT) / shown.length, gap = Math.min(4, step * 0.18), size = step - gap
+  const max = Math.max(1, ...d.list.map(d.at))
+  const cell = (c, x, y) => (c ? area(slab(r2(LEFT + x * step), r2(300 - 3.5 * step + y * step), r2(size), r2(size), r2(Math.min(2.5, size / 4))), c.i < 0 ? '#262350' : NIGHT[level(d.at(c.i), max)]) : '')
+  const facts = d.total ? `${L.share.worked(d.work)} · ${L.share.best(dayLabel(R.days[d.best]))}` : ''
+  return text(LEFT, 52, 18.5, 500, L.share.mine(d.year)) + text(LEFT - 3, 133, 79, 700, fmtTok(d.total), { spacing: -3.2 }) + text(LEFT, 165, 17, 400, L.token)
+    + shown.map((w, x) => w.map((c, y) => cell(c, x, y)).join('')).join('') + text(LEFT, 452, 18.5, 600, facts) + text(LEFT, 490, 22.5, 600, money)
+}
+
+const DRAW = { 1: drawDay, 7: drawWeek, 30: drawMonth, year: drawYear }
+
+function cardSvg(R, d, { cost, name = '' }) {
+  const skin = SKIN[d.kind]
+  const money = cost && d.usd ? L.share.money(fmtUsd(d.usd), d.like.text) : ''
+  const foot = `<path d="M${LEFT} 571H${RIGHT}" stroke="${skin.line}" stroke-width="1.3"/>` + text(LEFT, 597, 14.5, 600, 'Multi-Machine Usage') + text(RIGHT, 597, 14.5, 400, L.share.plugin, { anchor: 'end' }) + (name ? text(LEFT, 630, 20, 600, name) : '')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CARD.w} ${CARD.h}" width="${CARD.w}" height="${CARD.h}" font-family="${FONT}" fill="${skin.fg}"><rect width="${CARD.w}" height="${CARD.h}" fill="${skin.bg}"/>${DRAW[d.kind](R, d, money)}${foot}</svg>`
+}
+
+// ---- src/panel/views/frame.js
+// ============================================================================
+//  外壳：顶栏 → 页签 → 刷新进度，和几个到处都用的小零件
+// ============================================================================
+
+const icon = (size, body, w = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" aria-hidden="true">${body}</svg>`
+const GEAR = icon(15, '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>')
+const SHARE = icon(15, '<path d="M12 15V3M7 8l5-5 5 5M5 13v7h14v-7"/>')
+const GITHUB = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>'
+const CAL = icon(13, '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>')
+const CROSS = icon(12, '<path d="M5 5l14 14M19 5L5 19"/>', 2.5)
+const REFRESH = icon(15, '<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>')
+
+const seg = (items, cur, act) => `<div class="seg">${items.map(([v, l]) => `<button data-act="${act}" data-v="${v}" aria-pressed="${cur === v}" class="${cur === v ? 'on' : ''}">${l}</button>`).join('')}</div>`
+const headRow = (title, note = '') => `<div class="row-b"><h2>${title}</h2><span class="mut">${note}</span></div>`
+
+// 按设备分段的横条：颜色只代表设备
+function deviceBar(machines, dev, max, of) {
+  const parts = machines.map((m) => [m, dev[m.id] ? of(dev[m.id]) : 0]).filter(([, v]) => v > 0)
+  return `<div class="meter">${parts.map(([m, v]) => `<div class="grow-x" style="width:${((v / max) * 100).toFixed(2)}%;background:${m.color}"></div>`).join('')}</div>`
+}
+
+// 悬停详情里的设备明细
+const deviceTips = (machines, dev, of, fmt) => machines.filter((m) => dev[m.id] && of(dev[m.id]) > 0).map((m) => ({ c: m.color, n: m.name, v: fmt(of(dev[m.id])) }))
+
+function header(R, S) {
+  const syncing = S.sync.syncing
+  const sub = syncing ? L.refreshing : L.headline(R.machines.filter((m) => m.included).length, hm(S.sync.syncedAt || R.generatedAt))
+  const last = R.days.length - 1
+  const wait = S.reading && !total(R, comboKeys(R, S), last, last, 'tok') // 今天的还没读出来，先不分享 0
+  return `<header class="top"><div><div class="title">${L.usage}</div><div class="sub">${sub}</div></div>
+    <div class="tools"><button class="icon" data-act="github" title="${L.githubTip}" aria-label="${L.githubTip}">${GITHUB}</button>
+    <button class="icon" data-act="share"${wait ? ' disabled' : ''} title="${L.share.title}" aria-label="${L.share.title}">${SHARE}</button>
+    <button class="icon${syncing ? ' busy' : ''}" data-act="refresh" title="${L.refreshTip}" aria-label="${L.refreshUsage}"><span class="${syncing ? 'spin' : ''}">${REFRESH}</span></button>
+    <button class="icon" data-act="view" data-v="settings" title="${L.settings}" aria-label="${L.settings}">${GEAR}</button></div></header>`
+}
+
+// ---- 反馈：在系统浏览器里打开 GitHub 的新 issue。预填的只有版本和系统，发不发、写什么都在网页上由用户决定 ----
+const REPO_URL = 'https://github.com/CherryLover/orca-usage-panel'
+const ISSUE_URL = `${REPO_URL}/issues/new`
+function issueUrl({ plugin, orca, os } = {}) {
+  const env = [plugin && `Multi-Machine Usage ${plugin}`, orca && `Orca ${orca}`, os].filter(Boolean).join(' · ')
+  return `${ISSUE_URL}?body=${encodeURIComponent(L.feedback.body(env))}`
+}
+
+// Orca 第一次会问要不要打开 github.com；用户点了取消不算失败
+async function openLink(host, url) {
+  try { const r = await host.shell.openExternal(url); return r.opened === true || r.reason === 'cancelled' } catch { return false }
+}
+
+const feedbackLink = () => `<button class="feedback" data-act="feedback" title="${L.feedback.tip}">${L.feedback.button} ↗</button>`
+// 浏览器没打开：把地址写出来
+const linkFailure = (S) => (S.linkFailed ? `<div class="foot note warn">${L.linkFailed(`<span class="mono">${esc(S.linkFailed)}</span>`)}</div>` : '')
+const updateRow = (S) => (S.update ? `<div class="update"><span>${L.update.found(`<b>${esc(S.update.version)}</b>`)}</span><button data-act="update">${L.update.open} ↗</button></div>` : '')
+
+const TABS = ['overview', 'activity', 'quota']
+const tabBar = (S) => `<div class="tabs" role="tablist">${TABS.map((t) => `<button role="tab" data-act="tab" data-v="${t}" aria-selected="${S.tab === t}">${L.tabs[t]}</button>`).join('')}</div>`
+
+// worker 报的错误是代号（no-node、timeout…），认识的翻成当前语言，其余原样显示
+const errorText = (e) => esc(L.errors[e] || e || '')
+
+function syncRows(R, S) {
+  const live = new Map((S.sync.machines || []).map((m) => [m.id, m]))
+  return R.machines.filter((m) => m.included).map((m) => {
+    const x = live.get(m.id) || m
+    const st = x.status
+    const text = st === 'syncing' ? L.reading : st === 'ok' ? L.syncedAt(hm(x.syncedAt)) : st === 'error' ? L.offline(errorText(x.error)) : st === 'no-workspace' ? L.noWorkspace : L.queued
+    const cls = st === 'error' || st === 'no-workspace' ? 'warn' : st === 'ok' ? 'good' : ''
+    return `<div class="srow"><i style="background:${m.color}"></i><span>${esc(m.name)} <em>${m.local ? L.thisMachine : L.viaOrca}</em></span><span class="num ${cls}">${text}</span></div>`
+  }).join('')
+}
+
+function syncStrip(R, S) {
+  if (!S.sync.syncing && !S.showStrip) return ''
+  const done = !S.sync.syncing
+  const on = new Set(R.machines.filter((m) => m.included).map((m) => m.id))
+  const ms = (S.sync.machines || []).filter((m) => on.has(m.id))
+  const bad = ms.filter((m) => m.status === 'error' || m.status === 'no-workspace').length
+  const title = done ? L.syncDone(ms.length - bad, bad) : L.syncRunning
+  return `<div class="strip" data-key="strip"><div class="strip-head"><b>${title}</b>${done ? `<button data-act="closeStrip">${L.close}</button>` : ''}</div>${syncRows(R, S)}</div>`
+}
+
+// ---- src/panel/share/dialog.js
+// ============================================================================
+//  分享弹层：周期 → 图 → 费用开关 → 发到 X 的文字 → 分享 / 保存
+//  文字按 X 的算法数长度：中文算 2，链接固定 23，上限 280
+// ============================================================================
+
+const LINK = 'https://orca.dev/plugins/cherrylover/orca-usage-panel'
+const NAME_MAX = 24
+const X_MAX = 280
+const KINDS = ['1', '7', '30', 'year']
+
+function xLen(text) {
+  const plain = text.replace(/https?:\/\/\S+/g, 'x'.repeat(23))
+  return [...plain].reduce((n, c) => n + (c.codePointAt(0) > 0x10ff ? 2 : 1), 0)
+}
+const xLeft = (text) => X_MAX - xLen(text)
+
+// 打开时按当前看的范围选周期：看着「全部」就给今年
+const kindFor = (S) => ({ 7: '7', 30: '30', all: 'year' })[S.range] || '1'
+// 每次打开、每次换周期，都随机从一句开始
+const LINES = 6
+const newShare = (S, kind = kindFor(S)) => ({ cost: true, ...S.share, kind, line: Math.floor(Math.random() * LINES), text: null, sent: null, busy: false })
+
+// ---- 挑哪一句 ----
+// 一个 Token 都没用的时候，只有这几句还说得通
+const QUIET = { 1: 5, 7: 2, 30: 0, year: 3 }
+
+// 这个周期的 6 句，现在不合适的那几句是空字符串；位置不变，开关费用时不会跳到别的句子
+function linesOf(R, d, { cost }) {
+  const priced = cost && d.usd > 0
+  const goods = priced && !d.like.under ? L.goods(d.like.count, d.like.i) : ''
+  const week = (i) => weekday(dateAt(R, i))
+  const p = {
+    day: d.today ? '' : dayLabel(R.days[d.to]), tok: fmtTok(d.total), usd: priced ? fmtUsd(d.usd) : '', worth: goods ? L.share.worth(goods) : L.underGoods, goods,
+    peak: d.peak, hot: week(d.best), calm: d.at(d.calm) < d.at(d.best) ? week(d.calm) : -1, work: d.work, rest: d.rest, best: dayLabel(R.days[d.best]), year: d.year
+  }
+  return L.share.lines[d.kind].map((say, i) => (d.total || i === QUIET[d.kind] ? say(p) : ''))
+}
+
+// 从 line 往后数，第一句合适的
+function lineAt(lines, line) {
+  const n = lines.length
+  return lines.map((_, i) => (line + i) % n).find((i) => lines[i])
+}
+
+function shareText(R, d, share) {
+  const lines = linesOf(R, d, share)
+  return `${lines[lineAt(lines, share.line)]}\n\n${LINK}`
+}
+
+// 「换一句」：从正显示的这句往后走一句，跳过的不会让人连着看到同一句
+const nextLine = (R, d, share) => ({ ...share, line: lineAt(linesOf(R, d, share), share.line) + 1, text: null, sent: null })
+
+const leftText = (text) => L.share.left(xLeft(text))
+
+function shareDialog(R, S, keys, P) {
+  const h = S.share
+  const d = shareData(R, keys, P, h.kind)
+  const text = h.text ?? shareText(R, d, h)
+  const names = KINDS.map((k) => [k, k === '1' && !d.today && h.kind === '1' ? dayLabel(R.days[d.to]) : L.share.kinds[k]])
+  return `<div class="veil" data-key="share" data-act="shareVeil"><div class="sheet rise" role="dialog" aria-modal="true" aria-label="${L.share.title}">
+    <div class="row-b"><span class="title">${L.share.title}</span><button class="icon" data-act="shareClose" aria-label="${L.close}">${CROSS}</button></div>
+    ${seg(names, h.kind, 'shareKind')}
+    <div class="card${h.kind === 'year' ? ' night' : ''}" data-key="card-${h.kind}">${cardSvg(R, d, { cost: h.cost })}<input id="sharename" data-input="shareName" value="${esc(S.shareName)}" maxlength="${NAME_MAX}" placeholder="${L.share.namePlaceholder}" aria-label="${L.share.name}" title="${L.share.name}" spellcheck="false" autocomplete="off"></div>
+    <div class="show"><span class="mut">${L.share.show}</span><label><input type="checkbox" data-act="shareCost" ${h.cost ? 'checked' : ''}> ${L.cost}</label></div>
+    <div class="group"><div class="row-b"><label class="mut" for="xtext">${L.share.text}</label>${d.total ? `<button class="more" data-act="shareLine">${L.share.another}</button>` : ''}</div>
+      <textarea id="xtext" data-input="shareText" rows="6">${esc(text)}</textarea><span id="xleft" class="num mut${xLeft(text) < 0 ? ' warn' : ''}">${leftText(text)}</span></div>
+    <div class="send"><button class="x" data-act="shareX" ${h.busy || xLeft(text) < 0 ? 'disabled' : ''}>${h.busy ? L.share.busy : L.share.toX}</button><button class="save" data-act="shareSave" ${h.busy ? 'disabled' : ''}>${L.share.save}</button></div>
+    ${h.sent ? `<div role="status" class="small ${h.sent.ok ? 'good' : 'warn'}">${h.sent.text}</div>` : ''}
+  </div></div>`
+}
+
+// ---- src/panel/share/deliver.js
+// ============================================================================
+//  把分享图送出去：SVG → canvas → PNG → 剪贴板 / 保存 / 打开 X
+//  每一步都看真实结果说话：没复制成就说没复制成，不替用户乐观
+// ============================================================================
+
+const SCALE = 2
+const PIECE = 48_000 // 面板一次请求最多 64 KB
+const INTENT = 'https://x.com/intent/post?text='
+
+async function png(svg) {
+  const img = new Image()
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  await img.decode()
+  const canvas = document.createElement('canvas')
+  canvas.width = CARD.w * SCALE
+  canvas.height = CARD.h * SCALE
+  canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+  return blob.arrayBuffer()
+}
+
+function base64(buffer) {
+  const bytes = new Uint8Array(buffer)
+  let s = ''
+  for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192))
+  return btoa(s)
+}
+
+// 面板没有剪贴板权限，交给 worker；分片送，最后一片的应答才是结果
+async function copy(request, buffer) {
+  const all = base64(buffer)
+  const n = Math.ceil(all.length / PIECE)
+  const id = String(Date.now())
+  let res = { copied: false }
+  for (let i = 0; i < n; i++) res = await request('clipboard.image', { id, i, n, part: all.slice(i * PIECE, (i + 1) * PIECE) })
+  return res.copied === true
+}
+
+const imageOf = (R, S, keys, P) => png(cardSvg(R, shareData(R, keys, P, S.share.kind), { cost: S.share.cost, name: S.shareName.trim() }))
+const pasteKey = () => (/Mac/.test(navigator.platform) ? '⌘V' : 'Ctrl+V')
+
+async function sendToX({ R, S, keys, P, host, request }) {
+  const text = S.share.text ?? shareText(R, shareData(R, keys, P, S.share.kind), S.share)
+  const copied = await imageOf(R, S, keys, P).then((b) => copy(request, b)).catch(() => false)
+  const opened = await Promise.resolve().then(() => host.shell.openExternal(INTENT + encodeURIComponent(text))).then((r) => r.opened === true, () => false)
+  const say = copied ? (opened ? L.share.copied(pasteKey()) : L.share.copiedOnly) : opened ? L.share.openedOnly : L.share.failed
+  return { ok: copied && opened, text: say }
+}
+
+async function saveImage({ R, S, keys, P, host }) {
+  const suggestedName = `multi-machine-usage-${R.today}.png`
+  const status = await imageOf(R, S, keys, P).then((data) => host.files.saveAs({ suggestedName, mimeType: 'image/png', data })).then((r) => r.status, () => 'failed')
+  return { ok: status === 'saved', text: { saved: L.share.saved, cancelled: L.share.notSaved }[status] || L.share.saveFailed }
+}
+
+// ---- src/panel/views/filters.js
+// ============================================================================
+//  筛选区：时间段 / 选日期 / 设备 / 来源。概览、活动、分享都按这里的条件算
+// ============================================================================
+
+function dayPicker(R, S, P) {
+  const on = P.who === 'day'
+  const clear = on ? `<button class="clear" data-act="clearDay" title="${L.clearDay}" aria-label="${L.clearDay}">${CROSS}</button>` : ''
+  return `<div class="daychip${on ? ' on' : ''}"><button data-act="cal" aria-expanded="${!!S.calOpen}" aria-label="${L.pickDay}">${CAL}<span class="num${on ? '' : ' roomy'}">${on ? dayLabel(R.days[P.to]) : L.pickDay}</span></button>${clear}</div>`
+}
+
+function machineChips(R, S) {
+  return R.machines.filter((m) => m.included).map((m) => {
+    const off = !!S.offDev[m.id]
+    return `<button class="chip${off ? ' off' : ''}" data-act="dev" data-v="${esc(m.id)}" aria-pressed="${!off}" title="${L.chipTip}"><i style="background:${off ? 'var(--off)' : m.color}"></i>${esc(m.name)}</button>`
+  }).join('')
+}
+
+function sourceChips(R, S, P) {
+  const rows = R.providers.filter((p) => p.included && p.status !== 'no-reader').map((p) => {
+    const keys = Object.keys(R.combos).filter((k) => k.endsWith('|' + p.id) && R.machines.some((m) => m.included && !S.offDev[m.id] && k === `${m.id}|${p.id}`))
+    const off = !!S.offSrc[p.id]
+    return `<button class="chip${off ? ' off' : ''}" data-act="src" data-v="${esc(p.id)}" aria-pressed="${!off}" title="${L.chipTip}">${esc(p.name)}<span class="num mut">${fmtTok(total(R, keys, P.from, P.to, 'tok'))}</span></button>`
+  }).join('')
+  return `<div class="chips">${rows}</div><div class="foot">${L.providersFoot}</div>`
+}
+
+function filterBar(R, S, P, keys) {
+  const offSrc = R.providers.filter((p) => p.included && S.offSrc[p.id]).length
+  const closed = R.machines.filter((m) => !m.local && !m.included).length
+  const cur = P.who === 'day' ? null : P.who === 'today' ? 'today' : S.range
+  return `<div class="filters"><div class="row-b">${seg([['today', L.today], ['7', L.ranges[7]], ['30', L.ranges[30]], ['all', L.ranges.all]], cur, 'range')}${dayPicker(R, S, P)}</div>
+    ${S.calOpen ? calendar(R, S, P, keys) : ''}
+    <div class="chips">${machineChips(R, S)}<button class="chip ghost" data-act="srcOpen" aria-expanded="${!!S.srcOpen}">${L.providersCap(offSrc)} <b class="turn">›</b></button></div>
+    ${S.srcOpen ? sourceChips(R, S, P) : ''}
+    ${closed ? `<button class="more" data-act="view" data-v="settings">${L.invite(closed)}</button>` : ''}</div>`
+}
+
+// ---- 选日期：月历，有用量的日子按当天总量深浅，带数字 ----
+function calendar(R, S, P, keys) {
+  const fmt = S.unit === 'usd' ? fmtUsd : fmtTok
+  const last = R.days.length - 1
+  const index = new Map(R.days.map((d, i) => [d, i]))
+  const month = S.calMonth || R.days[last].slice(0, 7)
+  const [y, m] = month.split('-').map(Number)
+  const lead = (new Date(Date.UTC(y, m - 1, 1)).getUTCDay() + 6) % 7
+  const dim = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const totals = daily(R, keys, S.unit)
+  const max = Math.max(1e-9, ...totals)
+  const day = (d) => {
+    const id = `${month}-${String(d).padStart(2, '0')}`
+    const i = index.get(id)
+    if (i === undefined) return `<span class="cal-day none num">${d}</span>`
+    const lv = level(totals[i], max)
+    const cls = `${P.single && i === P.to ? ' sel' : ''}${i === last ? ' today' : ''}${lv >= 3 ? ' deep' : ''}`
+    return `<button class="cal-day num heat${lv}${cls}" data-act="day" data-v="${id}" title="${dayWeek(id)} · ${fmt(totals[i])}"><span>${d}</span><em>${totals[i] > 0 ? fmt(totals[i]) : ''}</em></button>`
+  }
+  const cells = Array.from({ length: lead }, () => '<span></span>').concat(Array.from({ length: dim }, (_, i) => day(i + 1)))
+  return `<div class="cal"><div class="row-b"><button class="icon small" data-act="calMonth" data-v="-1" ${month <= R.days[0].slice(0, 7) ? 'disabled' : ''} aria-label="${L.prevMonth}">‹</button>
+    <b>${L.month(y, m)}</b><button class="icon small" data-act="calMonth" data-v="1" ${month >= R.days[last].slice(0, 7) ? 'disabled' : ''} aria-label="${L.nextMonth}">›</button></div>
+    <div class="cal-grid cal-head">${L.calHead.map((w) => `<span>${w}</span>`).join('')}</div>
+    <div class="cal-grid">${cells.join('')}</div><div class="foot">${L.calFoot}</div></div>`
+}
+
+// ---- src/panel/views/overview.js
+// ============================================================================
+//  概览：结论 + 两个数 + 设备 + 相当于什么 + 关怀 → Token 构成 → 趋势 → 模型
+//  Token 和费用总是并排；只有趋势图要选一个来画
+// ============================================================================
+
+const TOP_MODELS = 8
+const PLOT_H = 120
+
+const spanName = (R, P) => L.spanName({ who: P.who, day: dayLabel(R.days[P.to]), n: P.len })
+
+function periodTitle(R, P) {
+  if (P.who === 'today') return L.until(hm(R.generatedAt))
+  if (P.who === 'day') return dayWeek(R.days[P.to])
+  if (P.who === 'all') return L.titleAll(dayLabel(R.days[0]))
+  return `${spanName(R, P)} · ${rangeText(R, P.from, P.to)}`
+}
+
+const big = (v, fmt, id) => `<span class="num big" data-roll="${v}" data-fmt="${id}">${fmt(v)}</span>`
+
+function machineRow(m, tok, usd, all, reading) {
+  const note = `${m.local ? L.thisMachine : L.remote}${m.status === 'error' ? ` · ${L.stale}` : ''}`
+  const text = tok ? fmtTok(tok) : reading ? L.reading : m.status === 'no-workspace' || !m.syncedAt ? L.unreadable : L.noUse
+  return `<div class="drow"><i class="dot" style="background:${m.color}"></i><span class="cut">${esc(m.name)} <em>${note}</em></span><span class="num strong">${text}</span><span class="num soft">${tok ? fmtUsd(usd) : ''}</span><span class="num mut">${tok ? pct(tok, all) : ''}</span></div>`
+}
+
+const careCard = (c) => `<div class="care" data-key="care"><div class="care-art">${picture(CARE_ART[c.art].crop, careArt(c.art), 'preserveAspectRatio="xMidYMid slice"')}</div><div class="care-text"><b>${c.title}</b><span>${c.text}</span></div></div>`
+
+function summary(R, S, keys, P, note) {
+  const ms = shownMachines(R, S)
+  const tok = total(R, keys, P.from, P.to, 'tok')
+  const usd = total(R, keys, P.from, P.to, 'usd')
+  const rows = ms.map((m) => ({ m, tok: byMachine(R, keys, m.id, P.from, P.to, 'tok'), usd: byMachine(R, keys, m.id, P.from, P.to, 'usd') }))
+  const base = baseline(R, keys, P)
+  const like = worth(usd)
+  const top = topProject(R, keys, P)
+  return `<section class="roomy-gap"><div class="lead"><div class="mut">${periodTitle(R, P)}</div><div class="say">${headline(R, keys, P)}</div>${top ? `<div class="soft">${esc(top)}</div>` : ''}</div>
+    <div class="two"><div>${big(tok, fmtTok, 'tok')}<span class="mut">${L.token}</span></div><div>${big(usd, fmtUsd, 'usd')}<span class="mut">${L.listPrice}</span></div></div>
+    ${base ? `<div class="mut num">${L.base({ who: P.who, n: P.len }, fmtTok(base))}</div>` : ''}
+    <div class="list"><div class="split">${rows.filter((r) => r.tok).map((r) => `<div style="flex-grow:${r.tok};background:${r.m.color}"></div>`).join('')}</div>${rows.map((r) => machineRow(r.m, r.tok, r.usd, tok, S.reading)).join('')}</div>
+    ${usd ? `<div class="worth">${picture('0 0 120 120', goodArt(like.i))}<div><span class="mut">${L.worthCap}</span><b>${like.text}</b></div></div>` : ''}
+    ${note ? careCard(note) : ''}</section>`
+}
+
+// ---- 插件刚启动、这一轮还没读完：不说「没用」；一台都没读成的也不说 ----
+const BAD = ['error', 'no-workspace']
+const readingPage = () => `<section class="blank"><span class="spin">${REFRESH}</span><span>${L.loading}</span></section>`
+const failedPage = (bad) => `<section class="blank"><span>${L.nothingRead}</span>${bad.map((m) => `<span class="mut">${esc(m.name)} · ${m.status === 'error' ? errorText(m.error) : L.noWorkspace}</span>`).join('')}<button class="btn" data-act="refresh">${L.refreshUsage}</button></section>`
+
+// ---- 整页空着：没用就不画空图表。是筛选造成的就说筛选，不说休息 ----
+function emptyPage(R, S, keys, P) {
+  if (S.reading) return readingPage()
+  const bad = P.to === R.days.length - 1 ? shownMachines(R, S) : []
+  if (bad.length && bad.every((m) => BAD.includes(m.status))) return failedPage(bad)
+  const note = care(R, S, keys, P)
+  if (!note) return `<section class="blank"><span>${L.noMatch}</span><button class="btn" data-act="backAll">${L.backAll}</button></section>`
+  const words = S.care ? `${picture('0 0 360 150', careArt(note.art))}<div class="blank-say"><b>${note.title}</b><span>${note.text}</span></div>` : `<div class="blank-say"><b>${note.title}</b></div>`
+  return `<section class="rest">${words}<div class="row-b wrap"><span class="mut num">${esc(lastUse(R, keys, P))}</span><button class="btn" data-act="range" data-v="7">${L.see7}</button></div></section>`
+}
+
+// ---- Token 构成：同一批 Token，按数量和按费用看是两回事 ----
+function mix(R, rows, tok, usd) {
+  const { kinds, input, saved } = kindTotals(R, rows)
+  const hover = (k) => tip(L.kinds4[k.id], `${fmtTok(k.tok)} · ${fmtUsd(k.usd)}`, [{ n: L.ofCount, v: pct(k.tok, tok) }, { n: L.ofCost, v: pct(k.usd, usd) }])
+  const bar = (of) => `<div class="split tall">${kinds.filter((k) => of(k) > 0).map((k) => `<div class="kind-${k.id}" style="flex-grow:${of(k)}" ${hover(k)}></div>`).join('')}</div>`
+  const line = (k) => `<div class="krow num"><i class="kind-${k.id}"></i><span>${L.kinds4[k.id]}</span><b>${fmtTok(k.tok)}</b><span class="mut">${pct(k.tok, tok)}</span><b>${fmtUsd(k.usd)}</b><span class="mut">${pct(k.usd, usd)}</span></div>`
+  return `<section>${headRow(L.mix, `${L.cacheHit} <b class="num">${pct(kinds[0].tok, input)}</b>`)}
+    <div class="mix"><span class="mut">${L.count}</span>${bar((k) => k.tok)}<span class="mut">${L.cost}</span>${bar((k) => k.usd)}</div>
+    <div class="list">${kinds.map(line).join('')}</div>${saved >= 0.01 ? `<div class="soft small">${L.saved(`<b class="num good">${fmtUsd(saved)}</b>`)}</div>` : ''}</section>`
+}
+
+// ---- 趋势 ----
+const STEPS = [1, 1.5, 2, 3, 4, 5, 6, 8, 10]
+function ceiling(max) {
+  const mag = 10 ** Math.floor(Math.log10(max))
+  return STEPS.map((x) => x * mag).find((x) => x >= max * 0.999) || max
+}
+
+function bucketName(R, b) {
+  if (b.hour !== undefined) return `${b.hour}:00–${b.hour + 1}:00`
+  return b.from === b.to ? dayWeek(R.days[b.from]) : rangeText(R, b.from, b.to)
+}
+
+function bar(R, S, b, i, ctx) {
+  const { ms, split, top, fmt, drill, n } = ctx
+  const usd = S.unit === 'usd'
+  const all = split[i].reduce((a, x) => a + x, 0)
+  const rows = ms.map((m, j) => ({ c: m.color, n: m.name, v: fmt(split[i][j]), x: split[i][j] })).filter((r) => r.x > 0)
+  const exact = usd ? exactUsd(all) : shortTok(all)
+  const segs = ms.map((m, j) => `<span style="height:${split[i][j] ? Math.max(1, (split[i][j] / top) * PLOT_H).toFixed(1) : 0}px;background:${m.color};transition-delay:${Math.round((i * 240) / n)}ms"></span>`).join('')
+  const act = drill ? `data-act="day" data-v="${R.days[b.from]}"` : ''
+  return `<button class="bar" ${act} aria-label="${esc(`${bucketName(R, b)} ${fmt(all)}`)}" ${tip(bucketName(R, b), exact, usd || !all ? rows : [{ n: exactTok(all), v: '' }, ...rows], drill ? L.drill : '')}>${segs}</button>`
+}
+
+function axis(R, P, B) {
+  if (P.single) return `<div class="xaxis even num">${[0, 6, 12, 18].map((h) => `<span>${h}</span>`).join('')}</div>`
+  const at = [...new Set([0, Math.floor((B.length - 1) / 2), B.length - 1])]
+  return `<div class="xaxis num">${at.map((i) => `<span>${dayLabel(R.days[B[i].from])}</span>`).join('')}</div>`
+}
+
+function trend(R, S, keys, P) {
+  const usd = S.unit === 'usd'
+  const ms = shownMachines(R, S)
+  const B = buckets(R, P)
+  const split = bucketSplit(R, keys, ms, B, S.unit)
+  const top = ceiling(Math.max(...split.map((s) => s.reduce((a, x) => a + x, 0)), usd ? 0.01 : 1000))
+  const drill = !P.single && B.every((b) => b.from === b.to)
+  const fmt = usd ? fmtUsd : fmtTok
+  const ctx = { ms, split, top, fmt, drill, n: B.length }
+  return `<section><div class="row-b"><div><h2>${L.trend}</h2><div class="mut">${P.single ? L.byHour : drill ? L.byDay : L.byWeek}</div></div>${seg([['tok', L.token], ['usd', L.cost]], S.unit, 'unit')}</div>
+    <div class="chart" data-key="chart-${P.single ? 'h' : S.range}"><div class="yaxis num"><span>${fmt(top)}</span><span>${fmt(top / 2)}</span><span>0</span></div>
+      <div class="plot" style="gap:${B.length > 26 ? 2 : 3}px"><div class="grid g0"></div><div class="grid g1"></div>${B.map((b, i) => bar(R, S, b, i, ctx)).join('')}</div>
+      <span></span>${axis(R, P, B)}</div></section>`
+}
+
+// ---- 模型 ----
+function modelLine(R, S, m, ms, max, unpriced) {
+  const usd = S.unit === 'usd'
+  const of = (x) => (usd ? x.usd : x.tok)
+  const money = unpriced.has(m.id) ? L.unpriced : fmtUsd(m.usd)
+  const info = R.prices.find((x) => x.model === m.id)
+  const prov = (R.providers.find((x) => x.id === (info && info.provider)) || {}).name || ''
+  const source = R.labels[m.id] ? esc(prov) : `${esc(prov)} <em class="warn">${L.notInOrca}</em>`
+  return `<div class="mrow" ${tip(modelLabel(R, m.id), `${fmtTok(m.tok)} · ${money}`, deviceTips(ms, m.dev, of, usd ? fmtUsd : fmtTok))}>
+    <div class="row-b"><span class="cut strong">${esc(modelLabel(R, m.id))}</span><span class="num pair"><b>${usd ? money : fmtTok(m.tok)}</b><span class="soft">${usd ? fmtTok(m.tok) : money}</span></span></div>
+    ${deviceBar(ms, m.dev, max, of)}<div class="row-b mut"><span>${source}</span><span class="num">${L.cacheHit} ${pct(m.v[2], m.v[0] + m.v[2] + m.v[3] + m.v[4])}</span></div></div>`
+}
+
+function models(R, S, rows) {
+  const of = (x) => (S.unit === 'usd' ? x.usd : x.tok)
+  const list = rows.filter((m) => m.tok > 0).sort((a, b) => of(b) - of(a) || b.tok - a.tok)
+  const unpriced = unpricedModels(R)
+  const missing = list.filter((m) => unpriced.has(m.id)).length
+  const rest = list.slice(TOP_MODELS)
+  const fmt = S.unit === 'usd' ? fmtUsd : fmtTok
+  const max = list.length ? of(list[0]) || 1 : 1
+  return `<section class="roomy-gap">${headRow(L.models, L.colorNote)}${list.slice(0, TOP_MODELS).map((m) => modelLine(R, S, m, shownMachines(R, S), max, unpriced)).join('')}
+    ${rest.length ? `<div class="mut">${L.moreModels(rest.length, fmt(rest.reduce((s, m) => s + of(m), 0)))}</div>` : ''}${missing ? `<div class="mut warn">${L.unpricedNote(missing)}</div>` : ''}</section>`
+}
+
+function overviewTab(R, S, keys, P) {
+  const tok = total(R, keys, P.from, P.to, 'tok')
+  if (!tok) return emptyPage(R, S, keys, P)
+  const rows = modelRows(R, keys, P)
+  return `${summary(R, S, keys, P, S.care ? care(R, S, keys, P) : null)}${mix(R, rows, tok, total(R, keys, P.from, P.to, 'usd'))}${trend(R, S, keys, P)}${models(R, S, rows)}`
+}
+
+// ---- src/panel/views/sessions.js
+// ============================================================================
+//  会话与 Bot：按用量或最近使用排序，点当前这项反向。Bot 名下的会话并成一行
+// ============================================================================
+
+const FEW = 6
+const MANY = 60
+
+// 排序依据；L.orders 里是 [正序, 倒序] 的说法。用量跟着趋势图选的单位走
+const SORTS = {
+  use: { label: (S) => (S.unit === 'usd' ? L.sorts.cost : L.sorts.use), of: (r, S) => (S.unit === 'usd' ? r.usd : r.tok) },
+  last: { label: () => L.sorts.last, of: (r) => r.last }
+}
+const sortWord = (S, id) => L.orders[id][S.sortDir < 0 ? 1 : 0]
+
+function sortBar(S) {
+  const btns = Object.keys(SORTS).map((id) => {
+    const on = S.sortBy === id
+    const name = SORTS[id].label(S)
+    const title = on ? L.sortOn(sortWord(S, id)) : L.sortBy(name)
+    return `<button class="${on ? 'on' : ''}" data-act="sort" data-v="${id}" aria-pressed="${on}" title="${title}">${name}${on ? (S.sortDir < 0 ? ' ↓' : ' ↑') : ''}</button>`
+  }).join('')
+  return `<div class="sorts"><span>${L.sort}</span>${btns}</div>`
+}
+
+function rowsOf(R, S, live) {
+  const own = S.kind === 'bot' ? [] : live.filter((s) => !s.bot).map((s) => ({ s, tok: s.tok, usd: s.usd, last: s.last }))
+  const bots = S.kind === 'sess' ? [] : R.bots.map((bot) => {
+    const mine = live.filter((s) => s.bot === bot.id && s.mid === bot.mid)
+    return { bot, n: mine.length, s: mine[0], tok: mine.reduce((a, s) => a + s.tok, 0), usd: mine.reduce((a, s) => a + s.usd, 0), last: Math.max(...mine.map((s) => s.last)) }
+  }).filter((r) => r.n)
+  // 先排全部再截取；相同时按用量从多到少
+  const { of } = SORTS[S.sortBy]
+  return [...own, ...bots].sort((a, b) => (of(a, S) - of(b, S)) * S.sortDir || b.tok - a.tok)
+}
+
+function line(R, r) {
+  const m = R.machines.find((x) => x.id === r.s.mid)
+  const name = r.bot ? r.bot.name : r.s.name || r.s.title || L.untitled
+  const badge = r.bot ? '<b class="badge bot">BOT</b>' : r.s.name ? '' : `<b class="badge" title="${L.firstMsgTip}">${L.firstMsg}</b>`
+  const about = r.bot ? L.botMeta(r.bot.tasks, r.n) : r.s.proj || ''
+  const meta = [m.name, about, modelLabel(R, r.s.model)].filter(Boolean).map(esc).join(' · ')
+  return `<div class="sess"><span class="stitle">${badge}<span>${esc(name)}</span></span><span class="num pair"><b>${fmtTok(r.tok)}</b><span class="soft">${fmtUsd(r.usd)}</span></span>
+    <span class="smeta mut"><i class="dot" style="background:${m.color}"></i><span class="cut">${meta}</span></span><span class="num mut last">${md(r.last)}</span></div>`
+}
+
+function sessionList(R, S, keys, P) {
+  const live = liveSessions(R, keys, P)
+  const rows = rowsOf(R, S, live)
+  const kinds = seg([['all', L.kinds.all], ['sess', L.kinds.sess], ['bot', L.kinds.bot]], S.kind, 'kind')
+  return `<section class="tight"><div class="row-b"><div><h2>${L.sessions}</h2><div class="mut">${L.total(spanName(R, P), rows.length, sortWord(S, S.sortBy))}</div></div>${kinds}</div>
+    ${sortBar(S)}${rows.slice(0, S.more ? MANY : FEW).map((r) => line(R, r)).join('') || `<div class="empty">${live.length ? L.noSessions : L.sessionsGone}</div>`}
+    ${rows.length > FEW ? `<button class="more" data-act="more">${S.more ? L.close : L.showMore(rows.length)}</button>` : ''}</section>`
+}
+
+// ---- src/panel/views/activity.js
+// ============================================================================
+//  活动：自然年热力图（一屏半年，可以左右滑）→ 什么时候在用 → 项目 → 会话与 Bot
+//  年历总是整年的；点一天，下面三块只看那天
+// ============================================================================
+
+const TOP_PROJECTS = 6
+const tokOf = (x) => x.tok
+
+// ---------------------------------------------------------------- 年历 ----
+function dayCell(R, c, P, ctx) {
+  if (!c) return '<span class="cell gone"></span>'
+  if (c.i < 0) return '<span class="cell later"></span>'
+  const v = ctx.tok[c.i]
+  const inside = P.who !== 'all' && c.i >= P.from && c.i <= P.to
+  const picked = inside && P.single
+  const rows = ctx.ms.map((m, j) => ({ c: m.color, n: m.name, v: fmtTok(ctx.split[c.i][j]), x: ctx.split[c.i][j] })).filter((r) => r.x > 0)
+  const value = v ? `${fmtTok(v)} · ${fmtUsd(ctx.usd[c.i])}` : L.noUse
+  return `<button class="cell heat${level(v, ctx.max)}${picked ? ' picked' : inside ? ' inside' : ''}" data-act="day" data-v="${c.day}" tabindex="-1" aria-label="${dayWeek(c.day)} ${v ? fmtTok(v) : L.noUse}" ${tip(dayWeek(c.day), value, rows, picked && P.who === 'day' ? L.clearTip : L.drill)}></button>`
+}
+
+function yearSwitch(R, year) {
+  const [first, last] = [Number(R.days[0].slice(0, 4)), Number(R.today.slice(0, 4))]
+  if (first === last) return `<h2>${L.year(year)}</h2>`
+  const go = (y, label, text) => `<button class="icon small" data-act="year" data-v="${y}" aria-label="${label}" ${y < first || y > last ? 'disabled' : ''}>${text}</button>`
+  return `<div class="years">${go(year - 1, L.prevYear, '‹')}<h2>${L.year(year)}</h2>${go(year + 1, L.nextYear, '›')}</div>`
+}
+
+function calendarYear(R, S, keys, P) {
+  const year = S.year || Number(R.today.slice(0, 4))
+  const weeks = yearWeeks(R, year)
+  const tok = daily(R, keys, 'tok')
+  const ms = shownMachines(R, S)
+  const ctx = { tok, usd: daily(R, keys, 'usd'), max: Math.max(1, ...tok), ms, split: bucketSplit(R, keys, ms, R.days.map((_, i) => ({ from: i, to: i })), 'tok') }
+  // 每个月的第一天落在哪一列，月份就标在哪一列上
+  const month = (w) => { const d = w.find((c) => c && c.day.endsWith('-01')); return d ? L.shortMonth(Number(d.day.slice(5, 7))) : '' }
+  const now = weeks.findIndex((w) => w.some((c) => c && c.day === R.today))
+  const end = now < 0 ? 1 : (now + 2) / weeks.length // 打开时停在今天，左边是前半年
+  const right = P.who === 'day' ? `<span class="picked-day num">${L.onlyDay(dayWeek(R.days[P.to]))}<button data-act="clearDay">${L.clearDay}</button></span>` : `<span class="mut">${L.yearHint}</span>`
+  return `<section><div class="row-b wrap">${yearSwitch(R, year)}${right}</div>
+    <div class="year" tabindex="0" role="group" aria-label="${L.yearAria(year)}" data-scroll="${end}" data-key="year-${year}">${weeks.map((w) => `<div class="week"><span>${month(w)}</span>${w.map((c) => dayCell(R, c, P, ctx)).join('')}</div>`).join('')}</div>
+    <div class="row-b mut"><span>${L.yearFoot(dayLabel(R.days[0]))}</span><span class="legend">${L.less}${[0, 1, 2, 3, 4].map((n) => `<i class="heat${n}"></i>`).join('')}${L.more}</span></div>
+    ${stats(R, tok)}</section>`
+}
+
+function stats(R, tok) {
+  const run = streak(tok)
+  const best = tok.indexOf(Math.max(...tok))
+  const one = (v, k) => `<div><b class="num">${v}</b><span class="mut">${k}</span></div>`
+  return `<div class="stats">${one(L.nDays(tok.filter((x) => x > 0).length), L.statUsed)}${one(L.nDays(run.days), L.statStreak(run.today))}${one(fmtTok(tok[best]), L.statMost(dayLabel(R.days[best])))}</div>`
+}
+
+// ---------------------------------------------------------------- 时段 ----
+function busiest(rows) {
+  const h = Array.from({ length: 24 }, (_, i) => rows.reduce((s, r) => s + r[i], 0))
+  const at = Array.from({ length: 22 }, (_, i) => h[i] + h[i + 1] + h[i + 2])
+  const best = at.indexOf(Math.max(...at))
+  return { best, sum: at[best], night: h.slice(0, 6).reduce((a, b) => a + b, 0) }
+}
+
+function hours(R, keys, P) {
+  const rows = hourGrid(R, keys, P)
+  const max = Math.max(1, ...rows.flat())
+  const all = rows.flat().reduce((a, b) => a + b, 0)
+  const names = P.single ? [dayLabel(R.days[P.to])] : L.weekdays
+  const cell = (name, v, h) => `<span class="heat${level(v, max)}" ${tip(`${name} ${h}:00–${h + 1}:00`, v ? fmtTok(v) : L.noUse, [], v ? L.ofSpan(pct(v, all)) : '')}></span>`
+  const top = busiest(rows)
+  const span = spanName(R, P)
+  return `<section>${headRow(L.hours, P.single ? span : L.byWeekday(span))}
+    <div class="hours">${rows.map((r, y) => `<div class="hrow"><span class="mut num">${names[y]}</span>${r.map((v, h) => cell(names[y], v, h)).join('')}</div>`).join('')}<div class="hscale mut num"><span></span><span>0</span><span>6</span><span>12</span><span>18</span></div></div>
+    <div class="row-b soft small num wrap"><span>${L.busiest(top.best, top.best + 3, Math.round((top.sum / all) * 100))}</span><span>${top.night ? L.night(pct(top.night, all)) : ''}</span></div></section>`
+}
+
+// ---------------------------------------------------------------- 项目 ----
+//  没有项目信息的归一行，永远放最后，不假装是一个项目
+function projects(R, S, keys, P) {
+  const rows = projectRows(R, keys, P).filter((p) => p.tok > 0).sort((a, b) => !a.id - !b.id || b.tok - a.tok)
+  if (!rows.length) return ''
+  const named = rows.filter((p) => p.id)
+  const none = rows.filter((p) => !p.id)
+  const shown = [...named.slice(0, TOP_PROJECTS - none.length), ...none]
+  const all = total(R, keys, P.from, P.to, 'tok')
+  const max = Math.max(...shown.map(tokOf))
+  const ms = shownMachines(R, S)
+  const count = new Map()
+  for (const s of liveSessions(R, keys, P)) count.set(s.proj || null, (count.get(s.proj || null) || 0) + 1)
+  const line = (p) => {
+    const name = p.id || L.noProject
+    const n = count.get(p.id || null)
+    return `<div class="mrow" ${tip(name, `${fmtTok(p.tok)} · ${fmtUsd(p.usd)}`, deviceTips(ms, p.dev, tokOf, fmtTok), p.id ? '' : L.noProjectTip)}>
+      <div class="row-b"><span class="cut ${p.id ? 'strong' : 'mut'}">${esc(name)}</span><span class="num pair"><b>${fmtTok(p.tok)}</b><span class="soft">${fmtUsd(p.usd)}</span></span></div>
+      ${deviceBar(ms, p.dev, max, tokOf)}<div class="row-b mut num"><span>${n ? L.nSessions(n) : ''}</span><span>${pct(p.tok, all)}</span></div></div>`
+  }
+  return `<section class="roomy-gap">${headRow(L.projects, L.nProjects(named.length))}${shown.map(line).join('')}</section>`
+}
+
+function activityTab(R, S, keys, P) {
+  const used = total(R, keys, P.from, P.to, 'tok')
+  const below = used ? `${hours(R, keys, P)}${projects(R, S, keys, P)}${sessionList(R, S, keys, P)}` : emptyPage(R, S, keys, P)
+  return calendarYear(R, S, keys, P) + below
+}
+
+// ---- src/panel/views/quota.js
+// ============================================================================
+//  额度：一台机器 × 一个 provider 一块，各显示各的，不相加
+//    有窗口就显示，没有窗口、没读到、出错的都进「没有额度的来源」并说明原因，不当成 0
+//    预测只在这一期过了一成以上才说；过去几期只有插件自己记到的，没记到就不显示
+// ============================================================================
+
+const HOUR = 3600_000
+const DAY = 24 * HOUR
+const STALE_HOURS = 2
+const ENOUGH = 0.1 // 时间过了这么多才预测
+const PAST = 4
+const COUNTED = ['session', 'weekly', 'monthly'] // 这几个窗口管所有模型，才能和用量对上
+
+const MAIN_FIRST = ['weekly', 'monthly', 'bucket', 'fableWeekly', 'session']
+const rank = (w) => MAIN_FIRST.indexOf(w.kind)
+const clamp = (v) => Math.min(100, Math.max(0, v))
+
+function windowName(w) {
+  if (w.name) return `${esc(w.name)} `
+  return w.kind === 'session' ? L.quota.hours(Math.round((w.minutes || 300) / 60)) : L.quota[w.kind]
+}
+
+const clock = (ms, now) => (Math.abs(ms - now) < DAY && new Date(ms).getDate() === new Date(now).getDate() ? hm(ms) : L.quota.at(L.week[new Date(ms).getDay()], hm(ms)))
+const dateOf = (ms) => { const d = new Date(ms); return L.date(d.getMonth() + 1, d.getDate()) }
+
+// 这一期过了几成；不知道窗口多长或什么时候重置就没有
+function elapsed(w, now) {
+  if (!w.minutes || !w.resetsAt) return null
+  const share = 1 - (w.resetsAt - now) / (w.minutes * 60_000)
+  return share >= 0 && share <= 1 ? share : null
+}
+
+function windowBlock(R, key, color, w, now, lead) {
+  const gone = w.resetsAt && w.resetsAt <= now
+  if (gone) return `<div class="quota"><div class="row-b"><span>${windowName(w)}</span></div><div class="mut">${L.quota.expired(Math.round(w.used))}</div></div>`
+  const passed = elapsed(w, now)
+  const goal = lead && passed >= ENOUGH && w.used > 0 ? w.used / passed : null
+  const here = COUNTED.includes(w.kind) && w.minutes && w.resetsAt ? usedBetween(R, key, w.resetsAt - w.minutes * 60_000, now + HOUR) : null
+  const left = L.quota.left(windowName(w), `<b class="num">${Math.round(100 - clamp(w.used))}%</b>`)
+  return `<div class="quota${lead ? ' lead-quota' : ''}"><div class="row-b"><span>${left}</span><span class="num mut">${w.resetsAt ? L.quota.resets(clock(w.resetsAt, now)) : ''}</span></div>
+    <div class="gauge"><div class="track">${goal ? `<div class="pace" style="width:${clamp(goal).toFixed(1)}%"></div>` : ''}<div class="fill" style="width:${clamp(w.used).toFixed(1)}%;background:${color}"></div></div>${lead && passed !== null ? `<div class="now" style="left:${(passed * 100).toFixed(1)}%"></div>` : ''}</div>
+    ${goal ? `<div>${goal > 100 ? L.quota.over : L.quota.pace(Math.round(goal))}</div><div class="mut">${L.quota.legend}</div>` : ''}
+    ${here && here.tok ? `<div class="row-b"><span class="mut">${L.quota.here}</span><span class="num pair"><b>${fmtTok(here.tok)}</b><span class="soft">${fmtUsd(here.usd)}</span></span></div>` : ''}</div>`
+}
+
+// 过去几期：weekly 优先；一期里最后一次读到离重置还早，就说清楚是哪天读到的
+function pastBlock(R, key, past, main, now) {
+  const list = ((past && past[main.name ? `${main.kind}:${main.name}` : main.kind]) || []).filter((x) => x[0] <= now).slice(-PAST).reverse()
+  if (!list.length) return `<div class="past mut">${L.quota.pastSoon}</div>`
+  const span = main.minutes * 60_000
+  const line = ([reset, used, at]) => {
+    const u = COUNTED.includes(main.kind) ? usedBetween(R, key, reset - span, reset) : { tok: 0, usd: 0 }
+    const note = reset - at > DAY ? ` title="${L.quota.partial(dateOf(at))}"` : ''
+    return `<div class="prow num"${note}><span class="mut">${dateOf(reset - span)} – ${dateOf(reset)}${note ? ' *' : ''}</span><div class="meter"><div style="width:${clamp(used).toFixed(1)}%;background:var(--past)"></div></div><b class="${used >= 100 ? 'warn' : ''}">${used >= 100 ? L.quota.full : `${Math.round(used)}%`}</b><span>${u.tok ? fmtTok(u.tok) : ''}</span><span class="soft">${u.tok ? fmtUsd(u.usd) : ''}</span></div>`
+  }
+  const partial = list.filter(([reset, , at]) => reset - at > DAY)
+  return `<div class="past"><div class="row-b"><b>${L.quota.past}</b><span class="mut">${L.quota.pastNote}</span></div>${list.map(line).join('')}${partial.length ? `<div class="mut">* ${L.quota.partial(dateOf(partial[0][2]))}</div>` : ''}</div>`
+}
+
+const providerLabel = (R, id) => esc((R.providers.find((p) => p.id === id) || {}).name || id.replace(/(^|-)(\w)/g, (_, a, b) => (a ? ' ' : '') + b.toUpperCase()))
+const machineTag = (m) => `<span class="mut tag"><i class="dot" style="background:${m.color}"></i>${esc(m.name)}</span>`
+
+function card(R, m, item, past, now) {
+  const windows = [...item.windows].sort((a, b) => rank(a) - rank(b))
+  const key = `${m.id}|${item.provider}`
+  const old = Math.floor((now - item.updatedAt) / HOUR)
+  return `<section class="roomy-gap"><div class="row-b"><h2 class="large">${providerLabel(R, item.provider)}</h2>${machineTag(m)}</div>
+    ${old >= STALE_HOURS ? `<div class="warn small">${L.quota.old(old)}</div>` : ''}
+    ${windows.map((w, i) => windowBlock(R, key, m.color, w, now, i === 0)).join('')}
+    ${windows[0].minutes * 60_000 >= DAY ? pastBlock(R, key, past[item.provider], windows[0], now) : ''}</section>`
+}
+
+// 为什么没有：先看命令有没有跑成，再看这一家给的说法
+function reason(q, item) {
+  const why = L.quota.why
+  if (q.error) return why[q.error] || why.error
+  if (!item) return why.absent
+  return why[item.failure] || (item.status === 'ok' ? why['no-window'] : why[item.status] || why.error)
+}
+
+function noneList(R, rows) {
+  if (!rows.length) return ''
+  const line = ({ m, p, tok, usd, why }) => `<div class="none"><span class="strong">${providerLabel(R, p)} ${machineTag(m)}</span><span class="num pair"><b>${fmtTok(tok)}</b><span class="soft">${fmtUsd(usd)}</span></span><span class="mut">${why}</span></div>`
+  return `<section class="tight">${headRow(L.quota.none, L.quota.noneNote)}${rows.map(line).join('')}</section>`
+}
+
+function quotaTab(R, S) {
+  const now = R.generatedAt
+  const last = R.days.length - 1
+  const off = new Set(R.providers.filter((p) => !p.included).map((p) => p.id))
+  const all = R.quota.map((q) => ({ q, m: R.machines.find((m) => m.id === q.mid) }))
+  const shown = all.flatMap(({ q, m }) => q.items.filter((x) => x.status === 'ok' && x.windows.length && !off.has(x.provider)).map((item) => ({ q, m, item })))
+  const has = new Set(shown.map(({ m, item }) => `${m.id}|${item.provider}`))
+  const none = all.flatMap(({ q, m }) => Object.keys(R.combos).filter((k) => splitKey(k)[0] === m.id && !has.has(k) && !off.has(splitKey(k)[1])).map((k) => {
+    const p = splitKey(k)[1]
+    return { m, p, tok: total(R, [k], last - 6, last, 'tok'), usd: total(R, [k], last - 6, last, 'usd'), why: reason(q, q.items.find((x) => x.provider === p)) }
+  })).filter((x) => x.tok > 0)
+  if (!shown.length && !none.length && S.reading) return readingPage()
+  if (!shown.length && !none.length) return `<section class="blank"><span>${L.quota.empty}</span></section>`
+  return `${all.length > 1 && shown.length ? `<div class="foot pad line">${L.quota.note}</div>` : ''}${shown.map(({ q, m, item }) => card(R, m, item, q.past, now)).join('')}${noneList(R, none)}`
+}
+
+// ---- src/panel/views/settings.js
+// ============================================================================
+//  设置视图「数据来源与价格」（右上角进入）：语言 → 关怀 → 设备 → Provider → 价格
+// ============================================================================
+
+const FIELDS = ['in', 'out', 'cr', 'cw5', 'cw1h']
+
+function language(S) {
+  return `<section><div class="row-b"><div><b>${L.language}</b><div class="sub">${L.languageSub}</div></div>${seg([['auto', L.langAuto], ['zh', '中文'], ['en', 'English']], S.lang, 'lang')}</div></section>`
+}
+
+const careSwitch = (S) => `<section><div class="row-b"><div><b>${L.careSetting}</b><div class="sub">${L.careSettingSub}</div></div>${seg([['on', L.careOn], ['off', L.careOff]], S.care ? 'on' : 'off', 'care')}</div></section>`
+
+// 价格来源：官网 / 公开价格表 / 内置快照 / 手动；label 是网站名或日期
+const PUBLIC = ['litellm', 'modelsdev']
+function source({ src, label }) {
+  if (src === 'manual') return L.manual
+  if (src === 'snapshot') return L.snapshot(esc(label))
+  return (PUBLIC.includes(src) ? L.publicList : L.official)(esc(label))
+}
+
+function devices(R, S) {
+  const syncing = S.sync.syncing
+  const live = new Map((S.sync.machines || []).map((m) => [m.id, m]))
+  const rows = R.machines.map((m) => {
+    const x = live.get(m.id) || m
+    const state = !m.included ? (m.local ? L.notCounted : L.off) : x.status === 'syncing' ? L.reading : x.status === 'error' ? L.connectFailed : x.status === 'no-workspace' ? L.noWorkspaceShort : x.syncedAt ? L.syncedShort(hm(x.syncedAt)) : L.notRead
+    const warn = m.included && (x.status === 'error' || x.status === 'no-workspace')
+    return `<label class="setrow"><i style="background:${m.included ? m.color : 'var(--off)'}"></i>
+      <span class="grow"><span>${esc(m.name)}</span><em>${m.local ? L.thisMachine : L.remote}${m.included && x.error && x.status === 'error' ? ' · ' + errorText(x.error) : ''}</em></span>
+      <span class="num ${warn ? 'warn' : 'muted'}">${state}</span><input type="checkbox" data-act="include" data-v="m:${esc(m.id)}" ${m.included ? 'checked' : ''} aria-label="${(m.local ? L.include : L.turnOn)(esc(m.name))}"></label>`
+  }).join('')
+  return `<section><div class="row-b"><div><b>${L.machines}</b><div class="sub">${L.machinesSub(syncing ? L.readingNow : L.lastRefresh(hm(S.sync.syncedAt || R.generatedAt)))}</div></div>
+    <button class="btn" data-act="refresh"><span class="${syncing ? 'spin' : ''}">${REFRESH}</span>${syncing ? L.refreshingBtn : L.refreshUsage}</button></div>${rows}
+    <div class="foot">${L.machinesFoot('<span class="mono">~/.cache/orca-usage-panel/</span>')}</div>
+    <div class="foot${S.historyError ? ' warn' : ''}">${S.historyError ? L.historyFailed : L.historySince(dayLabel(R.days[0]))}</div></section>`
+}
+
+function providers(R) {
+  const mach = new Map(R.machines.map((m) => [m.id, m.name]))
+  const last = R.days.length - 1
+  const rows = R.providers.map((p) => {
+    let tok = 0
+    for (const [k, c] of Object.entries(R.combos)) if (k.endsWith('|' + p.id)) for (let i = Math.max(0, last - 29); i <= last; i++) tok += c.tok[i]
+    const state = p.status === 'no-reader' ? `<span class="warn">${L.noReader}</span>` : L.in30(fmtTok(tok))
+    const models = p.models.map((m) => esc(modelLabel(R, m))).join(' · ') || '—'
+    return `<div class="prov"><label class="row-b"><span><input type="checkbox" data-act="include" data-v="p:${esc(p.id)}" ${p.included ? 'checked' : ''}> ${esc(p.name)} <em class="mono">${esc(p.id)}</em></span><span class="num">${state}</span></label>
+      <div class="sub">${p.machines.map((id) => esc(mach.get(id) || id)).join(' · ')} · ${p.last > 1 ? L.updatedOn(shortDate(p.last)) : L.orcaSessions(p.orcaSessions)}</div>${p.status === 'no-reader' ? '' : `<div class="sub">${models}</div>`}</div>`
+  }).join('')
+  return `<section><div class="row-b"><b>${L.providers}</b><span class="muted">${L.providersSub}</span></div>${rows}
+    <div class="foot">${L.providersSetFoot}</div></section>`
+}
+
+function priceRow(R, r) {
+  const p = r.price
+  const label = esc(r.label || r.model)
+  const src = !p ? `<span class="warn">${L.noPrice}</span>`
+    : p.src === 'manual' ? `<span class="manual">${L.manual}</span>`
+      : p.via ? `<span class="warn">${L.borrowed(source(p), esc(p.via))}</span>` : `<span class="muted">${source(p)}</span>`
+  const cw = p ? (p.cw5 !== null && p.cw5 !== undefined ? `${priceText(p.cw5)} / ${priceText(p.cw1h)}` : '—') : '—'
+  return `<tr><td><div>${label}</div><div class="sub">${src}</div></td><td class="num">${p ? priceText(p.in) : '—'}</td><td class="num">${p ? priceText(p.out) : '—'}</td>
+    <td class="num">${p ? priceText(p.cr) : '—'}</td><td class="num">${cw}</td><td><button class="pen" data-act="edit" data-v="${esc(r.model)}" aria-label="${L.editPrice(label)}">✎</button></td></tr>`
+}
+
+function editForm(R, S) {
+  const r = R.prices.find((x) => x.model === S.editing)
+  if (!r) return ''
+  const p = r.price || {}
+  const input = (k) => `<label><span>${L.kinds5[k]}</span><input class="num" data-field="${k}" inputmode="decimal" value="${p[k] ?? ''}"></label>`
+  return `<div class="edit"><b>${L.editTitle(esc(r.label || r.model))}</b><div class="sub">${L.editSub}</div>
+    <div class="fields">${FIELDS.map(input).join('')}</div>
+    <div class="actions"><button class="btn primary" data-act="saveEdit">${L.save}</button>${p.src === 'manual' ? `<button class="btn" data-act="clearEdit">${L.resetPrice}</button>` : ''}<button class="btn" data-act="closeEdit">${L.cancel}</button></div></div>`
+}
+
+function diff(S) {
+  const d = S.priceDiff
+  if (!d) return ''
+  if (d.loading) return `<div class="diff">${L.pulling}</div>`
+  if (d.applied) return `<div class="diff good">${L.applied}</div>`
+  const errs = Object.entries(d.errors || {}).map(([k, e]) => `${k}: ${esc(e)}`).join(', ')
+  if (!d.rows.length) return `<div class="diff">${L.noChange}${errs ? `<div class="sub warn">${L.pullErrors(errs)}</div>` : ''}<button class="btn" data-act="priceDiscard">${L.ok}</button></div>`
+  return `<div class="diff"><b>${L.changes(d.rows.length)}</b>${d.rows.map((r) => `<div class="row-b"><span>${esc(r.model)} ${L.kinds5[r.field]}</span><span class="num">${priceText(r.from)} → ${priceText(r.to)} <em>${source(r)}</em></span></div>`).join('')}
+    ${errs ? `<div class="sub warn">${L.pullErrors(errs)}</div>` : ''}<div class="actions"><button class="btn primary" data-act="priceApply">${L.apply}</button><button class="btn" data-act="priceDiscard">${L.ignore}</button></div></div>`
+}
+
+function prices(R, S) {
+  const last = R.days.length - 1
+  let usd = 0
+  for (const c of Object.values(R.combos)) for (let i = Math.max(0, last - 29); i <= last; i++) usd += c.usd[i]
+  const unpriced = R.prices.filter((r) => !r.price).length
+  return `<section><div class="row-b"><div><b>${L.prices}</b><div class="sub">${S.priceStatus ? L.fetched(S.priceStatus.fetchedAt && hm(S.priceStatus.fetchedAt)) : ''}</div></div>
+    <button class="btn" data-act="priceRefresh">${REFRESH}${L.refreshPrices}</button></div>
+    <div class="big small"><span class="num">≈ ${fmtUsd(usd)}</span><span class="muted">${L.estimate30(unpriced)}</span></div>
+    ${diff(S)}${editForm(R, S)}
+    <table class="prices"><thead><tr><th>${L.model}</th><th>${L.kinds5.in}</th><th>${L.kinds5.out}</th><th>${L.kinds5.cr}</th><th>${L.cacheWrite}</th><th></th></tr></thead><tbody>${R.prices.map((r) => priceRow(R, r)).join('')}</tbody></table>
+    <div class="foot">${L.pricesFoot}</div></section>`
+}
+
+function settingsView(R, S) {
+  return `<header class="top"><div class="back"><button class="icon" data-act="view" data-v="main" aria-label="${L.back}">‹</button><div><div class="title">${L.settings}</div><div class="sub">${L.settingsSub}</div></div></div><div class="tools">${feedbackLink()}</div></header>
+    ${linkFailure(S)}
+    ${S.sync.syncing ? `<div class="strip">${syncRows(R, S)}</div>` : ''}${language(S)}${careSwitch(S)}${devices(R, S)}${providers(R)}${prices(R, S)}`
+}
+
+// ---- src/panel/views/main.js
+// ============================================================================
+//  主视图：外壳 + 当前页签。筛选区只在概览和活动出现，额度不受它影响
+// ============================================================================
+
+// 有会话记录、但还不会读的工具：一台设备一行。设置里取消勾选的不再提
+const MAX_NAMED = 4
+function unreadNote(R, S) {
+  const known = new Map(R.providers.filter((p) => p.included && p.status === 'no-reader').map((p) => [p.id, p.name]))
+  const line = (m) => {
+    const list = Object.entries(m.providers).filter(([id, x]) => x.status === 'no-reader' && known.has(id)).sort((a, b) => (b[1].last || 0) - (a[1].last || 0))
+    if (!list.length) return ''
+    const names = list.slice(0, MAX_NAMED).map(([id]) => esc(known.get(id)))
+    const rows = list.map(([id, x]) => ({ n: known.get(id), v: x.last > 1 ? L.updatedOn(shortDate(x.last)) : '' }))
+    return `<div ${tip(m.name, '', rows, L.unreadTip)}>${esc(m.name)} · ${L.unread(names, list.length)}</div>`
+  }
+  return R.machines.filter((m) => m.included && !S.offDev[m.id]).map(line).join('')
+}
+
+// 没读出来的会话或数据库：说明是哪台、哪个工具、少了几个
+const LOST = { 'no-zstd': 'lostNoTool', 'bad-zstd': 'lostBroken', 'no-sqlite': 'lostNoSqlite', 'bad-db': 'lostDb' }
+function lostNote(R, S) {
+  const known = new Map(R.providers.filter((p) => p.included).map((p) => [p.id, p.name]))
+  return R.machines.filter((m) => m.included && !S.offDev[m.id]).flatMap((m) => Object.entries(m.providers).filter(([id, x]) => x.lost && known.has(id))
+    .map(([id, x]) => `<div class="warn">${esc(m.name)} · ${L[LOST[x.lost.why] || 'lostBroken'](esc(known.get(id)), x.lost.n)}</div>`)).join('')
+}
+
+function mainView(R, S) {
+  const keys = comboKeys(R, S)
+  const P = period(R, S)
+  const body = { overview: overviewTab, activity: activityTab, quota: quotaTab }[S.tab](R, S, keys, P)
+  return `<div class="stick">${header(R, S)}${tabBar(S)}${linkFailure(S)}</div>${updateRow(S)}${syncStrip(R, S)}${S.tab === 'quota' ? '' : filterBar(R, S, P, keys)}
+    <div class="rise" data-key="${S.tab}">${body}</div>
+    <div class="foot pad">${S.historyError ? `<div class="warn">${L.historyFailed}</div>` : ''}${S.tab === 'quota' ? '' : lostNote(R, S) + unreadNote(R, S)}${L.mainFoot}<div>${feedbackLink()}</div></div>${S.share ? shareDialog(R, S, keys, P) : ''}`
+}
+
+// ---- src/panel/app.js
+// ============================================================================
+//  面板控制器：向 worker 要报表，按状态渲染；所有交互走 data-act 委托
+//  面板只做展示和筛选，读文件、联网、开终端都在 worker 里
+// ============================================================================
+
+const host = globalThis.orca
+const app = document.getElementById('app')
+const PREFS = 'orca-usage-panel.prefs.v1'
+
+const S = {
+  // 时间段每次打开都从「今天」开始，不记忆；day 是 'YYYY-MM-DD'，calMonth 是月历正在看的 'YYYY-MM'，year 是年历正在看的年
+  view: 'main', tab: 'overview', unit: 'tok', range: 'today', day: null, calOpen: false, calMonth: null, year: null,
+  offDev: {}, offSrc: {}, srcOpen: false, kind: 'all', sortBy: 'use', sortDir: -1, more: false,
+  sync: { syncing: false, machines: [], syncedAt: null }, showStrip: false, historyError: false,
+  editing: null, priceDiff: null, priceStatus: null,
+  reading: false, about: {}, update: null, linkFailed: '', // reading：插件刚启动，这一轮还没读完
+  care: true, share: null, shareName: '', // share 不为空就是分享弹层开着
+  lang: 'auto' // auto 跟随 Orca；worker 存着正本（状态栏也要用），本地记一份免得打开时闪一下
+}
+let R = null
+
+async function rawRequest(name, input) {
+  if (host && host.plugin && host.plugin.request) return host.plugin.request(name, input || {}, { timeoutMs: 120000 })
+  if (globalThis.__PREVIEW__) return globalThis.__PREVIEW__(name, input)
+  return Promise.reject(new Error(L.noOrca))
+}
+
+// 应答太大时 worker 会拆开（src/worker/rpc.mjs），这里拼回去
+async function request(name, input) {
+  const res = await rawRequest(name, input)
+  if (res && res.__oup_json) return JSON.parse(res.__oup_json)
+  if (!res || !res.__oup_rpc_id) return res
+  let json = ''
+  for (let i = 0; i < res.__oup_rpc_n; i++) json += (await rawRequest('usage.chunk', { id: res.__oup_rpc_id, i })).part
+  return JSON.parse(json)
+}
+
+function loadPrefs() {
+  try { const p = JSON.parse(localStorage.getItem(PREFS) || '{}'); S.kind = p.kind || S.kind; S.sortBy = p.sortBy === 'last' ? 'last' : 'use'; S.sortDir = p.sortDir === 1 ? 1 : -1; S.srcOpen = !!p.srcOpen; if (TABS.includes(p.tab)) S.tab = p.tab; if (LANGS.includes(p.lang)) S.lang = p.lang } catch { /* 隐私模式等 */ }
+}
+function savePrefs() {
+  try { localStorage.setItem(PREFS, JSON.stringify({ kind: S.kind, sortBy: S.sortBy, sortDir: S.sortDir, srcOpen: S.srcOpen, tab: S.tab, lang: S.lang })) } catch { /* 忽略 */ }
+}
+
+const orcaLocale = () => (host && host.locale) || navigator.language
+
+function render() {
+  const lang = langOf(S.lang, orcaLocale())
+  useLang(lang)
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
+  resetTips()
+  paint(app, !R || !R.days.length ? `<div class="empty pad">${R ? L.nothing : L.loading}</div>` : S.view === 'settings' ? settingsView(R, S) : mainView(R, S))
+  settle(app)
+}
+
+async function load() {
+  try {
+    const res = await request('usage.get', { locale: orcaLocale() })
+    R = res.report || R // 刚启动时存着的数据还没读出来，是空的
+    S.reading = res.fresh === false
+    S.about = res.about || {}
+    S.update = res.update || null
+    S.unit = res.unit || S.unit
+    S.lang = res.lang || S.lang
+    S.care = res.care !== false
+    S.historyError = !!res.historyError
+    if (!S.share) S.shareName = res.shareName || ''
+    S.sync.syncing = res.syncing
+    S.sync.syncedAt = res.syncedAt
+    if (R && !S.sync.machines.length) S.sync.machines = R.machines
+  } catch (e) {
+    paint(app, `<div class="empty pad">${L.loadFailed(errorText(String(e.message || e)))}</div>`)
+    return
+  }
+  render()
+}
+
+async function loadPriceStatus() {
+  try { S.priceStatus = await request('prices.status') } catch { S.priceStatus = null }
+  render()
+}
+
+// ---------------------------------------------------------------- 交互 ----
+const ACTIONS = {
+  unit: (v) => { S.unit = v; request('unit.set', { unit: v }) },
+  lang: (v) => { S.lang = v; request('lang.set', { lang: v }) },
+  care: (v) => { S.care = v === 'on'; request('care.set', { on: S.care }) },
+  tab: (v) => { S.tab = v; window.scrollTo(0, 0) },
+  range: (v) => { S.range = v; S.day = null; S.more = false; S.calOpen = false },
+  // 选某一天：月历、年历、趋势的柱子都走这里；点今天，或者再点一下已经选中的那天，就回到今天
+  day: (v) => {
+    if (v === R.today || (S.range === 'day' && S.day === v)) return ACTIONS.range('today')
+    Object.assign(S, { range: 'day', day: v, calMonth: v.slice(0, 7), more: false, calOpen: false })
+  },
+  clearDay: () => ACTIONS.range('today'),
+  year: (v) => { S.year = Number(v) },
+  cal: () => { S.calOpen = !S.calOpen; if (!S.calMonth && R) S.calMonth = (S.day || R.days[R.days.length - 1]).slice(0, 7) },
+  calMonth: (v) => {
+    const [y, m] = S.calMonth.split('-').map(Number)
+    const d = new Date(y, m - 1 + Number(v), 1)
+    S.calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  },
+  kind: (v) => { S.kind = v; S.more = false },
+  // 点当前这项反向；换一项从倒序开始（最多 / 最新在前）
+  sort: (v) => { S.sortDir = S.sortBy === v ? -S.sortDir : -1; S.sortBy = v },
+  dev: (v) => { S.offDev = { ...S.offDev, [v]: !S.offDev[v] } },
+  src: (v) => { S.offSrc = { ...S.offSrc, [v]: !S.offSrc[v] } },
+  backAll: () => { S.offDev = {}; S.offSrc = {} },
+  srcOpen: () => { S.srcOpen = !S.srcOpen },
+  more: () => { S.more = !S.more },
+  view: (v) => { S.view = v; S.editing = null; if (v === 'settings') loadPriceStatus(); window.scrollTo(0, 0) },
+  // ---- 分享 ----
+  share: () => { S.share = newShare(S) },
+  shareClose: () => { S.share = null },
+  shareVeil: (v, el, ev) => { if (ev.target === el) S.share = null }, // 点到弹层外面
+  shareKind: (v) => { S.share = newShare(S, v) },
+  shareCost: () => { S.share = { ...S.share, cost: !S.share.cost, text: null, sent: null } },
+  shareLine: () => { S.share = nextLine(R, shareData(R, comboKeys(R, S), period(R, S), S.share.kind), S.share) },
+  shareX: () => deliver(sendToX),
+  shareSave: () => deliver(saveImage),
+  refresh: () => { if (S.sync.syncing) return; S.sync.syncing = true; S.showStrip = true; request('usage.refresh') },
+  // 打不开时写出来的是 shown：反馈的地址不带预填的那一长串
+  github: () => visit(REPO_URL),
+  update: () => visit(S.update.url),
+  feedback: () => visit(issueUrl(S.about), ISSUE_URL),
+  closeStrip: () => { S.showStrip = false },
+  include: async (v, el) => { await request('filter.set', { key: v, included: el.checked }); await load() },
+  edit: (v) => { S.editing = v },
+  closeEdit: () => { S.editing = null },
+  saveEdit: async () => {
+    const price = {}
+    for (const input of app.querySelectorAll('.edit input[data-field]')) {
+      const x = input.value.trim()
+      price[input.dataset.field] = x === '' ? null : Number(x)
+    }
+    if (price.in === null || Number.isNaN(price.in)) return
+    await request('prices.set', { model: S.editing, price })
+    S.editing = null
+    await load()
+  },
+  clearEdit: async () => { await request('prices.set', { model: S.editing, price: null }); S.editing = null; await load() },
+  priceRefresh: async () => {
+    S.priceDiff = { loading: true }
+    render()
+    try { S.priceDiff = await request('prices.refresh') } catch (e) { S.priceDiff = { rows: [], errors: { all: e.message } } }
+    render()
+  },
+  priceApply: async () => { await request('prices.apply'); S.priceDiff = { applied: true }; await load(); loadPriceStatus() },
+  priceDiscard: () => { request('prices.discard'); S.priceDiff = null }
+}
+
+async function visit(url, shown = url) { S.linkFailed = (await openLink(host, url)) ? '' : shown }
+
+async function deliver(send) {
+  const mine = (S.share = { ...S.share, busy: true, sent: null })
+  render()
+  const sent = await send({ R, S, keys: comboKeys(R, S), P: period(R, S), host, request })
+  if (S.share && S.share.kind === mine.kind) S.share = { ...S.share, busy: false, sent }
+}
+
+// 边打字边记，不重画；名字停下来才存
+let nameTimer = null
+const INPUTS = {
+  shareName: (v) => { S.shareName = v; clearTimeout(nameTimer); nameTimer = setTimeout(() => request('shareName.set', { name: v }), 400) },
+  shareText: (v) => {
+    S.share.text = v
+    const left = document.getElementById('xleft')
+    left.textContent = leftText(v)
+    left.classList.toggle('warn', xLeft(v) < 0)
+    app.querySelector('[data-act=shareX]').disabled = xLeft(v) < 0
+  }
+}
+app.addEventListener('input', (ev) => { const fn = INPUTS[ev.target.dataset.input]; if (fn) fn(ev.target.value) })
+app.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && S.share) { S.share = null; render() } })
+
+app.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-act]')
+  if (!el || el.tagName === 'INPUT') return
+  const fn = ACTIONS[el.dataset.act]
+  if (!fn) return
+  await fn(el.dataset.v, el, ev)
+  savePrefs()
+  render()
+})
+
+app.addEventListener('change', async (ev) => {
+  const el = ev.target
+  if (el.tagName !== 'INPUT' || !el.dataset.act) return
+  await ACTIONS[el.dataset.act](el.dataset.v, el)
+  render()
+})
+
+// ---------------------------------------------------------------- 推送 ----
+if (host && host.plugin && host.plugin.on) {
+  host.plugin.on('sync.progress', (p) => {
+    S.sync.syncing = p.syncing
+    S.sync.machines = p.machines
+    if (!p.syncing) S.sync.syncedAt = Date.now()
+    if (!R) load()
+    render()
+  })
+  host.plugin.on('usage.changed', () => load())
+}
+
+loadPrefs()
+watchTips(app)
+render()
+load()
+
+})()</script>
+</body>
+</html>

@@ -1,0 +1,60 @@
+{
+  "manifestVersion": 2,
+  "id": "multi-machine-usage",
+  "publisher": "cherrylover",
+  "name": "Multi-Machine Usage",
+  "version": "0.3.1",
+  "execution": "trusted-worker",
+  "description": "Token usage from this computer and the Orca remote machines you turn on, merged into one panel: Claude Code, Codex, OpenCode, DeepSeek Harness, Pi and Antigravity; an activity calendar, projects, models and sessions; provider limits and when they reset; estimated cost at API list prices; and a picture to share. English and Chinese. 多设备 Token 用量合并面板：用量、活动、额度、分享，支持 OpenCode、DeepSeek Harness 等来源，中英文界面。",
+  "author": {
+    "name": "CherryLover",
+    "url": "https://github.com/CherryLover"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/CherryLover/orca-usage-panel",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "pluginApi": 1,
+  "main": "src/worker/index.mjs",
+  "contributes": {
+    "panels": [
+      {
+        "id": "usage",
+        "title": "Usage",
+        "icon": "bar-chart-3",
+        "entry": "panel/index.html",
+        "whenHidden": "keep"
+      }
+    ],
+    "commands": [
+      {
+        "id": "toggleSidebar",
+        "title": "Multi-Machine Usage: show or hide the right sidebar",
+        "action": "sidebar.right.toggle"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "today",
+        "text": "Today —",
+        "icon": "bar-chart-3",
+        "tooltip": "Multi-Machine Usage",
+        "command": "toggleSidebar"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "agent:read"
+    }
+  ]
+}

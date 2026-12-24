@@ -12,6 +12,9 @@ export function publishShellKeyboardSource(source: ShellKeyboardSource | null): 
   shellKeyboard = source
 }
 
+// Interactive keyboard drag is iOS-only; web pages receive no drag signal.
+export function setInteractiveKeyboardDragActive(_active: boolean): void {}
+
 // RN Web keyboard events are stubs; measure the visual viewport outside the shell, including offsetTop for scrolling.
 // Reject zoom geometry because it cannot distinguish keyboard from pinch; 16px inputs avoid focus zoom while preserving accessible pinch zoom. Missing scale means 1 on older WebViews.
 function occlusion(viewport: VisualViewport): number | null {

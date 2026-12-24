@@ -3,7 +3,7 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { z } from 'zod'
 import { isQualifiedPluginKey } from '../../../shared/plugins/frames/plugin-tab-key'
 import { pluginRelativeDirectorySchema } from '../../../shared/plugins/manifest/plugin-manifest-fields'
-import { hasOfficialPluginPublisher } from '../../../shared/plugins/catalog/plugin-marketplace'
+import { isAllowedBundledPluginKey } from '../installation/plugin-install-trust'
 import { getPluginsDataDir, getUserPluginsDir } from '../discovery/plugin-discovery'
 import { installBundledPlugin } from '../installation/plugin-install'
 import { readPluginLockfile } from '../installation/plugin-install-lockfile-store'
@@ -28,7 +28,7 @@ const bundledPluginIndexSchema = lazyZodSchema(() =>
                 .string()
                 .refine(isQualifiedPluginKey, 'invalid qualified plugin identity')
                 .refine(
-                  hasOfficialPluginPublisher,
+                  isAllowedBundledPluginKey,
                   'bundled plugins must use the official publisher'
                 ),
               path: pluginRelativeDirectorySchema,
@@ -97,7 +97,7 @@ async function readBundledPluginIndex(
 
 /** Whether this release ships the plugin; false when the index can't be read. */
 export async function isBundledPluginKey(root: string, pluginKey: string): Promise<boolean> {
-  if (!hasOfficialPluginPublisher(pluginKey)) {
+  if (!isAllowedBundledPluginKey(pluginKey)) {
     return false
   }
   const index = await readBundledPluginIndex(root).catch(() => null)

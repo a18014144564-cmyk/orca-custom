@@ -43,6 +43,8 @@ import { sshConnectFailureText } from '@/ssh/ssh-host-server-status-copy'
 import {
   getWslHostRowDetail,
   getWslHostRowHealth,
+  isUnansweredRuntimeHostEntry,
+  wslHostStatusForDisplay,
   getWslHostRowServerFilesMissingDetail,
   getWslHostRowTurnedOffDetail
 } from '../../host-admission/wsl/wsl-host-row-status'
@@ -167,7 +169,12 @@ function describeHostOptions(
       }
     }
     const wsl = wslDistroByHostId.get(host.id)
-    const status = wsl ? args.wslHostStatuses?.[wsl.environmentId] : undefined
+    const status = wsl
+      ? wslHostStatusForDisplay(
+          args.wslHostStatuses?.[wsl.environmentId],
+          isUnansweredRuntimeHostEntry(args.runtimeStatusByEnvironmentId?.get(wsl.environmentId))
+        )
+      : undefined
     return {
       ...host,
       ...(wsl && args.wslHostServerFilesMissing === true

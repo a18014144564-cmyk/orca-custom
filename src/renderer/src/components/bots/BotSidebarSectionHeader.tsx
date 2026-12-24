@@ -14,6 +14,7 @@ import type { useBotCollapseAll } from './use-bot-collapse-all'
 
 export function BotSidebarSectionHeader({
   windowScoped,
+  flushTop = windowScoped,
   standalone = false,
   entryFilter = 'all',
   titleOverride,
@@ -39,6 +40,7 @@ export function BotSidebarSectionHeader({
   onNewGroup
 }: {
   windowScoped: boolean
+  flushTop?: boolean
   standalone?: boolean
   entryFilter?: 'all' | 'groups' | 'bots'
   titleOverride?: string
@@ -75,7 +77,7 @@ export function BotSidebarSectionHeader({
       title={titleOverride ?? t('bots.section.title', 'Bots')}
       sectionId={entryFilter === 'groups' ? 'bot-teams' : 'bots'}
       reorderable={!windowScoped && !standalone && reorderable}
-      flushTop={windowScoped}
+      flushTop={flushTop}
       fold={
         standalone
           ? undefined
@@ -126,7 +128,9 @@ export function BotSidebarSectionHeader({
               onNewBot={onNewBot}
               onImport={onImport}
               onNewGroup={onNewGroup}
-              onNewFolder={folders ? () => folders.edit({ kind: 'new', keys: [] }) : undefined}
+              onNewFolder={
+                folders && !windowScoped ? () => folders.edit({ kind: 'new', keys: [] }) : undefined
+              }
             />
           </>
         )
