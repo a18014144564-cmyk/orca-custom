@@ -1,5 +1,5 @@
 /**
- * Core types and environment configuration for Fengshen single-orcad multi-user mode.
+ * Core types and environment configuration for Fengshen single-orcad multi-user mode (R2 Hardened).
  * Completely inactive unless ORCA_MANAGED_MULTI_USER=1 is set.
  */
 
@@ -33,22 +33,38 @@ export type MultiUserRuntimeConfig = {
   internalPort: number
   internalHmacSecret: string
   bwrapEnabled: boolean
+  bwrapUnshareNet: boolean
   bwrapBinary: string
   sharedSkillsDir: string
   pyRendererDir: string
   playwrightBrowsersDir: string
   runtimesDir: string
   maxHeavyConcurrency: number
+  globalSlotsDir: string
+  globalMaxSlots: number
   cronHourlyMaxJitterSec: number
   dailyTokenSoftCap: number
   subprocessTimeoutMs: number
+  agentTaskTimeoutMs: number
   subprocessMemLimitKb: number
   userWorkspaceQuotaMb: number
   tenantAiKey: string
+  upstreamAiBaseUrl: string
+  egressAllowlist: string[]
+  activeRevalidateTtlMs: number
+  authGateUrl: string
 }
 
 export const COMPANY_QUOTA_EXHAUSTED_MESSAGE =
   '本公司当月 AI 参谋算力包已用尽（已置顶的 0 消耗秒刷模块仍可正常使用），请联系企业管理员补充算力包'
+
+export const DEFAULT_EGRESS_ALLOWLIST_HOSTS = [
+  'api.dingtalk.com',
+  'oapi.dingtalk.com',
+  'alidocs.dingtalk.com',
+  'login.dingtalk.com',
+  'gw.dingtalk.com'
+]
 
 export function isFengshenMultiUserEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.ORCA_MANAGED_MULTI_USER === '1'
@@ -75,12 +91,21 @@ export function readMultiUserRuntimeConfig(
 ): MultiUserRuntimeConfig {
   const enabled = isFengshenMultiUserEnabled(env)
   const tenantRoot = (env.ORCA_TENANT_ROOT || env.HOME || process.cwd()).trim()
+  const rawAllowlist = (env.ORCA_EGRESS_ALLOWLIST || '').trim()
+  const egressAllowlist = rawAllowlist
+    ? rawAllowlist
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
+    : [...DEFAULT_EGRESS_ALLOWLIST_HOSTS]
+
   return {
     enabled,
     tenantRoot,
     internalPort: parseIntEnv(env.ORCA_INTERNAL_PORT, 16768, 1024, 65535),
     internalHmacSecret: (env.ORCA_INTERNAL_HMAC_SECRET || '').trim(),
     bwrapEnabled: env.ORCA_BWRAP_ENABLED !== '0',
+    bwrapUnshareNet: env.ORCA_BWRAP_UNSHARE_NET !== '0',
     bwrapBinary: (env.ORCA_BWRAP_BIN || '/usr/bin/bwrap').trim(),
     sharedSkillsDir: (env.ORCA_SHARED_SKILLS_DIR || '/opt/orca-runtime/shared-skills').trim(),
     pyRendererDir: (env.ORCA_PY_RENDERER_DIR || '/opt/orca-runtime/py-renderer').trim(),
@@ -89,9 +114,12 @@ export function readMultiUserRuntimeConfig(
     ).trim(),
     runtimesDir: (env.ORCA_RUNTIMES_DIR || '/opt/orca-runtime/runtimes').trim(),
     maxHeavyConcurrency: parseIntEnv(env.ORCA_MAX_HEAVY_CONCURRENCY, 3, 1, 4),
+    globalSlotsDir: (env.ORCA_GLOBAL_SLOTS_DIR || '/run/orca-global-slots').trim(),
+    globalMaxSlots: parseIntEnv(env.ORCA_GLOBAL_MAX_SLOTS, 9, 1, 64),
     cronHourlyMaxJitterSec: parseIntEnv(env.ORCA_CRON_HOURLY_JITTER_SEC, 180, 0, 600),
     dailyTokenSoftCap: parseIntEnv(env.ORCA_DAILY_TOKEN_SOFT_CAP, 200_000, 1_000, 100_000_000),
     subprocessTimeoutMs: parseIntEnv(env.ORCA_SUBPROCESS_TIMEOUT_MS, 180_000, 5_000, 600_000),
+    agentTaskTimeoutMs: parseIntEnv(env.ORCA_AGENT_TASK_TIMEOUT_MS, 900_000, 30_000, 3_600_000),
     subprocessMemLimitKb: parseIntEnv(
       env.ORCA_SUBPROCESS_MEM_LIMIT_KB,
       1_572_864,
@@ -99,7 +127,11 @@ export function readMultiUserRuntimeConfig(
       8_388_608
     ),
     userWorkspaceQuotaMb: parseIntEnv(env.ORCA_USER_WORKSPACE_QUOTA_MB, 512, 16, 10_240),
-    tenantAiKey: (env.ORCA_TENANT_AI_KEY || '').trim()
+    tenantAiKey: (env.ORCA_TENANT_AI_KEY || '').trim(),
+    upstreamAiBaseUrl: (env.ORCA_UPSTREAM_AI_BASE_URL || 'http://192.168.31.125:3010').trim(),
+    egressAllowlist,
+    activeRevalidateTtlMs: parseIntEnv(env.ORCA_ACTIVE_REVALIDATE_TTL_MS, 30_000, 100, 30_000),
+    authGateUrl: (env.ORCA_AUTH_GATE_URL || 'http://127.0.0.1:6790').trim()
   }
 }
 

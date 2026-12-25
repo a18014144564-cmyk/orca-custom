@@ -4,11 +4,31 @@ import { signHmacHeaders } from './internal-hmac-server'
 import type { FengshenUserContext } from './types'
 
 export const DINGTALK_MONTHLY_QUOTA = 10_000
-export const DINGTALK_BOSS_RESERVE = 1_500
+export const DINGTALK_BOSS_RESERVE = 1_000 // Exact 90% watermark on 10,000 free calls
+export const DINGTALK_WARN_RATIO = 0.7
+export const DINGTALK_BREAKER_RATIO = 0.9
 export const MIN_EMPLOYEE_DWS_POLL_SECONDS = 1_800 // 30 minutes
+export const DINGTALK_WORK_START_HOUR = 8
+export const DINGTALK_WORK_END_HOUR = 21
 
 const PUBLIC_IMAGE_URL_RE =
   /(?:https?:\/\/[^\s)"'>]+\.(?:png|jpg|jpeg|webp|gif)(?:\?[^\s)"'>]*)?|!\[[^\]]*\]\(https?:\/\/[^)]+\)|pretty-report-[A-Za-z0-9_-]+\.png)/i
+
+const ALLOWED_COST_COMMIT_KEYS = new Set([
+  'userConfirmed',
+  'billMonth',
+  'scopeKey',
+  'entryStatus',
+  'expectedVersion',
+  'auditNote',
+  'items',
+  'clientRequestId'
+])
+
+const ALLOWED_COST_ITEM_KEYS = new Set(['category', 'amount'])
+
+const RAW_SQL_INJECTION_RE =
+  /(?:;|--|\*\/|\/\*|\b(?:SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|UNION|COPY|EXECUTE|EXEC|GRANT|REVOKE|PG_READ_FILE|DBLINK)\b)/i
 
 export class DingTalkPolicyError extends Error {
   constructor(
@@ -32,6 +52,28 @@ export function validateEmployeeDwsInterval(intervalSec: number, isBoss: boolean
   }
 }
 
+export function isWithinWorkingHoursCst(
+  now = new Date(),
+  startHour = DINGTALK_WORK_START_HOUR,
+  endHour = DINGTALK_WORK_END_HOUR
+): boolean {
+  const cstMs = now.getTime() + 8 * 3600 * 1000
+  const cstHour = new Date(cstMs).getUTCHours()
+  return cstHour >= startHour && cstHour < endHour
+}
+
+export function validateEmployeePollWindow(isBoss: boolean, now = new Date()): void {
+  if (isBoss) {
+    return
+  }
+  if (!isWithinWorkingHoursCst(now)) {
+    throw new DingTalkPolicyError(
+      'outside_working_hours',
+      '为避免夜间空耗本公司钉钉免费配额，员工钉钉定时轮询仅限工作时段（08:00-21:00）执行。'
+    )
+  }
+}
+
 export function validateGroupWebhookMessage(payload: Record<string, unknown>): void {
   const msgtype = String(payload.msgtype ?? 'text').toLowerCase()
   if (msgtype === 'image' || msgtype === 'file') {
@@ -48,12 +90,44 @@ export function validateGroupWebhookMessage(payload: Record<string, unknown>): v
   }
 }
 
+export type DingTalkConsumeOptions = {
+  channel?: 'owner_hot_window' | 'employee_poll' | 'background_poll'
+  shortcode?: string
+  enforceWorkingHours?: boolean
+  now?: Date
+}
+
+export type DingTalkQuotaStatus = {
+  month: string
+  used: number
+  monthlyLimit: number
+  remaining: number
+  usageRatio: number
+  bossReserve: number
+  warnThreshold: number
+  breakerThreshold: number
+  watermarkLevel: 'normal' | 'warn_70' | 'breaker_90' | 'exhausted_100'
+  ownerAlertTriggered: boolean
+  ownerAlertMessage: string | null
+  employeeQuotaPaused: boolean
+}
+
+/**
+ * R2 Tenant-level DingTalk 10,000/month quota tracker with 3-tier watermarks (70% / 90% / 100%),
+ * tenant-level shared fetch cache fan-out, and Stream subscription extension hook.
+ */
 export class DingTalkQuotaTracker {
   private readonly filePath: string
   private readonly monthlyLimit: number
   private readonly bossReserve: number
+  private readonly sharedCache = new Map<string, { expiresAt: number; data: unknown }>()
+  private readonly streamHandlers = new Map<string, Array<(payload: Record<string, unknown>) => void>>()
 
-  constructor(tenantRoot: string, monthlyLimit = DINGTALK_MONTHLY_QUOTA, bossReserve = DINGTALK_BOSS_RESERVE) {
+  constructor(
+    tenantRoot: string,
+    monthlyLimit = DINGTALK_MONTHLY_QUOTA,
+    bossReserve = DINGTALK_BOSS_RESERVE
+  ) {
     this.filePath = join(resolve(tenantRoot), 'dingtalk_quota.json')
     this.monthlyLimit = monthlyLimit
     this.bossReserve = bossReserve
@@ -61,6 +135,17 @@ export class DingTalkQuotaTracker {
 
   private monthKey(now = new Date()): string {
     return now.toISOString().slice(0, 7)
+  }
+
+  get warnThreshold(): number {
+    return Math.floor(this.monthlyLimit * DINGTALK_WARN_RATIO)
+  }
+
+  get breakerThreshold(): number {
+    return Math.min(
+      Math.floor(this.monthlyLimit * DINGTALK_BREAKER_RATIO),
+      this.monthlyLimit - this.bossReserve
+    )
   }
 
   private load(): { months: Record<string, number> } {
@@ -89,47 +174,131 @@ export class DingTalkQuotaTracker {
     renameSync(tmp, this.filePath)
   }
 
-  status(now = new Date()): {
-    month: string
-    used: number
-    monthlyLimit: number
-    remaining: number
-    bossReserve: number
-    employeeQuotaPaused: boolean
-  } {
+  status(now = new Date()): DingTalkQuotaStatus {
     const month = this.monthKey(now)
     const used = this.load().months[month] ?? 0
     const remaining = Math.max(0, this.monthlyLimit - used)
+    const usageRatio = this.monthlyLimit > 0 ? Number((used / this.monthlyLimit).toFixed(4)) : 1
+    let watermarkLevel: DingTalkQuotaStatus['watermarkLevel'] = 'normal'
+    if (used >= this.monthlyLimit) {
+      watermarkLevel = 'exhausted_100'
+    } else if (used >= this.breakerThreshold) {
+      watermarkLevel = 'breaker_90'
+    } else if (used >= this.warnThreshold) {
+      watermarkLevel = 'warn_70'
+    }
+    const ownerAlertTriggered = used >= this.warnThreshold
     return {
       month,
       used,
       monthlyLimit: this.monthlyLimit,
       remaining,
+      usageRatio,
       bossReserve: this.bossReserve,
-      employeeQuotaPaused: remaining <= this.bossReserve
+      warnThreshold: this.warnThreshold,
+      breakerThreshold: this.breakerThreshold,
+      watermarkLevel,
+      ownerAlertTriggered,
+      ownerAlertMessage: ownerAlertTriggered
+        ? `本月钉钉开放平台调用已达 ${Math.round(usageRatio * 100)}% 水位（${used}/${this.monthlyLimit} 次），请关注员工轮询频率。`
+        : null,
+      employeeQuotaPaused: used >= this.breakerThreshold
     }
   }
 
-  consume(isBoss: boolean, calls = 1, now = new Date()): ReturnType<DingTalkQuotaTracker['status']> {
+  consume(
+    isBoss: boolean,
+    calls = 1,
+    nowOrOpts: Date | DingTalkConsumeOptions = new Date()
+  ): DingTalkQuotaStatus {
+    const opts: DingTalkConsumeOptions =
+      nowOrOpts instanceof Date ? { now: nowOrOpts } : nowOrOpts
+    const now = opts.now ?? new Date()
+    const isHotWindow =
+      isBoss &&
+      (opts.shortcode === '1#' || opts.channel === undefined || opts.channel === 'owner_hot_window')
+
+    if (opts.enforceWorkingHours && !isHotWindow) {
+      validateEmployeePollWindow(isBoss, now)
+    }
+
     const month = this.monthKey(now)
     const data = this.load()
     const used = data.months[month] ?? 0
-    const remaining = Math.max(0, this.monthlyLimit - used)
+
+    // 100% hard stop for everyone (including boss)
     if (used + calls > this.monthlyLimit) {
       throw new DingTalkPolicyError(
         'monthly_quota_exhausted',
-        '本公司本月钉钉开放平台 10,000 次免费调用配额已用尽，请联系管理员扩容。'
+        '本公司本月钉钉开放平台 10,000 次免费调用配额已 100% 用尽，全部钉钉自动调用已暂停，请联系管理员扩容。'
       )
     }
-    if (!isBoss && remaining - calls < this.bossReserve) {
+
+    // 90% hard circuit-breaker: pause ALL employee polling; ONLY allow boss 1# hot-window requests!
+    if (!isHotWindow && (used + calls > this.breakerThreshold || used >= this.breakerThreshold)) {
       throw new DingTalkPolicyError(
         'boss_reserve_protected',
-        '本公司本月钉钉调用余量已触发老板热窗口保底水位，员工后台轮询已自动节流。'
+        '本公司本月钉钉调用已达 90% 熔断水位，员工后台轮询已自动暂停，仅保留老板 1#短码热窗口应急通道。'
       )
     }
+
     data.months[month] = used + calls
     this.save(data)
     return this.status(now)
+  }
+
+  /**
+   * Tenant-level unified pull + internal fan-out cache: N employees reading the same DingTalk
+   * data source consume at most 1 API call per TTL window.
+   */
+  async fetchShared<T>(args: {
+    sourceKey: string
+    fetcher: () => Promise<T> | T
+    isBoss: boolean
+    ttlMs?: number
+    channel?: DingTalkConsumeOptions['channel']
+    shortcode?: string
+    enforceWorkingHours?: boolean
+    now?: Date
+  }): Promise<{ fromCache: boolean; apiCallsConsumed: number; data: T; quota: DingTalkQuotaStatus }> {
+    const now = args.now ?? new Date()
+    const nowMs = now.getTime()
+    const cached = this.sharedCache.get(args.sourceKey)
+    if (cached && cached.expiresAt > nowMs) {
+      return {
+        fromCache: true,
+        apiCallsConsumed: 0,
+        data: cached.data as T,
+        quota: this.status(now)
+      }
+    }
+    const quota = this.consume(args.isBoss, 1, {
+      channel: args.channel,
+      shortcode: args.shortcode,
+      enforceWorkingHours: args.enforceWorkingHours ?? true,
+      now
+    })
+    const data = await args.fetcher()
+    this.sharedCache.set(args.sourceKey, {
+      expiresAt: nowMs + Math.max(60_000, args.ttlMs ?? MIN_EMPLOYEE_DWS_POLL_SECONDS * 1000),
+      data
+    })
+    return { fromCache: false, apiCallsConsumed: 1, data, quota }
+  }
+
+  /** Reserved DingTalk Stream subscription hook (0 polling quota consumption). */
+  registerStreamHandler(topic: string, handler: (payload: Record<string, unknown>) => void): void {
+    const list = this.streamHandlers.get(topic) ?? []
+    list.push(handler)
+    this.streamHandlers.set(topic, list)
+  }
+
+  dispatchStreamEvent(topic: string, payload: Record<string, unknown>): number {
+    const list = this.streamHandlers.get(topic) ?? []
+    for (const fn of list) {
+      fn(payload)
+    }
+    return list.length
   }
 }
 
@@ -141,12 +310,23 @@ export type CostLedgerCommitInput = {
   expectedVersion: number
   auditNote: string
   items: Array<{ category: string; amount: number }>
+  clientRequestId?: string
 }
 
 export function validateCostLedgerCommitInput(
   actor: FengshenUserContext,
   input: CostLedgerCommitInput
 ): void {
+  if (!input || typeof input !== 'object') {
+    throw new Error('入账提交参数无效。')
+  }
+  // R2 strict structural field whitelist: reject ANY unknown JSON key!
+  for (const key of Object.keys(input as Record<string, unknown>)) {
+    if (!ALLOWED_COST_COMMIT_KEYS.has(key)) {
+      throw new Error(`检测到白名单之外的非法字段（${key}），已拦截。`)
+    }
+  }
+
   const canWrite =
     actor.isBoss || actor.roleCodes.includes('caopan') || actor.roleCodes.includes('finance')
   if (!canWrite) {
@@ -158,14 +338,39 @@ export function validateCostLedgerCommitInput(
   if (!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(input.billMonth)) {
     throw new Error('账单月份格式无效，应为 YYYY-MM。')
   }
+  if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(input.scopeKey) || RAW_SQL_INJECTION_RE.test(input.scopeKey)) {
+    throw new Error('属地范围标识无效。')
+  }
+  if (input.entryStatus !== 'official' && input.entryStatus !== 'provisional') {
+    throw new Error('入账状态仅支持 official 或 provisional。')
+  }
   if (!Number.isInteger(input.expectedVersion) || input.expectedVersion < 0) {
     throw new Error('缺少有效的乐观锁版本号。')
   }
   if (!input.auditNote.trim() || input.auditNote.trim().length > 300) {
     throw new Error('请填写 1~300 字的入账或改口留痕说明。')
   }
-  if (!Array.isArray(input.items) || input.items.length === 0) {
-    throw new Error('请提供至少一条成本明细项。')
+  if (RAW_SQL_INJECTION_RE.test(input.auditNote)) {
+    throw new Error('入账说明包含非法 SQL 片段，已拦截。')
+  }
+  if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > 50) {
+    throw new Error('请提供 1~50 条成本明细项。')
+  }
+  for (const item of input.items) {
+    if (!item || typeof item !== 'object') {
+      throw new Error('成本明细格式无效。')
+    }
+    for (const k of Object.keys(item as Record<string, unknown>)) {
+      if (!ALLOWED_COST_ITEM_KEYS.has(k)) {
+        throw new Error(`成本明细包含非法字段（${k}），已拦截。`)
+      }
+    }
+    if (!item.category?.trim() || RAW_SQL_INJECTION_RE.test(item.category)) {
+      throw new Error('成本科目名称无效或包含非法 SQL 片段。')
+    }
+    if (typeof item.amount !== 'number' || !Number.isFinite(item.amount) || item.amount < 0) {
+      throw new Error('成本金额无效。')
+    }
   }
 }
 
@@ -196,7 +401,8 @@ export async function forwardCostLedgerCommitLoopback(args: {
     entry_status: args.input.entryStatus,
     expected_version: args.input.expectedVersion,
     audit_note: args.input.auditNote.trim(),
-    items: args.input.items
+    items: args.input.items,
+    ...(args.input.clientRequestId ? { client_request_id: args.input.clientRequestId } : {})
   }
   const bodyBytes = Buffer.from(JSON.stringify(payload), 'utf8')
   const path = new URL(url).pathname

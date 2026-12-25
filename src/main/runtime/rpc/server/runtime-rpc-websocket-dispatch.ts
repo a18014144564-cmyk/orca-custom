@@ -271,7 +271,7 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
       )
     const multiUser = getActiveFengshenMultiUserController()
     if (multiUser) {
-      const guard = multiUser.guardRpcRequest({
+      const guard = await multiUser.guardRpcRequestAsync({
         deviceId: device.deviceId,
         deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null,
         method: request.method,
