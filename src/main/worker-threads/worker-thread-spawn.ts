@@ -1,4 +1,4 @@
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import {
   getEnvironmentData,
   setEnvironmentData,
@@ -101,6 +101,36 @@ function releaseExitedWorkers(): void {
   }
 }
 
+/** Electron packaged workers ignore main-thread Module._initPaths(), so OTA workers need NODE_PATH inside their isolate. */
+function buildOtaWorkerEvalBootstrap(entryPath: string): string | null {
+  const otaOutDir = process.env.ORCA_OTA_OUT_DIR?.trim()
+  const resourcesPath =
+    'resourcesPath' in process && typeof process.resourcesPath === 'string'
+      ? process.resourcesPath
+      : ''
+  if (!otaOutDir || !resourcesPath) {
+    return null
+  }
+  const resolvedEntry = resolve(entryPath)
+  const resolvedOtaOut = resolve(otaOutDir)
+  if (!resolvedEntry.startsWith(`${resolvedOtaOut}${sep}`)) {
+    return null
+  }
+  const extraNodePaths = [
+    join(resourcesPath, 'app.asar', 'node_modules'),
+    join(resourcesPath, 'node_modules')
+  ]
+  return [
+    `const m=require('node:module'),p=require('node:path');`,
+    `const extra=${JSON.stringify(extraNodePaths)};`,
+    `const prev=(process.env.NODE_PATH||'').split(p.delimiter).filter(Boolean);`,
+    `process.env.NODE_PATH=extra.concat(prev).join(p.delimiter);`,
+    `if(typeof m.Module?._initPaths==='function')m.Module._initPaths();`,
+    `else if(typeof m._initPaths==='function')m._initPaths();`,
+    `require(${JSON.stringify(resolvedEntry)});`
+  ].join('')
+}
+
 export function spawnWorkerThread(
   filename: string | URL,
   options: WorkerOptions & { name: WorkerThreadRole }
@@ -136,7 +166,13 @@ export function spawnWorkerThread(
       ...options.resourceLimits
     }
   }
-  const worker = new Worker(resolvedFilename, workerOptions)
+  const otaBootstrap =
+    !options.eval && typeof resolvedFilename === 'string'
+      ? buildOtaWorkerEvalBootstrap(resolvedFilename)
+      : null
+  const worker = otaBootstrap
+    ? new Worker(otaBootstrap, { ...workerOptions, eval: true })
+    : new Worker(resolvedFilename, workerOptions)
   spawned.set(worker, worker.threadId)
   try {
     observer?.spawned(worker, options.name)
