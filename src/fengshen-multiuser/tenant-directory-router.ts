@@ -1,14 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import {
   chmodSync,
+  closeSync,
   existsSync,
+  fsyncSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readlinkSync,
   realpathSync,
   renameSync,
-  writeFileSync
+  writeFileSync,
+  writeSync
 } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { FengshenUserContext } from './types'
@@ -322,7 +326,13 @@ export class PrivateResourceOwnershipStore {
       cronJobs: Object.fromEntries(this.cronOwners.entries())
     }
     const tmp = `${this.filePath}.tmp.${process.pid}.${randomUUID()}`
-    writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 })
+    const fd = openSync(tmp, 'w', 0o600)
+    try {
+      writeSync(fd, JSON.stringify(payload, null, 2), undefined, 'utf8')
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
     try {
       chmodSync(tmp, 0o600)
     } catch {

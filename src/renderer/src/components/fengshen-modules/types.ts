@@ -92,6 +92,41 @@ export function sanitizeUiErrorMessage(raw: unknown, fallback = '系统正在处
   return firstLine.length > 0 && firstLine.length <= 160 ? firstLine : fallback
 }
 
+export type UiBossPromotionPreview = {
+  targetUserId: number
+  moduleId: string
+  title: string
+  tier: UiModuleTier
+  description?: string
+  sql?: string
+  skillMd?: string
+  previewDigest: string
+}
+
+export type UiBossPromoteConfirmPayload = {
+  targetUserId: number
+  moduleId: string
+  reviewConfirmed: true
+  expectedPreviewDigest: string
+}
+
+const PREVIEW_DIGEST_HEX64_RE = /^[a-f0-9]{64}$/
+
+export function buildBossPromoteConfirmPayload(
+  preview: UiBossPromotionPreview
+): UiBossPromoteConfirmPayload {
+  const digest = String(preview.previewDigest ?? '').trim()
+  if (!PREVIEW_DIGEST_HEX64_RE.test(digest)) {
+    throw new Error('缺少有效的预览摘要，请重新预览审阅后再确认提拔。')
+  }
+  return {
+    targetUserId: preview.targetUserId,
+    moduleId: preview.moduleId,
+    reviewConfirmed: true,
+    expectedPreviewDigest: digest
+  }
+}
+
 export function readStoredManagedUserSummary(): ManagedUserSummary {
   try {
     const raw = window.sessionStorage.getItem('orca.managedUserContext')

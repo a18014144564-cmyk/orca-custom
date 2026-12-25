@@ -1,4 +1,14 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  writeSync
+} from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { signHmacHeaders } from './internal-hmac-server'
 import type { FengshenUserContext } from './types'
@@ -13,6 +23,25 @@ export const DINGTALK_WORK_END_HOUR = 21
 
 const PUBLIC_IMAGE_URL_RE =
   /(?:https?:\/\/[^\s)"'>]+\.(?:png|jpg|jpeg|webp|gif)(?:\?[^\s)"'>]*)?|!\[[^\]]*\]\(https?:\/\/[^)]+\)|pretty-report-[A-Za-z0-9_-]+\.png)/i
+
+const FORBIDDEN_WEBHOOK_IMAGE_KEYS = new Set(['picurl', 'pic_url', 'imageurl', 'image_url'])
+
+function hasForbiddenWebhookImageField(node: unknown): boolean {
+  if (Array.isArray(node)) {
+    return node.some((item) => hasForbiddenWebhookImageField(item))
+  }
+  if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (FORBIDDEN_WEBHOOK_IMAGE_KEYS.has(k.trim().toLowerCase()) && typeof v === 'string' && v.trim()) {
+        return true
+      }
+      if (hasForbiddenWebhookImageField(v)) {
+        return true
+      }
+    }
+  }
+  return false
+}
 
 const ALLOWED_COST_COMMIT_KEYS = new Set([
   'userConfirmed',
@@ -80,6 +109,12 @@ export function validateGroupWebhookMessage(payload: Record<string, unknown>): v
     throw new DingTalkPolicyError(
       'webhook_raw_image_forbidden',
       '安全策略禁止通过普通群 Webhook 外发免登录账单图片，请改为推送文字结论与受控入口链接。'
+    )
+  }
+  if (hasForbiddenWebhookImageField(payload)) {
+    throw new DingTalkPolicyError(
+      'webhook_public_bill_image_forbidden',
+      '检测到 picUrl/picURL 图片字段，普通群 Webhook 严禁外发免登录账单裸图。'
     )
   }
   if (PUBLIC_IMAGE_URL_RE.test(JSON.stringify(payload))) {
@@ -165,7 +200,13 @@ export class DingTalkQuotaTracker {
   private save(data: { months: Record<string, number> }): void {
     mkdirSync(dirname(this.filePath), { recursive: true })
     const tmp = `${this.filePath}.tmp.${process.pid}.${Date.now()}`
-    writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 })
+    const fd = openSync(tmp, 'w', 0o600)
+    try {
+      writeSync(fd, JSON.stringify(data, null, 2), undefined, 'utf8')
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
     try {
       chmodSync(tmp, 0o600)
     } catch {
@@ -327,7 +368,11 @@ export function validateCostLedgerCommitInput(
   }
 
   const canWrite =
-    actor.isBoss || actor.roleCodes.includes('caopan') || actor.roleCodes.includes('finance')
+    actor.isBoss ||
+    actor.role === 'finance' ||
+    actor.role === 'caopan' ||
+    actor.roleCodes.includes('caopan') ||
+    actor.roleCodes.includes('finance')
   if (!canWrite) {
     throw new Error('仅老板或具备财务入账权限的岗位可提交线下成本底账。')
   }

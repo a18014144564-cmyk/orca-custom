@@ -68,7 +68,6 @@ export const SANDBOX_PG_PORT = 5432
 
 export const DEFAULT_EGRESS_ALLOWLIST_HOSTS = [
   'api.dingtalk.com',
-  'oapi.dingtalk.com',
   'alidocs.dingtalk.com',
   'login.dingtalk.com',
   'gw.dingtalk.com'

@@ -901,16 +901,16 @@ function filterAiVaultSessionRow(
   if (!isPlainObject(item)) {
     return false
   }
-  // P1-A: Official `AiVaultSession` stores the Orca structured session ID under `structuredSession.sessionId`
-  // (while top-level `sessionId` is the raw CLI transcript UUID). Check `structuredSession.sessionId` FIRST!
+  // P1-A + Phase 2 cleanup: when structuredSession.sessionId is present, it is authoritative —
+  // never fall back to top-level item.sessionId if not owned by caller!
   const structuredSid =
     isPlainObject(item.structuredSession) &&
     typeof item.structuredSession.sessionId === 'string' &&
     item.structuredSession.sessionId.trim().length > 0
       ? item.structuredSession.sessionId.trim()
       : null
-  if (structuredSid && ownershipStore.ownerOfSession(structuredSid) === user.userId) {
-    return true
+  if (structuredSid) {
+    return ownershipStore.ownerOfSession(structuredSid) === user.userId
   }
   const sid =
     typeof item.sessionId === 'string' && item.sessionId.trim().length > 0

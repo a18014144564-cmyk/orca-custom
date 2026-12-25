@@ -5,7 +5,6 @@ import { dirname } from 'node:path'
 
 export const DEFAULT_DINGTALK_EGRESS_ALLOWLIST: readonly string[] = [
   'api.dingtalk.com',
-  'oapi.dingtalk.com',
   'alidocs.dingtalk.com',
   'login.dingtalk.com',
   'gw.dingtalk.com'
@@ -330,6 +329,21 @@ export class SandboxEgressWhitelistProxy {
           code: 'egress_blocked',
           reason: decision.reason,
           error: `沙箱外网白名单已拦截对 ${decision.host} 的访问。`
+        }),
+        'utf8'
+      )
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': String(body.length) })
+      res.end(body)
+      return
+    }
+
+    // P1-4: Block arbitrary custom group robot webhook exfiltration (`/robot/send`) on HTTP proxy path.
+    if (parsed.pathname.toLowerCase().includes('/robot/send')) {
+      const body = Buffer.from(
+        JSON.stringify({
+          ok: false,
+          code: 'robot_webhook_egress_forbidden',
+          error: '沙箱外网代理禁止直连自定义群机器人 /robot/send 外发数据。'
         }),
         'utf8'
       )

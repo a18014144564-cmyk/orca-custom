@@ -126,7 +126,7 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
     }
   })
 
-  it('Test #2: 0-Token module runs under simulated 402 AI exhaustion with 0 LLM calls, caller PG URL, UB district grouping, and missing offline cost notice', () => {
+  it('Test #2: 0-Token module runs under simulated 402 AI exhaustion with 0 LLM calls, caller PG URL, UB district grouping, and missing offline cost notice', async () => {
     const root = makeTmp()
     const officialDir = join(root, 'official-modules')
     const tenantRoot = join(root, 'home', 'alpha_co')
@@ -142,7 +142,7 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
 
     // Simulate company daily/monthly AI quota exhausted (402) — zero-token module must still run!
     const usedDbUrls: string[] = []
-    const res = engine.runZeroToken({
+    const res = await engine.runZeroToken({
       actor: STAFF,
       scope: 'private',
       moduleId: saved.id,
@@ -239,9 +239,11 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
     })
     expect(bossReadChat.ok).toBe(false)
 
-    // Boss promotes staff module to company_modules (Level-1 desensitized, R2 requires reviewConfirmed: true)
+    // Boss promotes staff module to company_modules (requires previewDigest + reviewConfirmed: true)
+    const bossPrev = controller.moduleEngine.previewBossPromoteToCompany(BOSS, 42, 'mod_staff_ops')
     const promoted = controller.moduleEngine.bossPromoteToCompany(BOSS, 42, 'mod_staff_ops', {
-      reviewConfirmed: true
+      reviewConfirmed: true,
+      expectedPreviewDigest: bossPrev.previewDigest
     })
     expect(promoted.scope).toBe('company')
     expect(promoted.title).not.toContain('/home/alpha_co')
@@ -293,6 +295,16 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
     expect(ranked[0].id).toBe('mod_hot')
     expect(ranked[0].runCount).toBe(9)
 
+    const supPrev = alphaEngine.superadminPreviewOfficial({
+      actor: SUPERADMIN,
+      sourceTenantHome: alphaHome,
+      sourceTenantName: '星河物流有限公司',
+      sourceTenantSlug: 'alpha_co',
+      sourceScope: 'private',
+      moduleId: 'mod_hot',
+      ownerUserId: 42,
+      extraFingerprints: ['北城商圈片', '东湖站点']
+    })
     const official = alphaEngine.superadminPromoteToOfficial({
       actor: SUPERADMIN,
       sourceTenantHome: alphaHome,
@@ -303,7 +315,8 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
       ownerUserId: 42,
       extraFingerprints: ['北城商圈片', '东湖站点'],
       officialId: 'official_overtime_check',
-      reviewConfirmed: true
+      reviewConfirmed: true,
+      expectedPreviewDigest: supPrev.previewDigest
     })
 
     const rawJson = JSON.stringify(official)
