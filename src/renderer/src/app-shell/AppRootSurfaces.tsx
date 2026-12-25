@@ -32,6 +32,7 @@ import {
   isSecondaryAppWindow,
   useWindowSupportsStatusBar
 } from '@/lib/workspace/ownership/window-ownership-client'
+import { isManagedWebClient } from './platform/managed-web-mode'
 import { useAppStore } from '../store/index'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { shouldMountUpdateCardForStatus } from './root-surfaces/update-notification-visibility'
@@ -134,7 +135,7 @@ export const AppRootSurfaces = memo(function AppRootSurfaces({
           </OverlayBoundary>
         </Suspense>
       ) : null}
-      {statusBarVisible && supportsStatusBar ? (
+      {!isManagedWebClient() && statusBarVisible && supportsStatusBar ? (
         <Suspense fallback={<div className="h-6 min-h-[24px] shrink-0 bg-shell-frame" />}>
           <OverlayBoundary
             boundaryId="overlay.status-bar"

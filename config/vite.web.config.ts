@@ -25,6 +25,26 @@ const { darkBuildDefines }: { darkBuildDefines: () => Record<string, string> } =
   import.meta.url
 )('./dark-build-switches.cjs')
 
+function createManagedWebBrandingHtmlPlugin() {
+  return {
+    name: 'guanlan-managed-web-html',
+    transformIndexHtml: {
+      order: 'pre' as const,
+      handler(html: string) {
+        if (process.env.VITE_ORCA_MANAGED !== '1') {
+          return html
+        }
+        return html
+          .replace(
+            '<link rel="icon" type="image/webp" href="./src/assets/app-icons/orca-blue-preview.webp" />',
+            '<link rel="icon" type="image/svg+xml" href="./src/assets/guanlan/guanlan-seal.svg" />'
+          )
+          .replace('<title>Orca Web</title>', '<title>观澜 · 经营参谋</title>')
+      }
+    }
+  }
+}
+
 export default defineConfig({
   root: resolve('src/renderer'),
   // Keep direction selectors in sync with the desktop renderer.
@@ -33,6 +53,7 @@ export default defineConfig({
   // Resolve assets relatively for reverse-proxy pairing prefixes such as /orca/web-index.html.
   base: './',
   plugins: [
+    createManagedWebBrandingHtmlPlugin(),
     createDarkBuildMarkerPlugin(),
     react(reactPluginOptions()),
     tailwindcss(),

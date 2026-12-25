@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { callFengshenRpc } from './fengshen-rpc-client'
+import { GuanlanSealLogo, resolveGuanlanCoBranding } from './GuanlanBrand'
 import { readStoredManagedUserSummary, sanitizeUiErrorMessage } from './types'
 
 type ManagedCronJob = {
@@ -34,6 +35,7 @@ const MIN_EMPLOYEE_DWS_MINUTES = 30
  */
 export default function FengshenCronPage(): React.JSX.Element {
   const user = useMemo(() => readStoredManagedUserSummary(), [])
+  const branding = useMemo(() => resolveGuanlanCoBranding(user.tenantName), [user.tenantName])
   const isBoss = Boolean(user.is_boss) || user.role === 'owner'
 
   const [quota, setQuota] = useState<DingtalkQuotaStatus | null>(null)
@@ -125,11 +127,19 @@ export default function FengshenCronPage(): React.JSX.Element {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
-        <header className="flex flex-col gap-1 border-b border-border pb-4">
-          <h1 className="text-lg font-semibold tracking-tight">定时任务</h1>
-          <p className="text-xs leading-5 text-muted-foreground">
-            优先绑定 0-Token 直跑模块实现全天定时出表（0 算力消耗）；整点任务自动注入 0–180 秒错峰，员工钉钉轮询间隔不低于 30 分钟以保护公司月度 10,000 次配额。
-          </p>
+        <header className="flex items-start gap-3 border-b border-border pb-4">
+          <GuanlanSealLogo size={36} className="mt-0.5 rounded-lg shadow-2xs" />
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-bold tracking-tight">定时任务</h1>
+              <span className="rounded bg-[#ea580c]/12 px-2 py-0.5 text-[11px] font-semibold text-[#c2410c] dark:bg-[#ea580c]/20 dark:text-[#fb923c]">
+                {branding.documentTitle}
+              </span>
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              优先绑定 0-Token 直跑模块实现全天定时出表（0 算力消耗）；整点任务自动注入 0–180 秒错峰，员工钉钉轮询间隔不低于 30 分钟以保护公司月度 10,000 次配额。
+            </p>
+          </div>
         </header>
 
         {quota ? (

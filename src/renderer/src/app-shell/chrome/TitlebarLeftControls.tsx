@@ -34,6 +34,12 @@ import {
 } from '@/lib/workspace/ownership/window-ownership-client'
 import { useMoveBackAction, useMoveBackDestinationLabel } from './window-move-back-action'
 import { appStoreActions } from '@/store/actions'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import {
+  GUANLAN_NAME,
+  GUANLAN_PRODUCT_TITLE,
+  GuanlanSealLogo
+} from '@/components/fengshen-modules/GuanlanBrand'
 
 type TitlebarControlRole = 'menu' | 'toggle' | 'back' | 'forward'
 type TitlebarControls = Record<TitlebarControlRole, HTMLButtonElement | null>
@@ -137,6 +143,7 @@ export function TitlebarLeftControls({ layout }: { layout: AppChromeLayout }): R
     }
   }, [])
   useTitlebarControlFocusHandoff(controlsRef)
+  const managedWeb = isManagedWebClient()
   const {
     titlebarLeftControlsRef,
     leftTitlebarChromeLayout,
@@ -185,27 +192,46 @@ export function TitlebarLeftControls({ layout }: { layout: AppChromeLayout }): R
           // controls stay aligned with rail pages and the open sidebar.
           <div className="pl-2" />
         )}
-        {showSidebar && !hasCustomTitleBar && showTitlebarAppName && !isSecondaryWindow && (
-          <ContextMenu onOpenChange={setAppNameMenuOpen}>
-            <ContextMenuTrigger asChild>
-              <div className="titlebar-app-name" aria-label={t('auto.App.5096cbbc86', 'Orca')}>
-                <span className="titlebar-app-name-main">{t('auto.App.5096cbbc86', 'Orca')}</span>
-              </div>
-            </ContextMenuTrigger>
-            {hasOpenedAppNameMenu ? (
-              <ContextMenuContent>
-                <ContextMenuItem
-                  onSelect={() => {
-                    void updateSettings({ showTitlebarAppName: false })
-                  }}
-                >
-                  {t('auto.App.e81217c1b7', 'Hide App Name')}
-                </ContextMenuItem>
-              </ContextMenuContent>
-            ) : null}
-          </ContextMenu>
-        )}
-        {showSidebar && (
+        {showSidebar &&
+          !hasCustomTitleBar &&
+          showTitlebarAppName &&
+          !isSecondaryWindow &&
+          (managedWeb ? (
+            <div
+              className="titlebar-app-name flex items-center gap-2 pl-1"
+              aria-label={GUANLAN_PRODUCT_TITLE}
+            >
+              <GuanlanSealLogo size={19} className="rounded-[5px] shadow-2xs" />
+              <span className="titlebar-app-name-main font-semibold tracking-tight">
+                {GUANLAN_NAME}
+              </span>
+              <span className="rounded bg-[#ea580c]/12 px-1.5 py-px text-[10px] font-medium text-[#c2410c] dark:bg-[#ea580c]/20 dark:text-[#fb923c]">
+                经营参谋
+              </span>
+            </div>
+          ) : (
+            <ContextMenu onOpenChange={setAppNameMenuOpen}>
+              <ContextMenuTrigger asChild>
+                <div className="titlebar-app-name" aria-label={t('auto.App.5096cbbc86', 'Orca')}>
+                  <span className="titlebar-app-name-main">
+                    {t('auto.App.5096cbbc86', 'Orca')}
+                  </span>
+                </div>
+              </ContextMenuTrigger>
+              {hasOpenedAppNameMenu ? (
+                <ContextMenuContent>
+                  <ContextMenuItem
+                    onSelect={() => {
+                      void updateSettings({ showTitlebarAppName: false })
+                    }}
+                  >
+                    {t('auto.App.e81217c1b7', 'Hide App Name')}
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              ) : null}
+            </ContextMenu>
+          ))}
+        {showSidebar && !managedWeb && (
           <Tooltip>
             <TooltipTrigger asChild>
               <button
@@ -250,7 +276,7 @@ export function TitlebarLeftControls({ layout }: { layout: AppChromeLayout }): R
         )}
       </div>
       {/* Show shared workspace/page history wherever its shortcut is available. */}
-      {shouldShowWorktreeHistoryControls(activeView) && !isTabWindow() && (
+      {!managedWeb && shouldShowWorktreeHistoryControls(activeView) && !isTabWindow() && (
         // Collapsed headers shrink-wrap, so ml-auto alone cannot leave a history-button gutter.
         <div className="ml-auto mr-3 flex items-center pl-2">
           <Tooltip>
