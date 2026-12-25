@@ -1061,4 +1061,53 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       }
     }
   )
+
+  it.skipIf(process.platform !== 'linux')(
+    'R2 Fix #2 (Round 2, Linux-only): sandbox-uds-bridge.mjs preserves child SIGTERM exit status (signal=SIGTERM or code=143, never 0)',
+    async () => {
+      const tmpDir = makeTmp('orca-bridge-sigterm-')
+      const sockPath = join(tmpDir, 'dummy.sock')
+      const udsSrv = createNetServer()
+      await new Promise<void>((r) => udsSrv.listen(sockPath, r))
+
+      const probe = createNetServer()
+      await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r))
+      const freePort = (probe.address() as { port: number }).port
+      await new Promise<void>((r) => probe.close(() => r()))
+
+      const bridgeScript = resolve(__dirname, 'sandbox-uds-bridge.mjs')
+      try {
+        const res = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+          (resolveExit, rejectExit) => {
+            const bridge = spawn(
+              process.execPath,
+              [
+                bridgeScript,
+                '--map',
+                `127.0.0.1:${freePort}=${sockPath}`,
+                '--',
+                process.execPath,
+                '-e',
+                "process.stdout.write('ready\\n'); setInterval(() => {}, 1000)"
+              ],
+              { stdio: ['ignore', 'pipe', 'pipe'] }
+            )
+            let killed = false
+            bridge.stdout.on('data', (chunk: Buffer) => {
+              if (!killed && chunk.toString('utf8').includes('ready')) {
+                killed = true
+                bridge.kill('SIGTERM')
+              }
+            })
+            bridge.once('error', rejectExit)
+            bridge.once('exit', (code, signal) => resolveExit({ code, signal }))
+          }
+        )
+        expect(res.code).not.toBe(0)
+        expect(res.signal === 'SIGTERM' || res.code === 143).toBe(true)
+      } finally {
+        await new Promise<void>((r) => udsSrv.close(() => r()))
+      }
+    }
+  )
 })

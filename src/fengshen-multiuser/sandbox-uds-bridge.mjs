@@ -17,6 +17,7 @@
 
 import { spawn } from 'node:child_process'
 import { createServer, connect } from 'node:net'
+import { constants as osConstants } from 'node:os'
 
 function parseArgs(argv) {
   const mappings = []
@@ -133,11 +134,15 @@ async function main() {
   child.once('exit', (code, signal) => {
     closeAllServers()
     if (signal) {
+      process.removeAllListeners('SIGTERM')
+      process.removeAllListeners('SIGINT')
       try {
         process.kill(process.pid, signal)
       } catch {
-        process.exit(128)
+        // Fall through to POSIX 128 + signum exit fallback below.
       }
+      const signum = osConstants.signals[signal] ?? 0
+      setTimeout(() => process.exit(128 + signum), 50)
       return
     }
     process.exit(code ?? 0)
