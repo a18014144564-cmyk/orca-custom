@@ -16,7 +16,7 @@ export const DEFAULT_GLOBAL_MAX_SLOTS = 9
 export type GlobalSlotLease = {
   slotIndex: number
   lockPath: string
-  mode: 'linux_flock' | 'atomic_lockfile'
+  mode: 'linux_flock' | 'atomic_lockfile' | 'degraded'
   release: () => void
 }
 
@@ -75,10 +75,19 @@ export class GlobalSlotSemaphore {
     this.acquireTimeoutMs = Math.max(50, options?.acquireTimeoutMs ?? 120_000)
     this.useLinuxFlock =
       !options?.forceLockfileMode && process.platform === 'linux' && existsSync('/usr/bin/flock')
+    this.ensureDir()
   }
 
-  private ensureDir(): void {
-    mkdirSync(this.slotsDir, { recursive: true })
+  private ensureDir(): boolean {
+    try {
+      mkdirSync(this.slotsDir, { recursive: true })
+      return true
+    } catch (error) {
+      console.warn(
+        `[fengshen-global-slots] failed to ensure ${this.slotsDir} (${error instanceof Error ? error.message : String(error)}); degrading to tenant-local concurrency.`
+      )
+      return false
+    }
   }
 
   private tryAcquireFlockSlot(slotIndex: number): Promise<GlobalSlotLease | null> {
@@ -130,10 +139,12 @@ export class GlobalSlotSemaphore {
 
   private tryAcquireAtomicLockfileSlot(slotIndex: number, tenantSlug: string): GlobalSlotLease | null {
     const lockPath = join(this.slotsDir, `slot_${slotIndex}.lock`)
+    const nowMs = Date.now()
     const payload = JSON.stringify({
       pid: process.pid,
       tenantSlug,
-      acquiredAt: Date.now()
+      startedAt: nowMs,
+      acquiredAt: nowMs
     })
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -183,7 +194,14 @@ export class GlobalSlotSemaphore {
   }
 
   async acquire(tenantSlug = '', signal?: AbortSignal): Promise<GlobalSlotLease> {
-    this.ensureDir()
+    if (!this.ensureDir()) {
+      return {
+        slotIndex: -1,
+        lockPath: join(this.slotsDir, 'degraded.lock'),
+        mode: 'degraded',
+        release: () => {}
+      }
+    }
     const deadline = Date.now() + this.acquireTimeoutMs
     let round = 0
     while (true) {

@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { createServer as createNetServer, connect as netConnect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -514,6 +514,34 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     expect(peakActive).toBeGreaterThanOrEqual(3)
     // Verify 0 leftover lockfiles (zero deadlocks / zero leaks)
     expect(readdirSync(slotsDir)).toHaveLength(0)
+
+    // R2 Fix #5a: auto-creates non-existent nested slotsDir on init
+    const nestedMissing = join(makeTmp('orca-slots-missing-'), 'sub', 'orca-global-slots')
+    expect(existsSync(nestedMissing)).toBe(false)
+    const sem1 = new GlobalSlotSemaphore({ slotsDir: nestedMissing, maxSlots: 1, forceLockfileMode: true })
+    expect(existsSync(nestedMissing)).toBe(true)
+
+    // R2 Fix #5b: dead-PID stale slot file is automatically reclaimed on next acquire
+    writeFileSync(
+      join(nestedMissing, 'slot_0.lock'),
+      JSON.stringify({ pid: 99999999, tenantSlug: 'crashed_tenant', startedAt: 1000 })
+    )
+    const reclaimedLease = await sem1.acquire('recovered_tenant')
+    expect(reclaimedLease.mode).toBe('atomic_lockfile')
+    expect(reclaimedLease.slotIndex).toBe(0)
+    reclaimedLease.release()
+
+    // R2 Fix #5c: uncreatable slotsDir gracefully degrades instead of throwing
+    const blockerFile = join(makeTmp('orca-slots-ro-'), 'regular_file')
+    writeFileSync(blockerFile, 'not a dir')
+    const degradedSem = new GlobalSlotSemaphore({
+      slotsDir: join(blockerFile, 'nested'),
+      maxSlots: 2,
+      forceLockfileMode: true
+    })
+    const degradedLease = await degradedSem.acquire('tenant_x')
+    expect(degradedLease.mode).toBe('degraded')
+    degradedLease.release()
   })
 
   it('R2 Test #7: DingTalk 90% quota circuit-breaks employee polling while boss 1# hot-window passes; unified pull & cost bridge strict whitelist verified', async () => {
