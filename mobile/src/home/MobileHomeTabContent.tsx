@@ -28,7 +28,6 @@ import { MobileHomeDispatchTab } from './dispatch/MobileHomeDispatchTab'
 import { readMobileDispatchPeers } from './dispatch/mobile-dispatch-actions'
 import { resolveMobileDispatchHost } from '../../../src/shared/dispatch/dispatch-host-route'
 import { MobileHomeTabHeaderButton } from './tabs/MobileHomeTabHeader'
-import { MobileHomeTeamsTab } from './tabs/MobileHomeTeamsTab'
 import type { useHomeActivityHost } from './tabs/use-home-activity-host'
 import type { useHomeSessionsSegment } from './tabs/use-home-sessions-segment'
 import { MobileHomeActivityTab } from './tabs/MobileHomeActivityTab'
@@ -79,18 +78,6 @@ export function MobileHomeTabContent(props: {
 
   const { id, active, layoutMode, data, contentBottom } = props
 
-  if (id === 'teams') {
-    return (
-      <MobileHomeTeamsTab
-        data={data}
-        bottomInset={contentBottom}
-        onOpenBot={props.onOpenBot}
-        onPairDesktop={props.onPairDesktop}
-        onOpenSettings={props.onOpenSettings}
-        onToggleClassicLayout={props.onToggleLayoutMode}
-      />
-    )
-  }
   if (id === 'running') {
     return (
       <MobileHomeRunningTab
@@ -197,8 +184,9 @@ export function MobileHomeTabContent(props: {
         onBarHeightChange={props.onBotsBarHeightChange}
         onNewBot={props.canCreateBot ? props.onNewBot : undefined}
         onOpenBot={props.onOpenBot}
-        rowKind={layoutMode === 'four-zone' ? 'bot' : 'all'}
-        titleOverride={layoutMode === 'four-zone' ? '单独 Bot' : undefined}
+        rowKind="all"
+        mergedFilter={layoutMode === 'four-zone'}
+        titleOverride={layoutMode === 'four-zone' ? t('fourZone.bot', 'Bot') : undefined}
         trailingExtra={
           layoutMode === 'four-zone' ? (
             props.fourZoneTrailing

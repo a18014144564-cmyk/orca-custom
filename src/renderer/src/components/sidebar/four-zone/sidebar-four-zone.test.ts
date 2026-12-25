@@ -90,7 +90,7 @@ describe('sidebar-four-zone', () => {
     }
 
     expect(resolveZoneHostIdsOverride('all', classified, null)).toBeNull()
-    expect(resolveZoneHostIdsOverride('teams', classified, null)).toBeNull()
+    expect(resolveZoneHostIdsOverride('bots', classified, null)).toBeNull()
     expect(resolveZoneHostIdsOverride('win', classified, null)).toEqual(['local', 'runtime:win-2'])
     expect(resolveZoneHostIdsOverride('win', classified, ['local'])).toEqual(['local'])
     expect(resolveZoneHostIdsOverride('mac', classified, ['local'])).toEqual([])
@@ -104,7 +104,7 @@ describe('sidebar-four-zone', () => {
     ])
 
     expect(resolveZoneForWorkspaceHost('all', 'local', map)).toBe('all')
-    expect(resolveZoneForWorkspaceHost('teams', 'local', map)).toBe('win')
+    expect(resolveZoneForWorkspaceHost('bots', 'local', map)).toBe('win')
     expect(resolveZoneForWorkspaceHost('win', 'runtime:mac-1' as ExecutionHostId, map)).toBe('mac')
     expect(resolveZoneForWorkspaceHost('bots', 'ssh:linux-1' as ExecutionHostId, map)).toBe('all')
   })
@@ -123,8 +123,8 @@ describe('sidebar-four-zone', () => {
     expect(getSidebarZoneMode()).toBe('mac')
     setSidebarZoneMode('win')
     expect(getSidebarZoneMode()).toBe('win')
-    setSidebarZoneMode('teams')
-    expect(getSidebarZoneMode()).toBe('teams')
+    setSidebarZoneMode('bots')
+    expect(getSidebarZoneMode()).toBe('bots')
   })
 
   it('partitions AppRail destinations cleanly when 5 leading zone/classic buttons are present', async () => {

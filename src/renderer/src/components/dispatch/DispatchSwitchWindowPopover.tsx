@@ -120,6 +120,22 @@ export function DispatchSwitchWindowPopover({
               ))
             )}
           </select>
+          {(sel.project?.worktrees.length ?? 0) > 1 ? (
+            <select
+              value={sel.worktree?.id ?? ''}
+              onChange={(e) => {
+                setWorktreeId(e.target.value)
+                setWindowId('')
+              }}
+              className="h-8 rounded-md border border-input bg-background px-2 text-xs outline-none"
+            >
+              {(sel.project?.worktrees ?? []).map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.branch ? `${w.name} (${w.branch})` : w.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
           <div className="grid grid-cols-2 gap-1">
             <button
               type="button"

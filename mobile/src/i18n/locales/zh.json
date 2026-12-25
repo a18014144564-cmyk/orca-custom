@@ -193,7 +193,13 @@
     "valueTheNextMessageWillUseValueValue": "{{value0}}下一条消息将由 {{label}}{{value2}} 接续本对话。",
     "model": "Model",
     "newTaskInValue": "在 {{name}} 中新建任务",
-    "connectDeviceForNewTask": "请先连接该设备再新建任务。"
+    "connectDeviceForNewTask": "请先连接该设备再新建任务。",
+    "dispatch": "派活",
+    "dispatchWorkspace": "Gemini 笔记本三栏派活工作台",
+    "mergedBotsTooltip": "团队与个人 Bot",
+    "personalBots": "个人",
+    "all": "全部",
+    "running": "运行中"
   },
   "runningPanel": {
     "success": "运行成功",
@@ -10807,6 +10813,22 @@
       "waiting": "等你回",
       "done": "干完了",
       "idle": "空闲"
-    }
+    },
+    "taskListTitle": "任务清单 ({{count}})",
+    "pickTargetTitle": "选择目标",
+    "searchTargetPlaceholder": "搜索电脑、项目或 Bot…",
+    "openWindowsCount": "已开 {{count}} 个窗口",
+    "geminiCurrentPage": "当前 Gemini 页面",
+    "geminiBlankChat": "普通空白对话",
+    "newAgentWindow": "新开 {{agent}}",
+    "rowTarget": "派给谁",
+    "rowWindow": "执行窗口",
+    "switchOrAddShort": "换/加窗口",
+    "switchCount": "{{count}}",
+    "tabGemini": "Gemini 聊方案",
+    "tabExecute": "派活执行",
+    "deleteNotebook": "删除收藏笔记本",
+    "filterProjectsPlaceholder": "搜索项目…",
+    "rowGemini": "Gemini"
   }
 }

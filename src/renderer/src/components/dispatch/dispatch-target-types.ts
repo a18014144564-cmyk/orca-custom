@@ -1,3 +1,4 @@
+import { chatPaneKey } from '../../../../shared/agent-session/view/chat-pane-address'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { DispatchWindowStatus } from './dispatch-model'
 
@@ -57,4 +58,36 @@ export function mapTargetAgentStatus(raw: string | undefined): DispatchWindowSta
     return 'done'
   }
   return 'idle'
+}
+
+type UnifiedTabLike = { id: string; contentType: string; entityId: string; label?: string }
+
+export function collectDispatchTargetTabs(
+  tabs: readonly UnifiedTabLike[] | undefined,
+  agentStatusByPaneKey: ReadonlyMap<
+    string,
+    { terminalTitle?: string; agentType?: string; terminalHandle?: string; state?: string }
+  >
+): DispatchTargetWindow[] {
+  const windows: DispatchTargetWindow[] = []
+  for (const tab of tabs ?? []) {
+    if (tab.contentType !== 'terminal' && tab.contentType !== 'agent-session') {
+      continue
+    }
+    const pKey = tab.contentType === 'agent-session' ? chatPaneKey(tab.entityId) : `${tab.id}:0`
+    const statusEntry = agentStatusByPaneKey.get(pKey)
+    windows.push({
+      id: tab.id,
+      tabId: tab.id,
+      paneKey: pKey,
+      title:
+        statusEntry?.terminalTitle ||
+        tab.label ||
+        (tab.contentType === 'agent-session' ? 'Agent' : 'Terminal'),
+      agent: statusEntry?.agentType ?? (tab.contentType === 'agent-session' ? 'agent' : 'terminal'),
+      terminalHandle: statusEntry?.terminalHandle,
+      status: mapTargetAgentStatus(statusEntry?.state)
+    })
+  }
+  return windows
 }

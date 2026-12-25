@@ -2,6 +2,7 @@ import { Plus, Users } from 'lucide-react-native'
 import { MobileBotFaceIcon } from '../../components/icons/MobileBotFaceIcon'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated as ScrollAnimated, View, type HostInstance } from 'react-native'
+import { countMergedBotSegments, MobileBotsSegmentBar } from './MobileBotsSegmentBar'
 import { MobileBotsListEnd } from '../../bots/MobileBotsSectionHeader'
 import { pairedHostIdOfBotsKey } from '../../bots/core/host-bots-read'
 import {
@@ -61,6 +62,8 @@ export function MobileHomeBotsTab(props: {
   onOpenBot: (row: HomeBotRow, paneKey?: string) => void
   /** Optional 4-zone filter: 'bot' isolates individual bots from teams. */
   rowKind?: 'all' | 'bot' | 'group'
+  /** Show the merged All / Teams / Personal switcher under the header. */
+  mergedFilter?: boolean
   titleOverride?: string
   onOpenFeed?: () => void
   onOpenSettings: () => void
@@ -71,7 +74,9 @@ export function MobileHomeBotsTab(props: {
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const { isWideLayout, contentMaxWidth } = useResponsiveLayout()
-  const { data, rowKind = 'all', active = true } = props
+  const { data, rowKind = 'all', mergedFilter = false, active = true } = props
+  const [segment, setSegment] = useState<'all' | 'group' | 'bot'>('all')
+  const effectiveRowKind = mergedFilter ? segment : rowKind
   const tabTitle = useMobileHomeTabTitle()
   const title = props.titleOverride ?? t('home.tabs.bots', 'Bots')
   const [query, setQuery] = useState('')
@@ -92,7 +97,7 @@ export function MobileHomeBotsTab(props: {
     [allClients]
   )
   const onNavigateHref = useCallback((href: string) => router.push(href as never), [router])
-  const enableChatTree = active && rowKind === 'bot'
+  const enableChatTree = active && effectiveRowKind !== 'group'
   const newGroup = useHomeNewGroup({
     hosts: data.sortedHosts,
     bots: data.bots,
@@ -104,9 +109,13 @@ export function MobileHomeBotsTab(props: {
   const hostIds = useMemo(() => data.hostCatalog.map((host) => host.id), [data.hostCatalog])
   const requests = useSharedAgentRequests(hostIds)
   const listed = requests.length > 0
+  const segCounts = useMemo(
+    () => (mergedFilter ? countMergedBotSegments(data.bots.rows) : { all: 0, group: 0, solo: 0 }),
+    [data.bots.rows, mergedFilter]
+  )
   const rows = useMemo(
-    () => filterHomeBotRowsByKind(data.bots.rows, rowKind),
-    [data.bots.rows, rowKind]
+    () => filterHomeBotRowsByKind(data.bots.rows, effectiveRowKind),
+    [data.bots.rows, effectiveRowKind]
   )
   const canCreate = props.onNewBot !== undefined
   const notice = useMemo(
@@ -138,6 +147,15 @@ export function MobileHomeBotsTab(props: {
       : [])
   ]
   const showNewActions = newActions.length > 0 && notice.kind !== 'first'
+  const segmentBar = mergedFilter ? (
+    <MobileBotsSegmentBar
+      segment={segment}
+      allCount={segCounts.all}
+      groupCount={segCounts.group}
+      soloCount={segCounts.solo}
+      onChange={setSegment}
+    />
+  ) : null
   const header = (
     <MobileHomeTabHeader
       title={title}
@@ -297,6 +315,7 @@ export function MobileHomeBotsTab(props: {
   return (
     <>
       {header}
+      {segmentBar}
       {notice.kind === 'empty' ? (
         <MobileHomeTabEmpty
           icon={MobileBotFaceIcon}

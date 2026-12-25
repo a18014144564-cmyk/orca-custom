@@ -3,16 +3,24 @@ import { FOUR_ZONE_HOME_TABS, type FourZoneHomeTabId } from './home-tabs'
 
 export const MOBILE_FOUR_ZONE_TAB_ORDER_STORAGE_KEY = 'orca.custom.mobileFourZoneTabOrder'
 
-const VALID_FOUR_ZONE_TABS: ReadonlySet<string> = new Set(FOUR_ZONE_HOME_TABS)
+function mapLegacyMobileTabId(raw: string): FourZoneHomeTabId | null {
+  if (raw === 'teams') {
+    return 'bots'
+  }
+  if (raw === 'bots' || raw === 'dispatch' || raw === 'projects' || raw === 'usage') {
+    return raw
+  }
+  return null
+}
 
 export function normalizeMobileFourZoneTabOrder(raw: unknown): FourZoneHomeTabId[] {
   const result: FourZoneHomeTabId[] = []
   const seen = new Set<FourZoneHomeTabId>()
   if (Array.isArray(raw)) {
     for (const item of raw) {
-      if (typeof item === 'string' && VALID_FOUR_ZONE_TABS.has(item)) {
-        const id = item as FourZoneHomeTabId
-        if (!seen.has(id)) {
+      if (typeof item === 'string') {
+        const id = mapLegacyMobileTabId(item)
+        if (id && !seen.has(id)) {
           seen.add(id)
           result.push(id)
         }

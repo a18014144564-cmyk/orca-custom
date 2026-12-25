@@ -9,8 +9,10 @@ import type { ExecutionHostId } from '../../../../../shared/execution-host/execu
 import { SidebarBotsSplit, SidebarProjectsListSlot } from '../SidebarBotsSplit'
 import { WorktreeListGate as WorktreeList } from '../worktree-list/listing/WorktreeListGate'
 import { SidebarPlatformCodexPane } from './SidebarPlatformCodexPane'
+import { SidebarMergedBotsZone } from './SidebarMergedBotsZone'
 import { SidebarRunningPane } from './SidebarRunningPane'
 import { SidebarZoneSwitcher } from './SidebarZoneSwitcher'
+import { appStoreActions } from '@/store/actions'
 import { useSidebarFourZone } from './sidebar-four-zone'
 import type { SidebarZoneMode } from './sidebar-four-zone-model'
 
@@ -128,17 +130,8 @@ export function SidebarFourZoneBotsArea({
       </SidebarBotsSplit>
     )
   }
-  if (!classicMode && (zoneMode === 'teams' || zoneMode === 'bots')) {
-    return (
-      <React.Suspense fallback={null}>
-        <SidebarBotsSection
-          onOpenBot={onOpenBot}
-          entryFilter={zoneMode === 'teams' ? 'groups' : 'bots'}
-          standalone
-          titleOverride={zoneMode === 'teams' ? 'Bot 团队' : '单独 Bot'}
-        />
-      </React.Suspense>
-    )
+  if (!classicMode && zoneMode === 'bots') {
+    return <SidebarMergedBotsZone onOpenBot={onOpenBot} botsSection={SidebarBotsSection} />
   }
   if (!classicMode && zoneMode === 'running') {
     return <SidebarRunningPane onOpen={onOpenBot} />
@@ -156,7 +149,13 @@ export function SidebarFourZoneSwitcherBar({
   return (
     <SidebarZoneSwitcher
       mode={zone.zoneMode}
-      onChange={zone.setZoneMode}
+      onChange={(next) => {
+        if (next === 'dispatch') {
+          appStoreActions.openDispatchPage()
+        } else {
+          zone.setZoneMode(next)
+        }
+      }}
       botsEnabled={zone.botsEnabled}
       teamCount={zone.teamCount}
       botCount={zone.botCount}

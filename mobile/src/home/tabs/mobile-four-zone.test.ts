@@ -102,8 +102,8 @@ describe('mobile-four-zone', () => {
     ).toBe(3)
   })
 
-  it('orders four-zone tabs as teams, bots, merged projects, and native usage', () => {
-    expect(FOUR_ZONE_HOME_TABS).toEqual(['teams', 'bots', 'projects', 'usage'])
+  it('orders four-zone tabs as bots, dispatch, merged projects, and native usage', () => {
+    expect(FOUR_ZONE_HOME_TABS).toEqual(['bots', 'dispatch', 'projects', 'usage'])
   })
 
   it('reports green (healthy) only when platform hosts exist and all are connected', () => {
@@ -184,28 +184,25 @@ describe('mobile-four-zone', () => {
     expect(countPlatformProjectItems(groups)).toBe(2)
   })
 
-  it('normalizes and reorders customizable mobile four-zone bottom tabs', () => {
-    expect(normalizeMobileFourZoneTabOrder(['projects', 'teams', 'projects', 'bad'])).toEqual([
-      'projects',
-      'teams',
-      'bots',
-      'usage'
-    ])
+  it('normalizes and reorders customizable mobile four-zone bottom tabs and migrates legacy teams', () => {
+    expect(
+      normalizeMobileFourZoneTabOrder(['projects', 'teams', 'bots', 'projects', 'bad'])
+    ).toEqual(['projects', 'bots', 'dispatch', 'usage'])
     expect(moveMobileTabToFirst(FOUR_ZONE_HOME_TABS, 'projects')).toEqual([
       'projects',
-      'teams',
       'bots',
+      'dispatch',
       'usage'
     ])
-    expect(moveMobileTabByOffset(FOUR_ZONE_HOME_TABS, 'bots', -1)).toEqual([
+    expect(moveMobileTabByOffset(FOUR_ZONE_HOME_TABS, 'dispatch', -1)).toEqual([
+      'dispatch',
       'bots',
-      'teams',
       'projects',
       'usage'
     ])
     expect(moveMobileTabByOffset(FOUR_ZONE_HOME_TABS, 'usage', 1)).toEqual([
-      'teams',
       'bots',
+      'dispatch',
       'projects',
       'usage'
     ])
@@ -343,8 +340,8 @@ describe('mobile-four-zone', () => {
 
   it('places the center Running tab squarely in the middle of 5 slots and filters cross-device windows by idle timeout & dismissal', () => {
     expect(buildFiveSlotMobileTabs(FOUR_ZONE_HOME_TABS)).toEqual([
-      'teams',
       'bots',
+      'dispatch',
       'running',
       'projects',
       'usage'

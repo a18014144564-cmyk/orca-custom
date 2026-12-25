@@ -3,13 +3,6 @@ import { ActionSheetModal } from '../../components/sheets/ActionSheetModal'
 import { FOUR_ZONE_HOME_TABS, type FourZoneHomeTabId } from './home-tabs'
 import { moveMobileTabByOffset, moveMobileTabToFirst } from './mobile-tab-order'
 
-const FOUR_ZONE_TAB_LABELS: Record<FourZoneHomeTabId, string> = {
-  teams: '团队',
-  bots: 'Bot',
-  projects: '项目',
-  usage: '使用情况'
-}
-
 export function MobileTabOrderSheet(props: {
   target: FourZoneHomeTabId | null
   order: readonly FourZoneHomeTabId[]
@@ -18,6 +11,12 @@ export function MobileTabOrderSheet(props: {
   onClose: () => void
 }) {
   const t = useMobileTranslation()
+  const labels: Record<FourZoneHomeTabId, string> = {
+    bots: t('fourZone.bot', 'Bot'),
+    dispatch: t('fourZone.dispatch', 'Dispatch'),
+    projects: t('fourZone.projects', 'Projects'),
+    usage: t('home.tabs.usage', 'Usage')
+  }
 
   const { target, order, onReorder, onReset, onClose } = props
   const actions: { label: string; onPress: () => void }[] = []
@@ -54,7 +53,7 @@ export function MobileTabOrderSheet(props: {
       title={
         target
           ? t('fourZone.reorderValue', 'Reorder {{value0}}', {
-              value0: FOUR_ZONE_TAB_LABELS[target]
+              value0: labels[target]
             })
           : undefined
       }

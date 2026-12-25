@@ -1,9 +1,11 @@
 import { useEffect, useMemo } from 'react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useBots, useBotsEnabled } from '@/lib/bot-catalog'
+import { useBotGroups } from '@/lib/bot-group-list'
 import { useSidebarHostInventory } from '@/components/sidebar/worktree-list/controls/use-sidebar-host-scope-options'
+import { isBotOrOrchestrationWorktree } from '@/components/sidebar/four-zone/sidebar-codex-bot-filter'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
-import { chatPaneKey } from '../../../../shared/agent-session/view/chat-pane-address'
+import { getWorktreeHostIdentity } from '../../../../shared/worktree/host-qualified-identity'
 import {
   LOCAL_EXECUTION_HOST_ID,
   normalizeExecutionHostId,
@@ -13,6 +15,7 @@ import { updateDispatchState } from './dispatch-model'
 import { ensureLocalDispatchHostId, useLocalDispatchHostId } from './dispatch-host-identity'
 import { resolveDesktopDispatchHost } from '../../../../shared/dispatch/dispatch-host-route'
 import {
+  collectDispatchTargetTabs as collectTabs,
   mapTargetAgentStatus as mapAgentStatus,
   type DispatchTargetBot,
   type DispatchTargetHost,
@@ -32,9 +35,11 @@ export type {
 export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled: boolean } {
   const botsEnabled = useBotsEnabled()
   const bots = useBots(botsEnabled)
+  const botGroups = useBotGroups(botsEnabled)
   const hostOptions = useSidebarHostInventory()
   const repos = useAppStoreKey('repos')
   const worktreesByRepo = useAppStoreKey('worktreesByRepo')
+  const worktreeLineageById = useAppStoreKey('worktreeLineageById')
   // oxlint-disable-next-line app-store-performance/no-whole-hot-map-selector -- Dispatch target picker lists open tabs across every host.
   const unifiedTabsByWorktree = useAppStoreKey('unifiedTabsByWorktree')
   // oxlint-disable-next-line app-store-performance/no-whole-hot-map-selector -- Dispatch syncs live agent status across all bound tasks on this device.
@@ -65,9 +70,25 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
     return map
   }, [localRuntimeId, runtimeEnvironments])
 
+  const botOwnedWorktreeIdentities = useMemo(() => {
+    const ids = new Set<string>()
+    for (const bot of bots) {
+      if (bot.folderWorkspaceId) {
+        const hostId = normalizeExecutionHostId(bot.hostId) ?? LOCAL_EXECUTION_HOST_ID
+        ids.add(getWorktreeHostIdentity({ id: bot.folderWorkspaceId, hostId }))
+      }
+    }
+    for (const group of botGroups) {
+      if (group.folderWorkspaceId) {
+        const hostId = normalizeExecutionHostId(group.hostId) ?? LOCAL_EXECUTION_HOST_ID
+        ids.add(getWorktreeHostIdentity({ id: group.folderWorkspaceId, hostId }))
+      }
+    }
+    return ids
+  }, [bots, botGroups])
+
   const hosts = useMemo<DispatchTargetHost[]>(() => {
     const hostMap = new Map<ExecutionHostId, DispatchTargetHost>()
-
     const ensureHost = (
       id: ExecutionHostId,
       fallbackLabel?: string,
@@ -88,7 +109,7 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
           hostRuntimeId,
           label:
             fallbackLabel ??
-            (id === LOCAL_EXECUTION_HOST_ID ? '本机' : id.replace(/^(ssh|runtime):/, '')),
+            (id === LOCAL_EXECUTION_HOST_ID ? 'Local' : id.replace(/^(ssh|runtime):/, '')),
           kind: resolvedKind,
           health,
           projects: [],
@@ -102,98 +123,73 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
     for (const option of hostOptions) {
       ensureHost(
         option.id,
-        option.id === LOCAL_EXECUTION_HOST_ID ? '本机' : option.label,
+        option.id === LOCAL_EXECUTION_HOST_ID ? 'Local' : option.label,
         option.kind,
         option.health
       )
     }
 
     for (const repo of repos) {
+      if (repo.hiddenAt || repo.orcadRetained) {
+        continue
+      }
       const repoHostId = normalizeExecutionHostId(repo.executionHostId) ?? LOCAL_EXECUTION_HOST_ID
       const host = ensureHost(repoHostId)
-      const repoWorktrees = worktreesByRepo[repo.id] ?? []
-      const worktrees: DispatchTargetWorktree[] = repoWorktrees.map((wt) => {
-        const tabs = unifiedTabsByWorktree[wt.id] ?? []
-        const windows: DispatchTargetWindow[] = []
-        for (const tab of tabs) {
-          if (tab.contentType !== 'terminal' && tab.contentType !== 'agent-session') {
-            continue
-          }
-          const pKey =
-            tab.contentType === 'agent-session' ? chatPaneKey(tab.entityId) : `${tab.id}:0`
-          const statusEntry = agentStatusByPaneKey.get(pKey)
-          windows.push({
-            id: tab.id,
-            tabId: tab.id,
-            paneKey: pKey,
-            title:
-              statusEntry?.terminalTitle ||
-              tab.label ||
-              (tab.contentType === 'agent-session' ? 'Agent 对话' : '终端窗口'),
-            agent:
-              statusEntry?.agentType ??
-              (tab.contentType === 'agent-session' ? 'agent' : 'terminal'),
-            terminalHandle: statusEntry?.terminalHandle,
-            status: mapAgentStatus(statusEntry?.state)
-          })
+      const worktrees: DispatchTargetWorktree[] = []
+      for (const wt of worktreesByRepo[repo.id] ?? []) {
+        const wtHostId = normalizeExecutionHostId(wt.hostId) ?? repoHostId
+        if (
+          wt.isArchived ||
+          isBotOrOrchestrationWorktree(
+            wt,
+            wtHostId,
+            botOwnedWorktreeIdentities,
+            worktreeLineageById
+          )
+        ) {
+          continue
         }
-        return {
+        worktrees.push({
           id: wt.id,
           name: wt.displayName || wt.branch || wt.path,
           branch: wt.branch ?? null,
           repoId: repo.id,
           repoName: repo.displayName,
-          hostId: normalizeExecutionHostId(wt.hostId) ?? repoHostId,
-          windows
-        }
-      })
-
-      host.projects.push({
-        id: repo.id,
-        name: repo.displayName,
-        hostId: repoHostId,
-        worktrees
-      })
+          hostId: wtHostId,
+          windows: collectTabs(unifiedTabsByWorktree[wt.id], agentStatusByPaneKey)
+        })
+      }
+      if (worktrees.length > 0) {
+        host.projects.push({ id: repo.id, name: repo.displayName, hostId: repoHostId, worktrees })
+      }
     }
 
-    // Include folder workspaces if they have no repo duplicate.
     for (const fw of folderWorkspaces) {
       const hostId = normalizeExecutionHostId(fw.executionHostId) ?? LOCAL_EXECUTION_HOST_ID
+      if (
+        fw.orcadRetained ||
+        botOwnedWorktreeIdentities.has(getWorktreeHostIdentity({ id: fw.id, hostId }))
+      ) {
+        continue
+      }
       const host = ensureHost(hostId)
       if (host.projects.some((p) => p.id === fw.id)) {
         continue
       }
-      const tabs = unifiedTabsByWorktree[fw.id] ?? []
-      const windows: DispatchTargetWindow[] = []
-      for (const tab of tabs) {
-        if (tab.contentType !== 'terminal' && tab.contentType !== 'agent-session') {
-          continue
-        }
-        const pKey = tab.contentType === 'agent-session' ? chatPaneKey(tab.entityId) : `${tab.id}:0`
-        const statusEntry = agentStatusByPaneKey.get(pKey)
-        windows.push({
-          id: tab.id,
-          tabId: tab.id,
-          paneKey: pKey,
-          title: statusEntry?.terminalTitle || tab.label || '窗口',
-          agent: statusEntry?.agentType ?? 'agent',
-          terminalHandle: statusEntry?.terminalHandle,
-          status: mapAgentStatus(statusEntry?.state)
-        })
-      }
+      const name = fw.name || fw.folderPath
       host.projects.push({
         id: fw.id,
-        name: fw.name || fw.folderPath,
+        name,
         hostId,
         worktrees: [
           {
             id: fw.id,
-            name: fw.name || fw.folderPath,
+            name,
             branch: null,
             repoId: fw.id,
-            repoName: fw.name || fw.folderPath,
+            repoName: name,
             hostId,
-            windows
+            windows: collectTabs(unifiedTabsByWorktree[fw.id], agentStatusByPaneKey)
           }
         ]
       })
@@ -201,8 +197,7 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
 
     for (const bot of bots) {
       const hostId = normalizeExecutionHostId(bot.hostId) ?? LOCAL_EXECUTION_HOST_ID
-      const host = ensureHost(hostId)
-      host.bots.push({
+      ensureHost(hostId).bots.push({
         id: bot.id,
         name: bot.name,
         hostId,
@@ -213,28 +208,19 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
 
     return Array.from(hostMap.values())
       .filter(
-        (host) =>
-          host.kind === 'local' ||
-          host.kind === 'runtime' ||
-          host.projects.length > 0 ||
-          host.bots.length > 0
+        (h) =>
+          h.kind === 'local' || h.kind === 'runtime' || h.projects.length > 0 || h.bots.length > 0
       )
       .sort((a, b) => {
-        if (a.kind === 'local' && b.kind !== 'local') {
-          return -1
+        if (a.kind !== b.kind) {
+          return a.kind === 'local' ? -1 : b.kind === 'local' ? 1 : 0
         }
-        if (b.kind === 'local' && a.kind !== 'local') {
-          return 1
-        }
-        const aScore = a.projects.length + a.bots.length
-        const bScore = b.projects.length + b.bots.length
-        if (aScore !== bScore) {
-          return bScore - aScore
-        }
-        return a.label.localeCompare(b.label)
+        const diff = b.projects.length + b.bots.length - (a.projects.length + a.bots.length)
+        return diff !== 0 ? diff : a.label.localeCompare(b.label)
       })
   }, [
     agentStatusByPaneKey,
+    botOwnedWorktreeIdentities,
     bots,
     folderWorkspaces,
     hostOptions,
@@ -242,6 +228,7 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
     repos,
     runtimeIdByHostId,
     unifiedTabsByWorktree,
+    worktreeLineageById,
     worktreesByRepo
   ])
 

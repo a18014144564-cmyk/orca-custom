@@ -1,6 +1,6 @@
 import { useTranslate } from '@/i18n/use-translate'
 import React from 'react'
-import { Activity, Bot, Laptop, LayoutGrid, Monitor, Rocket, Users } from 'lucide-react'
+import { Activity, Bot, Laptop, LayoutGrid, Monitor, Rocket } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/class-names'
 import { useSidebarZoneOrder, type SidebarZoneMode } from './sidebar-four-zone'
@@ -37,21 +37,19 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
 
   const zoneOrder = useSidebarZoneOrder()
   const zoneById: Record<Exclude<SidebarZoneMode, 'all'>, ZoneItem> = {
-    teams: {
-      id: 'teams',
-      label: t('fourZone.teams', 'Teams'),
-      tooltip: t('fourZone.botTeamChats', 'Bot team chats'),
-      icon: Users,
-      count: teamCount,
-      disabled: !botsEnabled
-    },
     bots: {
       id: 'bots',
       label: t('fourZone.bot', 'Bot'),
-      tooltip: t('fourZone.individualBotList', 'Individual bot list'),
+      tooltip: t('fourZone.mergedBotsTooltip', 'Bot teams and personal bots'),
       icon: Bot,
-      count: botCount,
+      count: teamCount + botCount,
       disabled: !botsEnabled
+    },
+    dispatch: {
+      id: 'dispatch',
+      label: t('fourZone.dispatch', 'Dispatch'),
+      tooltip: t('fourZone.dispatchWorkspace', 'Gemini notebook dispatch workspace'),
+      icon: Rocket
     },
     running: {
       id: 'running',
@@ -61,12 +59,6 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
         'Running projects and bots across devices'
       ),
       icon: Activity
-    },
-    dispatch: {
-      id: 'dispatch',
-      label: t('fourZone.dispatch', '派活'),
-      tooltip: t('fourZone.dispatchWorkspace', 'Gemini 笔记本三栏派活工作台'),
-      icon: Rocket
     },
     win: {
       id: 'win',
@@ -90,7 +82,7 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
     }
   }
   const zones: ZoneItem[] = zoneOrder
-    .filter((id): id is Exclude<SidebarZoneMode, 'all'> => id !== 'all' && id !== 'dispatch')
+    .filter((id): id is Exclude<SidebarZoneMode, 'all'> => id !== 'all')
     .map((id) => zoneById[id])
 
   const isClassic = mode === 'all'
@@ -154,7 +146,7 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
             aria-selected={isClassic}
             aria-label={t('fourZone.classicView', 'Classic view')}
             data-sidebar-zone-tab="all"
-            onClick={() => onChange(isClassic ? 'teams' : 'all')}
+            onClick={() => onChange(isClassic ? 'bots' : 'all')}
             className={cn(
               'flex size-7 shrink-0 items-center justify-center rounded-[5px] transition-colors',
               isClassic

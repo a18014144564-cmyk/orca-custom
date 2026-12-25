@@ -127,7 +127,12 @@
     "hideAfter1HourOfInactivity": "Hide after 1 hour of inactivity",
     "hideAfter2HoursOfInactivity": "Hide after 2 hours of inactivity",
     "keepVisibleUntilManuallyCleared": "Keep visible until manually cleared",
-    "valueChildWindow": "{{name}} · Child window"
+    "valueChildWindow": "{{name}} · Child window",
+    "dispatch": "Dispatch",
+    "dispatchWorkspace": "Gemini notebook dispatch workspace",
+    "mergedBotsTooltip": "Bot teams and personal bots",
+    "personalBots": "Personal",
+    "projects": "Projects"
   },
   "queueBatch": {
     "changed": "The queue changed. Check the latest messages and try again.",
@@ -36740,6 +36745,22 @@
       "waiting": "Waiting for you",
       "done": "Done",
       "idle": "Idle"
-    }
+    },
+    "taskListTitle": "Tasks ({{count}})",
+    "pickTargetTitle": "Choose target",
+    "searchTargetPlaceholder": "Search host, project, or bot…",
+    "openWindowsCount": "{{count}} open window(s)",
+    "geminiCurrentPage": "Current Gemini page",
+    "geminiBlankChat": "New blank chat",
+    "newAgentWindow": "New {{agent}}",
+    "rowTarget": "Send to",
+    "rowWindow": "Window",
+    "switchOrAddShort": "Switch / Add",
+    "switchCount": "{{count}}",
+    "tabGemini": "Gemini",
+    "tabExecute": "Dispatch",
+    "deleteNotebook": "Delete notebook",
+    "filterProjectsPlaceholder": "Filter projects…",
+    "rowGemini": "Gemini"
   }
 }

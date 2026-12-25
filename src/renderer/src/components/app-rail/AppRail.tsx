@@ -145,8 +145,7 @@ export function AppRail({
   const botsEnabled = useBotsEnabled()
   const rawZoneMode = useSidebarZoneMode()
   const zoneOrder = useSidebarZoneOrder()
-  const zoneMode: SidebarZoneMode =
-    !botsEnabled && (rawZoneMode === 'teams' || rawZoneMode === 'bots') ? 'all' : rawZoneMode
+  const zoneMode: SidebarZoneMode = !botsEnabled && rawZoneMode === 'bots' ? 'all' : rawZoneMode
   const zoneItemIds = getZoneRailItemIds(botsEnabled, zoneOrder)
   const activateZoneRailItem = (targetZone: SidebarZoneMode): void => {
     navigateFromRail(() => {
@@ -159,9 +158,7 @@ export function AppRail({
         state.clearPendingRevealWorktreeId(state.pendingRevealWorktree)
       }
       const liveZone: SidebarZoneMode =
-        !botsEnabled && (getSidebarZoneMode() === 'teams' || getSidebarZoneMode() === 'bots')
-          ? 'all'
-          : getSidebarZoneMode()
+        !botsEnabled && getSidebarZoneMode() === 'bots' ? 'all' : getSidebarZoneMode()
       if (
         decodeRailListState(selectRailListState(state)).workspacesActive &&
         state.sidebarOpen &&

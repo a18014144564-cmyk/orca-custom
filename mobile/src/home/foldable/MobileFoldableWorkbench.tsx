@@ -16,10 +16,13 @@ import type { FiveSlotHomeTabId, FourZoneHomeTabId, HomeTabId } from '../tabs/ho
 import { MobileHomeBotsTab } from '../tabs/MobileHomeBotsTab'
 import { MobileHomeProjectsTab } from '../tabs/MobileHomeProjectsTab'
 import { MobileHomeRunningTab } from '../tabs/MobileHomeRunningTab'
-import { MobileHomeTeamsTab } from '../tabs/MobileHomeTeamsTab'
 import { MobileHomeUsageTab } from '../tabs/MobileHomeUsageTab'
-import { collectBotHomeWorktreeIds, type MobileProjectsPlatform } from '../tabs/mobile-four-zone'
-import { isExcludedMobileBotOrWorkerRow } from '../tabs/mobile-codex-projects'
+import { MobileHomeDispatchTab } from '../dispatch/MobileHomeDispatchTab'
+import {
+  buildFoldableSecondaryCandidates,
+  openMobileDispatchWindowInStage
+} from './foldable-dispatch-open'
+import type { MobileProjectsPlatform } from '../tabs/mobile-four-zone'
 import { foldableStageHref, type FoldableStageTarget } from './foldable-stage-types'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { mobileFoldableStyles } from './mobile-foldable-styles'
@@ -38,8 +41,8 @@ export function MobileFoldableWorkbench(props: {
   projectsPlatform: MobileProjectsPlatform
   winHosts: HostCatalogEntry[]
   macHosts: HostCatalogEntry[]
-  teamsBadge: number
-  soloBotsBadge: number
+  botsBadge: number
+  dispatchBadge: number
   projectsBadge: number
   runningBadge: number
   canCreateBot: boolean
@@ -96,54 +99,10 @@ export function MobileFoldableWorkbench(props: {
   }, [data.activeAgents, data.agentsNeedingYou, onChangeStageTarget, stageTarget])
 
   // Only build quick-pick candidates when split view is active to avoid wasted work on every WS tick.
-  const secondaryCandidates = useMemo<readonly FoldableStageTarget[]>(() => {
-    if (!splitActive) {
-      return EMPTY_CANDIDATES
-    }
-    const list: FoldableStageTarget[] = []
-    const botHomeIds = collectBotHomeWorktreeIds(data.bots.rows)
-    for (const host of data.connectedHosts) {
-      const info = data.worktreeInfo[host.id]
-      for (const row of info?.rows ?? []) {
-        if (isExcludedMobileBotOrWorkerRow(row, botHomeIds, info?.workspaceLineage)) {
-          continue
-        }
-        list.push({
-          kind: 'session',
-          source: 'project',
-          hostId: host.id,
-          worktreeId: row.worktreeId,
-          name: row.displayName?.trim() || row.repo
-        })
-      }
-    }
-    for (const row of data.bots.rows) {
-      if (row.offline) {
-        continue
-      }
-      if (row.kind === 'group') {
-        list.push({
-          kind: 'group',
-          hostId: row.pairedHostId,
-          groupId: row.group.id,
-          worktreeId: botHomeWorktreeId(row.group),
-          name: row.group.name
-        })
-      } else if (row.kind === 'bot') {
-        list.push({
-          kind: 'session',
-          source: 'bot',
-          hostId: row.pairedHostId,
-          worktreeId: botHomeWorktreeId(row.bot),
-          name: row.bot.name,
-          ...(row.executionHost !== LOCAL_EXECUTION_HOST_ID
-            ? { executionHost: row.executionHost }
-            : {})
-        })
-      }
-    }
-    return list
-  }, [data.bots.rows, data.connectedHosts, data.worktreeInfo, splitActive])
+  const secondaryCandidates = useMemo<readonly FoldableStageTarget[]>(
+    () => (splitActive ? buildFoldableSecondaryCandidates(data) : EMPTY_CANDIDATES),
+    [data, splitActive]
+  )
 
   const handleOpenWorktreeInStage = useCallback(
     (host: HostCatalogEntry, row: Worktree, paneKey?: string) => {
@@ -268,12 +227,14 @@ export function MobileFoldableWorkbench(props: {
   }
 
   const isUsageTab = props.activeTab === 'usage'
-  const showMidPane = !isUsageTab && !midCollapsed
+  const isDispatchTab = props.activeTab === 'dispatch'
+  const isFullStageTab = isUsageTab || isDispatchTab
+  const showMidPane = !isFullStageTab && !midCollapsed
 
   const handleToggleSplit = () => {
     triggerMediumImpact()
-    if (isUsageTab) {
-      props.onSelectTab('teams')
+    if (isFullStageTab) {
+      props.onSelectTab('bots')
     }
     const next = !splitActive
     setSplitActive(next)
@@ -291,13 +252,13 @@ export function MobileFoldableWorkbench(props: {
         active={props.activeTab}
         midCollapsed={midCollapsed}
         splitActive={splitActive}
-        teamsBadge={props.teamsBadge}
-        botsBadge={props.soloBotsBadge}
+        botsBadge={props.botsBadge}
+        dispatchBadge={props.dispatchBadge}
         projectsBadge={props.projectsBadge}
         runningBadge={props.runningBadge}
         onSelect={(next) => {
           props.onSelectTab(next)
-          if (next !== 'usage') {
+          if (next !== 'usage' && next !== 'dispatch') {
             setMidCollapsed(false)
           }
         }}
@@ -324,23 +285,29 @@ export function MobileFoldableWorkbench(props: {
         </View>
       ) : null}
 
+      {isDispatchTab ? (
+        <View style={styles.stageRoot}>
+          <MobileHomeDispatchTab
+            data={data}
+            bottomInset={16}
+            wideLayout
+            onOpenWindow={(win) =>
+              openMobileDispatchWindowInStage({
+                win,
+                data,
+                onOpenBot: handleOpenBotInStage,
+                onOpenWorktree: handleOpenWorktreeInStage
+              })
+            }
+          />
+        </View>
+      ) : null}
+
       {/* Keep visited mid-pane tabs and the live stage WebView mounted to avoid cold reloads and jank on tab switches. */}
-      <View style={isUsageTab ? styles.hidden : [styles.fill, { flexDirection: 'row' }]}>
+      <View style={isFullStageTab ? styles.hidden : [styles.fill, { flexDirection: 'row' }]}>
         <View
           style={showMidPane ? [styles.midPane, { width: foldable.midPaneWidth }] : styles.hidden}
         >
-          {visitedMidTabs.has('teams') ? (
-            <View style={props.activeTab === 'teams' ? styles.fill : styles.hidden}>
-              <MobileHomeTeamsTab
-                data={data}
-                bottomInset={16}
-                onOpenBot={handleOpenBotInStage}
-                onPairDesktop={props.onPairDesktop}
-                onOpenSettings={props.onOpenSettings}
-                onToggleClassicLayout={props.onToggleClassicLayout}
-              />
-            </View>
-          ) : null}
           {visitedMidTabs.has('running') ? (
             <View style={props.activeTab === 'running' ? styles.fill : styles.hidden}>
               <MobileHomeRunningTab
@@ -366,21 +333,20 @@ export function MobileFoldableWorkbench(props: {
                 bottomInset={16}
                 onNewBot={props.canCreateBot ? props.onOpenNewBot : undefined}
                 onOpenBot={handleOpenBotInStage}
-                rowKind="bot"
-                titleOverride="单独 Bot"
+                rowKind="all"
+                mergedFilter
+                titleOverride="Bot"
               />
             </View>
           ) : null}
           {visitedMidTabs.has('projects') ||
-          (props.activeTab !== 'teams' &&
-            props.activeTab !== 'bots' &&
-            props.activeTab !== 'running') ? (
+          (props.activeTab !== 'bots' && props.activeTab !== 'running') ? (
             <View
               style={
-                props.activeTab !== 'teams' &&
                 props.activeTab !== 'bots' &&
                 props.activeTab !== 'running' &&
-                props.activeTab !== 'usage'
+                props.activeTab !== 'usage' &&
+                props.activeTab !== 'dispatch'
                   ? styles.fill
                   : styles.hidden
               }

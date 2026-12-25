@@ -3,17 +3,16 @@ import type { ExecutionHostId } from '../../../../../shared/execution-host/execu
 import type { RuntimeEnvironmentStatus } from '../../../../../shared/remote-runtime/host-status/runtime-host-status'
 import type { SshConnectionState } from '../../../../../shared/remote-runtime/ssh/ssh-types'
 
-export type SidebarZoneMode = 'teams' | 'bots' | 'running' | 'dispatch' | 'win' | 'mac' | 'all'
+export type SidebarZoneMode = 'bots' | 'dispatch' | 'running' | 'win' | 'mac' | 'all'
 export type HostPlatformBucket = 'win' | 'mac' | 'other'
 
 export const SIDEBAR_ZONE_STORAGE_KEY = 'orca.custom.sidebarZoneMode'
 export const SIDEBAR_ZONE_ORDER_STORAGE_KEY = 'orca.custom.sidebarZoneOrder'
-export const DEFAULT_SIDEBAR_ZONE_MODE: SidebarZoneMode = 'teams'
+export const DEFAULT_SIDEBAR_ZONE_MODE: SidebarZoneMode = 'bots'
 export const DEFAULT_SIDEBAR_ZONE_ORDER: readonly SidebarZoneMode[] = [
-  'teams',
   'bots',
-  'running',
   'dispatch',
+  'running',
   'win',
   'mac',
   'all'
@@ -21,14 +20,21 @@ export const DEFAULT_SIDEBAR_ZONE_ORDER: readonly SidebarZoneMode[] = [
 
 const VALID_ZONE_MODES: ReadonlySet<string> = new Set(DEFAULT_SIDEBAR_ZONE_ORDER)
 
+function mapLegacyZoneMode(raw: string): SidebarZoneMode | null {
+  if (raw === 'teams') {
+    return 'bots'
+  }
+  return VALID_ZONE_MODES.has(raw) ? (raw as SidebarZoneMode) : null
+}
+
 export function normalizeSidebarZoneOrder(raw: unknown): SidebarZoneMode[] {
   const result: SidebarZoneMode[] = []
   const seen = new Set<SidebarZoneMode>()
   if (Array.isArray(raw)) {
     for (const item of raw) {
-      if (typeof item === 'string' && VALID_ZONE_MODES.has(item)) {
-        const mode = item as SidebarZoneMode
-        if (!seen.has(mode)) {
+      if (typeof item === 'string') {
+        const mode = mapLegacyZoneMode(item)
+        if (mode && !seen.has(mode)) {
           seen.add(mode)
           result.push(mode)
         }
@@ -131,8 +137,9 @@ export function readStoredSidebarZoneMode(): SidebarZoneMode {
   }
   try {
     const raw = window.localStorage.getItem(SIDEBAR_ZONE_STORAGE_KEY)
-    if (raw && VALID_ZONE_MODES.has(raw)) {
-      return raw as SidebarZoneMode
+    const mapped = raw ? mapLegacyZoneMode(raw) : null
+    if (mapped && VALID_ZONE_MODES.has(mapped)) {
+      return mapped
     }
   } catch {
     // Ignore storage read failures in restricted environments.

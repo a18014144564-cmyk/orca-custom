@@ -111,15 +111,16 @@ function makeThread(args: {
 }
 
 describe('sidebar zone custom ordering', () => {
-  it('normalizes partial, duplicate, or invalid orders while preserving every zone', () => {
-    expect(normalizeSidebarZoneOrder(['mac', 'win', 'mac', 'bogus'])).toEqual([
+  it('normalizes partial, duplicate, invalid, or legacy teams orders while preserving every zone', () => {
+    expect(normalizeSidebarZoneOrder(['mac', 'win', 'teams', 'mac', 'bogus'])).toEqual([
       'mac',
       'win',
-      'teams',
       'bots',
+      'dispatch',
       'running',
       'all'
     ])
+    expect(DEFAULT_SIDEBAR_ZONE_ORDER).toEqual(['bots', 'dispatch', 'running', 'win', 'mac', 'all'])
     expect(normalizeSidebarZoneOrder(null)).toEqual([...DEFAULT_SIDEBAR_ZONE_ORDER])
   })
 
@@ -127,23 +128,23 @@ describe('sidebar zone custom ordering', () => {
     const start = [...DEFAULT_SIDEBAR_ZONE_ORDER]
     expect(moveSidebarZoneToFirst(start, 'mac')).toEqual([
       'mac',
-      'teams',
       'bots',
+      'dispatch',
       'running',
       'win',
       'all'
     ])
-    expect(moveSidebarZoneInOrder(start, 'win', 'teams')).toEqual([
+    expect(moveSidebarZoneInOrder(start, 'win', 'bots')).toEqual([
       'win',
-      'teams',
       'bots',
+      'dispatch',
       'running',
       'mac',
       'all'
     ])
-    expect(moveSidebarZoneByOffset(start, 'bots', -1)).toEqual([
+    expect(moveSidebarZoneByOffset(start, 'dispatch', -1)).toEqual([
+      'dispatch',
       'bots',
-      'teams',
       'running',
       'win',
       'mac',

@@ -3,8 +3,8 @@ import {
   mapRawAgentStatus,
   type DispatchWindowStatus
 } from '../../../../src/shared/dispatch/dispatch-model'
+import { collectBotHomeWorktreeIds } from '../tabs/mobile-four-zone'
 import type { MobileHomeData } from '../use-mobile-home-data'
-import { getCachedMobileHostRuntimeId } from './mobile-dispatch-store'
 
 export type MobileDispatchTargetWindow = {
   id: string
@@ -17,6 +17,7 @@ export type MobileDispatchTargetWindow = {
 export type MobileDispatchTargetWorktree = {
   id: string
   name: string
+  branch?: string
   repoName: string
   hostId: string
   windows: MobileDispatchTargetWindow[]
@@ -38,18 +39,20 @@ export type MobileDispatchTargetHost = {
   bots: MobileDispatchTargetBot[]
 }
 
-export function useMobileDispatchTargets(data: MobileHomeData): MobileDispatchTargetHost[] {
+export function useMobileDispatchTargets(
+  data: MobileHomeData,
+  getCachedRuntimeId: (hostId: string) => string | undefined
+): MobileDispatchTargetHost[] {
   return useMemo(() => {
     const hostMap = new Map<string, MobileDispatchTargetHost>()
     const profileById = new Map(data.sortedHostCatalog.map((h) => [h.id, h]))
+    const botHomeWorktreeIds = collectBotHomeWorktreeIds(data.bots.rows, true)
     const ensure = (hostId: string, label: string): MobileDispatchTargetHost => {
       let existing = hostMap.get(hostId)
       if (!existing) {
         const profile = profileById.get(hostId)
         const hostRuntimeId =
-          profile?.lastKnownInstallationId ||
-          getCachedMobileHostRuntimeId(hostId) ||
-          `legacy:${hostId}`
+          profile?.lastKnownInstallationId || getCachedRuntimeId(hostId) || `legacy:${hostId}`
         existing = { id: hostId, hostRuntimeId, label, worktrees: [], bots: [] }
         hostMap.set(hostId, existing)
       }
@@ -66,14 +69,36 @@ export function useMobileDispatchTargets(data: MobileHomeData): MobileDispatchTa
       if (!info) {
         continue
       }
+      const hiddenRepoIds = info.hiddenRepoIds?.length ? new Set(info.hiddenRepoIds) : null
+      const lineageById = info.workspaceLineage
       const targetHost = ensure(host.id, host.name)
       for (const wtRow of info.rows ?? []) {
+        if (hiddenRepoIds && wtRow.repoId && hiddenRepoIds.has(wtRow.repoId)) {
+          continue
+        }
+        const lineage = lineageById?.[wtRow.worktreeId]
+        const isBotOrWorkerLineage =
+          lineage != null &&
+          (lineage.origin === 'orchestration' ||
+            lineage.capture?.source === 'bot-hand-over' ||
+            Boolean(lineage.orchestrationRunId))
+        if (
+          wtRow.isArchived === true ||
+          wtRow.botHome === true ||
+          Boolean(wtRow.bot) ||
+          wtRow.repo === 'Bots' ||
+          botHomeWorktreeIds.has(JSON.stringify([host.id, wtRow.worktreeId])) ||
+          isBotOrWorkerLineage
+        ) {
+          continue
+        }
         const key = `${host.id}:${wtRow.worktreeId}`
         if (!worktreeByKey.has(key)) {
           const wt: MobileDispatchTargetWorktree = {
             id: wtRow.worktreeId,
             name: wtRow.displayName || wtRow.branch || wtRow.worktreeId,
-            repoName: wtRow.repo || wtRow.displayName || '项目',
+            branch: wtRow.branch || undefined,
+            repoName: wtRow.repo?.trim() || wtRow.displayName || 'Workspace',
             hostId: host.id,
             windows: []
           }
@@ -81,19 +106,12 @@ export function useMobileDispatchTargets(data: MobileHomeData): MobileDispatchTa
           targetHost.worktrees.push(wt)
         }
       }
+      // Only attach live agents onto already-admitted clean project worktrees.
       for (const entry of info.agents ?? []) {
         const key = `${host.id}:${entry.worktreeId}`
-        let wt = worktreeByKey.get(key)
+        const wt = worktreeByKey.get(key)
         if (!wt) {
-          wt = {
-            id: entry.worktreeId,
-            name: entry.workspaceName || entry.repo || entry.worktreeId,
-            repoName: entry.repo || entry.workspaceName || '项目',
-            hostId: host.id,
-            windows: []
-          }
-          worktreeByKey.set(key, wt)
-          targetHost.worktrees.push(wt)
+          continue
         }
         wt.windows.push({
           id: entry.agent.paneKey,
@@ -103,7 +121,7 @@ export function useMobileDispatchTargets(data: MobileHomeData): MobileDispatchTa
             entry.agent.displayName ||
             entry.agent.taskTitle ||
             entry.agent.agentType ||
-            'Agent 窗口',
+            'Agent',
           agent: entry.agent.agentType || 'agent',
           status: mapRawAgentStatus(entry.agent.state)
         })
@@ -125,5 +143,11 @@ export function useMobileDispatchTargets(data: MobileHomeData): MobileDispatchTa
     }
 
     return Array.from(hostMap.values())
-  }, [data.bots.rows, data.connectedHosts, data.sortedHostCatalog, data.worktreeInfo])
+  }, [
+    data.bots.rows,
+    data.connectedHosts,
+    data.sortedHostCatalog,
+    data.worktreeInfo,
+    getCachedRuntimeId
+  ])
 }

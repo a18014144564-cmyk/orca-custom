@@ -12,8 +12,7 @@ import {
   Layers,
   Monitor,
   Rocket,
-  RotateCcw,
-  Users
+  RotateCcw
 } from 'lucide-react'
 import {
   ContextMenu,
@@ -47,10 +46,9 @@ import { useDesktopRunningWindows } from '@/components/sidebar/four-zone/use-des
 import { useDispatchAttentionCounts } from '@/components/dispatch/dispatch-model'
 
 export type ZoneRailItemId =
-  | 'zone-teams'
   | 'zone-bots'
-  | 'zone-running'
   | 'zone-dispatch'
+  | 'zone-running'
   | 'zone-win'
   | 'zone-mac'
   | 'workspaces'
@@ -121,21 +119,11 @@ type ZoneRailItemSpec = {
 }
 
 const ZONE_RAIL_SPEC_BY_MODE: Record<SidebarZoneMode, ZoneRailItemSpec> = {
-  teams: {
-    itemId: 'zone-teams',
-    zone: 'teams',
-    get label() {
-      return translate('fourZone.botTeams', 'Bot teams')
-    },
-    renderIcon: () => (
-      <Users size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
-    )
-  },
   bots: {
     itemId: 'zone-bots',
     zone: 'bots',
     get label() {
-      return translate('fourZone.individualBots', 'Individual bots')
+      return translate('fourZone.bot', 'Bot')
     },
     renderIcon: () => (
       <Bot size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
@@ -204,9 +192,7 @@ export function getOrderedZoneRailItems(
   zoneOrder: readonly SidebarZoneMode[] = DEFAULT_SIDEBAR_ZONE_ORDER
 ): ZoneRailItemSpec[] {
   const normalized = normalizeSidebarZoneOrder(zoneOrder)
-  const visibleModes = botsEnabled
-    ? normalized
-    : normalized.filter((mode) => mode !== 'teams' && mode !== 'bots')
+  const visibleModes = botsEnabled ? normalized : normalized.filter((mode) => mode !== 'bots')
   return visibleModes.map((mode) => ZONE_RAIL_SPEC_BY_MODE[mode])
 }
 

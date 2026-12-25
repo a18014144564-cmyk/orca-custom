@@ -37,8 +37,7 @@ export function useSidebarFourZone(botsEnabled: boolean) {
   }, [])
 
   // If bots are disabled globally, fall back cleanly so the sidebar never shows an empty dead zone.
-  const effectiveZoneMode: SidebarZoneMode =
-    !botsEnabled && (zoneMode === 'teams' || zoneMode === 'bots') ? 'all' : zoneMode
+  const effectiveZoneMode: SidebarZoneMode = !botsEnabled && zoneMode === 'bots' ? 'all' : zoneMode
 
   const classifiedHosts = useMemo(
     () =>
@@ -64,7 +63,7 @@ export function useSidebarFourZone(botsEnabled: boolean) {
     lastHandledRevealRef.current = pendingRevealWorktree
     const rawCurrent = getSidebarZoneMode()
     const currentEffective: SidebarZoneMode =
-      !botsEnabled && (rawCurrent === 'teams' || rawCurrent === 'bots') ? 'all' : rawCurrent
+      !botsEnabled && rawCurrent === 'bots' ? 'all' : rawCurrent
     if (currentEffective === 'all') {
       return
     }

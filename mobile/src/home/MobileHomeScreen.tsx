@@ -241,10 +241,10 @@ export function MobileHomeScreen() {
     projectsPlatform,
     selectProjectsPlatform,
     partitionedCatalog,
-    teamsBadge,
-    soloBotsBadge,
+    mergedBotsBadge,
     projectsBadge,
     runningBadge,
+    dispatchBadge,
     resolveHomeFab
   } = zone
 
@@ -287,8 +287,8 @@ export function MobileHomeScreen() {
               data,
               fourZoneTabOrder,
               projectsPlatform,
-              teamsBadge,
-              soloBotsBadge,
+              botsBadge: mergedBotsBadge,
+              dispatchBadge,
               projectsBadge,
               runningBadge,
               canCreateBot,

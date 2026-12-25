@@ -1,8 +1,18 @@
-import { ExternalLink, MessageSquare, Plus, Send } from 'lucide-react-native'
-import { useState } from 'react'
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import {
-  createDispatchId,
+  ArrowLeftRight,
+  ChevronRight,
+  ExternalLink,
+  MessageSquare,
+  Plus,
+  Send
+} from 'lucide-react-native'
+import { useMemo, useState } from 'react'
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { PickerModal, type PickerOption } from '../../components/sheets/PickerModal'
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { useMobileColors } from '../../theme/use-mobile-color-scheme'
+import {
   DEFAULT_GEMINI_URL,
   DISPATCH_AGENTS,
   dispatchStatusLabel,
@@ -10,11 +20,11 @@ import {
   type DispatchTask,
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
-import { useMobileTranslation } from '../../i18n/use-mobile-translation'
-import { useThemedStyles } from '../../theme/themed-styles'
-import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { MobileDispatchTargetHost } from './use-mobile-dispatch-targets'
-import { mobileDispatchPanelStyles as stylesSheet } from './mobile-dispatch-styles'
+import { MobileDispatchTargetSheet, type MobilePickedTarget } from './MobileDispatchTargetSheet'
+import { mobileDispatchPanelStyles as baseStyles } from './mobile-dispatch-styles'
+import { mobileDispatchPanelExtraStyles as extraStyles } from './mobile-dispatch-tab-styles'
+import { buildMobileWindowFromPicked } from './mobile-dispatch-window-builder'
 
 type Props = {
   hosts: MobileDispatchTargetHost[]
@@ -39,6 +49,7 @@ type Props = {
     initialWindow: DispatchWindowRef | null
   }) => void
   onSelectWindowIndex: (index: number) => void
+  onReplaceOrAddWindow: (mode: 'replace' | 'add', win: DispatchWindowRef) => void
   onFocusWindow: (win: DispatchWindowRef) => void
   onReturnToGemini: (task: DispatchTask, win: DispatchWindowRef) => void
   onDispatch: (mode: 'send-bound' | 'new-tab') => void
@@ -47,20 +58,86 @@ type Props = {
 export function MobileDispatchPanel(props: Props) {
   const t = useMobileTranslation()
   const colors = useMobileColors()
-  const styles = useThemedStyles(stylesSheet)
-  const [name, setName] = useState('')
-  const [geminiMode, setGeminiMode] = useState<'notebook' | 'current' | 'blank'>('notebook')
-  const [notebookId, setNotebookId] = useState(props.notebooks[0]?.id ?? '')
-  const [hostIdx, setHostIdx] = useState(0)
-  const [kind, setKind] = useState<'project' | 'bot'>('project')
-  const [targetIdx, setTargetIdx] = useState(0)
-  const [agent, setAgent] = useState('antigravity')
+  const styles = useThemedStyles(baseStyles)
+  const rowStyles = useThemedStyles(extraStyles)
 
-  const host = props.hosts[hostIdx] ?? props.hosts[0]
+  const [geminiChoice, setGeminiChoice] = useState<string>(
+    props.notebooks[0] ? `nb:${props.notebooks[0].id}` : 'blank'
+  )
+  const [pickedOverride, setPickedOverride] = useState<MobilePickedTarget | null>(null)
+  const [windowChoice, setWindowChoice] = useState<string>('new:antigravity')
+  const [geminiPickerOpen, setGeminiPickerOpen] = useState(false)
+  const [targetSheetOpen, setTargetSheetOpen] = useState(false)
+  const [windowPickerOpen, setWindowPickerOpen] = useState(false)
+  const [switchSheetOpen, setSwitchSheetOpen] = useState(false)
+
+  const defaultPicked = useMemo<MobilePickedTarget | null>(() => {
+    const firstHost = props.hosts.find((h) => h.worktrees.length > 0) ?? props.hosts[0]
+    if (!firstHost) {
+      return null
+    }
+    if (firstHost.worktrees[0]) {
+      return { kind: 'project', host: firstHost, worktree: firstHost.worktrees[0] }
+    }
+    if (firstHost.bots[0]) {
+      return { kind: 'bot', host: firstHost, bot: firstHost.bots[0] }
+    }
+    return null
+  }, [props.hosts])
+
+  const picked = pickedOverride ?? defaultPicked
+
+  const geminiOptions = useMemo<PickerOption<string>[]>(
+    () => [
+      ...props.notebooks.map((nb) => ({ value: `nb:${nb.id}`, label: nb.name, subtitle: nb.url })),
+      { value: 'current', label: t('dispatch.geminiCurrentPage', 'Current Gemini page') },
+      { value: 'blank', label: t('dispatch.geminiBlankChat', 'New blank chat') }
+    ],
+    [props.notebooks, t]
+  )
+
+  const windowOptions = useMemo<PickerOption<string>[]>(() => {
+    const newItems: PickerOption<string>[] = DISPATCH_AGENTS.map((a) => ({
+      value: `new:${a.id}`,
+      label: t('dispatch.newAgentWindow', 'New {{agent}}', { agent: a.label }),
+      section: t('dispatch.windowModeNew', 'New window')
+    }))
+    if (picked?.kind !== 'project' || picked.worktree.windows.length === 0) {
+      return newItems
+    }
+    const existingItems: PickerOption<string>[] = picked.worktree.windows.map((w) => ({
+      value: `win:${w.id}`,
+      label: w.title,
+      subtitle: dispatchStatusLabel(w.status),
+      section: t('dispatch.windowModeExisting', 'Existing window')
+    }))
+    return [...newItems, ...existingItems]
+  }, [picked, t])
+
   const activeTask = props.activeTask
   const activeWindow = activeTask
     ? (activeTask.windows[activeTask.activeWindowIndex] ?? activeTask.windows[0] ?? null)
     : null
+
+  const selectedGeminiLabel =
+    geminiOptions.find((o) => o.value === geminiChoice)?.label ??
+    t('dispatch.geminiBlankChat', 'New blank chat')
+
+  const selectedTargetLabel = !picked
+    ? t('dispatch.noProjects', 'No projects mounted')
+    : picked.kind === 'bot'
+      ? `${picked.host.label} · Bot ${picked.bot.name}`
+      : `${picked.host.label} · ${picked.worktree.branch ? `${picked.worktree.repoName} (${picked.worktree.branch})` : picked.worktree.repoName}`
+
+  const selectedWindowLabel =
+    picked?.kind === 'bot'
+      ? picked.bot.name
+      : (windowOptions.find((o) => o.value === windowChoice)?.label ?? 'New Antigravity')
+
+  const buildWin = (target: MobilePickedTarget, choice: string) =>
+    buildMobileWindowFromPicked(target, choice, (host, name) =>
+      t('dispatch.botWindowLabel', '{{host}} · Bot {{name}}', { host, name })
+    )
 
   const submitCreate = () => {
     const current = props.getCurrentGemini()
@@ -68,64 +145,31 @@ export function MobileDispatchPanel(props: Props) {
     let geminiTitle = 'Google Gemini'
     let boundNbId: string | undefined
     let boundNbName: string | undefined
-    if (geminiMode === 'notebook') {
-      const nb = props.notebooks.find((n) => n.id === notebookId) ?? props.notebooks[0]
+    if (geminiChoice.startsWith('nb:')) {
+      const nb = props.notebooks.find((n) => `nb:${n.id}` === geminiChoice) ?? props.notebooks[0]
       if (nb) {
         geminiUrl = nb.url
         geminiTitle = nb.name
         boundNbId = nb.id
         boundNbName = nb.name
       }
-    } else if (geminiMode === 'current' && current) {
+    } else if (geminiChoice === 'current' && current) {
       geminiUrl = current.url
       geminiTitle = current.title
     }
-    let initialWindow: DispatchWindowRef | null = null
-    if (host) {
-      if (kind === 'bot' && host.bots[targetIdx]) {
-        const bot = host.bots[targetIdx]
-        initialWindow = {
-          id: createDispatchId('win'),
-          kind: 'bot',
-          hostRuntimeId: host.hostRuntimeId,
-          hostId: host.id,
-          hostLabel: host.label,
-          worktreeId: bot.folderWorkspaceId,
-          botId: bot.id,
-          botName: bot.name,
-          botSessionId: bot.chatSessionId,
-          orcaSessionId: bot.chatSessionId,
-          agent: 'bot',
-          label: `${host.label} · Bot ${bot.name}`,
-          status: 'idle'
-        }
-      } else if (kind === 'project' && host.worktrees[targetIdx]) {
-        const wt = host.worktrees[targetIdx]
-        initialWindow = {
-          id: createDispatchId('win'),
-          kind: 'project',
-          hostRuntimeId: host.hostRuntimeId,
-          hostId: host.id,
-          hostLabel: host.label,
-          repoName: wt.repoName,
-          worktreeId: wt.id,
-          worktreeName: wt.name,
-          agent,
-          label: `${host.label} · ${wt.repoName} · 待启动(${agent})`,
-          status: 'idle'
-        }
-      }
-    }
+    const initialWindow = picked ? buildWin(picked, windowChoice) : null
     props.onCreateTask({
       title:
-        name.trim() || boundNbName || initialWindow?.repoName || initialWindow?.botName || '新任务',
+        boundNbName ||
+        initialWindow?.repoName ||
+        initialWindow?.botName ||
+        t('dispatch.title', 'Dispatch'),
       geminiUrl,
       geminiTitle,
       notebookId: boundNbId,
       notebookName: boundNbName,
       initialWindow
     })
-    setName('')
   }
 
   return (
@@ -143,116 +187,43 @@ export function MobileDispatchPanel(props: Props) {
       {props.creating || !activeTask ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>{t('dispatch.createAndBind', 'New & bind')}</Text>
-          <TextInput
-            style={styles.input}
-            value={name}
-            onChangeText={setName}
-            placeholder={t('dispatch.taskNameOptional', 'Task name (optional)')}
-            placeholderTextColor={colors.textMuted}
-          />
-          <Text style={styles.label}>{t('dispatch.stepBindGemini', '① Bind Gemini')}</Text>
-          <View style={styles.row}>
-            {(
-              [
-                ['notebook', '常用笔记本'],
-                ['current', '当前页面'],
-                ['blank', '普通对话']
-              ] as const
-            ).map(([m, lbl]) => (
-              <Pressable
-                key={m}
-                style={[styles.segBtn, geminiMode === m && styles.segOn]}
-                onPress={() => setGeminiMode(m)}
-              >
-                <Text style={[styles.segText, geminiMode === m && styles.segTextOn]}>{lbl}</Text>
-              </Pressable>
-            ))}
-          </View>
-          {geminiMode === 'notebook' ? (
-            <View style={styles.wrapRow}>
-              {props.notebooks.map((nb) => (
-                <Pressable
-                  key={nb.id}
-                  style={[styles.pill, notebookId === nb.id && styles.segOn]}
-                  onPress={() => setNotebookId(nb.id)}
-                >
-                  <Text style={[styles.segText, notebookId === nb.id && styles.segTextOn]}>
-                    {nb.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-
-          <Text style={styles.label}>
-            {t('dispatch.mobileStepSelectTarget', '② Choose host and target')}
-          </Text>
-          <View style={styles.wrapRow}>
-            {props.hosts.map((h, idx) => (
-              <Pressable
-                key={h.id}
-                style={[styles.pill, hostIdx === idx && styles.segOn]}
-                onPress={() => {
-                  setHostIdx(idx)
-                  setTargetIdx(0)
-                }}
-              >
-                <Text style={[styles.segText, hostIdx === idx && styles.segTextOn]}>{h.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-          <View style={styles.row}>
-            <Pressable
-              style={[styles.segBtn, kind === 'project' && styles.segOn]}
-              onPress={() => {
-                setKind('project')
-                setTargetIdx(0)
-              }}
-            >
-              <Text style={[styles.segText, kind === 'project' && styles.segTextOn]}>
-                {t('dispatch.targetProject', 'Project window')}
-              </Text>
-            </Pressable>
-            <Pressable
-              style={[styles.segBtn, kind === 'bot' && styles.segOn]}
-              onPress={() => {
-                setKind('bot')
-                setTargetIdx(0)
-              }}
-            >
-              <Text style={[styles.segText, kind === 'bot' && styles.segTextOn]}>
-                {t('dispatch.targetBot', 'Orca Bot')}
-              </Text>
-            </Pressable>
-          </View>
-          <View style={styles.wrapRow}>
-            {(kind === 'project' ? (host?.worktrees ?? []) : (host?.bots ?? [])).map((item, i) => (
-              <Pressable
-                key={item.id}
-                style={[styles.pill, targetIdx === i && styles.segOn]}
-                onPress={() => setTargetIdx(i)}
-              >
-                <Text style={[styles.segText, targetIdx === i && styles.segTextOn]}>
-                  {item.name}
+          <View style={rowStyles.formCard}>
+            <Pressable style={rowStyles.formRow} onPress={() => setGeminiPickerOpen(true)}>
+              <Text style={rowStyles.rowKey}>{t('dispatch.rowGemini', 'Gemini')}</Text>
+              <View style={rowStyles.rowRight}>
+                <Text style={rowStyles.rowVal} numberOfLines={1}>
+                  {selectedGeminiLabel}
                 </Text>
-              </Pressable>
-            ))}
+                <ChevronRight size={15} color={colors.textMuted} />
+              </View>
+            </Pressable>
+            <View style={rowStyles.divider} />
+            <Pressable style={rowStyles.formRow} onPress={() => setTargetSheetOpen(true)}>
+              <Text style={rowStyles.rowKey}>{t('dispatch.rowTarget', 'Send to')}</Text>
+              <View style={rowStyles.rowRight}>
+                <Text style={rowStyles.rowVal} numberOfLines={1}>
+                  {selectedTargetLabel}
+                </Text>
+                <ChevronRight size={15} color={colors.textMuted} />
+              </View>
+            </Pressable>
+            <View style={rowStyles.divider} />
+            <Pressable
+              style={rowStyles.formRow}
+              disabled={picked?.kind === 'bot'}
+              onPress={() => setWindowPickerOpen(true)}
+            >
+              <Text style={rowStyles.rowKey}>{t('dispatch.rowWindow', 'Window')}</Text>
+              <View style={rowStyles.rowRight}>
+                <Text style={rowStyles.rowVal} numberOfLines={1}>
+                  {selectedWindowLabel}
+                </Text>
+                {picked?.kind !== 'bot' ? (
+                  <ChevronRight size={15} color={colors.textMuted} />
+                ) : null}
+              </View>
+            </Pressable>
           </View>
-          {kind === 'project' ? (
-            <View style={styles.wrapRow}>
-              {DISPATCH_AGENTS.map((a) => (
-                <Pressable
-                  key={a.id}
-                  style={[styles.pill, agent === a.id && styles.segOn]}
-                  onPress={() => setAgent(a.id)}
-                >
-                  <Text style={[styles.segText, agent === a.id && styles.segTextOn]}>
-                    {a.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
           <View style={styles.row}>
             {activeTask ? (
               <Pressable style={styles.outlineBtn} onPress={props.onCancelCreate}>
@@ -269,32 +240,42 @@ export function MobileDispatchPanel(props: Props) {
       ) : (
         <View style={styles.section}>
           <View style={styles.card}>
-            <Text style={styles.label}>{t('dispatch.boundWindow', 'Bound window')}</Text>
+            <View style={rowStyles.cardHeader}>
+              <Text style={styles.label}>{t('dispatch.boundWindow', 'Bound window')}</Text>
+              <Pressable style={rowStyles.switchBtn} onPress={() => setSwitchSheetOpen(true)}>
+                <ArrowLeftRight size={12} color={colors.textPrimary} />
+                <Text style={rowStyles.switchBtnText}>
+                  {t('dispatch.switchOrAddShort', 'Switch / Add')}
+                </Text>
+              </Pressable>
+            </View>
             {activeTask.windows.length > 1 ? (
-              <View style={styles.wrapRow}>
-                {activeTask.windows.map((w, idx) => (
-                  <Pressable
-                    key={w.id}
-                    style={[styles.pill, idx === activeTask.activeWindowIndex && styles.segOn]}
-                    onPress={() => props.onSelectWindowIndex(idx)}
-                  >
-                    <Text
-                      style={[
-                        styles.segText,
-                        idx === activeTask.activeWindowIndex && styles.segTextOn
-                      ]}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={rowStyles.tabRow}>
+                  {activeTask.windows.map((w, idx) => (
+                    <Pressable
+                      key={w.id}
+                      style={[styles.pill, idx === activeTask.activeWindowIndex && styles.segOn]}
+                      onPress={() => props.onSelectWindowIndex(idx)}
                     >
-                      {idx === 0
-                        ? t('dispatch.mainWindow', 'Main')
-                        : t('dispatch.subTab', 'Tab {{index}}', { index: idx + 1 })}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
+                      <Text
+                        style={[
+                          styles.segText,
+                          idx === activeTask.activeWindowIndex && styles.segTextOn
+                        ]}
+                      >
+                        {idx === 0
+                          ? t('dispatch.mainWindow', 'Main')
+                          : t('dispatch.subTab', 'Tab {{index}}', { index: idx + 1 })}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
             ) : null}
             {activeWindow ? (
               <>
-                <Text style={styles.boundTitle}>
+                <Text style={styles.boundTitle} numberOfLines={2}>
                   {props.activeWindowLabel ?? activeWindow.label} ·{' '}
                   {dispatchStatusLabel(activeWindow.status)}
                 </Text>
@@ -339,7 +320,7 @@ export function MobileDispatchPanel(props: Props) {
           <View style={styles.row}>
             <Pressable
               disabled={props.busy}
-              style={[props.suggestedAction === 'new-tab' ? styles.outlineBtn : styles.primaryBtn]}
+              style={props.suggestedAction === 'new-tab' ? styles.outlineBtn : styles.primaryBtn}
               onPress={() => props.onDispatch('send-bound')}
             >
               <Send
@@ -358,7 +339,7 @@ export function MobileDispatchPanel(props: Props) {
             </Pressable>
             <Pressable
               disabled={props.busy}
-              style={[props.suggestedAction === 'new-tab' ? styles.primaryBtn : styles.outlineBtn]}
+              style={props.suggestedAction === 'new-tab' ? styles.primaryBtn : styles.outlineBtn}
               onPress={() => props.onDispatch('new-tab')}
             >
               <Plus
@@ -378,6 +359,44 @@ export function MobileDispatchPanel(props: Props) {
           </View>
         </View>
       )}
+
+      <PickerModal
+        visible={geminiPickerOpen}
+        title={t('dispatch.stepBindGemini', '① Bind Gemini')}
+        options={geminiOptions}
+        selected={geminiChoice}
+        onSelect={setGeminiChoice}
+        onClose={() => setGeminiPickerOpen(false)}
+      />
+      <PickerModal
+        visible={windowPickerOpen}
+        title={t('dispatch.rowWindow', 'Window')}
+        options={windowOptions}
+        selected={windowChoice}
+        onSelect={setWindowChoice}
+        onClose={() => setWindowPickerOpen(false)}
+      />
+      <MobileDispatchTargetSheet
+        visible={targetSheetOpen}
+        hosts={props.hosts}
+        onPick={(next) => {
+          setPickedOverride(next)
+          setWindowChoice('new:antigravity')
+          setTargetSheetOpen(false)
+        }}
+        onClose={() => setTargetSheetOpen(false)}
+      />
+      <MobileDispatchTargetSheet
+        visible={switchSheetOpen}
+        hosts={props.hosts}
+        title={t('dispatch.switchWindowTitle', 'Switch binding or attach another window')}
+        showApplyMode
+        onPick={(next, applyMode) => {
+          setSwitchSheetOpen(false)
+          props.onReplaceOrAddWindow(applyMode, buildWin(next, 'new:antigravity'))
+        }}
+        onClose={() => setSwitchSheetOpen(false)}
+      />
     </ScrollView>
   )
 }

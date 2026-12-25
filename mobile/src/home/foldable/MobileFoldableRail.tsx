@@ -1,4 +1,3 @@
-import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import {
   Activity,
   Bot,
@@ -7,11 +6,12 @@ import {
   Gauge,
   PanelLeftClose,
   PanelLeftOpen,
+  Rocket,
   Settings,
-  Users,
   type LucideIcon
 } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import {
@@ -23,29 +23,21 @@ import {
 import { mobileFoldableStyles } from './mobile-foldable-styles'
 
 const RAIL_ICONS: Record<FiveSlotHomeTabId, LucideIcon> = {
-  teams: Users,
   bots: Bot,
+  dispatch: Rocket,
   running: Activity,
   projects: FolderGit2,
   usage: Gauge
 }
 
-const RAIL_LABELS: Record<FiveSlotHomeTabId, string> = {
-  teams: 'Bot 团队',
-  bots: '单独 Bot',
-  running: '运行中',
-  projects: '项目',
-  usage: '使用情况'
-}
-
-/** Simplified 54dp left AppRail for unfolded Honor Magic V6: 4 zones + center Running hub + 1-tap Split + List toggle + Settings. */
+/** Simplified 54dp left AppRail for unfolded tablets/foldables: Bot · Dispatch · Running · Projects · Usage. */
 export function MobileFoldableRail(props: {
   tabs: readonly FourZoneHomeTabId[]
   active: HomeTabId
   midCollapsed: boolean
   splitActive: boolean
-  teamsBadge: number
   botsBadge: number
+  dispatchBadge: number
   projectsBadge: number
   runningBadge: number
   onSelect: (tab: FiveSlotHomeTabId) => void
@@ -55,13 +47,19 @@ export function MobileFoldableRail(props: {
   onOpenSettings: () => void
 }) {
   const t = useMobileTranslation()
-
   const colors = useMobileColors()
   const styles = useThemedStyles(mobileFoldableStyles)
   const orderedSlots = buildFiveSlotMobileTabs(props.tabs)
+  const labels: Record<FiveSlotHomeTabId, string> = {
+    bots: t('fourZone.bot', 'Bot'),
+    dispatch: t('fourZone.dispatch', 'Dispatch'),
+    running: t('fourZone.running', 'Running'),
+    projects: t('fourZone.projects', 'Projects'),
+    usage: t('home.tabs.usage', 'Usage')
+  }
   const badges: Record<FiveSlotHomeTabId, number> = {
-    teams: props.teamsBadge,
     bots: props.botsBadge,
+    dispatch: props.dispatchBadge,
     running: props.runningBadge,
     projects: props.projectsBadge,
     usage: 0
@@ -78,7 +76,7 @@ export function MobileFoldableRail(props: {
             <Pressable
               key={id}
               accessibilityRole="tab"
-              accessibilityLabel={RAIL_LABELS[id]}
+              accessibilityLabel={labels[id]}
               accessibilityState={{ selected: active }}
               onPress={() => props.onSelect(id)}
               onLongPress={id === 'running' ? undefined : () => props.onLongPressTab(id)}

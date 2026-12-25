@@ -49,11 +49,10 @@ export function MobileHomeTabBar(props: {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
   const labels: Record<HomeTabId, string> = {
-    teams: '团队',
-    bots: 'Bot',
-    running: '运行中',
-    dispatch: '派活',
-    projects: '项目',
+    bots: t('fourZone.bot', 'Bot'),
+    running: t('fourZone.running', 'Running'),
+    dispatch: t('fourZone.dispatch', 'Dispatch'),
+    projects: t('fourZone.projects', 'Projects'),
     feed: t('home.tabs.feed', 'Feed'),
     agents: t('home.tabs.agents', 'Agents'),
     usage: t('home.tabs.usage', 'Usage'),
@@ -61,7 +60,6 @@ export function MobileHomeTabBar(props: {
     automations: t('home.tabs.automations', 'Automations')
   }
   const badges: Partial<Record<HomeTabId, number>> = {
-    teams: props.teamsBadge ?? 0,
     bots: props.botsBadge,
     running: props.runningBadge ?? 0,
     dispatch: props.dispatchBadge ?? 0,
@@ -216,14 +214,12 @@ export function AdaptiveHomeNavigation({
     tab,
     activeTabs,
     selectTab,
-    soloBotsBadge,
-    teamsBadge,
+    mergedBotsBadge,
     projectsBadge,
     runningBadge,
     dispatchBadge
   } = zone
   return layoutMode === 'classic' &&
-    tab !== 'teams' &&
     tab !== 'projects' &&
     tab !== 'running' &&
     tab !== 'dispatch' ? (
@@ -243,8 +239,7 @@ export function AdaptiveHomeNavigation({
       active={tab}
       bottomInset={bottomInset}
       agentsBadge={data.agentsNeedingYou.length}
-      botsBadge={layoutMode === 'four-zone' ? soloBotsBadge : data.botAsks}
-      teamsBadge={teamsBadge}
+      botsBadge={layoutMode === 'four-zone' ? mergedBotsBadge : data.botAsks}
       projectsBadge={projectsBadge}
       runningBadge={runningBadge}
       dispatchBadge={dispatchBadge}

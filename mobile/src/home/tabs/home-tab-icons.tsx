@@ -1,5 +1,5 @@
 // Bottom tab bar glyphs only: outline when idle, solid when active. Row avatars keep their own icons.
-import { Activity, FolderGit2, Rocket, Users } from 'lucide-react-native'
+import { Activity, FolderGit2, Rocket } from 'lucide-react-native'
 import Svg, { Path } from 'react-native-svg'
 import { BOT_EYES_PATH, BOT_FACE_PATH } from '../../../../src/shared/bots/bot-face-glyph'
 import { HOME_TAB_ICONS as CLASSIC_ICONS } from './official-home-tab-icons'
@@ -110,10 +110,6 @@ function AutomationsIcon({ size, color, active }: HomeTabIconProps) {
   )
 }
 
-function TeamsIcon({ size, color, active }: HomeTabIconProps) {
-  return <Users size={size} color={color} strokeWidth={active ? 2.2 : 1.75} />
-}
-
 function RunningIcon({ size, color, active }: HomeTabIconProps) {
   return <Activity size={size} color={color} strokeWidth={active ? 2.3 : 1.85} />
 }
@@ -127,10 +123,9 @@ function ProjectsIcon({ size, color, active }: HomeTabIconProps) {
 }
 
 export const HOME_TAB_ICONS: Record<HomeTabId, (props: HomeTabIconProps) => React.JSX.Element> = {
-  teams: TeamsIcon,
   bots: BotsIcon,
-  running: RunningIcon,
   dispatch: DispatchIcon,
+  running: RunningIcon,
   projects: ProjectsIcon,
   feed: FeedIcon,
   agents: AgentsIcon,

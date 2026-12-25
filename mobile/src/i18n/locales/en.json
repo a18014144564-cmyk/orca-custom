@@ -193,7 +193,13 @@
     "valueTheNextMessageWillUseValueValue": "{{value0}}The next message will use {{label}}{{value2}} in this chat.",
     "model": "Model",
     "newTaskInValue": "New task in {{name}}",
-    "connectDeviceForNewTask": "Connect this device to start a new task."
+    "connectDeviceForNewTask": "Connect this device to start a new task.",
+    "dispatch": "Dispatch",
+    "dispatchWorkspace": "Gemini notebook dispatch workspace",
+    "mergedBotsTooltip": "Bot teams and personal bots",
+    "personalBots": "Personal",
+    "all": "All",
+    "running": "Running"
   },
   "runningPanel": {
     "success": "Run successful",
@@ -10931,6 +10937,22 @@
       "waiting": "Waiting for you",
       "done": "Done",
       "idle": "Idle"
-    }
+    },
+    "taskListTitle": "Tasks ({{count}})",
+    "pickTargetTitle": "Choose target",
+    "searchTargetPlaceholder": "Search host, project, or bot…",
+    "openWindowsCount": "{{count}} open window(s)",
+    "geminiCurrentPage": "Current Gemini page",
+    "geminiBlankChat": "New blank chat",
+    "newAgentWindow": "New {{agent}}",
+    "rowTarget": "Send to",
+    "rowWindow": "Window",
+    "switchOrAddShort": "Switch / Add",
+    "switchCount": "{{count}}",
+    "tabGemini": "Gemini",
+    "tabExecute": "Dispatch",
+    "deleteNotebook": "Delete notebook",
+    "filterProjectsPlaceholder": "Filter projects…",
+    "rowGemini": "Gemini"
   }
 }

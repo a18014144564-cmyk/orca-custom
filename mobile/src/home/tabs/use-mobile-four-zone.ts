@@ -38,12 +38,12 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
   const [fourZoneTabOrder, setFourZoneTabOrder] = useState<FourZoneHomeTabId[]>([
     ...FOUR_ZONE_HOME_TABS
   ])
-  const [tab, setTab] = useState<HomeTabId>('teams')
+  const [tab, setTab] = useState<HomeTabId>('bots')
   const userPickedTabRef = useRef(false)
   const [projectsPlatform, setProjectsPlatform] = useState<MobileProjectsPlatform>('win')
   const [platformLoaded, setPlatformLoaded] = useState(false)
   const [visitedTabs, setVisitedTabs] = useState<ReadonlySet<HomeTabId>>(
-    () => new Set<HomeTabId>(['teams'])
+    () => new Set<HomeTabId>(['bots'])
   )
   const hostDescriptors = useAllHostDescriptors()
 
@@ -165,6 +165,7 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     () => countBotRowsNeedsYou(filterHomeBotRowsByKind(data.bots.rows, 'bot')),
     [data.bots.rows]
   )
+  const mergedBotsBadge = teamsBadge + soloBotsBadge
   const botHomeWorktreeIds = useMemo(
     () => collectBotHomeWorktreeIds(data.bots.rows),
     [data.bots.rows]
@@ -305,6 +306,7 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     partitionedProfiles,
     teamsBadge,
     soloBotsBadge,
+    mergedBotsBadge,
     projectsBadge,
     runningBadge,
     dispatchBadge,

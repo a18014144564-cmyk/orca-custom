@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
-import { Bookmark, X } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import {
@@ -58,8 +58,15 @@ export function DispatchCreateTaskForm({
   const [winMode, setWinMode] = useState<WindowMode>('new')
   const [windowId, setWindowId] = useState('')
   const [agent, setAgent] = useState('antigravity')
+  const [projectQuery, setProjectQuery] = useState('')
 
   const sel = resolveDispatchSelection(hosts, hostId, kind, targetId, worktreeId, windowId)
+  const hostProjects = sel.host?.projects ?? []
+  const projectNeedle = projectQuery.trim().toLowerCase()
+  const filteredProjects = projectNeedle
+    ? hostProjects.filter((p) => p.name.toLowerCase().includes(projectNeedle))
+    : hostProjects
+  const selectedNotebook = notebooks.find((n) => n.id === notebookId) ?? notebooks[0]
 
   const handleSubmit = () => {
     const current = getCurrentGemini()
@@ -146,36 +153,28 @@ export function DispatchCreateTaskForm({
         </div>
         {geminiMode === 'notebook' ? (
           <div className="flex flex-col gap-1.5">
-            <select
-              value={notebookId}
-              onChange={(e) => setNotebookId(e.target.value)}
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs outline-none"
-            >
-              {notebooks.map((nb) => (
-                <option key={nb.id} value={nb.id}>
-                  {nb.name}
-                </option>
-              ))}
-            </select>
-            <div className="flex flex-wrap gap-1">
-              {notebooks.map((nb) => (
-                <span
-                  key={nb.id}
-                  className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+            <div className="flex items-center gap-1.5">
+              <select
+                value={notebookId}
+                onChange={(e) => setNotebookId(e.target.value)}
+                className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs outline-none"
+              >
+                {notebooks.map((nb) => (
+                  <option key={nb.id} value={nb.id}>
+                    {nb.name}
+                  </option>
+                ))}
+              </select>
+              {notebooks.length > 1 && selectedNotebook && selectedNotebook.id !== 'nb_fengshen' ? (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  title={t('dispatch.deleteNotebook', 'Delete notebook')}
+                  onClick={() => removeDispatchNotebook(selectedNotebook.id)}
                 >
-                  <Bookmark className="size-2.5" />
-                  <span>{nb.name}</span>
-                  {notebooks.length > 1 ? (
-                    <button
-                      type="button"
-                      onClick={() => removeDispatchNotebook(nb.id)}
-                      className="hover:text-destructive"
-                    >
-                      <X className="size-2.5" />
-                    </button>
-                  ) : null}
-                </span>
-              ))}
+                  <Trash2 className="size-3.5" />
+                </Button>
+              ) : null}
             </div>
             <span className="text-[10px] text-muted-foreground">
               {t(
@@ -196,6 +195,7 @@ export function DispatchCreateTaskForm({
           selectedId={sel.host?.id}
           onSelect={(nextId) => {
             setHostId(nextId)
+            setProjectQuery('')
             setTargetId('')
             setWorktreeId('')
             setWindowId('')
@@ -237,6 +237,14 @@ export function DispatchCreateTaskForm({
 
         {kind === 'project' ? (
           <>
+            {hostProjects.length > 6 ? (
+              <input
+                value={projectQuery}
+                onChange={(e) => setProjectQuery(e.target.value)}
+                placeholder={t('dispatch.filterProjectsPlaceholder', 'Filter projects…')}
+                className="h-7 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
+              />
+            ) : null}
             <select
               value={sel.project?.id ?? ''}
               onChange={(e) => {
@@ -246,10 +254,10 @@ export function DispatchCreateTaskForm({
               }}
               className="h-8 rounded-md border border-input bg-background px-2 text-xs outline-none"
             >
-              {(sel.host?.projects.length ?? 0) === 0 ? (
+              {filteredProjects.length === 0 ? (
                 <option value="">{t('dispatch.noProjects', 'No projects mounted')}</option>
               ) : (
-                (sel.host?.projects ?? []).map((p) => (
+                filteredProjects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
