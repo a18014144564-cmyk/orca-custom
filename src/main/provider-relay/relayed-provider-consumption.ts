@@ -153,3 +153,17 @@ export class RelayedProviderConsumption {
     return this.mode === 'claimed' ? Math.min(this.consumed, pushedSeq) : pushedSeq
   }
 }
+
+export function createRelayedStdout(
+  stdout: Readable,
+  taking: ProviderRelayRecordTaking
+): Readable & { relayRecords: ProviderRelayRecordTaking } {
+  return Object.assign(stdout, {
+    relayRecords: {
+      claim: () => taking.claim(),
+      taken: () => taking.taken(),
+      uncounted: () => taking.uncounted(),
+      seq: () => taking.seq?.() ?? null
+    }
+  })
+}

@@ -1,16 +1,12 @@
 import type { Readable } from 'node:stream'
 import { setImmediate as waitForImmediate } from 'node:timers/promises'
-import {
-  DaemonConnectionLostError,
-  DaemonProtocolError,
-  DaemonRequestTimeoutError
-} from '../daemon/protocol/daemon-errors'
 import type * as RelayProtocol from '../daemon/protocol/daemon-provider-relay-protocol'
 import { RelayedProviderHeldOutput } from './relayed-provider-held-output'
 import { RelayedProviderConsumption } from './relayed-provider-consumption'
 import { RelayedProviderAckQueue, scheduleOwnAck } from './relayed-provider-ack-queue'
 import { RelayedProviderDeliveredRequests } from './relayed-provider-delivered-requests'
 import {
+  isFatalAckError,
   RelayedProviderAckCursor,
   type RelayedProviderAckOptions
 } from './relayed-provider-ack-cursor'
@@ -175,7 +171,7 @@ export class RelayedProviderOutput {
 
   /** Before a hand-off: streamed text is saved first, so the last ack covers every line handed on
    *  (a cut item isn't kept whole, so a replay of a line the journal holds would show it twice). */
-  async flush(waitMs = relayHandOffWaitMs()): Promise<void> {
+  async flush(waitMs = relayHandOffWaitMs(), releaseThroughSeq?: number): Promise<void> {
     const { signal } = this.ackEpoch
     if (signal.aborted) {
       return
@@ -185,6 +181,11 @@ export class RelayedProviderOutput {
     if (signal.aborted) {
       return
     }
+    this.cursor.releaseFloorIfConsumed(
+      releaseThroughSeq,
+      this.held !== null,
+      this.consumption.upTo(this.pushedSeq)
+    )
     this.clearAckTimer()
     await this.acks.ack(true, signal)
     // A release that ack learned of is recorded now (lines since are saved first): acks stop next.
@@ -346,12 +347,7 @@ export class RelayedProviderOutput {
         this.scheduleAck()
       }
     } catch (error) {
-      if (
-        !signal.aborted &&
-        error instanceof DaemonProtocolError &&
-        !(error instanceof DaemonRequestTimeoutError) &&
-        !(error instanceof DaemonConnectionLostError)
-      ) {
+      if (!signal.aborted && isFatalAckError(error)) {
         this.pauseAcks()
       }
     }

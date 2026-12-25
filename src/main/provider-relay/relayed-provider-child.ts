@@ -13,7 +13,7 @@ import { RelayedProviderAttachSnapshot } from './relayed-provider-attach-snapsho
 import { RelayedProviderInput, type RelayState } from './relayed-provider-input'
 import { RelayedProviderExitCleanup } from './relayed-provider-exit'
 import type { RelayedProviderOutput, ProviderRelayAckFloor } from './relayed-provider-output'
-import type { ProviderRelayRecordTaking } from './relayed-provider-consumption'
+import { createRelayedStdout, type ProviderRelayRecordTaking } from './relayed-provider-consumption'
 import {
   attachContinuation,
   RelayedProviderContinuation,
@@ -52,15 +52,13 @@ export const RELAYED_CHILD_DAEMON_DETACHED = 'daemonDetached'
 export class RelayedProviderChild extends EventEmitter implements ProviderChild {
   readonly pid: number
   readonly relayId: string
-  readonly stdout: Readable & { relayRecords: ProviderRelayRecordTaking } = Object.assign(
+  readonly stdout: Readable & { relayRecords: ProviderRelayRecordTaking } = createRelayedStdout(
     new Readable({ read() {} }),
     {
-      relayRecords: {
-        claim: () => this.output.recordTaking.claim(),
-        taken: () => this.output.recordTaking.taken(),
-        uncounted: () => this.output.recordTaking.uncounted(),
-        seq: () => this.output.recordTaking.seq?.() ?? null
-      }
+      claim: () => this.output.recordTaking.claim(),
+      taken: () => this.output.recordTaking.taken(),
+      uncounted: () => this.output.recordTaking.uncounted(),
+      seq: () => this.output.recordTaking.seq?.() ?? null
     }
   )
   readonly stderr = new Readable({ read() {} })
@@ -131,12 +129,10 @@ export class RelayedProviderChild extends EventEmitter implements ProviderChild 
   get initializeLine(): string | null {
     return this.output.initializeLine
   }
-
   /** Lines the daemon kept for this relay, by the seq they were spooled at; names are in `attachResult.kept`. */
   get kept(): RelayedProviderOutput['kept'] {
     return this.output.kept
   }
-
   /** Handed to the daemon, or being handed: a close meanwhile must not stop what quit keeps. */
   get handedOff(): boolean {
     return this.state === 'detached' || this.handingOff
@@ -240,13 +236,17 @@ export class RelayedProviderChild extends EventEmitter implements ProviderChild 
 
   /** Everything handed on is durable and acked, so a later attach replays nothing twice. */
   /** `waitMs`: a hand-off of this chat alone waits its own time for its reader, not quit's. */
-  async settle(handingOff = false, waitMs?: number): Promise<void> {
+  async settle(handingOff = false, waitMs?: number, releaseThroughSeq?: number): Promise<void> {
     const epoch = this.transportEpoch
     await this.stdin.settled
     if (epoch === this.transportEpoch) {
-      await (handingOff ? this.output.flush(waitMs) : this.output.settle())
+      await (handingOff ? this.output.flush(waitMs, releaseThroughSeq) : this.output.settle())
     }
   }
+
+  /** Flushes replay output and releases any retained ackFloor once replay lines are consumed. */
+  settleReplay = (waitMs?: number): Promise<void> =>
+    this.settle(true, waitMs, this.attachResult?.replayThroughSeq)
 
   /** The attach's replay is in the journal and acked, so ending the agent loses none of it (false
    *  before any attach). */

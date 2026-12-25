@@ -20,7 +20,9 @@ export async function settleRelayedReplay(child: RelayedProviderChild): Promise<
   while (!child.replayAcked() && Date.now() < until) {
     const left = until - Date.now()
     await withTimeout(
-      child.settle(true, left).catch(() => undefined),
+      (child.settleReplay ? child.settleReplay(left) : child.settle(true, left)).catch(
+        () => undefined
+      ),
       left,
       undefined
     )

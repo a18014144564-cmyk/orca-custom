@@ -1,5 +1,18 @@
 import { jsonProperty } from '../../shared/json-stream/json-value-property'
+import {
+  DaemonConnectionLostError,
+  DaemonProtocolError,
+  DaemonRequestTimeoutError
+} from '../daemon/protocol/daemon-errors'
 import { relayAckFlags, type ProviderRelayAckFlags } from './relayed-provider-cut-keys'
+
+export function isFatalAckError(error: unknown): boolean {
+  return (
+    error instanceof DaemonProtocolError &&
+    !(error instanceof DaemonRequestTimeoutError) &&
+    !(error instanceof DaemonConnectionLostError)
+  )
+}
 
 /** The provider's view of its open streamed items, used to replay each one whole after a crash. */
 export type ProviderRelayAckFloor = {
@@ -75,6 +88,13 @@ export class RelayedProviderAckCursor {
       this.ackedSeq = this.savedSeq = this.releasedThrough = fromSeq
       this.keptFrom = null
       this.pendingCut = false
+    }
+  }
+
+  /** Requests releasing any retained ackFloor once the reader consumed everything through `seq`. */
+  releaseFloorIfConsumed(seq: number | undefined, holding: boolean, consumed: number): void {
+    if (seq !== undefined && Number.isFinite(seq) && !holding && consumed >= seq) {
+      this.ask(seq, true)
     }
   }
 
