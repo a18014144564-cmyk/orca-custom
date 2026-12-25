@@ -13,6 +13,7 @@ import { NewTabMenuTipSlot } from '../menu-fit/NewTabMenuTipSlot'
 import { ShellIcon } from '../../terminal/shells/ShellIcon'
 import { useAppStore } from '@/store/index'
 import { usePluginNewFiles } from '@/store/plugins/file-creation/plugin-new-files'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { PluginContributionIcon } from '../../plugins/PluginContributionIcon'
 import type { WindowsShellMenuEntry } from './tab-bar-windows-shell-options'
 import { isMacOs } from '../model/use-tab-bar-runtime-model'
@@ -85,8 +86,9 @@ export function TabBarStaticCreateMenu({
   const emulatorOffered = !terminalOnly && mobileEmulatorCreationEnabled
   const simulatorAvailable = emulatorOffered && mobileEmulatorEnabled
 
-  const terminalItems: TabBarCreateRowItem[] =
-    windowsShellEntries && onNewTerminalWithShell
+  const terminalItems: TabBarCreateRowItem[] = isManagedWebClient()
+    ? []
+    : windowsShellEntries && onNewTerminalWithShell
       ? windowsShellEntries.map((entry, index) => ({
           // Why: the first entry is the default shell, which New Terminal's shortcut opens.
           id: index === 0 ? CREATE_ROW_TERMINAL_ID : `${CREATE_ROW_TERMINAL_ID}:${entry.shell}`,

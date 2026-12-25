@@ -3,6 +3,7 @@ import type { Translate } from '@/i18n/use-translate'
 import { normalizeMatchQuery, scoreQueryTokens } from '../create-entry/query-token-match'
 import type { BuiltInWindowsTerminalShell } from '../../../../../shared/shell/launch/windows-terminal-shell'
 import { isClipboardTextByteLengthOverLimit } from '../../../../../shared/clipboard/clipboard-text'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 
 export type TabCreateMenuOptionKind =
   | 'choose-simulator-device'
@@ -89,7 +90,9 @@ export function buildTabCreateMenuOptions(
 
   const options: TabCreateMenuOption[] = []
 
-  if (context.windowsShellEntries && context.windowsShellEntries.length > 0) {
+  if (isManagedWebClient()) {
+    // Hosted customers work in chat/file tabs; hide terminal creation entries.
+  } else if (context.windowsShellEntries && context.windowsShellEntries.length > 0) {
     for (const entry of context.windowsShellEntries) {
       const label = `${t('auto.components.tab.bar.TabBar.7c1313d237', 'New Terminal:')} ${entry.label}`
       options.push({

@@ -17,6 +17,7 @@ import { AddProjectMenu } from '../project-admission/menu/AddProjectMenu'
 import SidebarWorkspaceOptionsMenu from '../worktree-list/controls/SidebarWorkspaceOptionsMenu'
 import { SIDEBAR_HEADER_REVEAL_ON_HOVER_CLASS } from '../sidebar-header-reveal'
 import { appStoreActions } from '@/store/actions'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 
 function AddProjectButton({
   preserveWorkspaceBoardOpen,
@@ -128,7 +129,8 @@ export function SidebarHeaderActions({
   /** Always-visible activity bell, placed beside New workspace so hover-only controls leave no gap. */
   activityBell?: React.ReactNode
 }): React.JSX.Element {
-  const hideAddProject = projectScoped || windowScoped
+  const managedWeb = isManagedWebClient()
+  const hideAddProject = projectScoped || windowScoped || managedWeb
   const openMenusRef = useRef({ options: false, addProject: false })
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [addProjectOpen, setAddProjectOpen] = useState(false)
@@ -200,11 +202,13 @@ export function SidebarHeaderActions({
           )}
           <div className="relative -mr-2 flex shrink-0 items-center gap-0.5 bg-worktree-sidebar pr-2">
             {activityBell}
-            <NewWorkspaceButton
-              preserveWorkspaceBoardOpen
-              projectScoped={projectScoped}
-              windowScoped={windowScoped}
-            />
+            {managedWeb ? null : (
+              <NewWorkspaceButton
+                preserveWorkspaceBoardOpen
+                projectScoped={projectScoped}
+                windowScoped={windowScoped}
+              />
+            )}
           </div>
         </>
       )}

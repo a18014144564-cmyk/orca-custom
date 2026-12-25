@@ -32,6 +32,7 @@ import {
   Wrench
 } from 'lucide-react'
 import type { SettingsNavigationBuildOptions } from './settings-navigation-build-options'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 
 export function buildRemoteSettingsSections(
   {
@@ -44,6 +45,7 @@ export function buildRemoteSettingsSections(
   runtimeEnvironmentsSearchEntry: SettingsNavSection['searchEntries'][number],
   t: Translate = translate
 ): SettingsNavSection[] {
+  const managedWeb = isManagedWebClient()
   const showDesktopOnlySettings = !isWebClient
   return [
     ...(showDesktopOnlySettings
@@ -61,19 +63,23 @@ export function buildRemoteSettingsSections(
           }
         ]
       : []),
-    {
-      id: 'servers',
-      title: t('auto.hooks.useSettingsNavigationMetadata.de0c2907a1', 'Remote Orca Servers'),
-      description: isWebClient
-        ? t('auto.components.settings.Settings.7686cb5c36', 'Connect to a saved Orca server.')
-        : t(
-            'auto.components.settings.Settings.remoteServersDescription',
-            'Work on another machine from here.'
-          ),
-      icon: Server,
-      searchEntries: [runtimeEnvironmentsSearchEntry, ...getWslHostsSearchEntries()],
-      group: 'remote'
-    },
+    ...(managedWeb
+      ? []
+      : [
+          {
+            id: 'servers',
+            title: t('auto.hooks.useSettingsNavigationMetadata.de0c2907a1', 'Remote Orca Servers'),
+            description: isWebClient
+              ? t('auto.components.settings.Settings.7686cb5c36', 'Connect to a saved Orca server.')
+              : t(
+                  'auto.components.settings.Settings.remoteServersDescription',
+                  'Work on another machine from here.'
+                ),
+            icon: Server,
+            searchEntries: [runtimeEnvironmentsSearchEntry, ...getWslHostsSearchEntries()],
+            group: 'remote'
+          }
+        ]),
     ...(showDesktopOnlySettings && isMac
       ? [
           {
@@ -135,17 +141,21 @@ export function buildRemoteSettingsSections(
           }
         ]
       : []),
-    {
-      id: 'experimental',
-      title: t('auto.hooks.useSettingsNavigationMetadata.225071c560', 'Experimental'),
-      description: t(
-        'auto.hooks.useSettingsNavigationMetadata.4a728cd56b',
-        'New features that are still taking shape. Give them a try.'
-      ),
-      icon: FlaskConical,
-      searchEntries: getExperimentalPaneSearchEntries(optInOnlyExperiments),
-      group: 'experimental'
-    },
+    ...(managedWeb
+      ? []
+      : [
+          {
+            id: 'experimental',
+            title: t('auto.hooks.useSettingsNavigationMetadata.225071c560', 'Experimental'),
+            description: t(
+              'auto.hooks.useSettingsNavigationMetadata.4a728cd56b',
+              'New features that are still taking shape. Give them a try.'
+            ),
+            icon: FlaskConical,
+            searchEntries: getExperimentalPaneSearchEntries(optInOnlyExperiments),
+            group: 'experimental'
+          }
+        ]),
     ...(showDesktopOnlySettings
       ? [
           {
