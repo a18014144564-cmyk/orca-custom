@@ -1,4 +1,5 @@
 import { translate } from '@/i18n/i18n'
+import { aggregateProjectWindows } from '../../../../shared/dispatch/dispatch-gemini-hub'
 import {
   createDispatchId,
   DISPATCH_AGENTS,
@@ -71,8 +72,18 @@ export function resolveDispatchSelection(
     kind === 'project'
       ? (host?.projects.find((p) => p.id === targetId) ?? host?.projects[0])
       : undefined
-  const worktree = project?.worktrees.find((w) => w.id === worktreeId) ?? project?.worktrees[0]
-  const win = worktree?.windows.find((w) => w.id === windowId) ?? worktree?.windows[0]
+  let worktree = project?.worktrees.find((w) => w.id === worktreeId) ?? project?.worktrees[0]
+  let win: DispatchTargetWindow | undefined
+  if (project && windowId) {
+    const agg = aggregateProjectWindows(project.worktrees).find(
+      (item) => item.window.id === windowId || item.window.paneKey === windowId
+    )
+    if (agg) {
+      win = agg.window
+      worktree = project.worktrees.find((w) => w.id === agg.worktreeId) ?? worktree
+    }
+  }
+  win ??= worktree?.windows[0]
   const bot =
     kind === 'bot' ? (host?.bots.find((b) => b.id === targetId) ?? host?.bots[0]) : undefined
   return { host, project, worktree, win, bot }
@@ -124,6 +135,7 @@ export function buildWindowRefFromSelection(args: {
           tabId: sel.win.tabId,
           paneKey: sel.win.paneKey,
           terminalHandle: sel.win.terminalHandle,
+          orcaSessionId: sel.win.orcaSessionId,
           agent: sel.win.agent,
           label: `${sel.host.label} · ${sel.project.name} · ${sel.win.title}`,
           status: sel.win.status

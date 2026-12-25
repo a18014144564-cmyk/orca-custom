@@ -3,66 +3,98 @@ import { themedStyleSheet } from '../../theme/themed-styles'
 
 export const mobileDispatchTabStyles = themedStyleSheet((colors) => ({
   root: { flex: 1, backgroundColor: colors.bgBase },
-  dualRow: { flex: 1, flexDirection: 'row' },
-  dualLeft: { flex: 1, minWidth: 0 },
-  dualRight: {
-    width: 320,
-    borderLeftWidth: StyleSheet.hairlineWidth,
-    borderLeftColor: colors.borderSubtle,
-    backgroundColor: colors.bgBase
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  header: {
     backgroundColor: colors.bgPanel,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderSubtle
+    borderBottomColor: colors.borderSubtle,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 6
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6
   },
   taskPill: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
+    height: 30,
+    paddingHorizontal: 9,
+    borderRadius: 7,
     backgroundColor: colors.translucentFill
   },
-  unreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#ef4444' },
-  taskPillTitle: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.textPrimary },
-  taskPillCount: { fontSize: 11, fontWeight: '600', color: colors.textMuted },
+  sourcePill: {
+    maxWidth: 132,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 30,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.bgBase
+  },
+  sourceText: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: colors.textMuted,
+    flexShrink: 1
+  },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  taskPillTitle: { flex: 1, fontSize: 12, fontWeight: '600', color: colors.textPrimary },
+  taskPillCount: { fontSize: 11, fontWeight: '500', color: colors.textMuted },
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
+    gap: 3,
+    height: 30,
+    paddingHorizontal: 9,
+    borderRadius: 7,
     backgroundColor: colors.textPrimary
   },
   newBtnText: { fontSize: 12, fontWeight: '600', color: colors.bgBase },
-  segBar: {
-    flexDirection: 'row',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    backgroundColor: colors.bgPanel,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderSubtle
-  },
-  segItem: {
+  targetPill: {
     flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: colors.translucentFill
+    gap: 6,
+    height: 28,
+    paddingHorizontal: 9,
+    borderRadius: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.bgBase
   },
-  segActive: { backgroundColor: colors.textPrimary },
-  segLabel: { fontSize: 13, fontWeight: '600', color: colors.textMuted },
-  segLabelActive: { color: colors.bgBase }
+  targetPillText: { flex: 1, fontSize: 11, fontWeight: '500', color: colors.textPrimary },
+  ghostBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 28,
+    paddingHorizontal: 8,
+    borderRadius: 7
+  },
+  ghostBtnDisabled: { opacity: 0.4 },
+  ghostBtnText: { fontSize: 11, fontWeight: '500', color: colors.textMuted },
+  noticeBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle,
+    backgroundColor: colors.bgPanel
+  },
+  noticeText: { flex: 1, fontSize: 11, color: colors.textPrimary },
+  geminiWrap: { flex: 1, minHeight: 0 }
 }))
 
 export const mobileDispatchPanelExtraStyles = themedStyleSheet((colors) => ({

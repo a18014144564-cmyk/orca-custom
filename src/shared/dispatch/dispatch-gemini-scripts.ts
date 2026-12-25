@@ -1,6 +1,7 @@
 import {
   buildActivateGeminiNotebookScript,
   buildNotebookScannerJsSnippet,
+  buildRescanGeminiNotebooksBridgeScript,
   buildRescanGeminiNotebooksScript,
   type ParsedNotebookSyncPayload,
   type ScannedGeminiNotebook
@@ -8,6 +9,7 @@ import {
 
 export {
   buildActivateGeminiNotebookScript,
+  buildRescanGeminiNotebooksBridgeScript,
   buildRescanGeminiNotebooksScript,
   type ParsedNotebookSyncPayload,
   type ScannedGeminiNotebook
@@ -17,6 +19,17 @@ export const DISPATCH_CONSOLE_PREFIX = '__ORCA_DISPATCH__:'
 
 export type DispatchBridgeKind = 'console' | 'rn-webview'
 
+const ALLOWED_EXACT_GOOGLE_HOSTS = new Set([
+  'gemini.google.com',
+  'accounts.google.com',
+  'accounts.youtube.com',
+  'myaccount.google.com',
+  'gds.google.com',
+  'consent.google.com',
+  'ogs.google.com'
+])
+
+/** Restrict in-pane navigation to Gemini and Google sign-in/asset hosts; other apps open externally. */
 export function isAllowedGoogleUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl)
@@ -25,9 +38,7 @@ export function isAllowedGoogleUrl(rawUrl: string): boolean {
     }
     const host = parsed.hostname.toLowerCase()
     return (
-      host === 'google.com' ||
-      host.endsWith('.google.com') ||
-      host === 'accounts.youtube.com' ||
+      ALLOWED_EXACT_GOOGLE_HOSTS.has(host) ||
       host.endsWith('.gstatic.com') ||
       host.endsWith('.googleusercontent.com')
     )
@@ -214,6 +225,28 @@ ${buildNotebookScannerJsSnippet()}
   observer.observe(document.documentElement, { childList: true, subtree: true });
   scan();
 })();`
+}
+
+export function parseDispatchRescanResult(
+  rawMessage: string,
+  expectedToken: string,
+  currentUrl: string
+): {
+  replyId: string
+  notebooks: ScannedGeminiNotebook[]
+  activeNotebook?: ScannedGeminiNotebook
+} | null {
+  const parsed = unwrapBridgeJson(rawMessage, expectedToken, currentUrl)
+  if (!parsed || parsed.type !== 'rescan-result' || typeof parsed.replyId !== 'string') {
+    return null
+  }
+  const rawList = Array.isArray(parsed.notebooks) ? parsed.notebooks : []
+  const notebooks = rawList
+    .map(toNotebookEntry)
+    .filter((item): item is ScannedGeminiNotebook => item !== null)
+    .slice(0, 64)
+  const activeNotebook = toNotebookEntry(parsed.activeNotebook) ?? undefined
+  return { replyId: parsed.replyId, notebooks, activeNotebook }
 }
 
 export function parseDispatchFillResult(

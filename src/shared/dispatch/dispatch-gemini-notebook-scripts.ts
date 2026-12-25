@@ -8,6 +8,9 @@ export type ParsedNotebookSyncPayload = {
   activeNotebook?: ScannedGeminiNotebook
 }
 
+const MENU_BUTTON_SELECTOR =
+  'button[aria-label*="主菜单"], button[aria-label*="菜单"], button[aria-label*="侧边栏"], button[aria-label*="边栏"], button[aria-label*="Main menu" i], button[aria-label*="menu" i], button[aria-label*="sidebar" i], button[aria-label*="navigation" i], button[data-test-id*="sidenav" i], button[data-test-id*="side-nav" i], button[data-test-id*="menu" i]'
+
 export function buildNotebookScannerJsSnippet(): string {
   return `
   const ICON_SELECTOR = 'mat-icon, svg, [role="img"], .google-symbols, .material-icons, .material-symbols-outlined, [data-orca-dispatch-bar], button[aria-label*="固定"], button[aria-label*="Pin" i], button[aria-label*="更多"], button[aria-label*="More" i]';
@@ -49,9 +52,7 @@ export function buildNotebookScannerJsSnippet(): string {
   }
 
   function findMenuButton() {
-    return document.querySelector(
-      'button[aria-label*="主菜单"], button[aria-label*="菜单"], button[aria-label*="Main menu" i], button[aria-label*="menu" i], button[data-test-id*="sidenav" i]'
-    );
+    return document.querySelector(${JSON.stringify(MENU_BUTTON_SELECTOR)});
   }
 
   function collectNotebookItems() {
@@ -62,7 +63,7 @@ export function buildNotebookScannerJsSnippet(): string {
 
     const record = (el, name, url) => {
       const clean = name.replace(/^[+＋\\s]+/, '').trim();
-      if (!clean || clean.length > 80 || SKIP_NAMES.has(clean.toLowerCase())) return;
+      if (!clean || clean.length > 80 || SKIP_NAMES.has(clean.toLowerCase())) return false;
       const key = clean.toLowerCase();
       const prev = map.get(key);
       const nextUrl = isSpecificGeminiUrl(url) ? url : (prev ? prev.url : '');
@@ -70,6 +71,7 @@ export function buildNotebookScannerJsSnippet(): string {
       if (isActiveNode(el) && isSpecificGeminiUrl(location.href)) {
         activeNotebook = { name: clean, url: location.href };
       }
+      return true;
     };
 
     for (const root of roots) {
@@ -86,15 +88,18 @@ export function buildNotebookScannerJsSnippet(): string {
         const label = cleanLabel(el).toLowerCase();
         if (!HEADING_NAMES.has(label)) continue;
         let container = el.parentElement;
-        for (let depth = 0; depth < 3 && container; depth++) {
+        for (let depth = 0; depth <= 4 && container; depth++) {
+          let recordedInContainer = 0;
           const items = container.querySelectorAll('a, button, [role="button"], [role="listitem"], mat-list-item, li');
-          if (items.length >= 2) {
-            items.forEach((item) => {
-              if (item === el || item.contains(el)) return;
-              const txt = cleanLabel(item);
-              if (!txt || HEADING_NAMES.has(txt.toLowerCase()) || SKIP_NAMES.has(txt.toLowerCase())) return;
-              record(item, txt, extractHref(item));
-            });
+          items.forEach((item) => {
+            if (item === el || item.contains(el)) return;
+            const txt = cleanLabel(item);
+            if (!txt || HEADING_NAMES.has(txt.toLowerCase()) || SKIP_NAMES.has(txt.toLowerCase())) return;
+            if (record(item, txt, extractHref(item))) {
+              recordedInContainer += 1;
+            }
+          });
+          if (recordedInContainer > 0) {
             break;
           }
           container = container.nextElementSibling || container.parentElement;
@@ -114,32 +119,90 @@ export function buildNotebookScannerJsSnippet(): string {
     }
   }
 
-  function scanNotebooks(forceOpenMenu) {
-    if (location.hostname !== 'gemini.google.com') return;
+  function pollNotebooksAfterOpen(btn, onDone) {
+    const start = Date.now();
+    let prevKey = '';
+    let stableHits = 0;
+    const tick = () => {
+      const retry = collectNotebookItems();
+      const key = JSON.stringify(retry.notebooks);
+      if (retry.notebooks.length > 0) {
+        stableHits = key === prevKey ? stableHits + 1 : 0;
+        prevKey = key;
+        if (stableHits >= 1 || Date.now() - start >= 2200) {
+          btn.click();
+          onDone(retry);
+          return;
+        }
+      } else if (Date.now() - start >= 2200) {
+        btn.click();
+        onDone(retry);
+        return;
+      }
+      setTimeout(tick, 250);
+    };
+    setTimeout(tick, 250);
+  }
+
+  function scanNotebooks(forceOpenMenu, onDone) {
+    const finish = typeof onDone === 'function' ? onDone : emitNotebookPayload;
+    if (location.hostname !== 'gemini.google.com') {
+      finish({ notebooks: [], activeNotebook: null });
+      return;
+    }
     const found = collectNotebookItems();
     if (found.notebooks.length === 0 && forceOpenMenu) {
       const btn = findMenuButton();
       if (btn) {
         btn.click();
-        setTimeout(() => {
-          const retry = collectNotebookItems();
-          btn.click();
+        pollNotebooksAfterOpen(btn, (retry) => {
           emitNotebookPayload(retry);
-        }, 450);
+          if (typeof onDone === 'function') onDone(retry);
+        });
         return;
       }
     }
     emitNotebookPayload(found);
+    if (typeof onDone === 'function') onDone(found);
   }
 
   window.__orcaDispatchRescanNotebooks = (forceOpenMenu) => {
     lastNotebookJson = '';
-    scanNotebooks(Boolean(forceOpenMenu));
+    return new Promise((resolve) => {
+      scanNotebooks(Boolean(forceOpenMenu), resolve);
+    });
   };`
 }
 
 export function buildRescanGeminiNotebooksScript(forceOpenMenu = true): string {
-  return `(() => { if (typeof window.__orcaDispatchRescanNotebooks === 'function') { window.__orcaDispatchRescanNotebooks(${forceOpenMenu ? 'true' : 'false'}); return true; } return false; })();`
+  return `(() => { if (typeof window.__orcaDispatchRescanNotebooks === 'function') { return window.__orcaDispatchRescanNotebooks(${forceOpenMenu ? 'true' : 'false'}); } return Promise.resolve({ notebooks: [], activeNotebook: null }); })();`
+}
+
+export function buildRescanGeminiNotebooksBridgeScript(
+  token: string,
+  replyId: string,
+  forceOpenMenu = true
+): string {
+  return `(() => {
+    const report = (res) => {
+      if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({
+          token: ${JSON.stringify(token)},
+          type: 'rescan-result',
+          replyId: ${JSON.stringify(replyId)},
+          notebooks: res && Array.isArray(res.notebooks) ? res.notebooks : [],
+          activeNotebook: res && res.activeNotebook ? res.activeNotebook : undefined
+        }));
+      }
+    };
+    if (typeof window.__orcaDispatchRescanNotebooks === 'function') {
+      Promise.resolve(window.__orcaDispatchRescanNotebooks(${forceOpenMenu ? 'true' : 'false'}))
+        .then(report)
+        .catch(() => report({ notebooks: [] }));
+    } else {
+      report({ notebooks: [] });
+    }
+  })();`
 }
 
 export function buildActivateGeminiNotebookScript(name: string): string {
@@ -164,9 +227,7 @@ export function buildActivateGeminiNotebookScript(name: string): string {
       return false;
     }
     if (clickMatch()) return true;
-    const btn = document.querySelector(
-      'button[aria-label*="主菜单"], button[aria-label*="菜单"], button[aria-label*="Main menu" i], button[aria-label*="menu" i], button[data-test-id*="sidenav" i]'
-    );
+    const btn = document.querySelector(${JSON.stringify(MENU_BUTTON_SELECTOR)});
     if (btn) {
       btn.click();
       setTimeout(() => { clickMatch(); }, 450);

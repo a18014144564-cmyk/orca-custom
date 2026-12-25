@@ -28,6 +28,7 @@ export function useDispatchHandlers(args: {
   setCreating: (value: boolean) => void
   setSwitchOpen: (value: boolean) => void
   setBusy: (value: boolean) => void
+  onDispatchSuccess?: () => void
   showNotice: (text: string, tone?: 'ok' | 'warn') => void
 }) {
   const {
@@ -40,6 +41,7 @@ export function useDispatchHandlers(args: {
     setCreating,
     setSwitchOpen,
     setBusy,
+    onDispatchSuccess,
     showNotice
   } = args
 
@@ -92,6 +94,7 @@ export function useDispatchHandlers(args: {
           if (launched.promptOutcome !== 'not-delivered') {
             setPrompt('')
             setSuggestedAction(null)
+            onDispatchSuccess?.()
           }
           showNotice(
             launched.warning ||
@@ -139,6 +142,7 @@ export function useDispatchHandlers(args: {
           if (launched.promptOutcome !== 'not-delivered') {
             setPrompt('')
             setSuggestedAction(null)
+            onDispatchSuccess?.()
           }
           showNotice(
             launched.warning || `已启动主窗口并派发给「${launched.window.label}」`,
@@ -164,6 +168,7 @@ export function useDispatchHandlers(args: {
         if (res.ok) {
           setPrompt('')
           setSuggestedAction(null)
+          onDispatchSuccess?.()
         }
         showNotice(res.note, res.ok ? 'ok' : 'warn')
       } catch (error) {
@@ -174,6 +179,7 @@ export function useDispatchHandlers(args: {
     [
       activeTask,
       activeWindow,
+      onDispatchSuccess,
       prompt,
       setBusy,
       setCreating,

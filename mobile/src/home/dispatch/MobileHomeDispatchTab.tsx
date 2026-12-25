@@ -1,25 +1,26 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
-import { ChevronDown, Plus } from 'lucide-react-native'
-import { Pressable, Text, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Linking, View } from 'react-native'
 import {
   buildReturnToGeminiMessage,
   createDispatchId,
   DEFAULT_GEMINI_URL,
   getDispatchAttentionCount,
-  isGeminiConversationUrl,
+  isGeminiSpecificUrl,
   type DispatchTask,
   type DispatchTaskFilter,
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
+import { PickerModal } from '../../components/sheets/PickerModal'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
-import { useResponsiveLayout } from '../../layout/responsive-layout'
 import { useThemedStyles } from '../../theme/themed-styles'
-import { useMobileColors } from '../../theme/use-mobile-color-scheme'
-import { mobileDispatchTabStyles as stylesSheet } from './mobile-dispatch-tab-styles'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { readMobileDispatchPeers, readMobileDispatchWindowResult } from './mobile-dispatch-actions'
-import { useMobileDispatchHandler } from './use-mobile-dispatch-handler'
+import {
+  buildMobileSourcePickerOptions,
+  buildMobileTargetPickerOptions
+} from './mobile-dispatch-picker-options'
+import { mobileDispatchTabStyles as stylesSheet } from './mobile-dispatch-tab-styles'
 import {
   addMobileDispatchTask,
   getCachedMobileHostRuntimeId,
@@ -27,20 +28,25 @@ import {
   selectMobileDispatchTask,
   updateMobileDispatchTask,
   upsertMobileDispatchNotebook,
-  useMobileDispatchHydrated,
   useMobileDispatchState,
   useMobileDispatchSyncError
 } from './mobile-dispatch-store'
-import { useMobileDispatchTargets } from './use-mobile-dispatch-targets'
+import { MobileDispatchBottomComposer } from './MobileDispatchBottomComposer'
 import {
   MobileDispatchGeminiPane,
   type MobileDispatchGeminiHandle
 } from './MobileDispatchGeminiPane'
-import { MobileRemoteGeminiPane } from './MobileRemoteGeminiPane'
+import { MobileDispatchHeader } from './MobileDispatchHeader'
 import { MobileDispatchTaskDrawer } from './MobileDispatchTaskDrawer'
-import { MobileDispatchPanel } from './MobileDispatchPanel'
-
-type PaneTab = 'gemini' | 'dispatch'
+import {
+  MobileDispatchWizardSheet,
+  type MobileCreateTaskPayload,
+  type MobileWizardMode
+} from './MobileDispatchWizardSheet'
+import { MobileRemoteGeminiPane } from './MobileRemoteGeminiPane'
+import { useMobileDispatchHandler } from './use-mobile-dispatch-handler'
+import { useMobileDispatchTargets } from './use-mobile-dispatch-targets'
+import { useMobileGeminiHubTarget } from './use-mobile-gemini-hub-target'
 
 export function MobileHomeDispatchTab(props: {
   data: MobileHomeData
@@ -49,37 +55,39 @@ export function MobileHomeDispatchTab(props: {
   onOpenWindow?: (win: DispatchWindowRef) => void
 }) {
   const t = useMobileTranslation()
-  const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
-  const { isWideLayout } = useResponsiveLayout()
-  const dualPane = props.wideLayout === true || isWideLayout
   const state = useMobileDispatchState()
-  const hydrated = useMobileDispatchHydrated()
   const syncError = useMobileDispatchSyncError()
   const targets = useMobileDispatchTargets(props.data, getCachedMobileHostRuntimeId)
+  const hub = useMobileGeminiHubTarget(props.data, targets)
   const geminiRef = useRef<MobileDispatchGeminiHandle | null>(null)
 
-  const [paneTab, setPaneTab] = useState<PaneTab>('dispatch')
-  const [hubMode, setHubMode] = useState<'remote' | 'local'>('remote')
   const [taskDrawerOpen, setTaskDrawerOpen] = useState(false)
+  const [sourcePickerOpen, setSourcePickerOpen] = useState(false)
+  const [targetPickerOpen, setTargetPickerOpen] = useState(false)
   const [filter, setFilter] = useState<DispatchTaskFilter>('all')
-  const [creating, setCreating] = useState(false)
+  const [wizardState, setWizardState] = useState<{
+    open: boolean
+    mode: MobileWizardMode
+    seq: number
+  }>({ open: false, mode: 'create', seq: 0 })
+  const [composerOpen, setComposerOpen] = useState(false)
   const [prompt, setPrompt] = useState('')
   const [suggestedAction, setSuggestedAction] = useState<'send-bound' | 'new-tab' | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
 
-  const remoteHubHost = useMemo(() => {
-    const winOnline = targets.winHosts.find((h) => h.connected)
-    const fallbackOnline =
-      targets.macHosts.find((h) => h.connected) ?? targets.otherHosts.find((h) => h.connected)
-    const picked = winOnline ?? fallbackOnline
-    if (!picked) {
-      return null
+  useEffect(() => {
+    if (!notice) {
+      return
     }
-    const client = props.data.allClients.find((c) => c.hostId === picked.id)?.client
-    return client ? { hostId: picked.id, label: picked.label, client } : null
-  }, [props.data.allClients, targets.macHosts, targets.otherHosts, targets.winHosts])
+    const timer = setTimeout(() => setNotice(null), 4000)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  const openWizard = useCallback((mode: MobileWizardMode) => {
+    setWizardState((prev) => ({ open: true, mode, seq: prev.seq + 1 }))
+  }, [])
 
   const activeTask: DispatchTask | null = useMemo(
     () => state.tasks.find((item) => item.id === state.activeTaskId) ?? state.tasks[0] ?? null,
@@ -106,7 +114,7 @@ export function MobileHomeDispatchTab(props: {
         r.kind === 'unresolved'
           ? `${r.hostLabel}(${r.reason === 'legacy' ? '旧版' : '未连接'})`
           : r.hostLabel
-      return `${hostTag} · ${tail}${task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''}`
+      return `${hostTag} / ${tail}${task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''}`
     },
     [props.data, t]
   )
@@ -118,137 +126,20 @@ export function MobileHomeDispatchTab(props: {
     prompt,
     setPrompt,
     setSuggestedAction,
-    setCreating,
+    setCreating: (open) => {
+      if (open) {
+        openWizard('create')
+      }
+    },
     setBusy,
-    setNotice
+    setNotice,
+    onDispatchSuccess: () => setComposerOpen(false)
   })
-
-  const topBar = (
-    <View style={styles.topBar}>
-      <Pressable style={styles.taskPill} onPress={() => setTaskDrawerOpen(true)}>
-        {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
-        <Text style={styles.taskPillTitle} numberOfLines={1}>
-          {activeTask ? activeTask.title : t('dispatch.title', 'Dispatch')}
-        </Text>
-        <Text style={styles.taskPillCount}>
-          {t('dispatch.switchCount', '{{count}}', { count: state.tasks.length })}
-        </Text>
-        <ChevronDown size={14} color={colors.textMuted} />
-      </Pressable>
-      <Pressable
-        style={styles.newBtn}
-        onPress={() => {
-          setCreating(true)
-          setPaneTab('dispatch')
-        }}
-      >
-        <Plus size={14} color={colors.bgBase} />
-        <Text style={styles.newBtnText}>{t('dispatch.newTask', 'New')}</Text>
-      </Pressable>
-    </View>
-  )
-
-  const panelNode = (
-    <MobileDispatchPanel
-      targets={targets}
-      notebooks={state.notebooks}
-      activeTask={activeTask}
-      activeWindowLabel={activeTask ? resolveWindowLabel(activeTask) : undefined}
-      creating={creating || (hydrated && state.tasks.length === 0)}
-      prompt={prompt}
-      suggestedAction={suggestedAction}
-      busy={busy}
-      notice={notice}
-      bottomInset={props.bottomInset}
-      getCurrentGemini={() => geminiRef.current?.getCurrent()}
-      onRescanNotebooks={() => {
-        geminiRef.current?.rescanNotebooks()
-        setNotice({
-          tone: 'ok',
-          text: t('dispatch.scanningNotebooks', 'Scanning Gemini notebooks…')
-        })
-        setPaneTab('gemini')
-      }}
-      onPromptChange={setPrompt}
-      onCancelCreate={() => setCreating(false)}
-      onCreateTask={(payload) => {
-        const now = Date.now()
-        addMobileDispatchTask({
-          id: createDispatchId('task'),
-          title: payload.title,
-          geminiUrl: payload.geminiUrl,
-          geminiTitle: payload.geminiTitle,
-          notebookId: payload.notebookId,
-          notebookName: payload.notebookName,
-          windows: payload.initialWindow ? [payload.initialWindow] : [],
-          activeWindowIndex: 0,
-          unread: false,
-          createdAt: now,
-          updatedAt: now
-        })
-        setCreating(false)
-        if (payload.activateNotebookName) {
-          geminiRef.current?.activateNotebook(payload.activateNotebookName)
-          setPaneTab('gemini')
-        }
-        setNotice({ tone: 'ok', text: '已创建并绑定任务' })
-      }}
-      onSelectWindowIndex={(idx) => {
-        if (activeTask) {
-          updateMobileDispatchTask(activeTask.id, (prev) => ({ ...prev, activeWindowIndex: idx }))
-        }
-      }}
-      onReplaceOrAddWindow={(mode, win) => {
-        if (!activeTask) {
-          return
-        }
-        updateMobileDispatchTask(activeTask.id, (prev) => ({
-          ...prev,
-          windows:
-            mode === 'add'
-              ? [...prev.windows, win]
-              : prev.windows.length > 0
-                ? prev.windows.map((item, idx) => (idx === prev.activeWindowIndex ? win : item))
-                : [win],
-          activeWindowIndex: mode === 'add' ? prev.windows.length : prev.activeWindowIndex,
-          updatedAt: Date.now()
-        }))
-        setNotice({ tone: 'ok', text: mode === 'add' ? '已新增子标签窗口' : '已切换绑定窗口' })
-      }}
-      onFocusWindow={(win) => {
-        if (props.onOpenWindow) {
-          props.onOpenWindow(win)
-        }
-      }}
-      onReturnToGemini={(task, win) => {
-        selectMobileDispatchTask(task.id)
-        void readMobileDispatchWindowResult(props.data, win).then(async (summary) => {
-          const message = buildReturnToGeminiMessage(win, summary)
-          const filled = await geminiRef.current?.fillInput(message)
-          setNotice({
-            tone: filled?.ok ? 'ok' : 'warn',
-            text: filled?.ok
-              ? '已填回 Gemini 输入框'
-              : filled?.usedClipboard
-                ? '未能自动填入，已复制到剪贴板'
-                : '未能自动填入或复制'
-          })
-          setPaneTab('gemini')
-        })
-      }}
-      onDispatch={(mode) => void handleDispatch(mode)}
-    />
-  )
 
   const handleActionFromGemini = useCallback((action: 'send-bound' | 'new-tab', text: string) => {
     setPrompt(text)
     setSuggestedAction(action)
-    setCreating(false)
-    setNotice({
-      tone: 'ok',
-      text: action === 'new-tab' ? '已填入，确认后新开派发' : '已填入，确认后发送'
-    })
-    setPaneTab('dispatch')
+    setComposerOpen(true)
   }, [])
 
   const handleConversationUrlChange = useCallback(
@@ -256,7 +147,7 @@ export function MobileHomeDispatchTab(props: {
       if (!activeTask || !url.includes('gemini.google.com')) {
         return
       }
-      if (!isGeminiConversationUrl(url) && activeTask.geminiUrl !== DEFAULT_GEMINI_URL) {
+      if (!isGeminiSpecificUrl(url) && activeTask.geminiUrl !== DEFAULT_GEMINI_URL) {
         return
       }
       updateMobileDispatchTask(activeTask.id, (prev) => ({
@@ -268,80 +159,152 @@ export function MobileHomeDispatchTab(props: {
     [activeTask]
   )
 
-  const geminiNode =
-    hubMode === 'remote' ? (
-      <MobileRemoteGeminiPane
-        ref={geminiRef}
-        visible={dualPane || paneTab === 'gemini'}
-        hubHost={remoteHubHost}
-        targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
-        notebookLabel={activeTask?.notebookName ?? null}
-        onActionFromGemini={handleActionFromGemini}
-        onConversationUrlChange={handleConversationUrlChange}
-        onSwitchToLocal={() => setHubMode('local')}
-        onNotice={setNotice}
-      />
-    ) : (
-      <MobileDispatchGeminiPane
-        ref={geminiRef}
-        visible={dualPane || paneTab === 'gemini'}
-        targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
-        notebookLabel={activeTask?.notebookName ?? null}
-        onActionFromGemini={handleActionFromGemini}
-        onConversationUrlChange={handleConversationUrlChange}
-        onBookmarkCurrent={(url, title) => {
-          const entry = upsertMobileDispatchNotebook(
-            title.replace(/\s*[-|·]\s*Google Gemini$/i, '').trim() || 'Notebook',
-            url
-          )
-          if (activeTask) {
-            updateMobileDispatchTask(activeTask.id, (prev) => ({
-              ...prev,
-              notebookId: entry.id,
-              notebookName: entry.name
-            }))
-          }
-          setNotice({ tone: 'ok', text: `已收藏笔记本「${entry.name}」` })
-        }}
-        onSwitchToRemote={() => setHubMode('remote')}
-      />
-    )
+  const handleCreateTask = (payload: MobileCreateTaskPayload) => {
+    const now = Date.now()
+    addMobileDispatchTask({
+      id: createDispatchId('task'),
+      title: payload.title,
+      geminiUrl: payload.geminiUrl,
+      geminiTitle: payload.geminiTitle,
+      notebookId: payload.notebookId,
+      notebookName: payload.notebookName,
+      windows: payload.initialWindow ? [payload.initialWindow] : [],
+      activeWindowIndex: 0,
+      unread: false,
+      createdAt: now,
+      updatedAt: now
+    })
+    if (payload.activateNotebookName) {
+      geminiRef.current?.activateNotebook(payload.activateNotebookName)
+    }
+    setNotice({ tone: 'ok', text: '已创建并绑定任务' })
+  }
+
+  const handleApplyWindow = (mode: 'replace' | 'add', win: DispatchWindowRef) => {
+    if (!activeTask) {
+      return
+    }
+    updateMobileDispatchTask(activeTask.id, (prev) => ({
+      ...prev,
+      windows:
+        mode === 'add'
+          ? [...prev.windows, win]
+          : prev.windows.length > 0
+            ? prev.windows.map((item, idx) => (idx === prev.activeWindowIndex ? win : item))
+            : [win],
+      activeWindowIndex: mode === 'add' ? prev.windows.length : prev.activeWindowIndex,
+      updatedAt: Date.now()
+    }))
+    setNotice({ tone: 'ok', text: mode === 'add' ? '已新增子标签窗口' : '已切换绑定窗口' })
+  }
+
+  const sourceLabel =
+    hub.hubMode === 'remote'
+      ? hub.remoteHubHost
+        ? `${hub.remoteHubHost.label} Gemini`
+        : t('dispatch.hubWaitingShort', 'No Hub')
+      : t('dispatch.hubLocalShort', 'Local web')
+
+  const sourceOptions = useMemo(
+    () =>
+      buildMobileSourcePickerOptions({
+        hosts: targets.hosts,
+        hubMode: hub.hubMode,
+        remoteHubHost: hub.remoteHubHost,
+        probeByHostId: hub.probeByHostId,
+        t
+      }),
+    [hub.hubMode, hub.probeByHostId, hub.remoteHubHost, t, targets.hosts]
+  )
+
+  const targetOptions = useMemo(
+    () => buildMobileTargetPickerOptions(activeTask, t),
+    [activeTask, t]
+  )
 
   return (
     <View style={styles.root}>
-      {dualPane ? (
-        <View style={styles.dualRow}>
-          <View style={styles.dualLeft}>
-            {topBar}
-            {geminiNode}
-          </View>
-          <View style={styles.dualRight}>{panelNode}</View>
-        </View>
-      ) : (
-        <>
-          {topBar}
-          <View style={styles.segBar}>
-            {(
-              [
-                ['gemini', t('dispatch.tabGemini', 'Gemini')],
-                ['dispatch', t('dispatch.tabExecute', 'Dispatch')]
-              ] as const
-            ).map(([key, label]) => (
-              <Pressable
-                key={key}
-                style={[styles.segItem, paneTab === key && styles.segActive]}
-                onPress={() => setPaneTab(key)}
-              >
-                <Text style={[styles.segLabel, paneTab === key && styles.segLabelActive]}>
-                  {label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          {geminiNode}
-          {paneTab === 'dispatch' ? panelNode : null}
-        </>
-      )}
+      <MobileDispatchHeader
+        activeTask={activeTask}
+        activeWindow={activeWindow}
+        activeWindowLabel={activeTask ? resolveWindowLabel(activeTask) : ''}
+        taskCount={state.tasks.length}
+        unreadCount={unreadCount}
+        sourceLabel={sourceLabel}
+        sourceLoggedIn={hub.hubMode === 'remote' && hub.remoteHubHost?.loggedIn === true}
+        notice={notice}
+        onOpenTaskDrawer={() => setTaskDrawerOpen(true)}
+        onOpenSourcePicker={() => setSourcePickerOpen(true)}
+        onOpenTargetPicker={() => setTargetPickerOpen(true)}
+        onNewTask={() => openWizard('create')}
+        onReturnToGemini={() => {
+          if (!activeTask || !activeWindow) {
+            return
+          }
+          selectMobileDispatchTask(activeTask.id)
+          void readMobileDispatchWindowResult(props.data, activeWindow).then(async (summary) => {
+            const filled = await geminiRef.current?.fillInput(
+              buildReturnToGeminiMessage(activeWindow, summary)
+            )
+            setNotice({
+              tone: filled?.ok ? 'ok' : 'warn',
+              text: filled?.ok
+                ? '已填回 Gemini 输入框'
+                : filled?.usedClipboard
+                  ? '未能自动填入，已复制到剪贴板'
+                  : '未能自动填入或复制'
+            })
+          })
+        }}
+        onFocusWindow={() => {
+          if (activeWindow && props.onOpenWindow) {
+            props.onOpenWindow(activeWindow)
+          }
+        }}
+        onDismissNotice={() => setNotice(null)}
+      />
+
+      <View style={styles.geminiWrap}>
+        {hub.hubMode === 'remote' ? (
+          <MobileRemoteGeminiPane
+            ref={geminiRef}
+            visible
+            hubHost={hub.remoteHubHost}
+            targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+            notebookLabel={activeTask?.notebookName ?? null}
+            onActionFromGemini={handleActionFromGemini}
+            onConversationUrlChange={handleConversationUrlChange}
+            onSwitchToLocal={() => hub.setManualHubSelection('local')}
+            onNotice={setNotice}
+            onHubLoginState={() => void hub.refreshHubStatus()}
+          />
+        ) : (
+          <MobileDispatchGeminiPane
+            ref={geminiRef}
+            visible
+            targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+            onActionFromGemini={handleActionFromGemini}
+            onConversationUrlChange={handleConversationUrlChange}
+          />
+        )}
+      </View>
+
+      <MobileDispatchBottomComposer
+        visible={composerOpen}
+        targetLabel={
+          activeTask
+            ? resolveWindowLabel(activeTask)
+            : t('dispatch.noBoundWindow', 'No window bound yet')
+        }
+        prompt={prompt}
+        suggestedAction={suggestedAction}
+        busy={busy}
+        bottomInset={props.bottomInset}
+        onPromptChange={setPrompt}
+        onClose={() => setComposerOpen(false)}
+        onDispatch={(mode) => void handleDispatch(mode)}
+      />
+
       <MobileDispatchTaskDrawer
         visible={taskDrawerOpen}
         tasks={state.tasks}
@@ -350,16 +313,95 @@ export function MobileHomeDispatchTab(props: {
         syncError={syncError}
         resolveWindowLabel={resolveWindowLabel}
         onFilterChange={setFilter}
-        onNewTask={() => {
-          setCreating(true)
-          setPaneTab('dispatch')
-        }}
+        onNewTask={() => openWizard('create')}
         onSelectTask={(taskId) => {
+          setSuggestedAction(null)
           selectMobileDispatchTask(taskId)
-          setCreating(false)
         }}
         onRemoveTask={removeMobileDispatchTask}
         onClose={() => setTaskDrawerOpen(false)}
+      />
+
+      <MobileDispatchWizardSheet
+        key={wizardState.seq}
+        visible={wizardState.open}
+        mode={wizardState.mode}
+        targets={targets}
+        notebooks={state.notebooks}
+        initialHostId={activeWindow?.hostId}
+        getCurrentGemini={() => geminiRef.current?.getCurrent()}
+        onRescanNotebooks={() =>
+          geminiRef.current?.rescanNotebooks() ?? Promise.resolve({ count: 0 })
+        }
+        onClose={() => setWizardState((prev) => ({ ...prev, open: false }))}
+        onCreate={handleCreateTask}
+        onApplyWindow={handleApplyWindow}
+      />
+
+      <PickerModal
+        visible={sourcePickerOpen}
+        title={t('dispatch.stepGemini', 'Gemini')}
+        options={sourceOptions}
+        selected={
+          hub.hubMode === 'remote' && hub.remoteHubHost
+            ? `hub:${hub.remoteHubHost.hostId}`
+            : 'local'
+        }
+        onSelect={(val) => {
+          if (val === 'local') {
+            hub.setManualHubSelection('local')
+          } else if (val.startsWith('hub:')) {
+            hub.setManualHubSelection('remote', val.slice(4))
+          } else if (val === 'act:reload') {
+            geminiRef.current?.reload()
+          } else if (val === 'act:login') {
+            geminiRef.current?.openLoginModal()
+          } else if (val === 'act:bookmark') {
+            const cur = geminiRef.current?.getCurrent()
+            if (cur) {
+              const entry = upsertMobileDispatchNotebook(
+                cur.title.replace(/\s*[-|·]\s*Google Gemini$/i, '').trim() || 'Notebook',
+                cur.url
+              )
+              if (activeTask) {
+                updateMobileDispatchTask(activeTask.id, (prev) => ({
+                  ...prev,
+                  notebookId: entry.id,
+                  notebookName: entry.name
+                }))
+              }
+              setNotice({ tone: 'ok', text: `已收藏笔记本「${entry.name}」` })
+            }
+          } else if (val === 'act:external') {
+            const cur = geminiRef.current?.getCurrent()
+            if (cur?.url && /^https?:/i.test(cur.url)) {
+              void Linking.openURL(cur.url).catch(() => undefined)
+            }
+          }
+        }}
+        onClose={() => setSourcePickerOpen(false)}
+      />
+
+      <PickerModal
+        visible={targetPickerOpen}
+        title={t('dispatch.boundWindow', 'Bound window')}
+        options={targetOptions}
+        selected={activeTask ? `win:${activeTask.activeWindowIndex}` : ''}
+        onSelect={(val) => {
+          if (val.startsWith('win:') && activeTask) {
+            updateMobileDispatchTask(activeTask.id, (prev) => ({
+              ...prev,
+              activeWindowIndex: Number(val.slice(4))
+            }))
+          } else if (val === 'act:replace') {
+            openWizard('replace')
+          } else if (val === 'act:add') {
+            openWizard('add')
+          } else if (val === 'act:compose') {
+            setComposerOpen(true)
+          }
+        }}
+        onClose={() => setTargetPickerOpen(false)}
       />
     </View>
   )

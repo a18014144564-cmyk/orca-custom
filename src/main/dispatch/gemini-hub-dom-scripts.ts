@@ -8,12 +8,16 @@ const HUB_SEND_SELECTOR =
 const HUB_ICON_STRIP =
   'mat-icon, svg, [role="img"], .google-symbols, .material-icons, .material-symbols-outlined, [data-orca-dispatch-bar]'
 
+const HUB_SIGN_IN_CTA_SELECTOR =
+  'a[href*="ServiceLogin"], a[href*="accounts.google.com/v3/signin"], a[aria-label*="登录"], a[aria-label*="Sign in" i], button[aria-label*="登录"], button[aria-label*="Sign in" i]'
+
 export function buildHubCheckLoginScript(): string {
   return `(() => {
     const url = location.href || '';
     const onAccounts = url.includes('accounts.google.com') || url.includes('consent.google.com');
     const hasInput = Boolean(document.querySelector(${JSON.stringify(HUB_INPUT_SELECTOR)}));
-    const loggedIn = !onAccounts && url.includes('gemini.google.com') && hasInput;
+    const hasSignInCta = Boolean(document.querySelector(${JSON.stringify(HUB_SIGN_IN_CTA_SELECTOR)}));
+    const loggedIn = !onAccounts && !hasSignInCta && url.includes('gemini.google.com') && hasInput;
     return { loggedIn, currentUrl: url, title: document.title || 'Google Gemini' };
   })();`
 }
@@ -25,22 +29,21 @@ export function buildHubScanNotebooksScript(forceOpenMenu: boolean): string {
       captured = obj;
     }
     ${buildNotebookScannerJsSnippet()}
-    scanNotebooks(${forceOpenMenu ? 'true' : 'false'});
-    const waitMs = ${forceOpenMenu ? '650' : '120'};
-    setTimeout(() => {
-      if (captured && typeof captured === 'object') {
+    scanNotebooks(${forceOpenMenu ? 'true' : 'false'}, (result) => {
+      if (result && typeof result === 'object') {
+        resolve({
+          notebooks: Array.isArray(result.notebooks) ? result.notebooks : [],
+          activeNotebook: result.activeNotebook || undefined
+        });
+      } else if (captured && typeof captured === 'object') {
         resolve({
           notebooks: Array.isArray(captured.notebooks) ? captured.notebooks : [],
           activeNotebook: captured.activeNotebook || undefined
         });
       } else {
-        const direct = collectNotebookItems();
-        resolve({
-          notebooks: direct.notebooks,
-          activeNotebook: direct.activeNotebook || undefined
-        });
+        resolve({ notebooks: [] });
       }
-    }, waitMs);
+    });
   });`
 }
 
@@ -74,8 +77,9 @@ export function buildHubReadConversationScript(): string {
     const url = location.href || '';
     const onAccounts = url.includes('accounts.google.com') || url.includes('consent.google.com');
     const hasInput = Boolean(document.querySelector(${JSON.stringify(HUB_INPUT_SELECTOR)}));
+    const hasSignInCta = Boolean(document.querySelector(${JSON.stringify(HUB_SIGN_IN_CTA_SELECTOR)}));
     return {
-      loggedIn: !onAccounts && url.includes('gemini.google.com') && hasInput,
+      loggedIn: !onAccounts && !hasSignInCta && url.includes('gemini.google.com') && hasInput,
       conversationUrl: url,
       title: document.title || 'Google Gemini',
       generating,

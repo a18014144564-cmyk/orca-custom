@@ -22,10 +22,6 @@ import {
   type ScannedGeminiNotebook
 } from '../../../../src/shared/dispatch/dispatch-notebooks'
 import {
-  migrateLegacyWindowHostRuntimeId,
-  type DispatchPeerIdentity
-} from '../../../../src/shared/dispatch/dispatch-host-route'
-import {
   applyDispatchSyncPayload,
   areDispatchSyncPayloadsEqual,
   extractDispatchSyncPayload,
@@ -198,32 +194,8 @@ export function applyMergedMobileDispatchPayload(incoming: DispatchSyncPayload):
   return true
 }
 
-export function migrateMobileDispatchHostIdentities(
-  peers: readonly DispatchPeerIdentity[]
-): boolean {
-  let anyChanged = false
-  updateMobileDispatchState((prev) => {
-    const nextTasks = prev.tasks.map((task) => {
-      let taskChanged = false
-      const nextWindows = task.windows.map((win) => {
-        const res = migrateLegacyWindowHostRuntimeId(win, null, peers)
-        if (res.changed) {
-          taskChanged = true
-        }
-        return res.window
-      })
-      if (!taskChanged) {
-        return task
-      }
-      anyChanged = true
-      return { ...task, windows: nextWindows }
-    })
-    return anyChanged ? { ...prev, tasks: nextTasks } : prev
-  })
-  if (anyChanged) {
-    notifyLocalMutation()
-  }
-  return anyChanged
+export function notifyMobileDispatchLocalMutation(): void {
+  notifyLocalMutation()
 }
 
 export function addMobileDispatchTask(task: DispatchTask): void {
@@ -321,4 +293,14 @@ export function applyScannedMobileDispatchNotebooks(
     notifyLocalMutation()
   }
   return changed
+}
+
+export function removeMobileDispatchNotebook(notebookId: string): void {
+  const now = Date.now()
+  updateMobileDispatchState((prev) => ({
+    ...prev,
+    notebooks: prev.notebooks.filter((item) => item.id !== notebookId),
+    deletedNotebookIds: clampTombstones({ ...prev.deletedNotebookIds, [notebookId]: now })
+  }))
+  notifyLocalMutation()
 }

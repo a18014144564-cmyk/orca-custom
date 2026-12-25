@@ -1,11 +1,11 @@
-import { MessageSquare, Plus, Trash2 } from 'lucide-react-native'
+import { Plus, Trash2 } from 'lucide-react-native'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
-  dispatchStatusLabel,
   filterDispatchTasks,
   formatGeminiShortLabel,
   type DispatchTask,
-  type DispatchTaskFilter
+  type DispatchTaskFilter,
+  type DispatchWindowStatus
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
@@ -22,6 +22,22 @@ type Props = {
   onNewTask: () => void
   onSelectTask: (taskId: string) => void
   onRemoveTask: (taskId: string) => void
+}
+
+export function mobileDispatchStatusDotColor(
+  status: DispatchWindowStatus,
+  colors: ReturnType<typeof useMobileColors>
+): string {
+  if (status === 'done') {
+    return colors.agentDone
+  }
+  if (status === 'working') {
+    return colors.agentWorking
+  }
+  if (status === 'waiting') {
+    return colors.agentQuestion
+  }
+  return colors.textMuted
 }
 
 export function MobileDispatchTaskList({
@@ -47,9 +63,9 @@ export function MobileDispatchTaskList({
         <View style={styles.filterChips}>
           {(
             [
-              ['all', '全部'],
-              ['attention', '待处理'],
-              ['working', '干活中']
+              ['all', t('dispatch.filterAll', 'All')],
+              ['attention', t('dispatch.filterAttention', 'Needs you')],
+              ['working', t('dispatch.filterWorking', 'Working')]
             ] as const
           ).map(([key, label]) => {
             const on = filter === key
@@ -91,29 +107,31 @@ export function MobileDispatchTaskList({
             return (
               <Pressable
                 key={task.id}
-                style={[styles.card, selected && styles.cardSelected]}
+                style={[styles.row, selected && styles.rowSelected]}
                 onPress={() => onSelectTask(task.id)}
               >
-                <View style={styles.cardTop}>
+                <View style={styles.rowTop}>
                   <View style={styles.titleRow}>
-                    {task.unread ? <View style={styles.unreadDot} /> : null}
+                    <View
+                      style={[
+                        styles.statusDot,
+                        { backgroundColor: mobileDispatchStatusDotColor(status, colors) }
+                      ]}
+                    />
                     <Text style={styles.title} numberOfLines={1}>
                       {task.title}
                     </Text>
+                    {task.unread ? (
+                      <View style={[styles.unreadDot, { backgroundColor: colors.agentQuestion }]} />
+                    ) : null}
                   </View>
-                  <View style={styles.topRight}>
-                    <Text style={styles.statusPill}>{dispatchStatusLabel(status)}</Text>
-                    <Pressable hitSlop={8} onPress={() => onRemoveTask(task.id)}>
-                      <Trash2 size={14} color={colors.textMuted} />
-                    </Pressable>
-                  </View>
+                  <Pressable hitSlop={8} onPress={() => onRemoveTask(task.id)}>
+                    <Trash2 size={14} color={colors.textMuted} />
+                  </Pressable>
                 </View>
-                <View style={styles.metaRow}>
-                  <MessageSquare size={12} color={colors.textMuted} />
-                  <Text style={styles.metaText} numberOfLines={1}>
-                    {formatGeminiShortLabel(task)}
-                  </Text>
-                </View>
+                <Text style={styles.metaText} numberOfLines={1}>
+                  {formatGeminiShortLabel(task)}
+                </Text>
                 <Text style={styles.metaText} numberOfLines={1}>
                   {resolveWindowLabel(task)}
                 </Text>
@@ -125,7 +143,7 @@ export function MobileDispatchTaskList({
       {syncError ? (
         <View style={styles.syncErrorBar}>
           <Text style={styles.syncErrorText} numberOfLines={1}>
-            {t('dispatch.syncFailed', 'Sync failed: {{error}}', { error: syncError })}
+            {t('dispatch.syncErrorBanner', 'Sync paused: {{reason}}', { reason: syncError })}
           </Text>
         </View>
       ) : null}
@@ -144,67 +162,51 @@ const stylesSheet = themedStyleSheet((colors) => ({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.borderSubtle
   },
-  filterChips: { flexDirection: 'row', gap: 6 },
+  filterChips: { flexDirection: 'row', gap: 4 },
   chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: colors.translucentFill
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 6
   },
-  chipOn: { backgroundColor: colors.textPrimary },
+  chipOn: { backgroundColor: colors.translucentFill },
   chipText: { fontSize: 12, fontWeight: '500', color: colors.textMuted },
-  chipTextOn: { color: colors.bgBase },
+  chipTextOn: { color: colors.textPrimary, fontWeight: '600' },
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 7,
     backgroundColor: colors.textPrimary
   },
   newBtnText: { fontSize: 12, fontWeight: '600', color: colors.bgBase },
   list: { flex: 1 },
-  listContent: { padding: 14, gap: 10 },
+  listContent: { padding: 10, gap: 2 },
   empty: {
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    padding: 20,
+    paddingVertical: 28,
+    paddingHorizontal: 16,
     alignItems: 'center'
   },
-  emptyText: { fontSize: 13, color: colors.textMuted, textAlign: 'center', lineHeight: 20 },
-  card: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle,
-    borderRadius: 12,
-    padding: 12,
-    gap: 5,
-    backgroundColor: colors.bgPanel
+  emptyText: { fontSize: 12, color: colors.textMuted, textAlign: 'center', lineHeight: 18 },
+  row: {
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    gap: 3
   },
-  cardSelected: { borderColor: colors.textPrimary, borderWidth: 1 },
-  cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  rowSelected: { backgroundColor: colors.translucentFill },
+  rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   titleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  unreadDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#f59e0b' },
-  title: { flex: 1, fontSize: 14, fontWeight: '600', color: colors.textPrimary },
-  topRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  statusPill: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.textMuted,
-    backgroundColor: colors.translucentFill,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999
-  },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  metaText: { fontSize: 12, color: colors.textMuted },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  unreadDot: { width: 6, height: 6, borderRadius: 3 },
+  title: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.textPrimary },
+  metaText: { fontSize: 11, color: colors.textMuted, paddingLeft: 12 },
   syncErrorBar: {
     paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#f59e0b'
+    borderTopColor: colors.borderSubtle
   },
-  syncErrorText: { fontSize: 11, color: '#b45309' }
+  syncErrorText: { fontSize: 11, color: colors.textMuted }
 }))

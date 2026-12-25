@@ -7,10 +7,10 @@ import React, {
   useState
 } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
-import { Globe, Plus, RefreshCw, Send } from 'lucide-react'
+import { Plus, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { cn } from '@/lib/class-names'
+import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type {
   GeminiHubConversationResult,
@@ -34,6 +34,7 @@ type Props = {
   onConversationUrlChange: (url: string, title: string) => void
   onSwitchToLocal: () => void
   onNotice?: (text: string, tone?: 'ok' | 'warn') => void
+  onHubLoginState?: (loggedIn: boolean) => void
 }
 
 export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Props>(
@@ -45,7 +46,8 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
       onActionFromGemini,
       onConversationUrlChange,
       onSwitchToLocal,
-      onNotice
+      onNotice,
+      onHubLoginState
     },
     ref
   ): React.JSX.Element {
@@ -86,6 +88,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
             { conversationUrl: convUrl, notebookName: nbName }
           )
           setLoggedIn(res.loggedIn)
+          onHubLoginState?.(res.loggedIn)
           setMessages(res.messages)
           if (res.conversationUrl && isGeminiSpecificUrl(res.conversationUrl)) {
             currentUrlRef.current = res.conversationUrl
@@ -103,7 +106,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
         }
         setLoading(false)
       },
-      [notebookLabel, t, target]
+      [notebookLabel, onHubLoginState, t, target]
     )
 
     useEffect(() => {
@@ -137,6 +140,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           { text, conversationUrl: convUrl, notebookName: nbName }
         )
         setLoggedIn(res.loggedIn)
+        onHubLoginState?.(res.loggedIn)
         setMessages(res.messages)
         if (res.conversationUrl && isGeminiSpecificUrl(res.conversationUrl)) {
           currentUrlRef.current = res.conversationUrl
@@ -158,30 +162,35 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
         )
       }
       setSending(false)
-    }, [draft, notebookLabel, onConversationUrlChange, sending, t, target])
+    }, [draft, notebookLabel, onConversationUrlChange, onHubLoginState, sending, t, target])
 
-    const rescanNotebooks = useCallback(() => {
+    const rescanNotebooks = useCallback(async (): Promise<{ count: number }> => {
       if (!target) {
-        return
+        return { count: 0 }
       }
-      void callRuntimeRpc<GeminiHubScanResult>(target, 'dispatch.geminiScanNotebooks', {
-        forceOpenMenu: true
-      })
-        .then((res) => {
-          if (res.notebooks.length > 0) {
-            applyScannedDispatchNotebooks(res.notebooks)
-            onNotice?.(
-              t('dispatch.hubNotebooksSynced', 'Synced {{count}} notebook(s) from {{host}}', {
-                count: res.notebooks.length,
-                host: hubLabel
-              })
-            )
-          } else if (!res.loggedIn) {
-            setLoggedIn(false)
-          }
-        })
-        .catch(() => undefined)
-    }, [hubLabel, onNotice, t, target])
+      try {
+        const res = await callRuntimeRpc<GeminiHubScanResult>(
+          target,
+          'dispatch.geminiScanNotebooks',
+          { forceOpenMenu: true }
+        )
+        if (res.notebooks.length > 0) {
+          applyScannedDispatchNotebooks(res.notebooks)
+          onNotice?.(
+            t('dispatch.hubNotebooksSynced', 'Synced {{count}} notebook(s) from {{host}}', {
+              count: res.notebooks.length,
+              host: hubLabel
+            })
+          )
+        } else if (!res.loggedIn) {
+          setLoggedIn(false)
+          onHubLoginState?.(false)
+        }
+        return { count: res.notebooks.length }
+      } catch {
+        return { count: 0 }
+      }
+    }, [hubLabel, onHubLoginState, onNotice, t, target])
 
     useImperativeHandle(
       ref,
@@ -195,53 +204,20 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           currentUrlRef.current = url || DEFAULT_GEMINI_URL
           void loadConversation(url)
         },
+        goBack: () => undefined,
+        reload: () => void loadConversation(),
         rescanNotebooks,
         activateNotebook: (name: string) => {
           void loadConversation(DEFAULT_GEMINI_URL, name)
         },
+        openLoginModal: () => setLoginModalOpen(true),
         getCurrent: () => ({ url: currentUrlRef.current, title: currentTitleRef.current })
       }),
       [loadConversation, rescanNotebooks]
     )
 
     return (
-      <div className="flex min-w-0 flex-1 flex-col bg-background">
-        <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5">
-          <div className="flex min-w-0 items-center gap-2 text-xs">
-            <span
-              className={cn(
-                'size-2 shrink-0 rounded-full',
-                hubHost && loggedIn !== false ? 'bg-status-success' : 'bg-muted-foreground/50'
-              )}
-            />
-            <span className="truncate font-medium">
-              {hubHost
-                ? t('dispatch.hubSharingLabel', 'Using {{host}} Gemini', { host: hubHost.label })
-                : t('dispatch.hubWaitingHost', 'Waiting for Windows host…')}
-            </span>
-            {notebookLabel ? (
-              <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                {notebookLabel}
-              </span>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              variant="ghost"
-              size="xs"
-              disabled={!hubHost || loading}
-              onClick={() => void loadConversation()}
-            >
-              <RefreshCw className={cn('size-3', loading && 'animate-spin')} />
-              <span>{t('dispatch.hubRefresh', 'Refresh')}</span>
-            </Button>
-            <Button variant="ghost" size="xs" onClick={onSwitchToLocal}>
-              <Globe className="size-3" />
-              <span>{t('dispatch.hubSwitchLocal', 'Local web')}</span>
-            </Button>
-          </div>
-        </div>
-
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <div
           ref={scrollRef}
           className="scrollbar-sleek flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
@@ -281,13 +257,13 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
               <div
                 key={msg.id}
                 className={cn(
-                  'flex flex-col gap-2 rounded-xl border p-3 text-sm leading-relaxed select-text',
+                  'flex flex-col gap-2 rounded-lg border p-3 text-xs leading-relaxed select-text',
                   msg.role === 'user'
-                    ? 'ml-auto max-w-[82%] border-primary/20 bg-primary/10 text-foreground'
+                    ? 'ml-auto max-w-[82%] border-border bg-muted text-foreground'
                     : 'mr-auto max-w-[92%] border-border bg-card text-foreground'
                 )}
               >
-                <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+                <div className="break-words whitespace-pre-wrap">{msg.text}</div>
                 {msg.role === 'model' ? (
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     <Button
@@ -312,18 +288,18 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
             ))
           )}
           {sending ? (
-            <div className="mr-auto rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+            <div className="mr-auto rounded-md border border-border bg-muted/40 px-3 py-2 text-2xs text-muted-foreground">
               {t('dispatch.hubThinking', 'Gemini on Windows is thinking…')}
             </div>
           ) : null}
           {errorText ? (
-            <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-2xs text-destructive">
               {errorText}
             </div>
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-end gap-2 border-t border-border bg-muted/20 p-3">
+        <div className="flex shrink-0 items-end gap-2 border-t border-border bg-card/40 p-3">
           <textarea
             ref={inputRef}
             rows={2}
@@ -337,7 +313,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
               }
             }}
             placeholder={t('dispatch.hubInputPlaceholder', 'Chat with remote Gemini…')}
-            className="min-h-[42px] flex-1 resize-none rounded-lg border border-input bg-background px-3 py-2 text-xs outline-none focus:border-ring"
+            className="min-h-[40px] flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-xs outline-none focus:border-ring"
           />
           <Button
             variant="default"
@@ -356,7 +332,8 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           onLoggedIn={() => {
             setLoginModalOpen(false)
             setLoggedIn(true)
-            rescanNotebooks()
+            onHubLoginState?.(true)
+            void rescanNotebooks()
             void loadConversation()
           }}
           onClose={() => setLoginModalOpen(false)}

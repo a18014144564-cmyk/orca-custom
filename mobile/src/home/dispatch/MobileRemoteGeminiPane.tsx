@@ -6,7 +6,7 @@ import React, {
   useState,
   type ComponentRef
 } from 'react'
-import { Globe, Plus, RefreshCw, Send } from 'lucide-react-native'
+import { Plus, Send } from 'lucide-react-native'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import {
   DEFAULT_GEMINI_URL,
@@ -36,6 +36,7 @@ type Props = {
   onConversationUrlChange: (url: string, title: string) => void
   onSwitchToLocal: () => void
   onNotice?: (notice: { tone: 'ok' | 'warn'; text: string }) => void
+  onHubLoginState?: () => void
 }
 
 export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandle, Props>(
@@ -51,7 +52,8 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
       onActionFromGemini,
       onConversationUrlChange,
       onSwitchToLocal,
-      onNotice
+      onNotice,
+      onHubLoginState
     } = props
     const inputRef = useRef<ComponentRef<typeof TextInput> | null>(null)
     const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null)
@@ -161,34 +163,35 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
       setSending(false)
     }, [draft, hubHost, notebookLabel, onConversationUrlChange, sending, t])
 
-    const rescanNotebooks = useCallback(() => {
+    const rescanNotebooks = useCallback(async (): Promise<{ count: number }> => {
       if (!hubHost) {
-        return
+        return { count: 0 }
       }
-      void hubHost.client
-        .sendRequest('dispatch.geminiScanNotebooks', { forceOpenMenu: true })
-        .then((res) => {
-          if (res.ok && res.result) {
-            const payload = res.result as GeminiHubScanResult
-            if (Array.isArray(payload.notebooks) && payload.notebooks.length > 0) {
-              applyScannedMobileDispatchNotebooks(payload.notebooks)
-              onNotice?.({
-                tone: 'ok',
-                text: t(
-                  'dispatch.hubNotebooksSynced',
-                  'Synced {{count}} notebook(s) from {{host}}',
-                  {
-                    count: payload.notebooks.length,
-                    host: hubHost.label
-                  }
-                )
-              })
-            } else if (!payload.loggedIn) {
-              setLoggedIn(false)
-            }
-          }
+      try {
+        const res = await hubHost.client.sendRequest('dispatch.geminiScanNotebooks', {
+          forceOpenMenu: true
         })
-        .catch(() => undefined)
+        if (res.ok && res.result) {
+          const payload = res.result as GeminiHubScanResult
+          if (Array.isArray(payload.notebooks) && payload.notebooks.length > 0) {
+            applyScannedMobileDispatchNotebooks(payload.notebooks)
+            onNotice?.({
+              tone: 'ok',
+              text: t('dispatch.hubNotebooksSynced', 'Synced {{count}} notebook(s) from {{host}}', {
+                count: payload.notebooks.length,
+                host: hubHost.label
+              })
+            })
+            return { count: payload.notebooks.length }
+          }
+          if (!payload.loggedIn) {
+            setLoggedIn(false)
+          }
+        }
+      } catch {
+        // Settle cleanly.
+      }
+      return { count: 0 }
     }, [hubHost, onNotice, t])
 
     useImperativeHandle(
@@ -203,6 +206,9 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
         activateNotebook: (name: string) => {
           void loadConversation(DEFAULT_GEMINI_URL, name)
         },
+        goBack: () => undefined,
+        reload: () => void loadConversation(),
+        openLoginModal: () => setLoginModalOpen(true),
         getCurrent: () => ({ url: currentUrlRef.current, title: currentTitleRef.current })
       }),
       [loadConversation, rescanNotebooks]
@@ -210,38 +216,6 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
 
     return (
       <View style={[styles.container, !visible && styles.hidden]}>
-        <View style={styles.toolbar}>
-          <View
-            style={[
-              styles.dot,
-              {
-                backgroundColor:
-                  hubHost && loggedIn !== false ? colors.statusGreen : colors.textMuted
-              }
-            ]}
-          />
-          <Text style={styles.hostText} numberOfLines={1}>
-            {hubHost
-              ? t('dispatch.hubSharingLabel', 'Using {{host}} Gemini', { host: hubHost.label })
-              : t('dispatch.hubWaitingHost', 'Waiting for Windows host…')}
-          </Text>
-          {notebookLabel ? (
-            <Text style={styles.nbBadge} numberOfLines={1}>
-              {notebookLabel}
-            </Text>
-          ) : null}
-          <Pressable
-            style={styles.iconBtn}
-            disabled={!hubHost || loading}
-            onPress={() => void loadConversation()}
-          >
-            <RefreshCw size={15} color={colors.textMuted} />
-          </Pressable>
-          <Pressable style={styles.iconBtn} onPress={onSwitchToLocal}>
-            <Globe size={15} color={colors.textMuted} />
-          </Pressable>
-        </View>
-
         <ScrollView
           ref={scrollRef}
           style={styles.scroll}
@@ -357,7 +331,8 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
           onLoggedIn={() => {
             setLoginModalOpen(false)
             setLoggedIn(true)
-            rescanNotebooks()
+            onHubLoginState?.()
+            void rescanNotebooks()
             void loadConversation()
           }}
           onClose={() => setLoginModalOpen(false)}

@@ -93,8 +93,9 @@ export const DISPATCH_STORAGE_KEY = 'orca.custom.dispatch.v1'
 
 export const DISPATCH_AGENTS = [
   { id: 'antigravity', label: 'Antigravity' },
-  { id: 'opencode', label: 'OpenCode' },
-  { id: 'codex', label: 'Codex' }
+  { id: 'codex', label: 'Codex' },
+  { id: 'claude', label: 'Claude' },
+  { id: 'opencode', label: 'OpenCode' }
 ] as const
 
 export const DEFAULT_DISPATCH_NOTEBOOKS: DispatchNotebook[] = []

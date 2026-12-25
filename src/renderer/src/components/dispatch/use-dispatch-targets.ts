@@ -5,7 +5,12 @@ import { useBotGroups } from '@/lib/bot-group-list'
 import { useRuntimeStatusByEnvironmentId } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { getRendererAppPlatform } from '@/app-shell/platform/renderer-app-platform'
 import { useSidebarHostInventory } from '@/components/sidebar/worktree-list/controls/use-sidebar-host-scope-options'
-import { isBotOrOrchestrationWorktree } from '@/components/sidebar/four-zone/sidebar-codex-bot-filter'
+import {
+  collectExcludedBotSessionIds,
+  isBotOrOrchestrationWorktree
+} from '@/components/sidebar/four-zone/sidebar-codex-bot-filter'
+import { useAllAgentPaneThreads } from '@/components/activity/threads/use-agent-pane-threads'
+import type { AgentPaneThread } from '@/components/activity/threads/activity-thread-types'
 import { classifySidebarHostsByPlatform } from '@/components/sidebar/four-zone/sidebar-four-zone-model'
 import { useRemoteCodexProjectGroups } from '@/components/sidebar/four-zone/use-remote-codex-project-groups'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
@@ -18,11 +23,10 @@ import {
 import { formatCleanBranchName } from '../../../../shared/dispatch/dispatch-model'
 import { updateDispatchState } from './dispatch-model'
 import { ensureLocalDispatchHostId, useLocalDispatchHostId } from './dispatch-host-identity'
-import { resolveDesktopDispatchHost } from '../../../../shared/dispatch/dispatch-host-route'
 import {
+  applyLiveStatusesToTasks,
   collectBotOwnedWorktreeIdentities,
   collectDispatchTargetTabs as collectTabs,
-  mapTargetAgentStatus as mapAgentStatus,
   type DispatchTargetBot,
   type DispatchTargetHost,
   type DispatchTargetProject,
@@ -42,6 +46,7 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
   const botsEnabled = useBotsEnabled()
   const bots = useBots(botsEnabled)
   const botGroups = useBotGroups(botsEnabled)
+  const { allThreads } = useAllAgentPaneThreads()
   const hostOptions = useSidebarHostInventory()
   const runtimeStatusByEnvironmentId = useRuntimeStatusByEnvironmentId()
   const sshConnectionStates = useAppStoreKey('sshConnectionStates')
@@ -99,6 +104,24 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
     () => collectBotOwnedWorktreeIdentities(bots, botGroups),
     [bots, botGroups]
   )
+  const excludedBotSessionIds = useMemo(
+    () => collectExcludedBotSessionIds(bots, botGroups),
+    [bots, botGroups]
+  )
+  const threadsByHostWorktree = useMemo(() => {
+    const map = new Map<string, AgentPaneThread[]>()
+    for (const thread of allThreads) {
+      const hId = normalizeExecutionHostId(thread.worktree.hostId) ?? LOCAL_EXECUTION_HOST_ID
+      const key = `${hId}::${thread.worktree.id}`
+      const list = map.get(key)
+      if (list) {
+        list.push(thread)
+      } else {
+        map.set(key, [thread])
+      }
+    }
+    return map
+  }, [allThreads])
 
   const hosts = useMemo<DispatchTargetHost[]>(() => {
     const hostMap = new Map<ExecutionHostId, DispatchTargetHost>()
@@ -171,7 +194,13 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
           repoId: repo.id,
           repoName: repo.displayName,
           hostId: wtHostId,
-          windows: collectTabs(unifiedTabsByWorktree[wt.id], agentStatusByPaneKey)
+          windows: collectTabs(
+            unifiedTabsByWorktree[wt.id],
+            agentStatusByPaneKey,
+            threadsByHostWorktree.get(`${wtHostId}::${wt.id}`),
+            excludedBotSessionIds,
+            wtHostId
+          )
         })
       }
       if (worktrees.length > 0) {
@@ -211,7 +240,13 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
             repoId: fw.id,
             repoName: name,
             hostId,
-            windows: collectTabs(unifiedTabsByWorktree[fw.id], agentStatusByPaneKey)
+            windows: collectTabs(
+              unifiedTabsByWorktree[fw.id],
+              agentStatusByPaneKey,
+              threadsByHostWorktree.get(`${hostId}::${fw.id}`),
+              excludedBotSessionIds,
+              hostId
+            )
           }
         ]
       })
@@ -245,11 +280,13 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
     botOwnedWorktreeIdentities,
     bots,
     classifiedHosts.hostPlatformById,
+    excludedBotSessionIds,
     folderWorkspaces,
     hostOptions,
     localRuntimeId,
     repos,
     runtimeIdByHostId,
+    threadsByHostWorktree,
     unifiedTabsByWorktree,
     worktreeLineageById,
     worktreesByRepo
@@ -264,51 +301,14 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
       runtimeId: env.runtimeId ?? null
     }))
     updateDispatchState((prev) => {
-      if (prev.tasks.length === 0) {
-        return prev
-      }
-      let changed = false
-      const nextTasks = prev.tasks.map((task) => {
-        let taskChanged = false
-        let becameAttention = false
-        const nextWindows = task.windows.map((win) => {
-          if (!win.paneKey) {
-            return win
-          }
-          const resolved = resolveDesktopDispatchHost(
-            win.hostRuntimeId,
-            localRuntimeId,
-            peers,
-            win.hostLabel
-          )
-          if (resolved.kind === 'unresolved') {
-            return win
-          }
-          const entry = agentStatusByPaneKey.get(win.paneKey)
-          if (!entry) {
-            return win
-          }
-          const nextStatus = mapAgentStatus(entry.state)
-          if (nextStatus === win.status) {
-            return win
-          }
-          taskChanged = true
-          if (nextStatus === 'waiting' || nextStatus === 'done') {
-            becameAttention = true
-          }
-          return { ...win, status: nextStatus }
-        })
-        if (!taskChanged) {
-          return task
-        }
-        changed = true
-        return {
-          ...task,
-          windows: nextWindows,
-          unread: task.unread || (becameAttention && task.id !== prev.activeTaskId)
-        }
+      const nextTasks = applyLiveStatusesToTasks({
+        tasks: prev.tasks,
+        activeTaskId: prev.activeTaskId,
+        localRuntimeId,
+        peers,
+        agentStatusByPaneKey
       })
-      return changed ? { ...prev, tasks: nextTasks } : prev
+      return nextTasks ? { ...prev, tasks: nextTasks } : prev
     })
   }, [agentStatusByPaneKey, localRuntimeId, runtimeEnvironments])
 

@@ -6,7 +6,10 @@ import {
   sanitizeDispatchSyncPayload,
   type DispatchSyncPayload
 } from '../../../../src/shared/dispatch/dispatch-sync'
-import type { DispatchPeerIdentity } from '../../../../src/shared/dispatch/dispatch-host-route'
+import {
+  migrateLegacyWindowHostRuntimeId,
+  type DispatchPeerIdentity
+} from '../../../../src/shared/dispatch/dispatch-host-route'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import {
@@ -14,11 +17,38 @@ import {
   getCachedMobileHostRuntimeId,
   getMobileDispatchState,
   hydrateMobileDispatchStore,
-  migrateMobileDispatchHostIdentities,
+  notifyMobileDispatchLocalMutation,
   setCachedMobileHostRuntimeId,
   setMobileDispatchSyncError,
-  subscribeMobileDispatchLocalMutation
+  subscribeMobileDispatchLocalMutation,
+  updateMobileDispatchState
 } from './mobile-dispatch-store'
+
+function migrateMobileDispatchHostIdentities(peers: readonly DispatchPeerIdentity[]): boolean {
+  let anyChanged = false
+  updateMobileDispatchState((prev) => {
+    const nextTasks = prev.tasks.map((task) => {
+      let taskChanged = false
+      const nextWindows = task.windows.map((win) => {
+        const res = migrateLegacyWindowHostRuntimeId(win, null, peers)
+        if (res.changed) {
+          taskChanged = true
+        }
+        return res.window
+      })
+      if (!taskChanged) {
+        return task
+      }
+      anyChanged = true
+      return { ...task, windows: nextWindows }
+    })
+    return anyChanged ? { ...prev, tasks: nextTasks } : prev
+  })
+  if (anyChanged) {
+    notifyMobileDispatchLocalMutation()
+  }
+  return anyChanged
+}
 
 const SYNC_DEBOUNCE_MS = 600
 const SYNC_INTERVAL_MS = 30_000

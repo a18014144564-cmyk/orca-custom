@@ -152,3 +152,93 @@ export type DispatchGeminiLoginInteractInput = z.infer<typeof DispatchGeminiLogi
 
 export const GEMINI_HUB_LOCAL_MODE_KEY = 'orca.custom.dispatch.geminiHubMode.v1'
 export type GeminiHubViewMode = 'remote' | 'local'
+
+export type GeminiHubCandidate = {
+  id: string
+  platform: 'win' | 'mac' | 'other'
+  isLocal: boolean
+  connected: boolean
+  loggedIn: boolean | null
+  itemCount: number
+}
+
+/** Auto-picks the best Gemini Hub host across multiple Windows PCs, Mac, and mobile. */
+export function pickBestGeminiHubHost(args: {
+  isWinDesktop: boolean
+  candidates: readonly GeminiHubCandidate[]
+}): { mode: GeminiHubViewMode; hostId: string | null } {
+  const local = args.candidates.find((c) => c.isLocal) ?? null
+  const remotes = args.candidates.filter((c) => !c.isLocal && c.connected)
+
+  const scoreRemote = (a: GeminiHubCandidate, b: GeminiHubCandidate): number => {
+    const aWin = a.platform === 'win' ? 1 : 0
+    const bWin = b.platform === 'win' ? 1 : 0
+    if (aWin !== bWin) {
+      return bWin - aWin
+    }
+    return b.itemCount - a.itemCount
+  }
+
+  const loggedInRemotes = remotes.filter((c) => c.loggedIn === true).sort(scoreRemote)
+  const bestRemote = [...remotes].sort(scoreRemote)[0] ?? null
+
+  if (args.isWinDesktop) {
+    if (local?.loggedIn === true) {
+      return { mode: 'local', hostId: local.id }
+    }
+    if (loggedInRemotes[0]) {
+      return { mode: 'remote', hostId: loggedInRemotes[0].id }
+    }
+    return { mode: 'local', hostId: local?.id ?? null }
+  }
+
+  if (loggedInRemotes[0]) {
+    return { mode: 'remote', hostId: loggedInRemotes[0].id }
+  }
+  return { mode: 'remote', hostId: bestRemote?.id ?? null }
+}
+
+/** Picks the best default target host for Step 2: real projects/bots first, never empty Local over Win. */
+export function pickDefaultDispatchHostId<
+  T extends { id: string; itemCount: number; connected: boolean; isLocal?: boolean }
+>(hosts: readonly T[]): string {
+  const sorted = [...hosts].sort((a, b) => {
+    const aHas = a.itemCount > 0 ? 1 : 0
+    const bHas = b.itemCount > 0 ? 1 : 0
+    if (aHas !== bHas) {
+      return bHas - aHas
+    }
+    if (a.connected !== b.connected) {
+      return a.connected ? -1 : 1
+    }
+    if (a.itemCount !== b.itemCount) {
+      return b.itemCount - a.itemCount
+    }
+    return Number(Boolean(b.isLocal)) - Number(Boolean(a.isLocal))
+  })
+  return sorted[0]?.id ?? ''
+}
+
+export type AggregatedProjectWindow<W> = {
+  window: W
+  worktreeId: string
+  worktreeLabel: string
+}
+
+/** Aggregates all open windows across every worktree/branch of a project. */
+export function aggregateProjectWindows<
+  WT extends { id: string; name: string; branch?: string | null; windows: readonly unknown[] }
+>(worktrees: readonly WT[]): AggregatedProjectWindow<WT['windows'][number]>[] {
+  const out: AggregatedProjectWindow<WT['windows'][number]>[] = []
+  for (const wt of worktrees) {
+    const cleanBranch = (wt.branch ?? '')
+      .trim()
+      .replace(/^refs\/heads\//, '')
+      .replace(/^refs\/remotes\/origin\//, '')
+    const label = cleanBranch || wt.name
+    for (const win of wt.windows) {
+      out.push({ window: win, worktreeId: wt.id, worktreeLabel: label })
+    }
+  }
+  return out
+}

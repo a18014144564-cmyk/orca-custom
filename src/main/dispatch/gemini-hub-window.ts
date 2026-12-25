@@ -1,4 +1,7 @@
 import type { BrowserWindow as ElectronBrowserWindow } from 'electron'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { ORCA_BROWSER_PARTITION } from '../../shared/browser/browser-session-partition'
 import { DEFAULT_GEMINI_URL } from '../../shared/dispatch/dispatch-model'
 import {
@@ -34,8 +37,60 @@ export function hubSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+const PARTITION_FILENAME = 'dispatch-gemini-partition.json'
+
+function partitionFilePath(): string | null {
+  try {
+    return join(getAppEnvironment().getPath('userData'), PARTITION_FILENAME)
+  } catch {
+    return null
+  }
+}
+
+function readPersistedPartition(): string | null {
+  const file = partitionFilePath()
+  if (!file) {
+    return null
+  }
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf-8'))
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'partition' in parsed &&
+      typeof parsed.partition === 'string'
+    ) {
+      return sanitizeGeminiHubPartition(parsed.partition)
+    }
+  } catch {
+    // Missing or unreadable file falls back cleanly.
+  }
+  return null
+}
+
+function writePersistedPartition(partition: string): void {
+  const file = partitionFilePath()
+  if (!file) {
+    return
+  }
+  try {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, JSON.stringify({ partition }), 'utf-8')
+  } catch {
+    // Ignore persistence failures on read-only environments.
+  }
+}
+
 function effectivePartition(): string {
-  return configuredPartition || ORCA_BROWSER_PARTITION
+  if (configuredPartition) {
+    return configuredPartition
+  }
+  const persisted = readPersistedPartition()
+  if (persisted) {
+    configuredPartition = persisted
+    return persisted
+  }
+  return ORCA_BROWSER_PARTITION
 }
 
 export function destroyHubWindow(): void {
@@ -80,6 +135,7 @@ export function setGeminiHubPartition(partition: string): GeminiHubPartitionResu
   }
   if (configuredPartition !== clean) {
     configuredPartition = clean
+    writePersistedPartition(clean)
     if (hubPartition && hubPartition !== clean) {
       destroyHubWindow()
     }

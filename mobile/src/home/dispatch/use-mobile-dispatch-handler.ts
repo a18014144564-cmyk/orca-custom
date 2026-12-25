@@ -19,6 +19,7 @@ export function useMobileDispatchHandler(args: {
   setCreating: (value: boolean) => void
   setBusy: (value: boolean) => void
   setNotice: (notice: { tone: 'ok' | 'warn'; text: string } | null) => void
+  onDispatchSuccess?: () => void
 }) {
   const t = useMobileTranslation()
   const {
@@ -30,7 +31,8 @@ export function useMobileDispatchHandler(args: {
     setSuggestedAction,
     setCreating,
     setBusy,
-    setNotice
+    setNotice,
+    onDispatchSuccess
   } = args
 
   return useCallback(
@@ -97,6 +99,7 @@ export function useMobileDispatchHandler(args: {
           if (launched.promptOutcome !== 'not-delivered') {
             setPrompt('')
             setSuggestedAction(null)
+            onDispatchSuccess?.()
           }
           setNotice({ tone: launched.warning ? 'warn' : 'ok', text: launched.warning || '已派发' })
           return
@@ -118,6 +121,7 @@ export function useMobileDispatchHandler(args: {
         if (res.ok) {
           setPrompt('')
           setSuggestedAction(null)
+          onDispatchSuccess?.()
         }
         setNotice({ tone: res.ok ? 'ok' : 'warn', text: res.note })
       } catch (error) {
@@ -129,6 +133,7 @@ export function useMobileDispatchHandler(args: {
       activeTask,
       activeWindow,
       data,
+      onDispatchSuccess,
       prompt,
       setBusy,
       setCreating,

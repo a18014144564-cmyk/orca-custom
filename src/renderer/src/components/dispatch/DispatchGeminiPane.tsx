@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
-import { ArrowLeft, ArrowRight, BookmarkPlus, ExternalLink, RotateCw, Server } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
-import { getRendererAppPlatform } from '@/app-shell/platform/renderer-app-platform'
-import { useBrowserPageWebviewPartition } from '@/components/browser-pane/host-guest/lifecycle/use-browser-page-webview-partition'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
+import { useBrowserPageWebviewPartition } from '@/components/browser-pane/host-guest/lifecycle/use-browser-page-webview-partition'
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import {
   applyScannedDispatchNotebooks,
@@ -21,38 +19,33 @@ import {
   isAllowedGoogleUrl,
   isGeminiOriginUrl,
   parseDispatchBridgePayload,
-  parseDispatchNotebookSyncPayload
+  parseDispatchNotebookSyncPayload,
+  toScannedNotebookList as toScannedList
 } from './dispatch-gemini-scripts'
 
 export type DispatchGeminiPaneHandle = {
   fillInput: (text: string) => Promise<{ ok: boolean; usedClipboard: boolean }>
   navigate: (url: string) => void
-  rescanNotebooks: () => void
+  goBack: () => void
+  reload: () => void
+  rescanNotebooks: () => Promise<{ count: number }>
   activateNotebook: (name: string) => void
+  openLoginModal: () => void
   getCurrent: () => { url: string; title: string }
 }
 
 type Props = {
   targetUrl: string
-  notebookLabel: string | null
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
   onConversationUrlChange: (url: string, title: string) => void
-  onBookmarkCurrent: (url: string, title: string) => void
-  onSwitchToRemote?: () => void
+  onUrlStateChange?: (url: string) => void
 }
 
 const DISPATCH_BROWSER_PAGE_ID = 'dispatch-gemini-pane'
 
 export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Props>(
   function DispatchGeminiPane(
-    {
-      targetUrl,
-      notebookLabel,
-      onActionFromGemini,
-      onConversationUrlChange,
-      onBookmarkCurrent,
-      onSwitchToRemote
-    },
+    { targetUrl, onActionFromGemini, onConversationUrlChange, onUrlStateChange },
     ref
   ): React.JSX.Element {
     const t = useTranslate()
@@ -60,14 +53,6 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       sessionProfileId: 'default',
       sessionPartition: null
     })
-    useEffect(() => {
-      void callRuntimeRpc(
-        { kind: 'local' },
-        'dispatch.geminiSetPartition',
-        { partition },
-        { background: true }
-      ).catch(() => undefined)
-    }, [partition])
     const containerRef = useRef<HTMLDivElement | null>(null)
     const webviewRef = useRef<Electron.WebviewTag | null>(null)
     const tokenRef = useRef('')
@@ -77,11 +62,20 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
     const [displayUrl, setDisplayUrl] = useState(targetUrl || DEFAULT_GEMINI_URL)
     const [loading, setLoading] = useState(true)
     const [attachError, setAttachError] = useState<string | null>(null)
-    const callbacksRef = useRef({ onActionFromGemini, onConversationUrlChange })
+    const callbacksRef = useRef({ onActionFromGemini, onConversationUrlChange, onUrlStateChange })
 
     useEffect(() => {
-      callbacksRef.current = { onActionFromGemini, onConversationUrlChange }
-    }, [onActionFromGemini, onConversationUrlChange])
+      callbacksRef.current = { onActionFromGemini, onConversationUrlChange, onUrlStateChange }
+    }, [onActionFromGemini, onConversationUrlChange, onUrlStateChange])
+
+    useEffect(() => {
+      void callRuntimeRpc(
+        { kind: 'local' },
+        'dispatch.geminiSetPartition',
+        { partition },
+        { background: true }
+      ).catch(() => undefined)
+    }, [partition])
 
     const injectButtons = useCallback(() => {
       const webview = webviewRef.current
@@ -98,6 +92,25 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       void webview
         .executeJavaScript(buildDispatchInjectScript(tokenRef.current))
         .catch(() => undefined)
+    }, [])
+
+    const rescanNotebooks = useCallback(async (): Promise<{ count: number }> => {
+      const webview = webviewRef.current
+      if (!webview) {
+        return { count: 0 }
+      }
+      try {
+        const resPromise = webview.executeJavaScript(buildRescanGeminiNotebooksScript(true))
+        const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4500))
+        const raw = await Promise.race([resPromise, timeoutPromise])
+        const parsed = toScannedList(raw)
+        if (parsed.notebooks.length > 0 || parsed.activeNotebook) {
+          applyScannedDispatchNotebooks(parsed.notebooks, parsed.activeNotebook)
+        }
+        return { count: parsed.notebooks.length }
+      } catch {
+        return { count: 0 }
+      }
     }, [])
 
     useEffect(() => {
@@ -118,15 +131,22 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       webview.className = 'h-full w-full flex-1 border-0'
       webviewRef.current = webview
 
+      const syncUrl = (nextUrl: string) => {
+        lastAllowedUrlRef.current = nextUrl
+        currentUrlRef.current = nextUrl
+        setDisplayUrl(nextUrl)
+        callbacksRef.current.onUrlStateChange?.(nextUrl)
+        callbacksRef.current.onConversationUrlChange(nextUrl, currentTitleRef.current)
+        injectButtons()
+      }
+
       const onDomReady = () => {
         setLoading(false)
         injectButtons()
         if (getDispatchState().notebooks.length === 0) {
           setTimeout(() => {
             if (!disposed) {
-              void webview
-                .executeJavaScript(buildRescanGeminiNotebooksScript(true))
-                .catch(() => undefined)
+              void rescanNotebooks()
             }
           }, 1500)
         }
@@ -139,21 +159,13 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           void webview.loadURL(lastAllowedUrlRef.current)
           return
         }
-        lastAllowedUrlRef.current = event.url
-        currentUrlRef.current = event.url
-        setDisplayUrl(event.url)
-        callbacksRef.current.onConversationUrlChange(event.url, currentTitleRef.current)
-        injectButtons()
+        syncUrl(event.url)
       }
       const onDidNavigateInPage = (event: Electron.DidNavigateInPageEvent) => {
         if (!event.isMainFrame || !isAllowedGoogleUrl(event.url)) {
           return
         }
-        lastAllowedUrlRef.current = event.url
-        currentUrlRef.current = event.url
-        setDisplayUrl(event.url)
-        callbacksRef.current.onConversationUrlChange(event.url, currentTitleRef.current)
-        injectButtons()
+        syncUrl(event.url)
       }
       const onTitleUpdated = (event: Electron.PageTitleUpdatedEvent) => {
         currentTitleRef.current = event.title || 'Google Gemini'
@@ -204,7 +216,12 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           if (typeof marker !== 'string') {
             const ready = await window.api.browser.waitForPageRestore(marker.pendingRestore)
             if (disposed || !ready) {
-              setAttachError('网页容器恢复失败，请点右上角刷新或外开浏览器。')
+              setAttachError(
+                t(
+                  'dispatch.webviewRestoreFailed',
+                  'Failed to restore web view. Reload or open in browser.'
+                )
+              )
               setLoading(false)
               return
             }
@@ -215,7 +232,11 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           if (disposed) {
             return
           }
-          setAttachError(error instanceof Error ? error.message : '加载网页版 Gemini 失败')
+          setAttachError(
+            error instanceof Error
+              ? error.message
+              : t('dispatch.webviewLoadFailed', 'Failed to load Gemini.')
+          )
           setLoading(false)
         }
       })()
@@ -233,7 +254,7 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           .unregisterGuest({ browserPageId: DISPATCH_BROWSER_PAGE_ID })
           .catch(() => undefined)
       }
-    }, [injectButtons, partition])
+    }, [injectButtons, partition, rescanNotebooks, t])
 
     useEffect(() => {
       const next = targetUrl || DEFAULT_GEMINI_URL
@@ -242,6 +263,7 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       }
       currentUrlRef.current = next
       setDisplayUrl(next)
+      callbacksRef.current.onUrlStateChange?.(next)
       try {
         void webviewRef.current?.loadURL(next)
       } catch {
@@ -276,120 +298,76 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           const next = url || DEFAULT_GEMINI_URL
           currentUrlRef.current = next
           setDisplayUrl(next)
+          callbacksRef.current.onUrlStateChange?.(next)
           try {
             void webviewRef.current?.loadURL(next)
           } catch {
             // Ignore navigation while initializing.
           }
         },
-        rescanNotebooks: () => {
-          try {
-            void webviewRef.current
-              ?.executeJavaScript(buildRescanGeminiNotebooksScript(true))
-              .catch(() => undefined)
-          } catch {
-            // Ignore while guest is initializing.
-          }
+        goBack: () => webviewRef.current?.goBack(),
+        reload: () => {
+          setAttachError(null)
+          setLoading(true)
+          webviewRef.current?.reload()
         },
+        rescanNotebooks,
         activateNotebook: (name: string) => {
-          try {
-            void webviewRef.current
-              ?.executeJavaScript(buildActivateGeminiNotebookScript(name))
-              .catch(() => undefined)
-          } catch {
-            // Ignore while guest is initializing.
+          const webview = webviewRef.current
+          if (!webview) {
+            return
           }
+          if (!isGeminiOriginUrl(currentUrlRef.current)) {
+            const onReady = () => {
+              webview.removeEventListener('dom-ready', onReady)
+              setTimeout(() => {
+                void webview
+                  .executeJavaScript(buildActivateGeminiNotebookScript(name))
+                  .catch(() => undefined)
+              }, 350)
+            }
+            webview.addEventListener('dom-ready', onReady)
+            currentUrlRef.current = DEFAULT_GEMINI_URL
+            setDisplayUrl(DEFAULT_GEMINI_URL)
+            void webview.loadURL(DEFAULT_GEMINI_URL)
+            return
+          }
+          void webview
+            .executeJavaScript(buildActivateGeminiNotebookScript(name))
+            .catch(() => undefined)
         },
+        openLoginModal: () => undefined,
         getCurrent: () => ({ url: currentUrlRef.current, title: currentTitleRef.current })
       }),
-      []
+      [rescanNotebooks]
     )
 
-    let shortHost = 'gemini.google.com'
-    try {
-      const parsed = new URL(displayUrl)
-      shortHost = `${parsed.hostname}${parsed.pathname}`
-    } catch {
-      shortHost = displayUrl
-    }
+    const offGeminiOrigin = !isGeminiOriginUrl(displayUrl)
 
     return (
-      <div className="flex min-w-0 flex-1 flex-col bg-background">
-        <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5">
-          <div className="flex items-center gap-1">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+        {offGeminiOrigin ? (
+          <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-border bg-muted/60 px-3 text-2xs">
+            <span className="text-muted-foreground">
+              {t('dispatch.offGeminiOrigin', 'Not on Gemini chat page')}
+            </span>
             <Button
-              variant="ghost"
-              size="icon-xs"
-              title={t('dispatch.geminiBack', 'Back')}
-              onClick={() => webviewRef.current?.goBack()}
-            >
-              <ArrowLeft className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title={t('dispatch.geminiForward', 'Forward')}
-              onClick={() => webviewRef.current?.goForward()}
-            >
-              <ArrowRight className="size-3.5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title={t('dispatch.geminiReload', 'Reload')}
+              variant="outline"
+              size="xs"
               onClick={() => {
-                setAttachError(null)
-                setLoading(true)
-                webviewRef.current?.reload()
+                currentUrlRef.current = DEFAULT_GEMINI_URL
+                setDisplayUrl(DEFAULT_GEMINI_URL)
+                void webviewRef.current?.loadURL(DEFAULT_GEMINI_URL)
               }}
             >
-              <RotateCw className="size-3.5" />
+              {t('dispatch.backToGemini', 'Back to Gemini')}
             </Button>
           </div>
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground">
-            {getRendererAppPlatform() === 'win32' ? (
-              <span className="flex shrink-0 items-center gap-1 rounded bg-status-success/10 px-1.5 py-0.5 text-[10px] font-medium text-status-success">
-                <span className="size-1.5 rounded-full bg-status-success" />
-                {t('dispatch.hubLocalSharedBadge', 'Shared to all devices')}
-              </span>
-            ) : null}
-            {notebookLabel ? (
-              <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                {notebookLabel}
-              </span>
-            ) : null}
-            <span className="truncate font-mono">{shortHost}</span>
-          </div>
-          <div className="flex items-center gap-1">
-            {onSwitchToRemote ? (
-              <Button variant="ghost" size="xs" onClick={onSwitchToRemote}>
-                <Server className="size-3.5" />
-                <span>{t('dispatch.hubSwitchRemote', 'Remote hub')}</span>
-              </Button>
-            ) : null}
-            <Button
-              variant="ghost"
-              size="xs"
-              title={t('dispatch.bookmarkNotebookTitle', 'Save current Gemini notebook')}
-              onClick={() => onBookmarkCurrent(currentUrlRef.current, currentTitleRef.current)}
-            >
-              <BookmarkPlus className="size-3.5" />
-              <span>{t('dispatch.bookmark', 'Save')}</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title={t('dispatch.openInDefaultBrowser', 'Open in default browser')}
-              onClick={() => openAppHttpLink(currentUrlRef.current, { destination: 'system' })}
-            >
-              <ExternalLink className="size-3.5" />
-            </Button>
-          </div>
-        </div>
+        ) : null}
 
         <div ref={containerRef} className="relative flex min-h-0 flex-1 flex-col bg-background">
           {attachError ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted-foreground">
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-xs text-muted-foreground">
               <p>{attachError}</p>
               <Button
                 variant="outline"
@@ -400,7 +378,7 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
               </Button>
             </div>
           ) : loading ? (
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-primary/60" />
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 animate-pulse bg-foreground/30" />
           ) : null}
         </div>
       </div>
