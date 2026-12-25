@@ -1,4 +1,13 @@
 import type { ActivityBarItem } from './activity-bar-buttons'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+
+const MANAGED_HIDDEN_ACTIVITY_IDS = new Set([
+  'source-control',
+  'checks',
+  'ports',
+  'pr-checks',
+  'workspaces'
+])
 
 type RightSidebarActivityVisibilityState = {
   hasProjectOverview?: boolean
@@ -26,6 +35,9 @@ export function getVisibleRightSidebarActivityItems(
     hasChatWorkers = false
   }: RightSidebarActivityVisibilityState
 ): ActivityBarItem[] {
+  if (isManagedWebClient()) {
+    items = items.filter((item) => !MANAGED_HIDDEN_ACTIVITY_IDS.has(item.id))
+  }
   if (isGroupHome) {
     // Plugin panels are app-wide. A group's own folder has no useful workspace panels.
     return items.filter((item) => item.botOnly || item.pluginKey)

@@ -8,6 +8,7 @@ import { agentMenuRowSupportsChat } from '../../../../../../../shared/agent-laun
 import type { AgentPickerEntry } from '../../../../../../../shared/agent-launch/picker/agent-launch-picker'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../../../../shared/workspace/identity/floating-workspace-id'
 import type { NativeChatHarnessSwitchControl } from '../structured/use-native-chat-harness-switch'
+import { managedWebHarnessEntries } from './native-chat-harness-switcher-managed-models'
 
 export type HarnessSwitchSource = Pick<
   NativeChatHarnessSwitchControl,
@@ -111,7 +112,7 @@ export function useHarnessSwitcherEntries(
     return stubs.length > 0 ? [...entries, ...stubs] : entries
   }, [blocked, entries, harnessSwitch.activeAgent, observation.model])
   return {
-    entries: listed,
+    entries: managedWebHarnessEntries(listed),
     loadingAgents: observation.model.state === 'loading' ? observation.model.placeholderCount : 0
   }
 }

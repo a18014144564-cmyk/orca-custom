@@ -4,6 +4,9 @@ import { Suspense, useMemo, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import ReactDOM from 'react-dom/client'
 import WebConnect from './pairing/WebConnect'
+import ManagedWebLogin from './pairing/ManagedWebLogin'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { installManagedWebPwa } from './pwa/managed-web-pwa'
 import { RecoverableRenderErrorBoundary } from '../components/error-boundaries/RecoverableRenderErrorBoundary'
 import {
   clearPairingInputFromAddressBar,
@@ -33,6 +36,9 @@ import.meta.hot?.dispose(disposeBodyOverlayAttributes)
 installAppKeyboardRouter()
 const stopWebPresenceReporter = startWebPresenceReporter()
 import.meta.hot?.dispose(stopWebPresenceReporter)
+// Nginx serves /orca/ directly via index without /web-index.html in pathname.
+;(window as { __ORCA_WEB_CLIENT__?: boolean }).__ORCA_WEB_CLIENT__ = true
+installManagedWebPwa()
 const App = lazy(() => import('../App'))
 
 type WebRootProps = {
@@ -79,6 +85,9 @@ function WebRoot({ keylessPairingRevision }: WebRootProps): React.JSX.Element {
   })
 
   if (!hasEnvironment) {
+    if (isManagedWebClient() && startupDecision.kind !== 'confirm-replace-saved-server') {
+      return <ManagedWebLogin onConnected={() => setHasEnvironment(true)} />
+    }
     return (
       <WebConnect
         initialPairingInput={

@@ -24,6 +24,7 @@ import {
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import { codexPickerOffersEffort } from './native-chat-harness-switcher-effort'
+import { managedWebHarnessEntries } from './native-chat-harness-switcher-managed-models'
 
 /** Composer-side summary of a picked target agent before the next send commits the switch. */
 export type NativeChatComposerPickedSwitch = {
@@ -221,29 +222,31 @@ export function buildHarnessSwitcherChatEntries(
         ]
       : filtered
   // A Default level can't be set on a running session, so its level stands in as the default.
-  return listed.map((entry) => {
-    if (entry.agent !== activeAgent) {
-      return entry
-    }
-    const merged = mergeLiveActiveCatalog(entry, liveModel, liveOptions)
-    // A running session with its own model list does not need defaults for a new chat.
-    const useLive =
-      selectedAgent === activeAgent &&
-      entry.structuredDefaultsPending &&
-      !independentAgentModelCatalog(entry.agent) &&
-      liveModel?.settable &&
-      liveModel.valueSource !== 'unknown' &&
-      liveModel.kind.type === 'select' &&
-      liveModel.kind.choices.length > 0
-    const structured: AgentDedicatedChoices = useLive ? {} : merged.structured
-    const options = liveEffort && { ...structured.options, effort: liveEffort }
-    return {
-      ...merged,
-      surfaces: entry.surfaces.includes('chat') ? entry.surfaces : ['chat', ...entry.surfaces],
-      ...(useLive ? { structuredDefaultsPending: false, structuredDefaultsUnread: true } : {}),
-      structured: options ? { ...structured, options } : structured
-    }
-  })
+  return managedWebHarnessEntries(
+    listed.map((entry) => {
+      if (entry.agent !== activeAgent) {
+        return entry
+      }
+      const merged = mergeLiveActiveCatalog(entry, liveModel, liveOptions)
+      // A running session with its own model list does not need defaults for a new chat.
+      const useLive =
+        selectedAgent === activeAgent &&
+        entry.structuredDefaultsPending &&
+        !independentAgentModelCatalog(entry.agent) &&
+        liveModel?.settable &&
+        liveModel.valueSource !== 'unknown' &&
+        liveModel.kind.type === 'select' &&
+        liveModel.kind.choices.length > 0
+      const structured: AgentDedicatedChoices = useLive ? {} : merged.structured
+      const options = liveEffort && { ...structured.options, effort: liveEffort }
+      return {
+        ...merged,
+        surfaces: entry.surfaces.includes('chat') ? entry.surfaces : ['chat', ...entry.surfaces],
+        ...(useLive ? { structuredDefaultsPending: false, structuredDefaultsUnread: true } : {}),
+        structured: options ? { ...structured, options } : structured
+      }
+    })
+  )
 }
 
 /** The pill's options label; space-joined without dots, skipping a CLI-default pending effort. */

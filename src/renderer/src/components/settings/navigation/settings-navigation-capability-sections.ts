@@ -29,6 +29,7 @@ import {
   UserCog
 } from 'lucide-react'
 import type { SettingsNavigationBuildOptions } from './settings-navigation-build-options'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 
 export function buildCapabilitySettingsSections(
   {
@@ -41,6 +42,7 @@ export function buildCapabilitySettingsSections(
   }: SettingsNavigationBuildOptions,
   t: Translate = translate
 ): SettingsNavSection[] {
+  const managedWeb = isManagedWebClient()
   const showDesktopOnlySettings = !isWebClient
   return [
     {
@@ -62,7 +64,7 @@ export function buildCapabilitySettingsSections(
       }),
       group: 'capabilities'
     },
-    ...(mcpServersAvailable
+    ...(mcpServersAvailable && !managedWeb
       ? [
           {
             id: 'mcp-servers',
@@ -77,17 +79,21 @@ export function buildCapabilitySettingsSections(
           }
         ]
       : []),
-    {
-      id: 'accounts',
-      title: t('auto.hooks.useSettingsNavigationMetadata.f70ac54d38', 'AI Provider Accounts'),
-      description: t(
-        'settings.navigation.accounts.description',
-        'Switch AI accounts and track provider usage.'
-      ),
-      icon: UserCog,
-      searchEntries: getAccountsPaneSearchEntries({ includeZcodeCliSetup: showZcodeCliSetup }),
-      group: 'capabilities'
-    },
+    ...(managedWeb
+      ? []
+      : [
+          {
+            id: 'accounts',
+            title: t('auto.hooks.useSettingsNavigationMetadata.f70ac54d38', 'AI Provider Accounts'),
+            description: t(
+              'settings.navigation.accounts.description',
+              'Switch AI accounts and track provider usage.'
+            ),
+            icon: UserCog,
+            searchEntries: getAccountsPaneSearchEntries({ includeZcodeCliSetup: showZcodeCliSetup }),
+            group: 'capabilities'
+          }
+        ]),
     {
       id: 'orchestration',
       title: t('auto.hooks.useSettingsNavigationMetadata.58a868e8e4', 'Orchestration'),
@@ -157,6 +163,7 @@ export function buildSetupSettingsSections(
   }: SettingsNavigationBuildOptions,
   t: Translate = translate
 ): SettingsNavSection[] {
+  const managedWeb = isManagedWebClient()
   const showDesktopOnlySettings = !isWebClient
   return [
     ...(showDesktopOnlySettings
@@ -174,30 +181,34 @@ export function buildSetupSettingsSections(
           }
         ]
       : []),
-    {
-      id: 'setup-guide',
-      title: t('auto.hooks.useSettingsNavigationMetadata.ded9e9032f', 'Onboarding checklist'),
-      description: t(
-        'auto.hooks.useSettingsNavigationMetadata.5f32ac08f3',
-        'Finish the onboarding checklist for core Orca workflows.'
-      ),
-      icon: OrcaLogoSettingsIcon,
-      searchEntries: [
-        {
-          title: t('auto.hooks.useSettingsNavigationMetadata.ded9e9032f', 'Onboarding checklist'),
-          description: t(
-            'auto.hooks.useSettingsNavigationMetadata.17005c73d4',
-            'Open the onboarding checklist for setup and milestone steps.'
-          ),
-          keywords: [
-            t('auto.hooks.useSettingsNavigationMetadata.ea0b1bc7b8', 'setup guide'),
-            t('auto.hooks.useSettingsNavigationMetadata.0505d0df29', 'get started with Orca'),
-            t('auto.hooks.useSettingsNavigationMetadata.724c440e72', 'getting started')
-          ]
-        }
-      ],
-      group: 'setup'
-    },
+    ...(managedWeb
+      ? []
+      : [
+          {
+            id: 'setup-guide',
+            title: t('auto.hooks.useSettingsNavigationMetadata.ded9e9032f', 'Onboarding checklist'),
+            description: t(
+              'auto.hooks.useSettingsNavigationMetadata.5f32ac08f3',
+              'Finish the onboarding checklist for core Orca workflows.'
+            ),
+            icon: OrcaLogoSettingsIcon,
+            searchEntries: [
+              {
+                title: t('auto.hooks.useSettingsNavigationMetadata.ded9e9032f', 'Onboarding checklist'),
+                description: t(
+                  'auto.hooks.useSettingsNavigationMetadata.17005c73d4',
+                  'Open the onboarding checklist for setup and milestone steps.'
+                ),
+                keywords: [
+                  t('auto.hooks.useSettingsNavigationMetadata.ea0b1bc7b8', 'setup guide'),
+                  t('auto.hooks.useSettingsNavigationMetadata.0505d0df29', 'get started with Orca'),
+                  t('auto.hooks.useSettingsNavigationMetadata.724c440e72', 'getting started')
+                ]
+              }
+            ],
+            group: 'setup'
+          }
+        ]),
     {
       id: 'general',
       title: t('auto.hooks.useSettingsNavigationMetadata.13241992bd', 'General'),
@@ -231,17 +242,21 @@ export function buildSetupSettingsSections(
           }
         ]
       : []),
-    {
-      id: 'integrations',
-      title: t('auto.hooks.useSettingsNavigationMetadata.2b043783ef', 'Integrations'),
-      description: t(
-        'auto.hooks.useSettingsNavigationMetadata.33a5e1d597',
-        'Connect GitHub, GitLab, Linear, and source-hosting services.'
-      ),
-      icon: Blocks,
-      searchEntries: getIntegrationsPaneSearchEntries(),
-      group: 'setup'
-    },
+    ...(managedWeb
+      ? []
+      : [
+          {
+            id: 'integrations',
+            title: t('auto.hooks.useSettingsNavigationMetadata.2b043783ef', 'Integrations'),
+            description: t(
+              'auto.hooks.useSettingsNavigationMetadata.33a5e1d597',
+              'Connect GitHub, GitLab, Linear, and source-hosting services.'
+            ),
+            icon: Blocks,
+            searchEntries: getIntegrationsPaneSearchEntries(),
+            group: 'setup'
+          }
+        ]),
     ...(showDesktopOnlySettings
       ? [
           {
