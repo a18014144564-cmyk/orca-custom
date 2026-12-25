@@ -10912,6 +10912,22 @@
     "restartNeededBody": "划掉并重开 Orca 即可生效（{{tag}}）。",
     "upToDateTitle": "已是最新",
     "upToDateBody": "当前已是最新 {{tag}}。",
-    "checkFailedBody": "检查热更失败：{{error}}"
+    "checkFailedBody": "检查或下载失败：{{error}}",
+    "downloadProgressSize": "{{downloaded}} / {{total}} MB",
+    "downloadingShort": "热更 {{pct}}%",
+    "readyTitle": "热更新 {{tag}} 已准备就绪",
+    "extractingTitle": "正在解压与校验 {{tag}}…",
+    "downloadingTitle": "正在下载热更新 {{tag}}",
+    "checkingTitle": "正在检查热更新…",
+    "baseUpgradeTitle": "发现新底座安装包 {{tag}}",
+    "errorTitle": "检查或下载失败",
+    "readyDesc": "无需重新安装，点击立即重启即可切换至新版本（约 1~2 秒）。",
+    "baseUpgradeDesc": "检测到新的底座安装包，下载安装一次即可。",
+    "currentVersion": "当前版本：{{tag}}",
+    "laterRestart": "稍后重启",
+    "restartNow": "立即重启生效",
+    "downloadInBackground": "后台下载",
+    "downloadInstaller": "下载安装包",
+    "recheck": "重新检查"
   }
 }

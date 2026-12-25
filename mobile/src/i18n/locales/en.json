@@ -11036,6 +11036,22 @@
     "restartNeededBody": "Close and reopen Orca to load {{tag}}.",
     "upToDateTitle": "Up to date",
     "upToDateBody": "Running latest {{tag}}.",
-    "checkFailedBody": "OTA check failed: {{error}}"
+    "checkFailedBody": "OTA check failed: {{error}}",
+    "downloadProgressSize": "{{downloaded}} / {{total}} MB",
+    "downloadingShort": "Downloading {{pct}}%",
+    "readyTitle": "Update {{tag}} ready",
+    "extractingTitle": "Verifying {{tag}}…",
+    "downloadingTitle": "Downloading update {{tag}}",
+    "checkingTitle": "Checking for updates…",
+    "baseUpgradeTitle": "New base installer {{tag}}",
+    "errorTitle": "Update check failed",
+    "readyDesc": "No reinstall needed. Restart now to switch (about 1–2s).",
+    "baseUpgradeDesc": "A new native base build is available. Download and install it once.",
+    "currentVersion": "Current version: {{tag}}",
+    "laterRestart": "Later",
+    "restartNow": "Restart to apply",
+    "downloadInBackground": "Continue in background",
+    "downloadInstaller": "Download installer",
+    "recheck": "Check again"
   }
 }

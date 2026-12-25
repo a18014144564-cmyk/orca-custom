@@ -1,21 +1,8 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain } from 'electron'
-import { loadBrowserHub } from './browser/hub/browser-hub-loader'
-import { registerGeminiHubBrowserWindow } from './dispatch/gemini-hub-window'
-import { registerDesktopOtaHost, scheduleDesktopOtaStartup } from './ota/desktop-ota-service'
+import { app, clipboard, dialog, ipcMain } from 'electron'
+import { scheduleDesktopOtaStartup } from './ota/desktop-ota-service'
+import { registerCustomHosts } from './startup/register-custom-hosts'
 
-registerGeminiHubBrowserWindow(BrowserWindow, async (partition) => {
-  const hub = await loadBrowserHub()
-  await hub.browserSessionRegistry.ensureSessionInitialized(partition)
-})
-registerDesktopOtaHost({
-  getUserDataPath: () => app.getPath('userData'),
-  isPackaged: () => app.isPackaged,
-  getAppVersion: () => app.getVersion(),
-  relaunchApp: () => {
-    app.relaunch()
-    app.exit(0)
-  }
-})
+registerCustomHosts()
 import { isRoutedOrcaDeepLink } from './startup/open-routing/orca-deep-link-url'
 import { createMacAppActivationHandler } from './window/activation/macos-app-activation'
 import {
