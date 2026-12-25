@@ -1,6 +1,5 @@
 import { accessSync, constants as fsConstants, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import type { ChildProcess } from 'node:child_process'
 import { ensureUserDirectories, userDirectoryLayout } from './tenant-directory-router'
 import {
   SANDBOX_AI_PORT,
@@ -381,6 +380,8 @@ export function buildBwrapSpawnSpec(args: {
 
   const bwrapArgs: string[] = [
     '--unshare-pid',
+    '--unshare-ipc',
+    '--unshare-uts',
     '--proc',
     '/proc',
     '--dev',
@@ -438,16 +439,22 @@ export function buildBwrapSpawnSpec(args: {
     bwrapArgs.push('--ro-bind', args.config.sandboxBridgeDir, args.config.sandboxBridgeDir)
   }
 
-  // Mount ONLY the host controlled proxy Unix Socket directory into /run/orca-proxy
+  // Mount ONLY the host controlled proxy Unix Socket directory READ-ONLY into /run/orca-proxy.
+  // Phase 1 (P0-4): --ro-bind prevents any sandbox process from unlink/rename/bind hijacking sibling sockets
+  // while still permitting connect() on existing S_ISSOCK nodes on Linux.
   const proxyDir = args.proxySocketDir || join(resolve(args.config.tenantRoot), '.proxy')
   if (checkExists(proxyDir)) {
-    bwrapArgs.push('--dir', '/run', '--bind', proxyDir, '/run/orca-proxy')
+    bwrapArgs.push('--dir', '/run', '--ro-bind', proxyDir, '/run/orca-proxy')
   } else {
     try {
       mkdirSync(proxyDir, { recursive: true, mode: 0o700 })
-      bwrapArgs.push('--dir', '/run', '--bind', proxyDir, '/run/orca-proxy')
+      bwrapArgs.push('--dir', '/run', '--ro-bind', proxyDir, '/run/orca-proxy')
     } catch {
-      // Ignore if test root is read-only.
+      if (args.config.bwrapUnshareNet) {
+        throw new Error(
+          `代理目录不可用（proxySocketDir unavailable under bwrap --unshare-net）：${proxyDir}`
+        )
+      }
     }
   }
 
@@ -524,6 +531,12 @@ export function buildBwrapSpawnSpec(args: {
       throw new Error(`Security invariant violated: forbidden path mounted in bwrap: ${forbidden}`)
     }
   }
+  // Security invariant (P0-4): /run/orca-proxy must NEVER be mounted with writable --bind.
+  for (let i = 0; i < bwrapArgs.length - 2; i += 1) {
+    if (bwrapArgs[i] === '--bind' && bwrapArgs[i + 2] === '/run/orca-proxy') {
+      throw new Error('Security invariant violated: /run/orca-proxy must be mounted with --ro-bind')
+    }
+  }
   if (args.config.tenantAiKey && bwrapArgs.some((a) => a.includes(args.config.tenantAiKey))) {
     throw new Error('Security invariant violated: master AI key leaked into bwrap arguments')
   }
@@ -538,26 +551,62 @@ export function buildBwrapSpawnSpec(args: {
   }
 }
 
+export type TrackableProcessHandle = {
+  readonly pid?: number
+  readonly writerPid?: number
+  readonly watcherPid?: number
+  kill(signal?: NodeJS.Signals | number): boolean | void
+  once(event: 'exit' | 'close' | 'error', listener: (...args: unknown[]) => void): unknown
+}
+
 /**
- * Attaches a hard execution timeout (default 180s per command, 15m task cap) to a spawned child process.
+ * Terminates a sandboxed child / ProviderChild handle and (on POSIX) its process group(s)
+ * so no detached worker-launched descendant survives timeout or offboarding revocation.
  */
-export function attachHardTimeout(child: ChildProcess, timeoutMs: number): () => void {
+export function killProcessTree(
+  child: Pick<TrackableProcessHandle, 'pid' | 'writerPid' | 'watcherPid' | 'kill'>,
+  signal: NodeJS.Signals = 'SIGKILL'
+): void {
+  const pids = new Set<number>()
+  for (const candidate of [child.pid, child.writerPid, child.watcherPid]) {
+    if (typeof candidate === 'number' && Number.isInteger(candidate) && candidate > 0) {
+      pids.add(candidate)
+    }
+  }
+  if (process.platform !== 'win32') {
+    for (const pid of pids) {
+      try {
+        process.kill(-pid, signal)
+      } catch {
+        // Process may not be a group leader or already exited.
+      }
+      try {
+        process.kill(pid, signal)
+      } catch {
+        // Already exited.
+      }
+    }
+  }
+  try {
+    child.kill(signal)
+  } catch {
+    // Already exited.
+  }
+}
+
+/**
+ * Attaches a hard execution timeout (default 180s per command, 15m task cap) to a spawned child
+ * or `ProviderChild` (including Linux worker-thread launched children).
+ */
+export function attachHardTimeout(child: TrackableProcessHandle, timeoutMs: number): () => void {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     return () => {}
   }
   let killTimer: ReturnType<typeof setTimeout> | null = null
   const timer = setTimeout(() => {
-    try {
-      child.kill('SIGTERM')
-    } catch {
-      // Already exited.
-    }
+    killProcessTree(child, 'SIGTERM')
     killTimer = setTimeout(() => {
-      try {
-        child.kill('SIGKILL')
-      } catch {
-        // Already exited.
-      }
+      killProcessTree(child, 'SIGKILL')
     }, 3_000)
     killTimer.unref?.()
   }, timeoutMs)

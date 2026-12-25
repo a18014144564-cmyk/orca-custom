@@ -208,14 +208,15 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
     controller.deviceStore.bindDevice({ deviceId: 'dev_boss', userContext: BOSS })
     controller.deviceStore.bindDevice({ deviceId: 'dev_staff', userContext: STAFF })
 
-    // Staff creates a private session and a private module
+    // Staff creates a private session (server binds created sessionId) and a private module
     expect(
       controller.guardRpcRequest({
         deviceId: 'dev_staff',
-        method: 'chat.session.create',
-        params: { sessionId: 'sess_staff_private' }
+        method: 'agentSession.create',
+        params: { envelope: { sessionId: 'sess_staff_private' } }
       }).ok
     ).toBe(true)
+    controller.ownershipStore.bindCreatedSession('sess_staff_private', STAFF)
     controller.moduleEngine.savePrivateModule(STAFF, {
       id: 'mod_staff_ops',
       title: '站长自用出勤核查 /home/alpha_co/users/u_42/workspace/private.xlsx',
@@ -233,7 +234,7 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
     // Boss CANNOT read staff private session
     const bossReadChat = controller.guardRpcRequest({
       deviceId: 'dev_boss',
-      method: 'chat.session.read',
+      method: 'agentSession.history',
       params: { sessionId: 'sess_staff_private' }
     })
     expect(bossReadChat.ok).toBe(false)

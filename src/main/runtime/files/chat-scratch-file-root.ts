@@ -9,6 +9,7 @@ import { isENOENT } from '../../filesystem/local-file-io/filesystem-path-contain
 import { nativeChatScratchRootFor } from '../../native-chat/conversation-files/native-chat-scratch-folder'
 import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
 import { getFloatingWorkspaceFileRoots } from '../../ipc/worktrees/floating-workspace-directory'
+import { getManagedMultiUserAuthorizedExtraRoots } from '../../../fengshen-multiuser/hooks'
 
 const PATH_SELECTOR_PREFIX = 'path:'
 const SCRATCH_FOLDER_NAME = /^[0-9a-f]{32}$/
@@ -25,7 +26,7 @@ export async function resolveRuntimeAuthorizedPath(
   const floating = await getFloatingWorkspaceFileRoots(store)
   return resolveAuthorizedPath(targetPath, store, {
     ...options,
-    extraRoots: [chatScratchRoot(), ...floating.extraRoots],
+    extraRoots: [chatScratchRoot(), ...floating.extraRoots, ...getManagedMultiUserAuthorizedExtraRoots()],
     exactRoots: floating.exactRoots
   })
 }

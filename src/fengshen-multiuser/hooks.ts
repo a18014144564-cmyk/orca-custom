@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { ChildProcess } from 'node:child_process'
+import { realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { encodePairingOffer } from '../shared/remote-runtime/pairing/pairing'
 import { PAIRING_OFFER_VERSION } from '../shared/remote-runtime/pairing/mobile-relay-pairing-offer'
+import { isFloatingWorkspaceSelector } from '../shared/workspace/identity/floating-workspace-worktree'
 import type { DeviceRegistry } from '../main/runtime/rpc/server/pairing/device-registry'
 import {
   ManagedCronJobGuard,
@@ -11,7 +12,27 @@ import {
   type LiveStatusFetcher
 } from './active-user-revalidator'
 import { AuthDeviceStore } from './auth-device-store'
-import { assertSandboxBridgeReady, attachHardTimeout, buildBwrapSpawnSpec } from './bwrap-sandbox'
+import {
+  assertSandboxBridgeReady,
+  attachHardTimeout,
+  buildBwrapSpawnSpec,
+  killProcessTree,
+  type TrackableProcessHandle
+} from './bwrap-sandbox'
+import {
+  DROP_FILTERED_FRAME,
+  FORBIDDEN_MANAGED_METHOD_CODE,
+  FORBIDDEN_MANAGED_METHOD_MESSAGE,
+  extractCreatedSessionIds,
+  filterManagedRpcResult,
+  lookupManagedRpcPolicy,
+  readNestedStringField,
+  validateAndRewriteFileRpcParams,
+  validateCreateSessionRpcParams,
+  validateResolveSessionTitlesParams,
+  validateSendMessagePaths,
+  validateVisualImageRpcParams
+} from './rpc-policy-whitelist'
 import {
   DailyTokenQuotaGuard,
   HeavyProcessQueue,
@@ -37,9 +58,8 @@ import {
 import {
   MultiUserAccessError,
   PrivateResourceOwnershipStore,
-  resolveCompanySharedFile,
-  resolvePrivateUserFile,
-  userDirectoryLayout
+  assertPathInsideRoot,
+  ensureUserDirectories
 } from './tenant-directory-router'
 import {
   isFengshenMultiUserEnabled,
@@ -58,6 +78,7 @@ export type ActiveFengshenExecutionContext = {
   localAiProxyUrl?: string
   egressProxyUrl?: string
   proxySocketDir?: string
+  onChildSpawned?: (child: TrackableProcessHandle) => void
 }
 
 const executionContextStorage = new AsyncLocalStorage<ActiveFengshenExecutionContext>()
@@ -87,6 +108,7 @@ export class FengshenMultiUserController {
   readonly aiMeteringProxy: LocalAiMeteringProxy
   readonly egressProxy: SandboxEgressWhitelistProxy
   readonly pgUdsBridge: LocalPgUdsBridge
+  readonly activeProcessesByUser = new Map<number, Set<TrackableProcessHandle>>()
   private internalServer: FengshenInternalHmacServer | null = null
   private activeHost: FengshenRpcServerBridgeHost | null = null
 
@@ -108,7 +130,7 @@ export class FengshenMultiUserController {
     })
     this.moduleEngine = new ThreeTierModuleEngine({ tenantRoot: config.tenantRoot })
     this.dingtalkQuota = new DingTalkQuotaTracker(config.tenantRoot)
-    this.cronGuard = new ManagedCronJobGuard()
+    this.cronGuard = new ManagedCronJobGuard(config.tenantRoot)
 
     const defaultFetcher: LiveStatusFetcher | null =
       options && 'statusFetcher' in options
@@ -145,14 +167,54 @@ export class FengshenMultiUserController {
     this.pgUdsBridge = new LocalPgUdsBridge()
   }
 
+  trackChildProcess(userId: number, child: TrackableProcessHandle): void {
+    let set = this.activeProcessesByUser.get(userId)
+    if (!set) {
+      set = new Set<TrackableProcessHandle>()
+      this.activeProcessesByUser.set(userId, set)
+    }
+    set.add(child)
+    const cleanup = (): void => {
+      const bucket = this.activeProcessesByUser.get(userId)
+      if (!bucket) {
+        return
+      }
+      bucket.delete(child)
+      if (bucket.size === 0) {
+        this.activeProcessesByUser.delete(userId)
+      }
+    }
+    child.once('exit', cleanup)
+    child.once('close', cleanup)
+    child.once('error', cleanup)
+  }
+
+  killActiveProcessesForUser(userId: number): number {
+    const bucket = this.activeProcessesByUser.get(userId)
+    if (!bucket || bucket.size === 0) {
+      return 0
+    }
+    const procs = Array.from(bucket)
+    bucket.clear()
+    this.activeProcessesByUser.delete(userId)
+    let killed = 0
+    for (const child of procs) {
+      killProcessTree(child, 'SIGKILL')
+      killed += 1
+    }
+    return killed
+  }
+
   /**
    * Immediately kicks active WS sockets, revokes persisted device tokens, invalidates local AI
-   * metering proxy tokens, and auto-pauses ALL scheduled cron jobs owned by `userId`.
+   * metering proxy tokens, persists paused state for ALL cron jobs owned by `userId`, and
+   * terminates every active sandboxed subprocess for `userId`.
    */
   deactivateUserImmediately(userId: number, reason = 'user_deactivated'): {
     revokedDeviceIds: string[]
     revokedProxyTokens: number
     pausedCronJobIds: string[]
+    killedProcessCount: number
   } {
     const revokedDeviceIds = this.deviceStore.revokeUser(userId)
     if (revokedDeviceIds.length > 0 && this.activeHost) {
@@ -163,8 +225,10 @@ export class FengshenMultiUserController {
       this.activeHost.closeSocketsForDevices?.(idSet)
     }
     const revokedProxyTokens = this.aiMeteringProxy.revokeUserTokens(userId)
-    const pausedCronJobIds = this.cronGuard.pauseAllForUser(userId, reason)
-    return { revokedDeviceIds, revokedProxyTokens, pausedCronJobIds }
+    const pausedCronJobIds = this.cronGuard.pauseUserJobs(userId, reason)
+    this.revalidator.invalidate(userId)
+    const killedProcessCount = this.killActiveProcessesForUser(userId)
+    return { revokedDeviceIds, revokedProxyTokens, pausedCronJobIds, killedProcessCount }
   }
 
   attachHost(host: FengshenRpcServerBridgeHost): void {
@@ -178,6 +242,13 @@ export class FengshenMultiUserController {
     }
     if (this.internalServer) {
       return this.internalServer.port
+    }
+
+    // Phase 1 (P1-3) fail-fast: refuse to boot managed multi-user mode without a loopback revalidator.
+    if (!this.revalidator.hasFetcher) {
+      throw new Error(
+        `托管多用户模式缺少合法的本机在岗校验通道（authGateUrl=${this.config.authGateUrl || '(empty)'} 必须为 http://127.0.0.1:<port> 且配置内部 HMAC 密钥）。`
+      )
     }
 
     // R2 fail-fast startup check: refuse to boot half-broken if bwrap --unshare-net bridge/node is missing.
@@ -233,20 +304,14 @@ export class FengshenMultiUserController {
             deviceId: device.deviceId
           }
         },
-        revokeDeviceIds: (deviceIds, reason) => {
+        revokeDeviceIds: (deviceIds) => {
           const idSet = new Set(deviceIds)
           for (const deviceId of idSet) {
             host.revokePairingDevice(deviceId)
           }
           host.closeSocketsForDevices?.(idSet)
-          // Also revoke local AI proxy tokens & pause cron jobs for any revoked user
-          for (const b of this.deviceStore.listBindings()) {
-            if (idSet.has(b.deviceId)) {
-              this.aiMeteringProxy.revokeUserTokens(b.userContext.userId)
-              this.cronGuard.pauseAllForUser(b.userContext.userId, reason)
-            }
-          }
-        }
+        },
+        deactivateUser: (userId, reason) => this.deactivateUserImmediately(userId, reason)
       }
     )
     return this.internalServer.start()
@@ -287,15 +352,13 @@ export class FengshenMultiUserController {
   }
 
   /**
-   * R2 async RPC ingress guard: runs <=30s live `is_active` revalidation first (kicking sockets
-   * and pausing cron jobs on deactivation), then enforces privacy & quota isolation.
+   * Resolves persisted device binding and performs <=30s fail-closed `is_active` revalidation.
+   * Used both before `rpc.readStagedReply` / `rpc.callInParts` unwrapping and inside `guardRpcRequestAsync`.
    */
-  async guardRpcRequestAsync(args: {
+  async authenticateAndRevalidateDevice(args: {
     deviceId: string
     parentDeviceId?: string | null
     deviceToken?: string | null
-    method: string
-    params: unknown
   }): Promise<{ ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string }> {
     const binding = this.resolveBinding(args.deviceId, args.deviceToken, args.parentDeviceId)
     if (!binding) {
@@ -310,14 +373,33 @@ export class FengshenMultiUserController {
       return {
         ok: false,
         code: 'unauthorized',
-        message: '该员工账号已停用，当前会话与名下定时任务已自动中断。'
+        message: '该员工账号已停用或状态核验不可达，当前会话与名下定时任务已自动中断。'
       }
+    }
+    return { ok: true, binding }
+  }
+
+  /**
+   * R2 async RPC ingress guard: runs <=30s live `is_active` revalidation first (kicking sockets
+   * and pausing cron jobs on deactivation), then enforces strict default-deny whitelist & isolation.
+   */
+  async guardRpcRequestAsync(args: {
+    deviceId: string
+    parentDeviceId?: string | null
+    deviceToken?: string | null
+    method: string
+    params: unknown
+  }): Promise<{ ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string }> {
+    const auth = await this.authenticateAndRevalidateDevice(args)
+    if (!auth.ok) {
+      return auth
     }
     return this.guardRpcRequest(args)
   }
 
   /**
-   * Synchronous privacy and quota guard at WebSocket RPC ingress.
+   * Synchronous default-deny whitelist, path realpath rewrite, ownership, and quota guard
+   * at WebSocket RPC ingress.
    */
   guardRpcRequest(args: {
     deviceId: string
@@ -334,112 +416,121 @@ export class FengshenMultiUserController {
         message: '登录身份已失效或已撤权，请重新使用风神账号登录。'
       }
     }
+
+    // Phase 1 (P0-1): Strict default-deny whitelist lookup.
+    const policy = lookupManagedRpcPolicy(args.method)
+    if (!policy) {
+      return {
+        ok: false,
+        code: FORBIDDEN_MANAGED_METHOD_CODE,
+        message: FORBIDDEN_MANAGED_METHOD_MESSAGE
+      }
+    }
+
     const user = binding.userContext
     const params =
-      args.params && typeof args.params === 'object'
+      args.params && typeof args.params === 'object' && !Array.isArray(args.params)
         ? (args.params as Record<string, unknown>)
         : {}
 
     try {
-      // 1. Session ownership isolation (private by default, even boss cannot view staff sessions)
-      const sessionId =
-        typeof params.sessionId === 'string'
-          ? params.sessionId
-          : typeof params.conversationId === 'string'
-            ? params.conversationId
-            : null
-      if (sessionId) {
-        if (
-          args.method.endsWith('.create') ||
-          args.method.endsWith('.start') ||
-          args.method.endsWith('.open')
-        ) {
-          this.ownershipStore.claimSession(sessionId, user)
-        } else if (
-          args.method.includes('session') ||
-          args.method.includes('chat') ||
-          args.method.includes('conversation')
-        ) {
-          this.ownershipStore.assertSessionAccess(sessionId, user)
+      if (policy.kind === 'bootstrap_readonly') {
+        if (policy.optionalSessionIdFields) {
+          for (const field of policy.optionalSessionIdFields) {
+            const sid = readNestedStringField(params, field)
+            if (sid) {
+              this.ownershipStore.assertSessionAccess(sid, user)
+            }
+          }
         }
-      }
-
-      // 2. Personal cron job ownership isolation + registration in ManagedCronJobGuard
-      const cronId =
-        typeof params.automationId === 'string'
-          ? params.automationId
-          : typeof params.jobId === 'string'
-            ? params.jobId
-            : null
-      if (cronId && (args.method.includes('automation') || args.method.includes('cron'))) {
-        if (args.method.includes('create') || args.method.includes('upsert')) {
-          this.ownershipStore.claimCronJob(cronId, user)
-          this.cronGuard.registerJob({
-            jobId: cronId,
-            ownerUserId: user.userId,
-            tenantId: user.tenantId,
-            cronExpr: typeof params.cronExpr === 'string' ? params.cronExpr : '0 8 * * *'
-          })
-        } else {
-          this.ownershipStore.assertCronJobAccess(cronId, user)
+      } else if (policy.kind === 'session_create') {
+        // P0-6 + P1-1: forbid AttachParams & resumeFrom, lock worktree, validate forkFrom & firstMessage paths
+        validateCreateSessionRpcParams({
+          tenantRoot: this.config.tenantRoot,
+          sharedSkillsDir: this.config.sharedSkillsDir,
+          user,
+          params,
+          ownershipStore: this.ownershipStore
+        })
+        // P0-B: Pre-bind the client-supplied new sessionId BEFORE handler execution so synchronous
+        // `firstMessage` -> `foundConversation` -> `wakeDelivery(sessionId)` sees the owner immediately!
+        const preBindSid =
+          readNestedStringField(params, 'envelope.sessionId') ??
+          readNestedStringField(params, 'sessionId')
+        if (preBindSid) {
+          this.ownershipStore.bindCreatedSession(preBindSid, user)
         }
-      }
+      } else if (policy.kind === 'session_scoped') {
+        let sessionId: string | null = null
+        for (const field of policy.sessionIdFields) {
+          sessionId = readNestedStringField(params, field)
+          if (sessionId) {
+            break
+          }
+        }
+        if (!sessionId) {
+          return { ok: false, code: 'forbidden', message: '缺少有效的私密会话标识。' }
+        }
+        // Fail-closed: unowned or other-user sessionId is ALWAYS refused (no first-come-first-served claiming).
+        this.ownershipStore.assertSessionAccess(sessionId, user)
 
-      // 3. File path isolation: private workspace vs company_shared_files (owner RW, staff RO)
-      const targetPath =
-        typeof params.path === 'string'
-          ? params.path
-          : typeof params.filePath === 'string'
-            ? params.filePath
-            : null
-      if (
-        targetPath &&
-        (args.method.includes('file') ||
-          args.method.includes('fs.') ||
-          args.method.includes('upload') ||
-          args.method.includes('download'))
-      ) {
-        const isWrite =
-          args.method.includes('write') ||
-          args.method.includes('save') ||
-          args.method.includes('delete') ||
-          args.method.includes('remove') ||
-          args.method.includes('upload') ||
-          args.method.includes('mkdir')
-        const layout = userDirectoryLayout(this.config.tenantRoot, user.userId)
-        const normalizedTarget = targetPath.replace(/\\/g, '/')
-        const isShared =
-          normalizedTarget.includes('/company_shared_files') ||
-          normalizedTarget.startsWith('company_shared_files/')
-        if (isShared) {
-          const rel = normalizedTarget.replace(/^.*company_shared_files\/?/, '')
-          resolveCompanySharedFile(this.config.tenantRoot, user, rel, isWrite ? 'write' : 'read')
-        } else {
-          resolvePrivateUserFile(
-            this.config.tenantRoot,
+        if (policy.validatesVisualImageSrc) {
+          validateVisualImageRpcParams({
+            tenantRoot: this.config.tenantRoot,
             user,
-            'workspace',
-            targetPath.startsWith(layout.workspaceDir)
-              ? targetPath
-              : targetPath.replace(/^\/workspace\/?/, '')
-          )
+            params
+          })
+        }
+        if (policy.validatesSendBody === 'send') {
+          const body =
+            params.body && typeof params.body === 'object' && !Array.isArray(params.body)
+              ? (params.body as Record<string, unknown>)
+              : null
+          if (body) {
+            validateSendMessagePaths({
+              tenantRoot: this.config.tenantRoot,
+              sharedSkillsDir: this.config.sharedSkillsDir,
+              user,
+              blocks: body.blocks,
+              skills: body.skills
+            })
+          }
+        } else if (policy.validatesSendBody === 'queuedUpdate') {
+          validateSendMessagePaths({
+            tenantRoot: this.config.tenantRoot,
+            sharedSkillsDir: this.config.sharedSkillsDir,
+            user,
+            images: params.images,
+            skills: params.skills
+          })
+        }
+        if (policy.consumesQuota) {
+          const capCheck = this.quotaGuard.checkCanConsume(user)
+          if (!capCheck.allowed) {
+            return { ok: false, code: 'quota_exceeded', message: capCheck.message }
+          }
+        }
+      } else if (policy.kind === 'file_scoped') {
+        // P0-2 + P1-1: Realpath symlink escape check + in-place rewrite of worktree & clean relative paths.
+        validateAndRewriteFileRpcParams({
+          tenantRoot: this.config.tenantRoot,
+          user,
+          params,
+          rule: policy
+        })
+      } else if (policy.kind === 'list_filtered') {
+        if (args.method === 'aiVault.resolveSessionTitles') {
+          validateResolveSessionTitlesParams({
+            params,
+            user,
+            ownershipStore: this.ownershipStore
+          })
         }
       }
-
-      // 4. Daily token soft cap check on LLM prompt/turn submission RPCs
-      if (
-        args.method.includes('send') ||
-        args.method.includes('turn') ||
-        args.method.includes('prompt')
-      ) {
-        const capCheck = this.quotaGuard.checkCanConsume(user)
-        if (!capCheck.allowed) {
-          return { ok: false, code: 'quota_exceeded', message: capCheck.message }
-        }
-      }
+      // `fengshen_custom` passes ingress and is validated inside `handleBuiltinRpc`.
     } catch (error) {
       if (error instanceof MultiUserAccessError) {
-        return { ok: false, code: 'forbidden', message: error.message }
+        return { ok: false, code: error.code, message: error.message }
       }
       const quotaMsg = formatFriendlyQuotaError(error)
       if (quotaMsg) {
@@ -449,6 +540,124 @@ export class FengshenMultiUserController {
     }
 
     return { ok: true, binding }
+  }
+
+  /**
+   * Server-side post-handler result filter (fail-closed) for `list_filtered` and sanitized
+   * `bootstrap_readonly` (`settings.get`, `ui.get`) RPCs.
+   */
+  filterRpcResult(
+    method: string,
+    result: unknown,
+    user: FengshenUserContext
+  ): unknown | typeof DROP_FILTERED_FRAME {
+    const policy = lookupManagedRpcPolicy(method)
+    if (!policy) {
+      return DROP_FILTERED_FRAME
+    }
+    if (policy.kind === 'list_filtered' || (policy.kind === 'bootstrap_readonly' && policy.sanitizeResponse)) {
+      return filterManagedRpcResult({
+        method,
+        result,
+        user,
+        ownershipStore: this.ownershipStore
+      })
+    }
+    return result
+  }
+
+  /**
+   * P0-1: Transforms an `RpcResponse` object BEFORE `limitRuntimeRpcReplySize` / `stagedReplies`
+   * caches or transmits it!
+   *  - On `session_create` success, authoritatively binds returned sessionId(s) to `binding.userContext`.
+   *  - On `list_filtered` / sanitized `settings.get` & `ui.get`, filters/redacts `response.result`.
+   *  - Returns `null` when a cross-user streaming event must be dropped completely.
+   */
+  transformManagedRpcResponse<T extends { ok: boolean; result?: unknown }>(
+    method: string,
+    binding: PersistedDeviceBinding,
+    response: T
+  ): T | null {
+    if (!response || typeof response !== 'object' || response.ok !== true) {
+      return response
+    }
+    const policy = lookupManagedRpcPolicy(method)
+    if (!policy) {
+      return null
+    }
+    if (policy.kind === 'session_create') {
+      const createdIds = extractCreatedSessionIds(response.result)
+      for (const sid of createdIds) {
+        this.ownershipStore.bindCreatedSession(sid, binding.userContext)
+      }
+      return response
+    }
+    if (
+      policy.kind === 'list_filtered' ||
+      (policy.kind === 'bootstrap_readonly' && policy.sanitizeResponse)
+    ) {
+      const filtered = this.filterRpcResult(method, response.result, binding.userContext)
+      if (filtered === DROP_FILTERED_FRAME) {
+        return null
+      }
+      return { ...response, result: filtered }
+    }
+    return response
+  }
+
+  /**
+   * Legacy string-level reply wrapper retained for direct tests & callers outside `dispatchForDevice`.
+   */
+  wrapManagedReply(
+    method: string,
+    binding: PersistedDeviceBinding,
+    reply: (response: string, method?: string) => void
+  ): (response: string, replyMethod?: string) => void {
+    return (rawResponse: string, replyMethod?: string) => {
+      let parsed: Record<string, unknown>
+      try {
+        parsed = JSON.parse(rawResponse) as Record<string, unknown>
+      } catch {
+        reply(rawResponse, replyMethod)
+        return
+      }
+      const transformed = this.transformManagedRpcResponse(
+        method,
+        binding,
+        parsed as { ok: boolean; result?: unknown }
+      )
+      if (transformed === null) {
+        return
+      }
+      reply(JSON.stringify(transformed), replyMethod)
+    }
+  }
+
+  /**
+   * P0-5: Re-establishes the authoritative owner's verified AsyncLocalStorage execution context
+   * for background async loops (e.g. `StructuredAgentSessionDeliveryLoop`) that outlive the
+   * originating WebSocket RPC frame. Fail-closed if session is unowned or owner is revoked/inactive.
+   */
+  async runForOwnedSession<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+    const ownerUserId = this.ownershipStore.ownerOfSession(sessionId)
+    if (ownerUserId === undefined) {
+      throw new Error(
+        `Refusing background session delivery for unowned session (${sessionId}) in managed multi-user mode`
+      )
+    }
+    const binding = this.deviceStore.findByUserId(ownerUserId)
+    if (!binding) {
+      throw new Error(
+        `Refusing background session delivery: owner u_${ownerUserId} has no active device binding`
+      )
+    }
+    const active = await this.revalidator.ensureActive(binding.userContext)
+    if (!active.active) {
+      throw new Error(
+        `Refusing background session delivery: owner u_${ownerUserId} is inactive (${active.reason})`
+      )
+    }
+    return this.runWithBinding(binding, fn)
   }
 
   /**
@@ -472,7 +681,8 @@ export class FengshenMultiUserController {
       localAiProxyToken: tokenRec.token,
       localAiProxyUrl: this.aiMeteringProxy.baseUrl || undefined,
       egressProxyUrl: this.egressProxy.proxyUrl || undefined,
-      proxySocketDir: join(resolve(this.config.tenantRoot), '.proxy')
+      proxySocketDir: join(resolve(this.config.tenantRoot), '.proxy'),
+      onChildSpawned: (child) => this.trackChildProcess(binding.userContext.userId, child)
     }
     return executionContextStorage.run(ctx, fn)
   }
@@ -614,6 +824,110 @@ export function runWithFengshenExecutionContext<T>(
   return executionContextStorage.run(ctx, fn)
 }
 
+export function isManagedMultiUserActive(): boolean {
+  return Boolean(activeController?.config.enabled) || isFengshenMultiUserEnabled()
+}
+
+/**
+ * Phase 1 (P0-2) defense-in-depth guard placed on all PTY / terminal / host-shell spawn entry points.
+ * No-ops completely unless managed multi-user mode is active.
+ */
+export function assertManagedMultiUserForbidsHostShell(site?: string): void {
+  if (isManagedMultiUserActive()) {
+    throw new Error(
+      `Host terminal/PTY or unsandboxed shell execution is forbidden in managed multi-user mode${site ? ` (${site})` : ''}`
+    )
+  }
+}
+
+/**
+ * Phase 1 (P0-3) shared-server pool partition key.
+ * Returns `null` in personal/desktop mode; in managed multi-user mode, requires an authenticated
+ * ALS user context (fail-closed) and returns a strict per-employee partition key so two employees
+ * can NEVER share a pooled provider server process.
+ */
+export function getManagedMultiUserPoolPartitionKey(site?: string): string | null {
+  if (!isManagedMultiUserActive()) {
+    return null
+  }
+  const ctx = executionContextStorage.getStore()
+  if (!ctx || !ctx.user || !Number.isInteger(ctx.user.userId) || ctx.user.userId <= 0) {
+    throw new Error(
+      `Refusing to open shared provider server without authenticated user context in managed multi-user mode${site ? ` (${site})` : ''}`
+    )
+  }
+  return `fengshen_u_${ctx.user.tenantSlug}_${ctx.user.userId}`
+}
+
+/**
+ * P0-A: Returns the canonical authorized directory roots (`[workspaceDir, companySharedDir]`)
+ * for the currently authenticated managed user in AsyncLocalStorage (empty array outside managed mode).
+ */
+export function getManagedMultiUserAuthorizedExtraRoots(): string[] {
+  if (!isManagedMultiUserActive()) {
+    return []
+  }
+  const ctx = executionContextStorage.getStore()
+  if (!ctx || !ctx.user || !Number.isInteger(ctx.user.userId) || ctx.user.userId <= 0) {
+    return []
+  }
+  const layout = ensureUserDirectories(ctx.config.tenantRoot, ctx.user.userId)
+  const canon = (dir: string): string => {
+    try {
+      return realpathSync.native(resolve(dir))
+    } catch {
+      return resolve(dir)
+    }
+  }
+  return [canon(layout.workspaceDir), canon(layout.companySharedDir)]
+}
+
+/**
+ * P0-A & P0-B: Resolves a managed user's authorized file/workspace root from either:
+ *  - a `path:<dir>` selector (matching canonical `workspaceDir` or `companySharedDir`),
+ *  - a floating workspace selector (`floating` / `id:floating` -> employee's own `workspaceDir`),
+ *  - or a raw filesystem path inside `workspaceDir` / `companySharedDir`.
+ * Returns `null` when managed mode is inactive, no ALS user is bound, or the selector is unauthorized.
+ */
+export function resolveManagedMultiUserAuthorizedRoot(
+  candidatePathOrSelector: string
+): string | null {
+  if (!isManagedMultiUserActive()) {
+    return null
+  }
+  const ctx = executionContextStorage.getStore()
+  if (!ctx || !ctx.user || !Number.isInteger(ctx.user.userId) || ctx.user.userId <= 0) {
+    return null
+  }
+  const roots = getManagedMultiUserAuthorizedExtraRoots()
+  if (roots.length === 0) {
+    return null
+  }
+  const [canonicalWorkspace, canonicalShared] = roots
+  const trimmed = candidatePathOrSelector.trim()
+  if (!trimmed) {
+    return null
+  }
+  if (isFloatingWorkspaceSelector(trimmed) || trimmed === 'floating' || trimmed === 'id:floating') {
+    return canonicalWorkspace!
+  }
+  const rawPath = trimmed.startsWith('path:') ? trimmed.slice('path:'.length) : trimmed
+  for (const root of [canonicalWorkspace, canonicalShared]) {
+    if (!root) {
+      continue
+    }
+    try {
+      const resolved = assertPathInsideRoot(root, rawPath)
+      if (trimmed.startsWith('path:') ? resolved === root : true) {
+        return root
+      }
+    } catch {
+      // Not inside this root.
+    }
+  }
+  return null
+}
+
 /**
  * Thin lifecycle hook called by OrcaRuntimeRpcServer constructor.
  * No-ops completely when ORCA_MANAGED_MULTI_USER !== '1'.
@@ -627,19 +941,75 @@ export function createFengshenMultiUserBridgeIfEnabled(): FengshenMultiUserContr
 }
 
 /**
+ * Unwraps an official Linux `createProviderSpawnSpec` 8-FD supervisor wrapper
+ * (`program = orca-supervisor`, `args = ['--cli-input-fd7', ..., '--', realCmd, ...realArgs]`)
+ * back into its real provider executable and arguments so `bwrap --unshare-pid` +
+ * `sandbox-uds-bridge.mjs` runs cleanly over standard 3-FD stdio without broken FDs 3-7 (P0-C).
+ */
+function unwrapSupervisedProviderCommand(spec: {
+  program: string
+  args: string[]
+  command?: string
+  supervised?: boolean
+}): { program: string; args: string[] } {
+  if (!spec.supervised) {
+    return { program: spec.program, args: spec.args }
+  }
+  const sepIdx = spec.args.indexOf('--')
+  if (sepIdx !== -1 && sepIdx + 1 < spec.args.length) {
+    return {
+      program: spec.args[sepIdx + 1]!,
+      args: spec.args.slice(sepIdx + 2)
+    }
+  }
+  if (typeof spec.command === 'string' && spec.command.trim().length > 0) {
+    return { program: spec.command, args: [] }
+  }
+  return { program: spec.program, args: spec.args }
+}
+
+/**
  * Thin spawn hook called inside official provider-process-spawn.ts.
- * No-ops completely unless ORCA_MANAGED_MULTI_USER=1 AND an active user context is bound.
+ * - No-ops completely when managed multi-user mode is NOT active.
+ * - Phase 1 (P0-3) FAIL-CLOSED: when managed multi-user mode IS active and no authenticated user
+ *   context exists in AsyncLocalStorage, throws immediately instead of spawning unsandboxed.
+ * - Phase 1 R3 (P0-C): unwraps official 8-FD supervisor specs and sets `supervised: false, detached: true`
+ *   so `bwrap --unshare-pid` + `sandbox-uds-bridge.mjs` runs cleanly on 3-FD stdio.
+ * - Phase 1 R3 (P0-D): returns `timeoutMs: null` (while `tracked: true`) for `lifetime === 'session'`
+ *   long-lived pooled/session servers so they are tracked for offboarding kill without a 180s suicide timer.
  */
 export function applyFengshenSandboxToProviderSpec<
-  T extends { program: string; args: string[]; cwd?: string; env: Record<string, string | undefined> }
->(spec: T): { spec: T & { env: Record<string, string | undefined> }; timeoutMs: number | null } {
-  const ctx = executionContextStorage.getStore()
-  if (!ctx || !ctx.config.enabled) {
-    return { spec, timeoutMs: null }
+  T extends {
+    program: string
+    args: string[]
+    cwd?: string
+    env: Record<string, string | undefined>
+    command?: string
+    supervised?: boolean
+    detached?: boolean
+    lifetime?: string
   }
+>(
+  spec: T
+): {
+  spec: T & { env: Record<string, string | undefined> }
+  timeoutMs: number | null
+  tracked: boolean
+} {
+  const ctx = executionContextStorage.getStore()
+  const managedActive = isManagedMultiUserActive() || Boolean(ctx?.config.enabled)
+  if (!managedActive) {
+    return { spec, timeoutMs: null, tracked: false }
+  }
+  if (!ctx || !ctx.user || !Number.isInteger(ctx.user.userId) || ctx.user.userId <= 0) {
+    throw new Error(
+      'Refusing to spawn provider subprocess without authenticated user context in managed multi-user mode'
+    )
+  }
+  const unwrapped = unwrapSupervisedProviderCommand(spec)
   const wrapped = buildBwrapSpawnSpec({
-    program: spec.program,
-    programArgs: spec.args,
+    program: unwrapped.program,
+    programArgs: unwrapped.args,
     baseEnv: spec.env,
     user: ctx.user,
     config: ctx.config,
@@ -649,23 +1019,81 @@ export function applyFengshenSandboxToProviderSpec<
     egressProxyUrl: ctx.egressProxyUrl,
     proxySocketDir: ctx.proxySocketDir
   })
+  const isSessionLifetime = spec.lifetime === 'session'
   return {
     spec: {
       ...spec,
       program: wrapped.file,
       args: wrapped.args,
       cwd: wrapped.cwd,
-      env: wrapped.env
+      env: wrapped.env,
+      // P0-C: Always spawn bwrap directly via 3-FD stdio in its own process group (never wrap 8-FD supervisor).
+      ...(spec.supervised !== undefined ? { supervised: false } : {}),
+      ...(spec.detached !== undefined ? { detached: true } : {})
     },
-    timeoutMs: wrapped.timeoutMs
+    timeoutMs: isSessionLifetime ? null : wrapped.timeoutMs,
+    tracked: true
+  }
+}
+
+/**
+ * P0-5 & P0-B: Thin hook for background async delivery loops (`StructuredAgentSessionDeliveryLoop`).
+ * No-ops when managed multi-user mode is inactive; when active, runs `fn` inside the verified
+ * owner's AsyncLocalStorage context (auto-binding if invoked synchronously inside an active
+ * authenticated `agentSession.create` call stack; fail-closed if unowned or owner is deactivated).
+ */
+export function runInFengshenOwnedSessionContextIfActive<T>(
+  sessionId: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  if (!isManagedMultiUserActive()) {
+    return fn()
+  }
+  const existingCtx = executionContextStorage.getStore()
+  if (activeController) {
+    if (
+      activeController.ownershipStore.ownerOfSession(sessionId) === undefined &&
+      existingCtx?.user &&
+      Number.isInteger(existingCtx.user.userId) &&
+      existingCtx.user.userId > 0
+    ) {
+      activeController.ownershipStore.bindCreatedSession(sessionId, existingCtx.user)
+    }
+    return activeController.runForOwnedSession(sessionId, fn)
+  }
+  if (existingCtx && existingCtx.user && existingCtx.user.userId > 0) {
+    return fn()
+  }
+  return Promise.reject(
+    new Error(
+      `Refusing background session delivery (${sessionId}) without active multi-user controller or user context`
+    )
+  )
+}
+
+/**
+ * Registers a newly spawned provider subprocess / `ProviderChild` (including Linux worker-thread
+ * launched owners) with the active user's process table for immediate offboarding teardown and
+ * attaches hard timeout enforcement.
+ */
+export function registerFengshenChildProcess(
+  child: TrackableProcessHandle,
+  timeoutMs: number | null
+): void {
+  const ctx = executionContextStorage.getStore()
+  if (ctx?.onChildSpawned) {
+    ctx.onChildSpawned(child)
+  } else if (ctx && activeController) {
+    activeController.trackChildProcess(ctx.user.userId, child)
+  }
+  if (timeoutMs !== null && timeoutMs > 0) {
+    attachHardTimeout(child, timeoutMs)
   }
 }
 
 export function attachFengshenChildTimeoutIfNeeded(
-  child: ChildProcess,
+  child: TrackableProcessHandle,
   timeoutMs: number | null
 ): void {
-  if (timeoutMs !== null && timeoutMs > 0) {
-    attachHardTimeout(child, timeoutMs)
-  }
+  registerFengshenChildProcess(child, timeoutMs)
 }

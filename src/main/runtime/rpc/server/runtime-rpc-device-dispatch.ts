@@ -46,6 +46,8 @@ import {
   isBinaryChannelNumber,
   RUNTIME_BINARY_CHANNELS_CAPABILITY
 } from '../../../../shared/remote-runtime/protocol/runtime-binary-channel'
+import { SESSION_TABS_TAB_DELTA_RUNTIME_CAPABILITY } from '../../../../shared/remote-runtime/protocol/session-tabs-runtime-capabilities'
+import { isManagedMultiUserActive } from '../../../../fengshen-multiuser/hooks'
 
 type PairedDeviceContext = Pick<
   RpcDispatchStreamingOptions,
@@ -163,6 +165,8 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcMobileDevices {
       stager?: AdmittedRpcRequest['stager']
       /** Stamped on this connection's status.get, beside the runtime's own capabilities. */
       connectionCapabilities?: readonly string[]
+      /** Optional response transformer executed BEFORE size-limiting / staged-reply caching (returns null to drop a stream frame). */
+      transformReply?: (response: RpcResponse) => RpcResponse | null
     },
     paired: Partial<PairedDeviceContext> = {}
   ): Promise<void> {
@@ -178,7 +182,14 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcMobileDevices {
     const abortRegistration = ws ? this.dispatchAborts.register(ws) : null
 
     const relayed = device.scope === 'mobile' && device.parentDeviceId !== undefined
-    const caps = effectiveStagedReplyCapabilities(authenticatedSocket?.clientCapabilities, relayed)
+    const rawCaps = effectiveStagedReplyCapabilities(authenticatedSocket?.clientCapabilities, relayed)
+    // P1-B: Strip session-tabs.tab-delta.v1 in managed multi-user mode so server always emits full tabs arrays
+    // (avoiding numeric delta indices referencing unfiltered host tabs).
+    const stripTabDelta = <T extends readonly string[] | undefined>(list: T): T =>
+      isManagedMultiUserActive() && list
+        ? (list.filter((c) => c !== SESSION_TABS_TAB_DELTA_RUNTIME_CAPABILITY) as unknown as T)
+        : list
+    const caps = stripTabDelta(rawCaps)
 
     // Older pairings lack scope metadata; stamp authenticated scope on status.get.
     const boundedReply = limitRuntimeRpcReplySize(
@@ -218,8 +229,12 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcMobileDevices {
           : answer
       const ended =
         channel && viewed.ok && isTerminalStreamEnd(viewed.result) ? viewed.result : null
-      const response =
+      const preTransform =
         ended && viewed.ok ? { ...viewed, result: channelTerminalStreamEnd(ended) } : viewed
+      const response = device.transformReply ? device.transformReply(preTransform) : preTransform
+      if (response === null) {
+        return
+      }
       const whole = replyForRequest(JSON.stringify(response))
       if (!whole || !response.ok || !response.streaming || isEndResult(response.result)) {
         channel?.release()
@@ -245,8 +260,10 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcMobileDevices {
         clientKind: device.scope,
         callerScope,
         // A stream on a channel reads by what its own socket would have declared.
-        clientCapabilities: channel?.capabilities.current ?? caps,
-        capabilitySource: channel?.capabilities ?? authenticatedSocket?.capabilitySource,
+        clientCapabilities: stripTabDelta(channel?.capabilities.current ?? caps),
+        capabilitySource: isManagedMultiUserActive()
+          ? undefined
+          : (channel?.capabilities ?? authenticatedSocket?.capabilitySource),
         pairing: socketPairingRpcContext(this.mobileRelayPairingProvider, authenticatedSocket),
         ...paired,
         signal,

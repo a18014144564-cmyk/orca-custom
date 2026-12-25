@@ -21,6 +21,7 @@ import {
   type ShellSpawnParams,
   type ShellSpawnResult
 } from './local-pty-executable-spawn'
+import { assertManagedMultiUserForbidsHostShell } from '../../../fengshen-multiuser/hooks'
 
 const UNIX_SHELL_FALLBACKS = ['/bin/zsh', '/bin/bash', '/bin/sh'] as const
 
@@ -157,6 +158,7 @@ async function spawnWithRustHost(
 
 /** Degraded daemon routing uses the thin Rust PTY bridge when available, avoiding node-pty under Bun. */
 export async function loadLocalPtyRuntimeSpawn(): Promise<LocalPtySpawn> {
+  assertManagedMultiUserForbidsHostShell('local-pty-runtime-spawn')
   const rustHost = await getSharedRustPtyHostClient()
   if (rustHost) {
     return (params) => spawnWithRustHost(rustHost, params)

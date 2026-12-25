@@ -17,6 +17,15 @@ import {
 import { WorktreeRemove } from '../../../../shared/rpc-contract/workspaces/worktree-params'
 import { errorMessage } from '../../../../shared/errors/error-message'
 import { routeOwnerDeviceViewRequest } from '../../../bots/team-share/teammate-peer-view-request'
+import {
+  RUNTIME_RPC_CALL_IN_PARTS_METHOD,
+  RUNTIME_RPC_READ_STAGED_REPLY_METHOD
+} from '../../../../shared/remote-runtime/rpc/runtime-rpc-staged-reply'
+import { wrappedCallInPartsRequest } from './runtime-rpc-staged-replies'
+import {
+  FORBIDDEN_MANAGED_METHOD_CODE,
+  FORBIDDEN_MANAGED_METHOD_MESSAGE
+} from '../../../../fengshen-multiuser/rpc-policy-whitelist'
 import { getActiveFengshenMultiUserController } from '../../../../fengshen-multiuser/hooks'
 
 export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
@@ -130,8 +139,21 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
       reply(JSON.stringify(this.buildError(request.id, 'unauthorized', 'Device token mismatch')))
       return
     }
+    const multiUser = getActiveFengshenMultiUserController()
     const share = authenticatedSocket?.device.botShare
     if (authenticatedSocket && share) {
+      if (multiUser) {
+        reply(
+          JSON.stringify(
+            this.buildError(
+              request.id,
+              FORBIDDEN_MANAGED_METHOD_CODE,
+              FORBIDDEN_MANAGED_METHOD_MESSAGE
+            )
+          )
+        )
+        return
+      }
       await this.dispatchForShare(
         request,
         rawMessage,
@@ -156,6 +178,91 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
     if (!device) {
       reply(JSON.stringify(this.buildError(request.id, 'unauthorized', 'Invalid device token')))
       return
+    }
+    // Phase 1 (P0-1): Run managed multi-user auth, <=30s revalidation, `rpc.callInParts` unwrapping,
+    // and default-deny whitelist guard BEFORE every dispatch branch (share, viewed, staged, relay).
+    let multiUserBinding:
+      | Awaited<ReturnType<NonNullable<typeof multiUser>['guardRpcRequestAsync']>>
+      | null = null
+    if (multiUser) {
+      const auth = await multiUser.authenticateAndRevalidateDevice({
+        deviceId: device.deviceId,
+        parentDeviceId: device.parentDeviceId ?? device.forkedFrom,
+        deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null
+      })
+      if (!auth.ok) {
+        reply(JSON.stringify(this.buildError(request.id, auth.code, auth.message)))
+        return
+      }
+      // Reading an already-filtered staged reply owned by THIS deviceId is allowed after live auth.
+      if (request.method === RUNTIME_RPC_READ_STAGED_REPLY_METHOD) {
+        this.stagedReplies.admit(request, rawMessage, device.deviceId, reply)
+        return
+      }
+      // Unwrap `rpc.callInParts` BEFORE whitelist & param validation so inner method/params are guarded.
+      let guardedTarget: RpcRequest = request
+      let isCallInParts = false
+      if (request.method === RUNTIME_RPC_CALL_IN_PARTS_METHOD) {
+        const unwrapped = wrappedCallInPartsRequest(request)
+        if (unwrapped === 'invalid' || unwrapped === null) {
+          reply(
+            JSON.stringify(
+              this.buildError(request.id, 'invalid_argument', 'Invalid request to run in parts')
+            )
+          )
+          return
+        }
+        guardedTarget = unwrapped
+        isCallInParts = true
+      }
+      multiUserBinding = multiUser.guardRpcRequest({
+        deviceId: device.deviceId,
+        parentDeviceId: device.parentDeviceId ?? device.forkedFrom,
+        deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null,
+        method: guardedTarget.method,
+        params: guardedTarget.params
+      })
+      if (!multiUserBinding.ok) {
+        reply(
+          JSON.stringify(
+            this.buildError(request.id, multiUserBinding.code, multiUserBinding.message)
+          )
+        )
+        return
+      }
+      if (request.executionHost !== undefined || guardedTarget.executionHost !== undefined) {
+        reply(
+          JSON.stringify(
+            this.buildError(
+              request.id,
+              FORBIDDEN_MANAGED_METHOD_CODE,
+              FORBIDDEN_MANAGED_METHOD_MESSAGE
+            )
+          )
+        )
+        return
+      }
+      const builtin = await multiUser.handleBuiltinRpc(guardedTarget, multiUserBinding.binding)
+      if (builtin.handled) {
+        reply(
+          JSON.stringify(
+            builtin.ok
+              ? { id: request.id, ok: true, result: builtin.result }
+              : this.buildError(request.id, builtin.code, builtin.message)
+          )
+        )
+        return
+      }
+      // Preserve in-place rewritten params on the `rpc.callInParts` envelope before `stagedReplies.admit`.
+      if (isCallInParts) {
+        request = {
+          ...request,
+          params: {
+            method: guardedTarget.method,
+            ...(guardedTarget.params === undefined ? {} : { params: guardedTarget.params })
+          }
+        }
+      }
     }
     if (this.accountPhones.refuses(device.accountPhone, request.method)) {
       return reply(JSON.stringify(this.buildError(request.id, 'phone_pass_required', 'No pass')))
@@ -186,6 +293,18 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
       return
     }
     if (viewed) {
+      if (multiUser) {
+        reply(
+          JSON.stringify(
+            this.buildError(
+              request.id,
+              FORBIDDEN_MANAGED_METHOD_CODE,
+              FORBIDDEN_MANAGED_METHOD_MESSAGE
+            )
+          )
+        )
+        return
+      }
       await this.dispatchForDevice(admitted.request, reply, sendBinary, ws, authenticatedSocket, {
         deviceId: viewed.deviceId,
         parentDeviceId: device.parentDeviceId,
@@ -247,6 +366,7 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
     if (wsTransport && ws) {
       wsTransport.setClientId(ws, principal.deviceId)
     }
+    const bindingForDispatch = multiUser && multiUserBinding?.ok ? multiUserBinding.binding : null
     const dispatch = (): Promise<void> =>
       this.dispatchForDevice(
         request,
@@ -265,35 +385,22 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
             device,
             authenticatedSocket,
             this.mobileDesktopRelay
-          )
+          ),
+          ...(multiUser && bindingForDispatch
+            ? {
+                transformReply: (response) =>
+                  multiUser.transformManagedRpcResponse(
+                    request.method,
+                    bindingForDispatch,
+                    response
+                  )
+              }
+            : {})
         },
         this.pairedDeviceContext(device, authenticatedSocket, ws)
       )
-    const multiUser = getActiveFengshenMultiUserController()
-    if (multiUser) {
-      const guard = await multiUser.guardRpcRequestAsync({
-        deviceId: device.deviceId,
-        parentDeviceId: device.parentDeviceId ?? device.forkedFrom,
-        deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null,
-        method: request.method,
-        params: request.params
-      })
-      if (!guard.ok) {
-        reply(JSON.stringify(this.buildError(request.id, guard.code, guard.message)))
-        return
-      }
-      const builtin = await multiUser.handleBuiltinRpc(request, guard.binding)
-      if (builtin.handled) {
-        reply(
-          JSON.stringify(
-            builtin.ok
-              ? { id: request.id, ok: true, result: builtin.result }
-              : this.buildError(request.id, builtin.code, builtin.message)
-          )
-        )
-        return
-      }
-      await multiUser.runWithBinding(guard.binding, dispatch)
+    if (multiUser && bindingForDispatch) {
+      await multiUser.runWithBinding(bindingForDispatch, dispatch)
       return
     }
     await dispatch()

@@ -14,6 +14,7 @@ import {
   rejectAcpTextTaskWork,
   TASK_ENV_TO_DELETE
 } from './acp-text-task-policy'
+import { isManagedMultiUserActive } from '../../../fengshen-multiuser/hooks'
 
 const SIDECAR_CLIENT_INFO = { name: 'orca-prompt-suggestion', version: '1' }
 
@@ -155,6 +156,9 @@ export async function openWarmSidecarWorker(input: {
   onExit: (worker: WarmSidecarWorker) => void
   onUnprovenClose: (connection: AcpStructuredConnection, cleanup: () => Promise<void>) => void
 }): Promise<WarmSidecarWorker | null> {
+  if (isManagedMultiUserActive()) {
+    return null
+  }
   const { deps, signal, shouldExecute } = input
   const { spec, textTaskLaunch: invocation } = deps
   if (!invocation) {

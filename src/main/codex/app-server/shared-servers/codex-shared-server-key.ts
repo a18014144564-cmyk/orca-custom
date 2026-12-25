@@ -20,6 +20,7 @@ import type { CodexSharedServerPool } from './codex-shared-server-pool'
 import type { CodexLaunchAccountBinding } from '../codex-app-server-connection-types'
 import type { CodexAppServerLaunch } from '../codex-app-server-connection'
 import { parseTomlKeyPath } from '../../configuration/toml/config-toml-key-path'
+import { getManagedMultiUserPoolPartitionKey } from '../../../../fengshen-multiuser/hooks'
 
 const THREAD_UNLOAD_DELAY = 'thread_unload_delay_secs'
 const DISABLE_PLUGINS = CODEX_DISABLE_PLUGINS_ARGS[1]
@@ -196,6 +197,7 @@ export async function codexSharedServerSpec(
     delete env[key]
   }
   const envToDelete = [...new Set([...(launch.envToDelete ?? []), ...PER_CHAT_ENV_KEYS])].sort()
+  const userPartition = getManagedMultiUserPoolPartitionKey('codex-shared-server')
   const key = createHash('sha256')
     .update(
       JSON.stringify({
@@ -206,7 +208,8 @@ export async function codexSharedServerSpec(
         env: Object.entries(env).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
         envToDelete,
         skillRoots,
-        cwd
+        cwd,
+        ...(userPartition ? { fengshenUserPartition: userPartition } : {})
       })
     )
     .digest('hex')

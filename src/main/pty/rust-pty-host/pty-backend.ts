@@ -16,6 +16,10 @@ import type { DetachedRustPtyHostOptions, RustPtyHostEndpoint } from './rust-pty
 import type { RustPtyHostClient, RustPtySpawnOptions } from './rust-pty-host-client'
 import * as launchStatus from './rust-pty-launch-status'
 import type { RustNativeDaemonLaunchDetail } from '../../../shared/telemetry/schemas/telemetry-daemon-runtime-event-schemas'
+import {
+  assertManagedMultiUserForbidsHostShell,
+  isManagedMultiUserActive
+} from '../../../fengshen-multiuser/hooks'
 
 export type { DetachedRustPtyHostOptions }
 export type { RustPtyHostLaunchReason, RustPtyHostLaunchStatus } from './rust-pty-launch-status'
@@ -199,6 +203,9 @@ export async function getSharedRustPtyHostClient(options?: {
 
 /** Pre-warm the detached Rust PTY host off the first-terminal path without starting a private fallback. */
 export async function warmDetachedRustPtyHost(): Promise<void> {
+  if (isManagedMultiUserActive()) {
+    return
+  }
   if (
     !detachedRuntimeDir ||
     !isRustPtyHostEnabled() ||
@@ -293,6 +300,7 @@ export async function spawnUnifiedPty(
   args: string[],
   options: UnifiedPtySpawnOptions = {}
 ): Promise<pty.IPty> {
+  assertManagedMultiUserForbidsHostShell('pty-backend')
   options.signal?.throwIfAborted()
   const rustHost =
     'preparedRustHost' in options

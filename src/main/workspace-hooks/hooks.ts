@@ -37,6 +37,7 @@ import {
   type HookProcessOutcome
 } from './hook-process-result'
 import { archiveProjectEnv, type ArchiveProjectStore } from './archive-project-env'
+import { assertManagedMultiUserForbidsHostShell } from '../../fengshen-multiuser/hooks'
 
 const HOOK_TIMEOUT = 120_000
 const PROJECT_ENV_FAILURE = Object.freeze({
@@ -171,6 +172,7 @@ export async function runHook(
   } = {}
   // Failed hooks without an observed exit are unverifiable to the removal gate (#19334).
 ): Promise<{ success: boolean; output: string; exitCode?: number }> {
+  assertManagedMultiUserForbidsHostShell('workspace-hooks')
   const timeoutMs = options.timeoutMs ?? HOOK_TIMEOUT
   // A caller that already resolved the hooks passes them, so orca.yaml is read once.
   const hooks = options.hooks ?? (await getEffectiveHooksAsync(repo, hooksPath))

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { FengshenUserContext, PersistedDeviceBinding } from './types'
@@ -62,7 +62,7 @@ export class AuthDeviceStore {
       version: 1,
       byDeviceId: Object.fromEntries(this.byDeviceId.entries())
     }
-    const tmp = `${this.filePath}.tmp.${process.pid}.${Date.now()}`
+    const tmp = `${this.filePath}.tmp.${process.pid}.${randomUUID()}`
     writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 })
     try {
       chmodSync(tmp, 0o600)
@@ -165,5 +165,17 @@ export class AuthDeviceStore {
 
   listBindings(): PersistedDeviceBinding[] {
     return Array.from(this.byDeviceId.values())
+  }
+
+  findByUserId(userId: number): PersistedDeviceBinding | null {
+    let best: PersistedDeviceBinding | null = null
+    for (const binding of this.byDeviceId.values()) {
+      if (binding.userContext.userId === userId) {
+        if (!best || binding.lastSeenAt >= best.lastSeenAt) {
+          best = binding
+        }
+      }
+    }
+    return best
   }
 }

@@ -99,8 +99,8 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
     // RPC file guard blocks reading boss file or auth_devices.json
     const rpcReadBoss = controller.guardRpcRequest({
       deviceId: 'dev_mgr_42',
-      method: 'fs.readFile',
-      params: { path: '../u_1/workspace/boss_ledger.xlsx' }
+      method: 'files.read',
+      params: { relativePath: '../u_1/workspace/boss_ledger.xlsx' }
     })
     expect(rpcReadBoss.ok).toBe(false)
 
@@ -117,8 +117,8 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
 
     const rpcWriteShared = controller.guardRpcRequest({
       deviceId: 'dev_mgr_42',
-      method: 'fs.writeFile',
-      params: { path: 'company_shared_files/hacked.md' }
+      method: 'files.write',
+      params: { relativePath: 'company_shared_files/hacked.md' }
     })
     expect(rpcWriteShared.ok).toBe(false)
   })
@@ -216,35 +216,31 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
     controller.deviceStore.bindDevice({ deviceId: 'dev_boss', userContext: BOSS_USER })
     controller.deviceStore.bindDevice({ deviceId: 'dev_mgr', userContext: STATION_MGR })
 
-    // Boss creates private session & cron
+    // Boss creates private session (server binds created sessionId) & cron
     expect(
       controller.guardRpcRequest({
         deviceId: 'dev_boss',
-        method: 'chat.session.create',
-        params: { sessionId: 'sess_boss_01' }
+        method: 'agentSession.create',
+        params: { envelope: { sessionId: 'sess_boss_01' } }
       }).ok
     ).toBe(true)
-    expect(
-      controller.guardRpcRequest({
-        deviceId: 'dev_boss',
-        method: 'automations.create',
-        params: { automationId: 'cron_boss_01' }
-      }).ok
-    ).toBe(true)
+    controller.ownershipStore.bindCreatedSession('sess_boss_01', BOSS_USER)
+    controller.ownershipStore.claimCronJob('cron_boss_01', BOSS_USER)
 
     // Station manager creates private session
     expect(
       controller.guardRpcRequest({
         deviceId: 'dev_mgr',
-        method: 'chat.session.create',
-        params: { sessionId: 'sess_mgr_42' }
+        method: 'agentSession.create',
+        params: { envelope: { sessionId: 'sess_mgr_42' } }
       }).ok
     ).toBe(true)
+    controller.ownershipStore.bindCreatedSession('sess_mgr_42', STATION_MGR)
 
     // Station manager trying to hijack boss session or boss cron -> 100% forbidden
     const mgrReadsBoss = controller.guardRpcRequest({
       deviceId: 'dev_mgr',
-      method: 'chat.session.read',
+      method: 'agentSession.history',
       params: { sessionId: 'sess_boss_01' }
     })
     expect(mgrReadsBoss.ok).toBe(false)
@@ -252,17 +248,14 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
       expect(mgrReadsBoss.code).toBe('forbidden')
     }
 
-    const mgrDeletesBossCron = controller.guardRpcRequest({
-      deviceId: 'dev_mgr',
-      method: 'automations.delete',
-      params: { automationId: 'cron_boss_01' }
-    })
-    expect(mgrDeletesBossCron.ok).toBe(false)
+    expect(() =>
+      controller.ownershipStore.assertCronJobAccess('cron_boss_01', STATION_MGR)
+    ).toThrow(MultiUserAccessError)
 
     // Boss trying to read staff private session -> ALSO forbidden (full-company default privacy!)
     const bossReadsMgr = controller.guardRpcRequest({
       deviceId: 'dev_boss',
-      method: 'chat.session.read',
+      method: 'agentSession.history',
       params: { sessionId: 'sess_mgr_42' }
     })
     expect(bossReadsMgr.ok).toBe(false)

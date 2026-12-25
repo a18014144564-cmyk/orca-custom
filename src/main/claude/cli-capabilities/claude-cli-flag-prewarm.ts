@@ -9,6 +9,7 @@ import {
   resolveClaudeChildEnvSources,
   type ClaudeEnvDeps
 } from '../structured/launch/claude-structured-child-env'
+import { isManagedMultiUserActive } from '../../../fengshen-multiuser/hooks'
 
 const MAX_PREWARMED_FOLDERS = 4
 
@@ -19,6 +20,9 @@ export async function prewarmClaudeCliFlags(
     store: Pick<AgentSessionRecordStore, 'listVisibleSessionIds' | 'getRecord'>
   }
 ): Promise<void> {
+  if (isManagedMultiUserActive()) {
+    return
+  }
   try {
     const sources = await resolveClaudeChildEnvSources(deps)
     const folders = new Set([homedir()])

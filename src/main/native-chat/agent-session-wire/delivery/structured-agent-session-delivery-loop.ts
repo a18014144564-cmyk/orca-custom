@@ -24,6 +24,7 @@ import { waitsForCodexTurnOptions } from '../options/structured-agent-session-me
 import { sameProviderChild } from '../host/structured-agent-session-provider-child'
 import { DeliveryProgress } from './structured-agent-session-delivery-progress'
 import { selectableStructuredSubmission } from './structured-agent-session-input-selection'
+import { runInFengshenOwnedSessionContextIfActive } from '../../../../fengshen-multiuser/hooks'
 
 type Prepared =
   | 'stop'
@@ -74,7 +75,17 @@ export class StructuredAgentSessionDeliveryLoop {
     const progress = new DeliveryProgress()
     this.running.set(sessionId, progress)
     this.deps.activityChanged?.(sessionId)
-    const run = this.run(sessionId, progress).finally(() => {
+    const run = runInFengshenOwnedSessionContextIfActive(sessionId, () =>
+      this.run(sessionId, progress)
+    )
+      .catch((error: unknown) => {
+        this.deps.logger.warn('managed multi-user delivery rejected', {
+          scope: 'delivery-loop-auth',
+          sessionId,
+          error
+        })
+      })
+      .finally(() => {
       if (this.runs.get(sessionId) === run) {
         this.runs.delete(sessionId)
         if (this.running.get(sessionId) === progress) {
@@ -94,7 +105,13 @@ export class StructuredAgentSessionDeliveryLoop {
       )
     try {
       for (;;) {
-        const prepared = await this.deps.trackStart(owned(() => this.prepare(sessionId, progress)))
+        const prepared = await this.deps.trackStart(
+          owned(() =>
+            runInFengshenOwnedSessionContextIfActive(sessionId, () =>
+              this.prepare(sessionId, progress)
+            )
+          )
+        )
         if (prepared === 'stop') {
           return
         }

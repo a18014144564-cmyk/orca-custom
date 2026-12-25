@@ -33,7 +33,7 @@ export type UpstreamForwardFn = (args: {
   signal?: AbortSignal
 }) => Promise<UpstreamForwardResponse>
 
-const DEFAULT_TOKEN_TTL_MS = 15 * 60_000
+const DEFAULT_TOKEN_TTL_MS = 2 * 60 * 60_000
 const MAX_PROXY_BODY_BYTES = 10 * 1024 * 1024
 
 function sendJson(res: ServerResponse, status: number, payload: Record<string, unknown>): void {
@@ -199,8 +199,13 @@ export class LocalAiMeteringProxy {
       checkUserActive?: ActiveStatusChecker
       upstreamForward?: UpstreamForwardFn
       tokenTtlMs?: number
+      nowFn?: () => number
     }
   ) {}
+
+  private now(): number {
+    return this.options.nowFn ? this.options.nowFn() : Date.now()
+  }
 
   get port(): number {
     return this.boundPort
@@ -218,7 +223,7 @@ export class LocalAiMeteringProxy {
    * Mints a short-lived opaque local token strictly bound to `user.userId`.
    * Contains ZERO bits of `tenantAiKey`.
    */
-  mintUserToken(user: FengshenUserContext, nowMs = Date.now()): LocalProxyTokenRecord {
+  mintUserToken(user: FengshenUserContext, nowMs = this.now()): LocalProxyTokenRecord {
     const ttlMs = this.options.tokenTtlMs ?? DEFAULT_TOKEN_TTL_MS
     const token = `fs_local_${randomBytes(24).toString('hex')}`
     const rec: LocalProxyTokenRecord = {
@@ -242,7 +247,7 @@ export class LocalAiMeteringProxy {
     return removed
   }
 
-  resolveToken(token: string, nowMs = Date.now()): LocalProxyTokenRecord | null {
+  resolveToken(token: string, nowMs = this.now()): LocalProxyTokenRecord | null {
     const rec = this.tokens.get(token)
     if (!rec) {
       return null
@@ -345,13 +350,14 @@ export class LocalAiMeteringProxy {
     const authHeader = String(req.headers.authorization || '').trim()
     const match = /^Bearer\s+(.+)$/i.exec(authHeader)
     const token = match ? match[1].trim() : ''
-    const rec = token ? this.resolveToken(token) : null
+    const nowMs = this.now()
+    const rec = token ? this.resolveToken(token, nowMs) : null
     if (!rec) {
       sendJson(res, 401, { ok: false, code: 'invalid_local_token', error: '本地模型代理令牌无效或已过期。' })
       return
     }
 
-    // 1. Active status revalidation (<=30s cache)
+    // 1. Active status revalidation (<=30s cache) + P0-D sliding TTL renewal for long-lived session servers
     if (this.options.checkUserActive) {
       const status = await this.options.checkUserActive(rec.user)
       if (!status.active) {
@@ -363,6 +369,9 @@ export class LocalAiMeteringProxy {
         })
         return
       }
+    }
+    if (this.tokens.get(token) === rec) {
+      rec.expiresAt = this.now() + (this.options.tokenTtlMs ?? DEFAULT_TOKEN_TTL_MS)
     }
 
     // 2. Per-employee daily token soft cap check BEFORE forwarding to upstream New API

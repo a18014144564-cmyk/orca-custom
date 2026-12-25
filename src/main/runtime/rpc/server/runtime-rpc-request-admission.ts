@@ -10,6 +10,11 @@ import { OWNER_RPC_CALLER_SCOPE, type RpcCallerScope } from '../callers/rpc-call
 import { LOCAL_CLI_RPC_CALLER } from '../callers/rpc-caller-identity'
 import { isLocalChatAppSource } from '../../../../shared/connectors/chat-app-registry'
 import { errorMessage } from '../../../../shared/errors/error-message'
+import { isManagedMultiUserActive } from '../../../../fengshen-multiuser/hooks'
+import {
+  FORBIDDEN_MANAGED_METHOD_CODE,
+  FORBIDDEN_MANAGED_METHOD_MESSAGE
+} from '../../../../fengshen-multiuser/rpc-policy-whitelist'
 
 // Short calls that stop on disconnect without long-poll keepalives or admission slots.
 const DISCONNECT_FORWARDED_METHODS = new Set([
@@ -129,6 +134,29 @@ export class RuntimeRpcRequestAdmission extends RuntimeRpcBinaryRouting {
     reply: (response: string) => void,
     context?: RpcMessageContext
   ): void | Promise<void> {
+    if (isManagedMultiUserActive()) {
+      let id = 'unknown'
+      let method = ''
+      try {
+        const parsed = JSON.parse(msg) as { id?: unknown; method?: unknown }
+        if (typeof parsed.id === 'string' && parsed.id.length > 0) {
+          id = parsed.id
+        }
+        if (typeof parsed.method === 'string') {
+          method = parsed.method
+        }
+      } catch {
+        // Fall through to reject malformed Unix socket frames in managed mode.
+      }
+      if (method !== 'status.get') {
+        reply(
+          JSON.stringify(
+            this.buildError(id, FORBIDDEN_MANAGED_METHOD_CODE, FORBIDDEN_MANAGED_METHOD_MESSAGE)
+          )
+        )
+        return undefined
+      }
+    }
     const fail = (error: unknown): void => {
       const message = errorMessage(error)
       let id = 'unknown'

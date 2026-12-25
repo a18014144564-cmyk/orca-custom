@@ -29,6 +29,7 @@ import type {
 } from './acp-shared-server-types'
 
 import { resolveRelativeSharedServerArgs } from './acp-shared-server-temp'
+import { getManagedMultiUserPoolPartitionKey } from '../../../fengshen-multiuser/hooks'
 
 export { AcpSharedServerIdleTimers, withSharedServerTempDirectory } from './acp-shared-server-temp'
 
@@ -165,6 +166,7 @@ export async function acpSharedServerSpec(input: {
   const envToDelete = [...new Set([...(launch.envToDelete ?? []), ...PER_CHAT_ENV_KEYS])].sort()
   const hashEnv = process.platform === 'win32' ? normalizeWindowsHomeEnvForHash(env) : env
   const sortedEnv = Object.entries(hashEnv).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  const userPartition = getManagedMultiUserPoolPartitionKey('acp-shared-server')
   const key = createHash('sha256')
     .update(
       JSON.stringify({
@@ -176,6 +178,7 @@ export async function acpSharedServerSpec(input: {
         envToDelete,
         accountKey: input.accountKey ?? null,
         authSignature: input.authSignature ?? null,
+        ...(userPartition ? { fengshenUserPartition: userPartition } : {}),
         ...(input.loginRevision === undefined ? {} : { loginRevision: input.loginRevision })
       })
     )

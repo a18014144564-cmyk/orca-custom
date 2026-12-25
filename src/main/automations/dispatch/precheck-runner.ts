@@ -17,6 +17,7 @@ import {
   decodeShellOutputTail,
   decodeWindowsShellOutput
 } from '../../windows/windows-shell-output-decoding'
+import { assertManagedMultiUserForbidsHostShell } from '../../../fengshen-multiuser/hooks'
 
 type AutomationPrecheckExecutionTarget =
   | {
@@ -151,6 +152,7 @@ function spawnLocalPrecheck(
   startedAt: number,
   env?: Readonly<Record<string, string>>
 ): Promise<AutomationPrecheckResult> {
+  assertManagedMultiUserForbidsHostShell('automation-precheck')
   const timeoutMs = precheck.timeoutSeconds * 1000
   return new Promise((resolve) => {
     const stdout = createOutputSink(MAX_PRECHECK_OUTPUT_BYTES, 'tail')
