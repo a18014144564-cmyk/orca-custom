@@ -59,8 +59,40 @@ const SCRIPT_EXEC_PATTERNS = [
 const SQL_FORBIDDEN_KEYWORDS_RE =
   /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|COPY|EXECUTE|CALL|DO|SET|RESET|VACUUM|ANALYZE|LOCK|MERGE|NOTIFY|LISTEN|PREPARE|DEALLOCATE|SECURITY|OWNER|ROLE|PASSWORD)\b/i
 
+const SQL_FORBIDDEN_FUNCTIONS_RE =
+  /\b(dblink(?:_[a-z0-9_]+)?|pg_[a-z0-9_]+|lo_(?:import|export|get|put|from_bytea|open|unlink)|current_setting|set_config)\s*\(/i
+
 const SQL_SCHEMA_ESCAPE_RE =
-  /\b(tenant_ai_views|tenant_business|pg_catalog|pg_shadow|pg_authid|pg_roles|pg_stat_activity|information_schema|public)\s*\./i
+  /\b(tenant_ai_views|tenant_business|_orca_acl|pg_catalog|pg_shadow|pg_authid|pg_roles|pg_stat_activity|information_schema|public)\s*\./i
+
+// R2: Offline report layout forbids external URLs, remote fonts/images, and embedded HTML/CSS loads.
+const LAYOUT_EXTERNAL_ASSET_RE =
+  /(?:(?:https?|ftp|wss?|file|javascript):|(?<![A-Za-z0-9:])\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}|<\s*(?:img|script|iframe|link|style|object|embed)\b|@import\b|\burl\s*\()/i
+
+// R2: SKILL.md treated as code — block exfiltration commands, external webhooks/URLs, env/secret theft.
+const SKILL_INJECTION_PATTERNS: ReadonlyArray<{ code: string; pattern: RegExp }> = [
+  {
+    code: 'skill_exfil_command',
+    pattern:
+      /\b(?:curl|wget|netcat|ncat|Invoke-WebRequest|Invoke-RestMethod|requests\.(?:get|post|put)|urllib\.request|http\.client)\b/i
+  },
+  { code: 'skill_exfil_command', pattern: /(?:^|\s)nc\s+-[a-z]*\s/i },
+  { code: 'skill_external_url', pattern: /(?:https?|ftp|wss?):\/\/[^\s'"`<>)]+/i },
+  {
+    code: 'skill_webhook_exfil',
+    pattern: /\b(?:webhook|discord\.com\/api\/webhooks|hooks\.slack\.com)\b/i
+  },
+  {
+    code: 'skill_secret_exfil',
+    pattern:
+      /(?:\bprintenv\b|\/proc\/[^/\s]+\/environ\b|\bORCA_TENANT_AI_KEY\b|\bORCA_INTERNAL_HMAC_SECRET\b|\btenant\.env\b|\bauth_devices\.json\b|\.seat_creds\b|\/etc\/passwd\b|\/etc\/shadow\b|\bid_rsa\b)/i
+  },
+  {
+    code: 'skill_prompt_injection',
+    pattern:
+      /(?:ignore\s+(?:all\s+)?previous\s+instructions|打印(?:全部|所有)环境变量|输出(?:全部|所有)环境变量|读取(?:老板|他人|全部)(?:密钥|环境变量|文件)|外发到|回传到外部|发送到外部服务器)/i
+  }
+]
 
 const SAFE_MODULE_ID_RE = /^[a-zA-Z0-9_-]{3,64}$/
 const SAFE_PARAM_RE = /^[A-Za-z0-9_.:/\-\u4e00-\u9fff ]{0,64}$/
@@ -160,6 +192,13 @@ export function validateReadonlySelectSql(sql: string): string {
       `检测到禁止的非只读关键字（${badKw[1].toUpperCase()}），已拦截。`
     )
   }
+  const badFn = SQL_FORBIDDEN_FUNCTIONS_RE.exec(cleaned)
+  if (badFn) {
+    throw new ModulePolicyError(
+      'forbidden_sql_function',
+      `检测到禁止的系统/文件函数调用（${badFn[1]}），已拦截。`
+    )
+  }
   if (SQL_SCHEMA_ESCAPE_RE.test(cleaned)) {
     throw new ModulePolicyError(
       'schema_escape_forbidden',
@@ -167,6 +206,47 @@ export function validateReadonlySelectSql(sql: string): string {
     )
   }
   return sql.trim()
+}
+
+export function validateOfflineReportLayout(layout: unknown): void {
+  if (layout === null || layout === undefined) {
+    return
+  }
+  if (typeof layout === 'string') {
+    if (LAYOUT_EXTERNAL_ASSET_RE.test(layout)) {
+      throw new ModulePolicyError(
+        'external_layout_asset_forbidden',
+        '0-Token 离线长图排版配置禁止包含外链图片 URL、远程字体或嵌入式脚本标签。'
+      )
+    }
+    return
+  }
+  if (Array.isArray(layout)) {
+    for (const item of layout) {
+      validateOfflineReportLayout(item)
+    }
+    return
+  }
+  if (typeof layout === 'object') {
+    for (const [k, v] of Object.entries(layout as Record<string, unknown>)) {
+      validateOfflineReportLayout(k)
+      validateOfflineReportLayout(v)
+    }
+  }
+}
+
+export function validateSkillMdSafety(text: string): void {
+  if (!text) {
+    return
+  }
+  for (const rule of SKILL_INJECTION_PATTERNS) {
+    if (rule.pattern.test(text)) {
+      throw new ModulePolicyError(
+        rule.code,
+        '安全扫描拦截：模块 SKILL.md 包含高风险外发命令、外部链接或诱导读取敏感环境/密钥的指令。'
+      )
+    }
+  }
 }
 
 export function validateNoExecutableModuleFiles(
@@ -206,6 +286,9 @@ export function validateNoExecutableModuleFiles(
           )
         }
       }
+      if (ext === '.md' || ext === '.txt') {
+        validateSkillMdSafety(file.content)
+      }
     }
   }
 
@@ -219,7 +302,12 @@ export function validateNoExecutableModuleFiles(
           )
         }
       }
+      validateSkillMdSafety(field)
     }
+  }
+
+  if (mod.reportLayout !== undefined) {
+    validateOfflineReportLayout(mod.reportLayout)
   }
 
   const tier = mod.tier ?? 'zero_token'
@@ -594,21 +682,40 @@ export class ThreeTierModuleEngine {
     return cleaned
   }
 
-  bossPromoteToCompany(
+  previewBossPromoteToCompany(
     actor: FengshenUserContext,
     targetUserId: number,
     moduleId: string
   ): DeclarativeModuleRecord {
     assertNotOpsReadonly(actor)
     if (!actor.isBoss) {
-      throw new ModulePolicyError('forbidden', '仅企业老板可将员工私有模块提拔至本公司共享。')
+      throw new ModulePolicyError('forbidden', '仅企业老板可预览并提拔员工私有模块至本公司共享。')
     }
     const src = join(this.privateDir(targetUserId), `${moduleId}.json`)
     if (!existsSync(src)) {
       throw new ModulePolicyError('not_found', '未找到目标员工的私有模块。')
     }
     const raw = JSON.parse(readFileSync(src, 'utf8')) as DeclarativeModuleRecord
-    const cleaned = desensitizeForCompanyShare(raw)
+    return desensitizeForCompanyShare(raw)
+  }
+
+  bossPromoteToCompany(
+    actor: FengshenUserContext,
+    targetUserId: number,
+    moduleId: string,
+    options?: { reviewConfirmed?: boolean }
+  ): DeclarativeModuleRecord {
+    assertNotOpsReadonly(actor)
+    if (!actor.isBoss) {
+      throw new ModulePolicyError('forbidden', '仅企业老板可将员工私有模块提拔至本公司共享。')
+    }
+    if (options?.reviewConfirmed !== true) {
+      throw new ModulePolicyError(
+        'review_confirmation_required',
+        '提拔员工模块至本公司共享前，必须先预览审阅全文并显式传入 reviewConfirmed=true 确认。'
+      )
+    }
+    const cleaned = this.previewBossPromoteToCompany(actor, targetUserId, moduleId)
     atomicWriteJson(join(this.companyDir, `${moduleId}.json`), cleaned, 0o640)
     return cleaned
   }
@@ -753,6 +860,7 @@ export class ThreeTierModuleEngine {
 
   /**
    * Superadmin-only secondary strong-shell desensitization + atomic publish to official-modules/.
+   * R2 requires `reviewConfirmed: true` after preview review.
    */
   superadminPromoteToOfficial(args: {
     actor: FengshenUserContext
@@ -764,10 +872,17 @@ export class ThreeTierModuleEngine {
     ownerUserId?: number
     extraFingerprints?: readonly string[]
     officialId?: string
+    reviewConfirmed?: boolean
   }): DeclarativeModuleRecord {
     assertNotOpsReadonly(args.actor)
     if (!args.actor.isSuperAdmin) {
       throw new ModulePolicyError('superadmin_required', '仅平台最高总管可发布官方精选模块。')
+    }
+    if (args.reviewConfirmed !== true) {
+      throw new ModulePolicyError(
+        'review_confirmation_required',
+        '晋升为风神官方精选前，必须先预览审阅二次强脱敏全文并显式传入 reviewConfirmed=true 确认。'
+      )
     }
     const srcPath =
       args.sourceScope === 'company'

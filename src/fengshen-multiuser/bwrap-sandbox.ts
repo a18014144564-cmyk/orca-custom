@@ -1,8 +1,13 @@
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { accessSync, constants as fsConstants, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { ensureUserDirectories, userDirectoryLayout } from './tenant-directory-router'
-import type { FengshenUserContext, MultiUserRuntimeConfig } from './types'
+import {
+  SANDBOX_AI_PORT,
+  SANDBOX_EGRESS_PORT,
+  type FengshenUserContext,
+  type MultiUserRuntimeConfig
+} from './types'
 
 export type SandboxedSpawnResult = {
   file: string
@@ -10,6 +15,7 @@ export type SandboxedSpawnResult = {
   cwd: string
   env: Record<string, string>
   timeoutMs: number
+  taskTimeoutMs: number
 }
 
 const SAFE_PASSTHROUGH_ENV_KEYS = new Set([
@@ -24,9 +30,19 @@ const SAFE_PASSTHROUGH_ENV_KEYS = new Set([
   'SSL_CERT_DIR'
 ])
 
+/**
+ * R2 Security Invariant:
+ * Master company AI keys (`ORCA_TENANT_AI_KEY`, `NEW_API_KEY`, `OPENAI_API_KEY`, etc.),
+ * HMAC secrets, and admin DB credentials MUST NEVER enter child process environments.
+ */
 const FORBIDDEN_ENV_PREFIXES = [
+  'ORCA_TENANT_AI_KEY',
   'ORCA_INTERNAL_HMAC',
   'AUTH_GATE_',
+  'OPENAI_API_KEY',
+  'NEW_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'GEMINI_API_KEY',
   'PGPASSWORD',
   'PGPASSFILE',
   'AWS_SECRET',
@@ -91,13 +107,21 @@ export function assertUserWorkspaceWithinQuota(
 
 /**
  * Builds a minimal, secret-scrubbed environment for the employee's sandboxed child process.
- * Injects ONLY this employee's read-only DATABASE_URL, private DWS dirs, and company ORCA_TENANT_AI_KEY.
+ *
+ * R2 Guarantee:
+ * - NEVER injects `ORCA_TENANT_AI_KEY` (even if present in `config.tenantAiKey` or `baseEnv`!).
+ * - Injects ONLY the employee's short-lived local proxy token (`fs_local_...`), local AI
+ *   metering proxy URL/socket, controlled DingTalk egress whitelist proxy URL/socket,
+ *   employee read-only `DATABASE_URL`, and private `DWS_*` dirs.
  */
 export function buildSandboxedChildEnv(args: {
   baseEnv: Record<string, string | undefined>
   user: FengshenUserContext
   config: MultiUserRuntimeConfig
   seatDatabaseUrl: string
+  localAiProxyToken?: string
+  localAiProxyUrl?: string
+  egressProxyUrl?: string
   inContainerPaths?: boolean
 }): Record<string, string> {
   const env: Record<string, string> = {}
@@ -105,7 +129,7 @@ export function buildSandboxedChildEnv(args: {
     if (typeof v !== 'string') {
       continue
     }
-    if (FORBIDDEN_ENV_PREFIXES.some((prefix) => k.startsWith(prefix))) {
+    if (FORBIDDEN_ENV_PREFIXES.some((prefix) => k === prefix || k.startsWith(prefix))) {
       continue
     }
     if (SAFE_PASSTHROUGH_ENV_KEYS.has(k)) {
@@ -124,26 +148,189 @@ export function buildSandboxedChildEnv(args: {
   env.ORCA_USER_ID = String(args.user.userId)
   env.ORCA_USER_ROLE = args.user.role
   env.ORCA_TENANT_SLUG = args.user.tenantSlug
+  env.ORCA_TOOL_TIMEOUT_MS = String(args.config.subprocessTimeoutMs)
+  env.ORCA_AGENT_TASK_TIMEOUT_MS = String(args.config.agentTaskTimeoutMs)
 
   if (args.seatDatabaseUrl) {
     env.DATABASE_URL = args.seatDatabaseUrl
   }
+
+  // R2: Master key is NEVER placed in env; only short-lived per-user local proxy token & endpoints.
+  if (args.localAiProxyToken) {
+    if (args.config.tenantAiKey && args.localAiProxyToken === args.config.tenantAiKey) {
+      throw new Error('Security invariant violated: master AI key cannot be used as local proxy token')
+    }
+    env.ORCA_LOCAL_AI_PROXY_TOKEN = args.localAiProxyToken
+    env.OPENAI_API_KEY = args.localAiProxyToken
+  }
+  if (args.localAiProxyUrl) {
+    env.ORCA_LOCAL_AI_PROXY_URL = args.localAiProxyUrl
+    env.OPENAI_BASE_URL = args.localAiProxyUrl.endsWith('/v1')
+      ? args.localAiProxyUrl
+      : `${args.localAiProxyUrl.replace(/\/+$/, '')}/v1`
+  }
+  if (useContainer) {
+    env.ORCA_AI_PROXY_SOCKET = '/run/orca-proxy/ai-meter.sock'
+    env.ORCA_EGRESS_PROXY_SOCKET = '/run/orca-proxy/egress.sock'
+  }
+  if (useContainer && args.config.bwrapUnshareNet) {
+    // Under bwrap --unshare-net, host 127.0.0.1 is unreachable; sandbox-uds-bridge.mjs
+    // binds fixed in-sandbox loopback ports forwarding to the mounted host Unix sockets.
+    const sandboxAiUrl = `http://127.0.0.1:${SANDBOX_AI_PORT}/v1`
+    const sandboxEgressUrl = `http://127.0.0.1:${SANDBOX_EGRESS_PORT}`
+    env.ORCA_LOCAL_AI_PROXY_URL = sandboxAiUrl
+    env.OPENAI_BASE_URL = sandboxAiUrl
+    env.HTTP_PROXY = sandboxEgressUrl
+    env.HTTPS_PROXY = sandboxEgressUrl
+    env.http_proxy = sandboxEgressUrl
+    env.https_proxy = sandboxEgressUrl
+    env.NO_PROXY = '127.0.0.1,localhost'
+    env.no_proxy = '127.0.0.1,localhost'
+  } else if (args.egressProxyUrl) {
+    env.HTTP_PROXY = args.egressProxyUrl
+    env.HTTPS_PROXY = args.egressProxyUrl
+    env.http_proxy = args.egressProxyUrl
+    env.https_proxy = args.egressProxyUrl
+    env.NO_PROXY = '127.0.0.1,localhost'
+    env.no_proxy = '127.0.0.1,localhost'
+  }
+
+  // Final defense-in-depth scrub: assert master key value never appears in any env entry.
+  delete env.ORCA_TENANT_AI_KEY
   if (args.config.tenantAiKey) {
-    env.ORCA_TENANT_AI_KEY = args.config.tenantAiKey
+    for (const [k, v] of Object.entries(env)) {
+      if (v.includes(args.config.tenantAiKey)) {
+        delete env[k]
+      }
+    }
   }
   return env
 }
 
+function isPathInsideDir(filePath: string, dirPath: string): boolean {
+  if (!filePath || !dirPath) {
+    return false
+  }
+  const normFile = filePath.replace(/\\/g, '/').replace(/\/+$/, '')
+  const normDir = dirPath.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (!normDir) {
+    return false
+  }
+  return normFile === normDir || normFile.startsWith(`${normDir}/`)
+}
+
+export function resolveSandboxNodeBinary(
+  config: MultiUserRuntimeConfig,
+  checkExists: (p: string) => boolean = existsSync
+): string {
+  if (config.sandboxNodeBinary) {
+    return config.sandboxNodeBinary
+  }
+  if (process.execPath && isPathInsideDir(process.execPath, config.runtimesDir)) {
+    return process.execPath
+  }
+  try {
+    if (existsSync(config.runtimesDir)) {
+      const entries = readdirSync(config.runtimesDir, { withFileTypes: true })
+      for (const entry of entries) {
+        if (entry.isDirectory() && entry.name.startsWith('node-')) {
+          const candidate = `${config.runtimesDir.replace(/\/+$/, '')}/${entry.name}/bin/node`
+          if (checkExists(candidate)) {
+            return candidate
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall back to /usr/bin/node when runtimes dir cannot be scanned (e.g. non-Linux tests).
+  }
+  return '/usr/bin/node'
+}
+
+export type SandboxBridgeCheckOptions = {
+  platform?: NodeJS.Platform
+  pathExists?: (p: string) => boolean
+  isReadable?: (p: string) => boolean
+  isExecutable?: (p: string) => boolean
+}
+
 /**
- * Constructs a Linux bubblewrap (`bwrap`) command line that physically hides:
- *   - tenant.env, auth_devices.json, .seat_creds, internal_hmac.secret
- *   - sibling users/u_* directories (including boss's private workspace)
- *   - host /proc PIDs & /proc/<pid>/environ (via --unshare-pid --proc /proc)
- *
- * Mounts ONLY:
- *   - read-only system libs/bins & shared-skills/py-renderer/ms-playwright/runtimes
- *   - company_shared_files (RO for employees, RW for boss)
- *   - employee's own users/u_<uid>/{workspace,.dws,.dws-keychain}
+ * R2 fail-fast startup self-check for `bwrap --unshare-net`.
+ * Verifies the TCP->UDS bridge script, its mount directory, and the resolved sandbox Node binary
+ * are deployed, accessible, and located inside a directory that `bwrap` will `--ro-bind` into the sandbox.
+ */
+export function assertSandboxBridgeReady(
+  config: MultiUserRuntimeConfig,
+  options?: SandboxBridgeCheckOptions
+): void {
+  const platform = options?.platform ?? process.platform
+  if (platform !== 'linux' || !config.bwrapEnabled || !config.bwrapUnshareNet) {
+    return
+  }
+
+  const checkExists = options?.pathExists ?? existsSync
+  const checkReadable =
+    options?.isReadable ??
+    ((p: string) => {
+      try {
+        accessSync(p, fsConstants.R_OK)
+        return true
+      } catch {
+        return false
+      }
+    })
+  const checkExecutable =
+    options?.isExecutable ??
+    ((p: string) => {
+      try {
+        accessSync(p, fsConstants.X_OK)
+        return true
+      } catch {
+        return false
+      }
+    })
+
+  if (!config.sandboxBridgeDir || !checkExists(config.sandboxBridgeDir)) {
+    throw new Error(
+      `沙箱转发器目录未部署（sandbox bridge directory missing）：${config.sandboxBridgeDir || '(empty)'} 不存在，请先执行运行时安装脚本（deploy/publish_orca_cloud.sh）。`
+    )
+  }
+
+  if (
+    !config.sandboxBridgeScript ||
+    !checkExists(config.sandboxBridgeScript) ||
+    !checkReadable(config.sandboxBridgeScript)
+  ) {
+    throw new Error(
+      `沙箱转发器未部署或不可读（sandbox bridge script missing/unreadable）：${config.sandboxBridgeScript || '(empty)'} 不存在或不可读，请先执行运行时安装脚本（deploy/publish_orca_cloud.sh）。`
+    )
+  }
+
+  const nodeBin = resolveSandboxNodeBinary(config, checkExists)
+  if (!nodeBin || !checkExists(nodeBin) || !checkExecutable(nodeBin)) {
+    throw new Error(
+      `沙箱 Node 运行时不可用（sandbox node binary missing or not executable）：${nodeBin || '(empty)'} 不存在或无执行权限，请部署运行时 Node 或配置 ORCA_SANDBOX_NODE_BIN。`
+    )
+  }
+
+  const mountableNodeDirs = [config.runtimesDir, config.sandboxBridgeDir, '/usr', '/bin'].filter(
+    (dir) => Boolean(dir) && checkExists(dir)
+  )
+  const insideMountedDir = mountableNodeDirs.some((dir) => isPathInsideDir(nodeBin, dir))
+  if (!insideMountedDir) {
+    throw new Error(
+      `沙箱 Node 运行时位于未挂载目录（sandbox node binary outside bwrap --ro-bind mounts）：${nodeBin} 不在可挂载目录（${config.runtimesDir} / ${config.sandboxBridgeDir} / /usr / /bin）下，沙箱内将无法执行转发器。`
+    )
+  }
+}
+
+/**
+ * Constructs a Linux bubblewrap (`bwrap`) command line that physically enforces R2 isolation:
+ *   - `--unshare-net`: physically cuts off direct external internet/LAN egress (rootless!)
+ *   - `--unshare-pid --proc /proc`: hides host PIDs & `/proc/<pid>/environ`
+ *   - Mounts ONLY the host controlled proxy socket dir (`/run/orca-proxy`) for AI metering
+ *     and DingTalk allowlist egress — NO raw internet, NO host secrets
+ *   - Physically hides `tenant.env`, `auth_devices.json`, `.seat_creds`, and sibling `users/u_*`
  */
 export function buildBwrapSpawnSpec(args: {
   program: string
@@ -152,6 +339,10 @@ export function buildBwrapSpawnSpec(args: {
   user: FengshenUserContext
   config: MultiUserRuntimeConfig
   seatDatabaseUrl: string
+  localAiProxyToken?: string
+  localAiProxyUrl?: string
+  egressProxyUrl?: string
+  proxySocketDir?: string
   platform?: NodeJS.Platform
   pathExists?: (p: string) => boolean
   enforceQuota?: boolean
@@ -170,6 +361,9 @@ export function buildBwrapSpawnSpec(args: {
     user: args.user,
     config: args.config,
     seatDatabaseUrl: args.seatDatabaseUrl,
+    localAiProxyToken: args.localAiProxyToken,
+    localAiProxyUrl: args.localAiProxyUrl,
+    egressProxyUrl: args.egressProxyUrl,
     inContainerPaths: useBwrap
   })
 
@@ -179,7 +373,8 @@ export function buildBwrapSpawnSpec(args: {
       args: [...args.programArgs],
       cwd: layout.workspaceDir,
       env: childEnv,
-      timeoutMs: args.config.subprocessTimeoutMs
+      timeoutMs: args.config.subprocessTimeoutMs,
+      taskTimeoutMs: args.config.agentTaskTimeoutMs
     }
   }
 
@@ -195,6 +390,11 @@ export function buildBwrapSpawnSpec(args: {
     '/tmp',
     '--clearenv'
   ]
+
+  // R2: Rootless network namespace isolation — child has ZERO direct outbound internet/LAN access.
+  if (args.config.bwrapUnshareNet) {
+    bwrapArgs.unshift('--unshare-net')
+  }
 
   // Inject sanitized env vars explicitly through bwrap --setenv so parent secrets never leak.
   for (const [k, v] of Object.entries(childEnv)) {
@@ -224,6 +424,31 @@ export function buildBwrapSpawnSpec(args: {
     }
   }
 
+  // R2 double-guard: under --unshare-net, sandboxBridgeDir MUST exist (never silently skip mount).
+  if (args.config.bwrapUnshareNet) {
+    if (!args.config.sandboxBridgeDir || !checkExists(args.config.sandboxBridgeDir)) {
+      throw new Error(
+        `沙箱转发器目录未部署（sandboxBridgeDir missing under bwrap --unshare-net）：${args.config.sandboxBridgeDir || '(empty)'} 不存在，无法挂载 sandbox-uds-bridge.mjs。`
+      )
+    }
+    bwrapArgs.push('--ro-bind', args.config.sandboxBridgeDir, args.config.sandboxBridgeDir)
+  } else if (args.config.sandboxBridgeDir && checkExists(args.config.sandboxBridgeDir)) {
+    bwrapArgs.push('--ro-bind', args.config.sandboxBridgeDir, args.config.sandboxBridgeDir)
+  }
+
+  // Mount ONLY the host controlled proxy Unix Socket directory into /run/orca-proxy
+  const proxyDir = args.proxySocketDir || join(resolve(args.config.tenantRoot), '.proxy')
+  if (checkExists(proxyDir)) {
+    bwrapArgs.push('--dir', '/run', '--bind', proxyDir, '/run/orca-proxy')
+  } else {
+    try {
+      mkdirSync(proxyDir, { recursive: true, mode: 0o700 })
+      bwrapArgs.push('--dir', '/run', '--bind', proxyDir, '/run/orca-proxy')
+    } catch {
+      // Ignore if test root is read-only.
+    }
+  }
+
   // Mount employee's own isolated workspace & DingTalk credential folders
   bwrapArgs.push(
     '--bind',
@@ -235,7 +460,6 @@ export function buildBwrapSpawnSpec(args: {
     '--bind',
     layout.dwsKeychainDir,
     '/dws-keychain',
-    // Mount shared skills into /workspace/.agents/skills read-only so OpenCode discovers all 8 skills
     '--dir',
     '/workspace/.agents'
   )
@@ -249,6 +473,22 @@ export function buildBwrapSpawnSpec(args: {
 
   bwrapArgs.push('--chdir', '/workspace', '--')
 
+  // Under --unshare-net, wrap the target command with the in-sandbox TCP->UDS bridge so
+  // opencode (127.0.0.1:18080) and dws (127.0.0.1:18081) reach the mounted host sockets.
+  const execCommand: string[] = args.config.bwrapUnshareNet
+    ? [
+        resolveSandboxNodeBinary(args.config, checkExists),
+        args.config.sandboxBridgeScript,
+        '--map',
+        `127.0.0.1:${SANDBOX_AI_PORT}=/run/orca-proxy/ai-meter.sock`,
+        '--map',
+        `127.0.0.1:${SANDBOX_EGRESS_PORT}=/run/orca-proxy/egress.sock`,
+        '--',
+        args.program,
+        ...args.programArgs
+      ]
+    : [args.program, ...args.programArgs]
+
   // Enforce per-subprocess virtual memory limit via ulimit -v before exec
   const memKb = args.config.subprocessMemLimitKb
   if (memKb > 0) {
@@ -257,14 +497,13 @@ export function buildBwrapSpawnSpec(args: {
       '-c',
       `ulimit -v ${memKb} 2>/dev/null || true; exec "$@"`,
       '--',
-      args.program,
-      ...args.programArgs
+      ...execCommand
     )
   } else {
-    bwrapArgs.push(args.program, ...args.programArgs)
+    bwrapArgs.push(...execCommand)
   }
 
-  // Sanity guard: verify forbidden tenant files are NEVER referenced in bwrap mount arguments
+  // Sanity guard: verify forbidden tenant files & master AI key NEVER appear in bwrap args
   const resolvedRoot = resolve(args.config.tenantRoot)
   const forbiddenPaths = [
     join(resolvedRoot, 'auth_devices.json'),
@@ -276,19 +515,22 @@ export function buildBwrapSpawnSpec(args: {
       throw new Error(`Security invariant violated: forbidden path mounted in bwrap: ${forbidden}`)
     }
   }
+  if (args.config.tenantAiKey && bwrapArgs.some((a) => a.includes(args.config.tenantAiKey))) {
+    throw new Error('Security invariant violated: master AI key leaked into bwrap arguments')
+  }
 
   return {
     file: args.config.bwrapBinary,
     args: bwrapArgs,
     cwd: layout.workspaceDir,
     env: childEnv,
-    timeoutMs: args.config.subprocessTimeoutMs
+    timeoutMs: args.config.subprocessTimeoutMs,
+    taskTimeoutMs: args.config.agentTaskTimeoutMs
   }
 }
 
 /**
- * Attaches a hard execution timeout (default 180s) to a spawned child process, sending
- * SIGTERM followed by SIGKILL if it refuses to exit.
+ * Attaches a hard execution timeout (default 180s per command, 15m task cap) to a spawned child process.
  */
 export function attachHardTimeout(child: ChildProcess, timeoutMs: number): () => void {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {

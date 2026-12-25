@@ -238,8 +238,10 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
     })
     expect(bossReadChat.ok).toBe(false)
 
-    // Boss promotes staff module to company_modules (Level-1 desensitized)
-    const promoted = controller.moduleEngine.bossPromoteToCompany(BOSS, 42, 'mod_staff_ops')
+    // Boss promotes staff module to company_modules (Level-1 desensitized, R2 requires reviewConfirmed: true)
+    const promoted = controller.moduleEngine.bossPromoteToCompany(BOSS, 42, 'mod_staff_ops', {
+      reviewConfirmed: true
+    })
     expect(promoted.scope).toBe('company')
     expect(promoted.title).not.toContain('/home/alpha_co')
     expect(promoted.sql).not.toContain('ST_E01')
@@ -299,7 +301,8 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
       moduleId: 'mod_hot',
       ownerUserId: 42,
       extraFingerprints: ['北城商圈片', '东湖站点'],
-      officialId: 'official_overtime_check'
+      officialId: 'official_overtime_check',
+      reviewConfirmed: true
     })
 
     const rawJson = JSON.stringify(official)
@@ -356,7 +359,7 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
     const tracker = new DingTalkQuotaTracker(makeTmp(), 10_000, 1_500)
     tracker.consume(false, 8_500)
     expect(() => tracker.consume(false, 1)).toThrow(DingTalkPolicyError)
-    expect(tracker.consume(true, 10).used).toBe(8_510)
+    expect(tracker.consume(true, 10, { shortcode: '1#' }).used).toBe(8_510)
 
     // Silent incident payload scrubs secrets & amounts
     const inc = buildSilentIncidentPayload({

@@ -191,9 +191,11 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
     expect(joinedArgs).not.toContain('must-be-stripped')
     expect(joinedArgs).not.toContain('host-pg-password')
 
-    // Dynamic per-employee DATABASE_URL & shared company AI key injected
+    // Dynamic per-employee DATABASE_URL injected; R2: master ORCA_TENANT_AI_KEY MUST NEVER enter child env!
     expect(wrapped.env.DATABASE_URL).toBe(mgrDbUrl)
-    expect(wrapped.env.ORCA_TENANT_AI_KEY).toBe('sk-company-shared-key')
+    expect(wrapped.env.ORCA_TENANT_AI_KEY).toBeUndefined()
+    expect(wrapped.args).toContain('--unshare-net')
+    expect(joinedArgs).not.toContain('sk-company-shared-key')
     expect(wrapped.env.ORCA_INTERNAL_HMAC_SECRET).toBeUndefined()
     expect(wrapped.env.PGPASSWORD).toBeUndefined()
     expect(joinedArgs).toContain('ulimit -v 1048576')
