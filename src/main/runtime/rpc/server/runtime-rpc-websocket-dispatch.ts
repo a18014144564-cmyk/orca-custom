@@ -281,6 +281,17 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
         reply(JSON.stringify(this.buildError(request.id, guard.code, guard.message)))
         return
       }
+      const builtin = await multiUser.handleBuiltinRpc(request, guard.binding)
+      if (builtin.handled) {
+        reply(
+          JSON.stringify(
+            builtin.ok
+              ? { id: request.id, ok: true, result: builtin.result }
+              : this.buildError(request.id, builtin.code, builtin.message)
+          )
+        )
+        return
+      }
       await multiUser.runWithBinding(guard.binding, dispatch)
       return
     }
