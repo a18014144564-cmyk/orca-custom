@@ -24,7 +24,7 @@ import {
   validateEmployeeDwsInterval,
   type CostLedgerCommitInput
 } from './dingtalk-and-incident'
-import { SandboxEgressWhitelistProxy } from './egress-whitelist-proxy'
+import { LocalPgUdsBridge, SandboxEgressWhitelistProxy } from './egress-whitelist-proxy'
 import { GlobalSlotSemaphore } from './global-slot-semaphore'
 import { FengshenInternalHmacServer } from './internal-hmac-server'
 import { LocalAiMeteringProxy } from './local-ai-metering-proxy'
@@ -86,6 +86,7 @@ export class FengshenMultiUserController {
   readonly revalidator: UserActiveRevalidator
   readonly aiMeteringProxy: LocalAiMeteringProxy
   readonly egressProxy: SandboxEgressWhitelistProxy
+  readonly pgUdsBridge: LocalPgUdsBridge
   private internalServer: FengshenInternalHmacServer | null = null
   private activeHost: FengshenRpcServerBridgeHost | null = null
 
@@ -141,6 +142,7 @@ export class FengshenMultiUserController {
     this.egressProxy = new SandboxEgressWhitelistProxy({
       allowlistHosts: config.egressAllowlist
     })
+    this.pgUdsBridge = new LocalPgUdsBridge()
   }
 
   /**
@@ -190,6 +192,9 @@ export class FengshenMultiUserController {
     await this.egressProxy.start({
       socketPath: process.platform === 'linux' ? join(proxyDir, 'egress.sock') : undefined
     })
+    if (process.platform === 'linux') {
+      await this.pgUdsBridge.start(join(proxyDir, 'pg.sock'))
+    }
 
     this.revalidator.startPeriodicSweep(() =>
       this.deviceStore.listBindings().map((b) => b.userContext)
@@ -253,6 +258,7 @@ export class FengshenMultiUserController {
       await this.internalServer.stop()
       this.internalServer = null
     }
+    await this.pgUdsBridge.stop()
     await this.egressProxy.stop()
     await this.aiMeteringProxy.stop()
   }

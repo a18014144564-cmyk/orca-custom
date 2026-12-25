@@ -39,6 +39,7 @@ export type MultiUserRuntimeConfig = {
   pyRendererDir: string
   playwrightBrowsersDir: string
   runtimesDir: string
+  opencodeDir: string
   sandboxBridgeDir: string
   sandboxBridgeScript: string
   sandboxNodeBinary: string
@@ -63,6 +64,7 @@ export const COMPANY_QUOTA_EXHAUSTED_MESSAGE =
 
 export const SANDBOX_AI_PORT = 18080
 export const SANDBOX_EGRESS_PORT = 18081
+export const SANDBOX_PG_PORT = 5432
 
 export const DEFAULT_EGRESS_ALLOWLIST_HOSTS = [
   'api.dingtalk.com',
@@ -119,6 +121,7 @@ export function readMultiUserRuntimeConfig(
       env.PLAYWRIGHT_BROWSERS_PATH || '/opt/orca-runtime/ms-playwright'
     ).trim(),
     runtimesDir: (env.ORCA_RUNTIMES_DIR || '/opt/orca-runtime/runtimes').trim(),
+    opencodeDir: (env.ORCA_OPENCODE_DIR || '/opt/orca-runtime/opencode').trim(),
     sandboxBridgeDir: (env.ORCA_SANDBOX_BRIDGE_DIR || '/opt/orca-runtime/sandbox').trim(),
     sandboxBridgeScript: (
       env.ORCA_SANDBOX_BRIDGE_SCRIPT || '/opt/orca-runtime/sandbox/sandbox-uds-bridge.mjs'

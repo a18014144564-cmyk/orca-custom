@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { connect as netConnect, isIP, type Socket } from 'node:net'
+import { connect as netConnect, createServer as createNetServer, isIP, type Server as NetServer, type Socket } from 'node:net'
 import { dirname } from 'node:path'
 
 export const DEFAULT_DINGTALK_EGRESS_ALLOWLIST: readonly string[] = [
@@ -365,5 +365,75 @@ export class SandboxEgressWhitelistProxy {
       res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': String(body.length) })
       res.end(body)
     }
+  }
+}
+
+/**
+ * Fixed-destination UDS-to-loopback TCP bridge strictly forwarding `<tenantRoot>/.proxy/pg.sock`
+ * to host PostgreSQL `127.0.0.1:5432` so `psql "$DATABASE_URL"` (scram-sha-256) works cleanly
+ * inside `bwrap --unshare-net` without relaxing `pg_hba.conf` or exposing any other host port.
+ */
+export class LocalPgUdsBridge {
+  private server: NetServer | null = null
+  private socketPath: string | null = null
+  private readonly pgHost: string
+  private readonly pgPort: number
+
+  constructor(options?: { pgHost?: string; pgPort?: number }) {
+    this.pgHost = options?.pgHost ?? '127.0.0.1'
+    this.pgPort = options?.pgPort ?? 5432
+  }
+
+  async start(socketPath: string): Promise<string> {
+    if (this.server && this.socketPath) {
+      return this.socketPath
+    }
+    mkdirSync(dirname(socketPath), { recursive: true, mode: 0o700 })
+    if (existsSync(socketPath)) {
+      try {
+        unlinkSync(socketPath)
+      } catch {
+        // Ignore stale socket unlink error.
+      }
+    }
+    const srv = createNetServer((clientSocket) => {
+      const upstream = netConnect(this.pgPort, this.pgHost)
+      clientSocket.pipe(upstream)
+      upstream.pipe(clientSocket)
+      clientSocket.on('error', () => upstream.destroy())
+      upstream.on('error', () => clientSocket.destroy())
+      clientSocket.on('close', () => upstream.destroy())
+      upstream.on('close', () => clientSocket.destroy())
+    })
+    await new Promise<void>((resolveListen, rejectListen) => {
+      srv.once('error', rejectListen)
+      srv.listen(socketPath, () => {
+        srv.off('error', rejectListen)
+        resolveListen()
+      })
+    })
+    try {
+      chmodSync(socketPath, 0o600)
+    } catch {
+      // Non-POSIX ignore.
+    }
+    this.server = srv
+    this.socketPath = socketPath
+    return socketPath
+  }
+
+  async stop(): Promise<void> {
+    if (this.server) {
+      await new Promise<void>((r) => this.server!.close(() => r()))
+      this.server = null
+    }
+    if (this.socketPath && existsSync(this.socketPath)) {
+      try {
+        unlinkSync(this.socketPath)
+      } catch {
+        // Ignore cleanup failure.
+      }
+    }
+    this.socketPath = null
   }
 }

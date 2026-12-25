@@ -5,6 +5,7 @@ import { ensureUserDirectories, userDirectoryLayout } from './tenant-directory-r
 import {
   SANDBOX_AI_PORT,
   SANDBOX_EGRESS_PORT,
+  SANDBOX_PG_PORT,
   type FengshenUserContext,
   type MultiUserRuntimeConfig
 } from './types'
@@ -416,7 +417,8 @@ export function buildBwrapSpawnSpec(args: {
     args.config.sharedSkillsDir,
     args.config.pyRendererDir,
     args.config.playwrightBrowsersDir,
-    args.config.runtimesDir
+    args.config.runtimesDir,
+    args.config.opencodeDir
   ]
   for (const mountPath of roSystemMounts) {
     if (mountPath && checkExists(mountPath)) {
@@ -474,15 +476,22 @@ export function buildBwrapSpawnSpec(args: {
   bwrapArgs.push('--chdir', '/workspace', '--')
 
   // Under --unshare-net, wrap the target command with the in-sandbox TCP->UDS bridge so
-  // opencode (127.0.0.1:18080) and dws (127.0.0.1:18081) reach the mounted host sockets.
+  // opencode (127.0.0.1:18080), dws (127.0.0.1:18081), and psql (127.0.0.1:5432) reach the mounted host sockets.
+  const pgSockHostPath = join(proxyDir, 'pg.sock')
+  const bridgeMappings: string[] = [
+    '--map',
+    `127.0.0.1:${SANDBOX_AI_PORT}=/run/orca-proxy/ai-meter.sock`,
+    '--map',
+    `127.0.0.1:${SANDBOX_EGRESS_PORT}=/run/orca-proxy/egress.sock`
+  ]
+  if (checkExists(pgSockHostPath)) {
+    bridgeMappings.push('--map', `127.0.0.1:${SANDBOX_PG_PORT}=/run/orca-proxy/pg.sock`)
+  }
   const execCommand: string[] = args.config.bwrapUnshareNet
     ? [
         resolveSandboxNodeBinary(args.config, checkExists),
         args.config.sandboxBridgeScript,
-        '--map',
-        `127.0.0.1:${SANDBOX_AI_PORT}=/run/orca-proxy/ai-meter.sock`,
-        '--map',
-        `127.0.0.1:${SANDBOX_EGRESS_PORT}=/run/orca-proxy/egress.sock`,
+        ...bridgeMappings,
         '--',
         args.program,
         ...args.programArgs
