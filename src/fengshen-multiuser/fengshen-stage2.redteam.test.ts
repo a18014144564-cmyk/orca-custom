@@ -126,7 +126,7 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
     }
   })
 
-  it('Test #2: 0-Token module runs under simulated 402 AI exhaustion with 0 LLM calls, caller PG URL, UB district grouping, and missing offline cost notice', () => {
+  it('Test #2: 0-Token module runs under simulated 402 AI exhaustion with 0 LLM calls, caller PG URL, UB district grouping, and missing offline cost notice', async () => {
     const root = makeTmp()
     const officialDir = join(root, 'official-modules')
     const tenantRoot = join(root, 'home', 'alpha_co')
@@ -142,7 +142,7 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
 
     // Simulate company daily/monthly AI quota exhausted (402) — zero-token module must still run!
     const usedDbUrls: string[] = []
-    const res = engine.runZeroToken({
+    const res = await engine.runZeroToken({
       actor: STAFF,
       scope: 'private',
       moduleId: saved.id,

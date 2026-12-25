@@ -338,6 +338,21 @@ export class SandboxEgressWhitelistProxy {
       return
     }
 
+    // P1-4: Block arbitrary custom group robot webhook exfiltration (`/robot/send`) on HTTP proxy path.
+    if (parsed.pathname.toLowerCase().includes('/robot/send')) {
+      const body = Buffer.from(
+        JSON.stringify({
+          ok: false,
+          code: 'robot_webhook_egress_forbidden',
+          error: '沙箱外网代理禁止直连自定义群机器人 /robot/send 外发数据。'
+        }),
+        'utf8'
+      )
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': String(body.length) })
+      res.end(body)
+      return
+    }
+
     let reqBody: Buffer
     try {
       reqBody = await readBody(req)

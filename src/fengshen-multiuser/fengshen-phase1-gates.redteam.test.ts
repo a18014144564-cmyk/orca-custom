@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installFakeAppEnvironment } from '../../config/scripts/test-runtime/environment/vitest-host-ports-setup'
 import { ALL_RPC_METHODS } from '../main/runtime/rpc/methods/rpc-method-registry'
 import { acpSharedServerSpec } from '../main/acp/shared-server/acp-shared-server-key'
 import { codexSharedServerSpec } from '../main/codex/app-server/shared-servers/codex-shared-server-key'
@@ -1458,6 +1459,7 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
   it('Round-3 P0-A..P0-D & P1-A/B: real RuntimeFileReads/FileTargets, create fingerprint & firstMessage wake, Linux 8-FD supervisor unwrap, session lifetime & sliding AI token, aiVault structuredSession.sessionId, and tabsDelta capability strip', async () => {
     process.env.ORCA_MANAGED_MULTI_USER = '1'
     const tenantRoot = makeTempDir('orca-r3-runtime-')
+    installFakeAppEnvironment({ getPath: (name) => join(tenantRoot, name) })
     const layoutA = ensureUserDirectories(tenantRoot, STAFF_A.userId)
     const layoutBoss = ensureUserDirectories(tenantRoot, BOSS_USER.userId)
     const staffNote = join(layoutA.workspaceDir, 'daily_sales.txt')

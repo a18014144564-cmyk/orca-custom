@@ -747,19 +747,26 @@ export class FengshenMultiUserController {
             user,
             Number(p.targetUserId),
             String(p.moduleId ?? ''),
-            { reviewConfirmed: p.reviewConfirmed === true }
+            {
+              reviewConfirmed: p.reviewConfirmed === true,
+              ...(typeof p.expectedPreviewDigest === 'string'
+                ? { expectedPreviewDigest: p.expectedPreviewDigest }
+                : {})
+            }
           )
         }
       }
       if (request.method === 'fengshen.modules.runZeroToken') {
-        const res = this.moduleEngine.runZeroToken({
-          actor: user,
-          scope: (String(p.scope ?? 'official') as ModuleScope) || 'official',
-          moduleId: String(p.moduleId ?? ''),
-          seatDatabaseUrl: binding.seatDatabaseUrl ?? '',
-          params:
-            p.params && typeof p.params === 'object' ? (p.params as Record<string, unknown>) : {}
-        })
+        const res = await this.runHeavyWithTwoLevelGate(user.tenantSlug, () =>
+          this.moduleEngine.runZeroToken({
+            actor: user,
+            scope: (String(p.scope ?? 'official') as ModuleScope) || 'official',
+            moduleId: String(p.moduleId ?? ''),
+            seatDatabaseUrl: binding.seatDatabaseUrl ?? '',
+            params:
+              p.params && typeof p.params === 'object' ? (p.params as Record<string, unknown>) : {}
+          })
+        )
         return { handled: true, ok: true, result: res }
       }
       if (request.method === 'fengshen.dingtalk.quota') {

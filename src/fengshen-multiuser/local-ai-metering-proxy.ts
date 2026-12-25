@@ -36,6 +36,43 @@ export type UpstreamForwardFn = (args: {
 const DEFAULT_TOKEN_TTL_MS = 2 * 60 * 60_000
 const MAX_PROXY_BODY_BYTES = 10 * 1024 * 1024
 
+const ALLOWED_AI_ENDPOINTS = new Set([
+  'POST /v1/chat/completions',
+  'POST /chat/completions',
+  'POST /v1/responses',
+  'POST /responses',
+  'POST /v1/embeddings',
+  'POST /embeddings',
+  'POST /v1/completions',
+  'POST /completions',
+  'GET /v1/models',
+  'GET /models'
+])
+
+/**
+ * P1-5: Strictly whitelist inference endpoints only; blocks path traversal (`..`, `%2e`)
+ * and prevents leveraging the company master key against New API `/api/*` admin routes.
+ */
+export function validateAiProxyEndpoint(
+  method: string | undefined,
+  rawUrl: string | undefined
+): { ok: true; normalizedPath: string } | { ok: false; reason: string } {
+  const upperMethod = (method || 'POST').toUpperCase()
+  const urlStr = String(rawUrl || '')
+  if (!urlStr || !urlStr.startsWith('/')) {
+    return { ok: false, reason: 'invalid_path' }
+  }
+  if (urlStr.includes('..') || /%2e|%2f|\\|\0/i.test(urlStr)) {
+    return { ok: false, reason: 'path_traversal_forbidden' }
+  }
+  const qIdx = urlStr.indexOf('?')
+  const pathOnly = qIdx >= 0 ? urlStr.slice(0, qIdx) : urlStr
+  if (!ALLOWED_AI_ENDPOINTS.has(`${upperMethod} ${pathOnly}`)) {
+    return { ok: false, reason: 'forbidden_ai_endpoint' }
+  }
+  return { ok: true, normalizedPath: urlStr }
+}
+
 function sendJson(res: ServerResponse, status: number, payload: Record<string, unknown>): void {
   const body = Buffer.from(JSON.stringify(payload), 'utf8')
   res.writeHead(status, {
@@ -385,6 +422,17 @@ export class LocalAiMeteringProxy {
       return
     }
 
+    const endpointCheck = validateAiProxyEndpoint(req.method, req.url)
+    if (!endpointCheck.ok) {
+      sendJson(res, 403, {
+        ok: false,
+        code: 'forbidden_ai_endpoint',
+        reason: endpointCheck.reason,
+        error: '仅允许调用模型推理白名单接口。'
+      })
+      return
+    }
+
     if (!this.options.tenantAiKey) {
       sendJson(res, 503, { ok: false, code: 'upstream_key_missing', error: '企业 AI 算力凭证未配置。' })
       return
@@ -402,7 +450,7 @@ export class LocalAiMeteringProxy {
     const forwardBody = injectStreamUsageOption(rawBody, contentType)
 
     const base = this.options.upstreamBaseUrl.replace(/\/+$/, '')
-    const reqPath = req.url && req.url.startsWith('/') ? req.url : `/${req.url || ''}`
+    const reqPath = endpointCheck.normalizedPath
     const upstreamUrl =
       base.endsWith('/v1') && reqPath.startsWith('/v1/')
         ? `${base}${reqPath.slice(3)}`
