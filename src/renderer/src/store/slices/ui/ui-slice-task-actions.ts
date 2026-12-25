@@ -28,6 +28,7 @@ export function createUiTaskActions(set: AppStoreSet, get: AppStoreGet): Partial
     previousViewBeforeTasks: 'terminal',
     previousViewBeforeSettings: 'terminal',
     previousViewBeforeActivity: 'terminal',
+    previousViewBeforeDispatch: 'terminal',
     previousViewBeforeAutomations: 'terminal',
     previousViewBeforeSpace: 'terminal',
     previousViewBeforeSkills: 'terminal',

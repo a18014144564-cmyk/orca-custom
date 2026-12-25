@@ -1,0 +1,261 @@
+export type DispatchWindowStatus = 'working' | 'waiting' | 'done' | 'idle'
+
+export type DispatchTaskFilter = 'all' | 'attention' | 'working'
+
+export type DispatchNotebook = {
+  id: string
+  name: string
+  url: string
+  updatedAt?: number
+}
+
+export const DISPATCH_LIMITS = {
+  id: 128,
+  title: 256,
+  geminiUrl: 2048,
+  geminiTitle: 256,
+  notebookName: 256,
+  hostRuntimeId: 256,
+  hostLabel: 128,
+  repoId: 256,
+  repoName: 256,
+  worktreeId: 512,
+  worktreeName: 256,
+  refId: 256,
+  agent: 64,
+  label: 256,
+  lastSummary: 4000,
+  maxWindows: 32,
+  maxTasks: 200,
+  maxNotebooks: 64,
+  maxTombstones: 1000
+} as const
+
+export const LEGACY_UNRESOLVED_PREFIX = 'legacy:'
+
+export type DispatchWindowRef = {
+  id: string
+  kind: 'project' | 'bot'
+  /** Stable host identity across devices (Orca installationId, or legacy:<hostId> if unresolvable). */
+  hostRuntimeId: string
+  /** Local-only cached execution host id on the current device; never synced. */
+  hostId?: string
+  hostLabel: string
+  /** Local-only flag when a legacy window has no resolvable cross-device hostRuntimeId. */
+  crossDeviceUnavailable?: boolean
+  repoId?: string
+  repoName?: string
+  worktreeId?: string
+  worktreeName?: string
+  tabId?: string
+  paneKey?: string
+  terminalHandle?: string
+  orcaSessionId?: string
+  botId?: string
+  botName?: string
+  botSessionId?: string
+  agent: string
+  label: string
+  /** Local-only live agent status; never synced. */
+  status: DispatchWindowStatus
+  lastSummary?: string
+}
+
+export type DispatchTask = {
+  id: string
+  title: string
+  geminiUrl: string
+  geminiTitle: string
+  notebookId?: string
+  notebookName?: string
+  windows: DispatchWindowRef[]
+  activeWindowIndex: number
+  unread: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export type DispatchState = {
+  tasks: DispatchTask[]
+  notebooks: DispatchNotebook[]
+  activeTaskId: string | null
+  deletedTaskIds: Record<string, number>
+  deletedNotebookIds: Record<string, number>
+  lastSyncedAt: number | null
+  leftCollapsed: boolean
+  rightCollapsed: boolean
+  leftWidth: number
+  rightWidth: number
+}
+
+export const DEFAULT_GEMINI_URL = 'https://gemini.google.com/app'
+export const DISPATCH_STORAGE_KEY = 'orca.custom.dispatch.v1'
+
+export const DISPATCH_AGENTS = [
+  { id: 'antigravity', label: 'Antigravity' },
+  { id: 'opencode', label: 'OpenCode' },
+  { id: 'codex', label: 'Codex' }
+] as const
+
+export const DEFAULT_DISPATCH_NOTEBOOKS: DispatchNotebook[] = [
+  {
+    id: 'nb_fengshen',
+    name: '风神 AI 经营助手',
+    url: DEFAULT_GEMINI_URL
+  }
+]
+
+export const DEFAULT_DISPATCH_STATE: DispatchState = {
+  tasks: [],
+  notebooks: DEFAULT_DISPATCH_NOTEBOOKS,
+  activeTaskId: null,
+  deletedTaskIds: {},
+  deletedNotebookIds: {},
+  lastSyncedAt: null,
+  leftCollapsed: false,
+  rightCollapsed: false,
+  leftWidth: 224,
+  rightWidth: 288
+}
+
+import {
+  clampDispatchNotebook,
+  clampDispatchTask,
+  clampDispatchWindow,
+  clampTombstones,
+  isLegacyUnresolvedHostId
+} from './dispatch-clamp'
+import { normalizeDispatchState } from './dispatch-normalize'
+
+export {
+  clampDispatchNotebook,
+  clampDispatchTask,
+  clampDispatchWindow,
+  clampTombstones,
+  isLegacyUnresolvedHostId,
+  normalizeDispatchState
+}
+
+export function createDispatchId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+}
+
+export function dispatchStatusLabel(status: DispatchWindowStatus): string {
+  if (status === 'working') {
+    return '干活中'
+  }
+  if (status === 'waiting') {
+    return '等你回'
+  }
+  if (status === 'done') {
+    return '干完了'
+  }
+  return '空闲'
+}
+
+export function getDispatchAttentionCount(state: DispatchState): {
+  waitingCount: number
+  unreadCount: number
+} {
+  let waitingCount = 0
+  let unreadCount = 0
+  for (const task of state.tasks) {
+    if (!task.unread) {
+      continue
+    }
+    const activeWin = task.windows[task.activeWindowIndex] ?? task.windows[0]
+    const anyWaiting = task.windows.some((w) => w.status === 'waiting')
+    const anyDone = task.windows.some((w) => w.status === 'done')
+    if (anyWaiting || activeWin?.status === 'waiting') {
+      waitingCount += 1
+      unreadCount += 1
+    } else if (anyDone || activeWin?.status === 'done') {
+      unreadCount += 1
+    }
+  }
+  return { waitingCount, unreadCount }
+}
+
+export function filterDispatchTasks(
+  tasks: readonly DispatchTask[],
+  filter: DispatchTaskFilter
+): DispatchTask[] {
+  return tasks.filter((task) => {
+    if (filter === 'attention') {
+      return task.unread || task.windows.some((w) => w.status === 'waiting' || w.status === 'done')
+    }
+    if (filter === 'working') {
+      return task.windows.some((w) => w.status === 'working')
+    }
+    return true
+  })
+}
+
+export function isGeminiConversationUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return (
+      parsed.hostname.endsWith('gemini.google.com') &&
+      /\/app\/[A-Za-z0-9_-]{6,}/.test(parsed.pathname)
+    )
+  } catch {
+    return false
+  }
+}
+
+export function formatGeminiShortLabel(
+  task: Pick<DispatchTask, 'notebookName' | 'geminiUrl' | 'geminiTitle'>
+): string {
+  if (task.notebookName) {
+    return task.notebookName
+  }
+  if (task.geminiTitle && task.geminiTitle !== 'Google Gemini' && task.geminiTitle !== 'Gemini') {
+    return task.geminiTitle
+  }
+  try {
+    const parsed = new URL(task.geminiUrl)
+    const parts = parsed.pathname.split('/').filter(Boolean)
+    const tail = parts.at(-1)
+    if (tail && tail !== 'app') {
+      return `对话 ${tail.slice(0, 8)}`
+    }
+  } catch {
+    // Ignore malformed URL.
+  }
+  return '新对话'
+}
+
+export function summarizePromptTitle(prompt: string, fallback = '新任务'): string {
+  const line = prompt
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .find(Boolean)
+  if (!line) {
+    return fallback
+  }
+  return line.length > 22 ? `${line.slice(0, 22)}…` : line
+}
+
+export function buildReturnToGeminiMessage(win: DispatchWindowRef, summary: string): string {
+  return [
+    `【执行反馈 · ${win.label}】`,
+    `状态：${dispatchStatusLabel(win.status)}`,
+    '',
+    summary,
+    '',
+    '请帮我确认结果是否 OK，以及下一步怎么做？'
+  ].join('\n')
+}
+
+export function mapRawAgentStatus(raw: string | undefined): DispatchWindowStatus {
+  if (raw === 'working') {
+    return 'working'
+  }
+  if (raw === 'waiting' || raw === 'blocked' || raw === 'permission') {
+    return 'waiting'
+  }
+  if (raw === 'done') {
+    return 'done'
+  }
+  return 'idle'
+}

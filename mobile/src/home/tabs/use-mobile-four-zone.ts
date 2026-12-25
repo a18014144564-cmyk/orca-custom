@@ -3,7 +3,7 @@ import { useAllHostDescriptors } from '../../host-descriptors/host-descriptor-st
 import { newWorkspaceOverlayHref } from '../../new-workspace/new-workspace-overlay-route'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import {
-  buildFiveSlotMobileTabs,
+  buildMobileHomeTabs,
   CLASSIC_HOME_TABS,
   FOUR_ZONE_HOME_TABS,
   type FourZoneHomeTabId,
@@ -26,6 +26,7 @@ import {
 import { syncAndroidLiveStatusCapsule } from '../../notifications/android-live-status-capsule'
 import { selectProjectAttentionRows } from './mobile-project-attention'
 import { summarizeActiveMobileRunningWindows } from './mobile-running-windows'
+import { useMobileDispatchAttentionCount } from '../dispatch/mobile-dispatch-store'
 import {
   loadMobileFourZoneTabOrder,
   normalizeMobileFourZoneTabOrder,
@@ -47,8 +48,7 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
   const hostDescriptors = useAllHostDescriptors()
 
   const activeTabs: readonly HomeTabId[] = useMemo(
-    () =>
-      layoutMode === 'four-zone' ? buildFiveSlotMobileTabs(fourZoneTabOrder) : CLASSIC_HOME_TABS,
+    () => (layoutMode === 'four-zone' ? buildMobileHomeTabs(fourZoneTabOrder) : CLASSIC_HOME_TABS),
     [fourZoneTabOrder, layoutMode]
   )
   const defaultTab: HomeTabId = layoutMode === 'four-zone' ? fourZoneTabOrder[0]! : 'feed'
@@ -212,6 +212,7 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     [sortedHostCatalog, hostStates, worktreeInfo, runningBotRows, botHomeWorktreeIds]
   )
   const runningBadge = runningSummary.activeCount
+  const dispatchBadge = useMobileDispatchAttentionCount()
 
   useEffect(() => {
     void syncAndroidLiveStatusCapsule(runningSummary)
@@ -306,6 +307,7 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     soloBotsBadge,
     projectsBadge,
     runningBadge,
+    dispatchBadge,
     resolveHomeFab
   }
 }

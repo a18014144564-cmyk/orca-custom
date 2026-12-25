@@ -11,6 +11,7 @@ import {
   Laptop,
   Layers,
   Monitor,
+  Rocket,
   RotateCcw,
   Users
 } from 'lucide-react'
@@ -43,14 +44,39 @@ import {
 } from '@/components/sidebar/four-zone/sidebar-zone-store'
 import { useRunningPaneCounts } from '@/components/sidebar/four-zone/sidebar-running-badge'
 import { useDesktopRunningWindows } from '@/components/sidebar/four-zone/use-desktop-running-windows'
+import { useDispatchAttentionCounts } from '@/components/dispatch/dispatch-model'
 
 export type ZoneRailItemId =
   | 'zone-teams'
   | 'zone-bots'
   | 'zone-running'
+  | 'zone-dispatch'
   | 'zone-win'
   | 'zone-mac'
   | 'workspaces'
+
+const DispatchZoneRailBadge = React.memo(
+  function DispatchZoneRailBadge(): React.JSX.Element | null {
+    useUiLanguageRevision()
+    const { waitingCount, unreadCount } = useDispatchAttentionCounts()
+    if (unreadCount <= 0) {
+      return null
+    }
+    const badgeText = unreadCount > 9 ? '9+' : String(unreadCount)
+    return (
+      <span
+        aria-hidden
+        className={
+          waitingCount > 0
+            ? 'pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-0.5 text-[9px] font-bold leading-none text-white ring-1 ring-worktree-sidebar'
+            : 'pointer-events-none absolute -top-0.5 -right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[9px] font-bold leading-none text-white ring-1 ring-worktree-sidebar'
+        }
+      >
+        {badgeText}
+      </span>
+    )
+  }
+)
 
 /** Isolated badge leaf so live running-count updates never re-render the rest of the App Rail. */
 const RunningZoneRailBadge = React.memo(function RunningZoneRailBadge(): React.JSX.Element | null {
@@ -128,6 +154,19 @@ const ZONE_RAIL_SPEC_BY_MODE: Record<SidebarZoneMode, ZoneRailItemSpec> = {
       </>
     )
   },
+  dispatch: {
+    itemId: 'zone-dispatch',
+    zone: 'dispatch',
+    get label() {
+      return translate('fourZone.dispatch', '派活')
+    },
+    renderIcon: () => (
+      <>
+        <Rocket size={APP_RAIL_ICON_SIZE} strokeWidth={APP_RAIL_ICON_STROKE_WIDTH} aria-hidden />
+        <DispatchZoneRailBadge />
+      </>
+    )
+  },
   win: {
     itemId: 'zone-win',
     zone: 'win',
@@ -182,6 +221,7 @@ export function AppRailZoneButtons({
   botsEnabled,
   zoneOrder,
   workspacesActive,
+  dispatchActive = false,
   workspacesLabel,
   zoneMode,
   listShowsWorkspaces,
@@ -193,6 +233,7 @@ export function AppRailZoneButtons({
   botsEnabled: boolean
   zoneOrder: readonly SidebarZoneMode[]
   workspacesActive: boolean
+  dispatchActive?: boolean
   workspacesLabel: string
   zoneMode: SidebarZoneMode
   listShowsWorkspaces: boolean
@@ -211,7 +252,8 @@ export function AppRailZoneButtons({
   return (
     <>
       {items.map((item, visibleIndex) => {
-        const active = workspacesActive && zoneMode === item.zone
+        const active =
+          item.zone === 'dispatch' ? dispatchActive : workspacesActive && zoneMode === item.zone
         const label = item.zone === 'all' ? `${workspacesLabel}（全部）` : item.label
         const isFirstVisible = visibleIndex === 0
         const isLastVisible = visibleIndex === items.length - 1
@@ -229,7 +271,9 @@ export function AppRailZoneButtons({
                 >
                   <AppRailButton
                     itemId={item.itemId}
-                    className={item.zone === 'running' ? 'relative' : undefined}
+                    className={
+                      item.zone === 'running' || item.zone === 'dispatch' ? 'relative' : undefined
+                    }
                     icon={item.renderIcon()}
                     label={item.zone === 'all' ? workspacesLabel : item.label}
                     active={active}

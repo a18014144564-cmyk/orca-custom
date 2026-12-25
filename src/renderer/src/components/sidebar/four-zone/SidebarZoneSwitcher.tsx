@@ -1,6 +1,6 @@
 import { useTranslate } from '@/i18n/use-translate'
 import React from 'react'
-import { Activity, Bot, Laptop, LayoutGrid, Monitor, Users } from 'lucide-react'
+import { Activity, Bot, Laptop, LayoutGrid, Monitor, Rocket, Users } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/class-names'
 import { useSidebarZoneOrder, type SidebarZoneMode } from './sidebar-four-zone'
@@ -62,6 +62,12 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
       ),
       icon: Activity
     },
+    dispatch: {
+      id: 'dispatch',
+      label: t('fourZone.dispatch', '派活'),
+      tooltip: t('fourZone.dispatchWorkspace', 'Gemini 笔记本三栏派活工作台'),
+      icon: Rocket
+    },
     win: {
       id: 'win',
       label: t('fourZone.win', 'Win'),
@@ -84,7 +90,7 @@ export const SidebarZoneSwitcher = React.memo(function SidebarZoneSwitcher({
     }
   }
   const zones: ZoneItem[] = zoneOrder
-    .filter((id): id is Exclude<SidebarZoneMode, 'all'> => id !== 'all')
+    .filter((id): id is Exclude<SidebarZoneMode, 'all'> => id !== 'all' && id !== 'dispatch')
     .map((id) => zoneById[id])
 
   const isClassic = mode === 'all'

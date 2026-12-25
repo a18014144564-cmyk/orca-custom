@@ -4,7 +4,7 @@ import { EASE_OUT } from '../../components/motion/sheet-motion-values'
 export type FourZoneHomeTabId = 'teams' | 'bots' | 'projects' | 'usage'
 export type FiveSlotHomeTabId = FourZoneHomeTabId | 'running'
 export type ClassicHomeTabId = 'feed' | 'bots' | 'agents' | 'usage' | 'automations' | 'activity'
-export type HomeTabId = FiveSlotHomeTabId | ClassicHomeTabId
+export type HomeTabId = FiveSlotHomeTabId | ClassicHomeTabId | 'dispatch'
 
 export const FOUR_ZONE_HOME_TABS: readonly FourZoneHomeTabId[] = [
   'teams',
@@ -29,6 +29,14 @@ export function buildFiveSlotMobileTabs(
   const firstTwo = fourZoneOrder.slice(0, 2)
   const rest = fourZoneOrder.slice(2)
   return [...firstTwo, 'running', ...rest]
+}
+
+export function buildMobileHomeTabs(
+  fourZoneOrder: readonly FourZoneHomeTabId[]
+): readonly HomeTabId[] {
+  const firstTwo = fourZoneOrder.slice(0, 2)
+  const rest = fourZoneOrder.slice(2)
+  return [...firstTwo, 'running', 'dispatch', ...rest]
 }
 
 /** The app's strong ease-out, as Reanimated's easing. */

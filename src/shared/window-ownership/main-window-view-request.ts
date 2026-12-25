@@ -11,6 +11,7 @@ export const MAIN_WINDOW_APP_VIEWS = [
   'mobile',
   'plugins',
   'activity',
+  'dispatch',
   'app-update'
 ] as const
 

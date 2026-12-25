@@ -23,6 +23,21 @@ export function createUiViewActions(set: AppStoreSet, get: AppStoreGet): Partial
       set((state) => ({
         activeView: state.previousViewBeforeActivity
       })),
+    openDispatchPage: () => {
+      if (!isMainWindow()) {
+        routeAppViewToMainWindow({ view: 'dispatch' })
+        return
+      }
+      set((state) => ({
+        activeView: 'dispatch',
+        previousViewBeforeDispatch:
+          state.activeView === 'dispatch' ? state.previousViewBeforeDispatch : state.activeView
+      }))
+    },
+    closeDispatchPage: () =>
+      set((state) => ({
+        activeView: state.previousViewBeforeDispatch
+      })),
     selectedAutomationId: null,
     setSelectedAutomationId: (id) => set({ selectedAutomationId: id }),
     pendingAutomationRunNavigation: null,

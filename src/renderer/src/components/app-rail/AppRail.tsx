@@ -63,6 +63,11 @@ import {
   useSidebarZoneOrder,
   type SidebarZoneMode
 } from '@/components/sidebar/four-zone/sidebar-four-zone'
+import {
+  resolveAppRailActiveItem,
+  toggleDispatchPageFromRail,
+  useDispatchRailActive
+} from './app-rail-dispatch-item'
 
 /** Icon-only app navigation below the left titlebar; one tab stop, arrow keys move within it. */
 export function AppRail({
@@ -77,6 +82,7 @@ export function AppRail({
   const { workspacesActive, activityActive, listShowsWorkspaces, activityInbox } =
     decodeRailListState(railListState)
   const settingsActive = useAppStoreKey('activeView', (activeView) => activeView === 'settings')
+  const dispatchActive = useDispatchRailActive()
   const skillsPageAvailable = useAppStoreKey(
     'settings',
     (settings) => settings?.skillsPageAvailable === true
@@ -144,6 +150,9 @@ export function AppRail({
   const zoneItemIds = getZoneRailItemIds(botsEnabled, zoneOrder)
   const activateZoneRailItem = (targetZone: SidebarZoneMode): void => {
     navigateFromRail(() => {
+      if (targetZone === 'dispatch') {
+        return toggleDispatchPageFromRail()
+      }
       const state = useAppStore.getState()
       // Explicit user zone click always wins over any lingering worktree reveal request.
       if (state.pendingRevealWorktree) {
@@ -192,21 +201,17 @@ export function AppRail({
     ...(workspaceBoardShown ? (['workspaceBoard'] as const) : []),
     'account'
   ]
-  const shownCurrentDestination =
-    currentDestination && shownDestinations.includes(currentDestination) ? currentDestination : null
-  const activeZoneItemId: AppRailItemId =
-    zoneMode === 'all' ? 'workspaces' : (`zone-${zoneMode}` as AppRailItemId)
-  const activeItem: AppRailItemId | null = workspacesActive
-    ? activeZoneItemId
-    : activityActive
-      ? 'activity'
-      : shownCurrentDestination
-        ? railDestinations.includes(shownCurrentDestination)
-          ? shownCurrentDestination
-          : 'more'
-        : settingsActive
-          ? 'account'
-          : null
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: helper returns AppRailItemId union members.
+  const activeItem = resolveAppRailActiveItem(
+    dispatchActive,
+    workspacesActive,
+    zoneMode,
+    activityActive,
+    currentDestination,
+    shownDestinations,
+    railDestinations,
+    settingsActive
+  ) as AppRailItemId | null
   const [lastFocusedItem, setLastFocusedItem] = useState<AppRailItemId | null>(null)
   const tabStopItem =
     lastFocusedItem && renderedItems.includes(lastFocusedItem)
@@ -360,6 +365,7 @@ export function AppRail({
             botsEnabled={botsEnabled}
             zoneOrder={zoneOrder}
             workspacesActive={workspacesActive}
+            dispatchActive={dispatchActive}
             workspacesLabel={workspacesLabel}
             zoneMode={zoneMode}
             listShowsWorkspaces={listShowsWorkspaces}

@@ -41,6 +41,8 @@ export function MobileHomeTabBar(props: {
   projectsBadge?: number
   /** Active running/attention windows across all devices; shown on the center Running button. */
   runningBadge?: number
+  /** Unread waiting/done dispatch tasks; shown on Dispatch. */
+  dispatchBadge?: number
   onSelect: (tab: HomeTabId) => void
   onLongPressTab?: (tab: HomeTabId) => void
 }) {
@@ -50,6 +52,7 @@ export function MobileHomeTabBar(props: {
     teams: '团队',
     bots: 'Bot',
     running: '运行中',
+    dispatch: '派活',
     projects: '项目',
     feed: t('home.tabs.feed', 'Feed'),
     agents: t('home.tabs.agents', 'Agents'),
@@ -61,6 +64,7 @@ export function MobileHomeTabBar(props: {
     teams: props.teamsBadge ?? 0,
     bots: props.botsBadge,
     running: props.runningBadge ?? 0,
+    dispatch: props.dispatchBadge ?? 0,
     projects: props.projectsBadge ?? 0,
     agents: props.agentsBadge
   }
@@ -215,9 +219,14 @@ export function AdaptiveHomeNavigation({
     soloBotsBadge,
     teamsBadge,
     projectsBadge,
-    runningBadge
+    runningBadge,
+    dispatchBadge
   } = zone
-  return layoutMode === 'classic' && tab !== 'teams' && tab !== 'projects' && tab !== 'running' ? (
+  return layoutMode === 'classic' &&
+    tab !== 'teams' &&
+    tab !== 'projects' &&
+    tab !== 'running' &&
+    tab !== 'dispatch' ? (
     <MobileHomeNavigation
       focused={focused}
       active={tab}
@@ -238,6 +247,7 @@ export function AdaptiveHomeNavigation({
       teamsBadge={teamsBadge}
       projectsBadge={projectsBadge}
       runningBadge={runningBadge}
+      dispatchBadge={dispatchBadge}
       onSelect={selectTab}
       onLongPressTab={
         layoutMode === 'four-zone'

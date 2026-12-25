@@ -1,0 +1,243 @@
+import {
+  createDispatchId,
+  type DispatchWindowRef
+} from '../../../../src/shared/dispatch/dispatch-model'
+import {
+  formatDispatchUnresolvedMessage,
+  resolveMobileDispatchHost,
+  type DispatchPeerIdentity,
+  type ResolvedMobileHost
+} from '../../../../src/shared/dispatch/dispatch-host-route'
+import type { AgentLaunchResult } from '../../../../src/shared/agent-launch/contracts/agent-launch-intent'
+import type {
+  AgentListResult,
+  AgentReadResult
+} from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
+import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
+import type { MobileHomeData } from '../use-mobile-home-data'
+import { getCachedMobileHostRuntimeId } from './mobile-dispatch-store'
+
+export function readMobileDispatchPeers(data: MobileHomeData): DispatchPeerIdentity[] {
+  return data.sortedHostCatalog.map((h) => ({
+    id: h.id,
+    name: h.name,
+    installationId: h.lastKnownInstallationId ?? getCachedMobileHostRuntimeId(h.id) ?? null,
+    runtimeId: getCachedMobileHostRuntimeId(h.id) ?? null
+  }))
+}
+
+function resolveClient(
+  data: MobileHomeData,
+  hostRuntimeId: string | undefined,
+  fallbackLabel: string
+):
+  | { ok: true; client: RpcClient; resolved: Exclude<ResolvedMobileHost, { kind: 'unresolved' }> }
+  | { ok: false; note: string } {
+  const resolved = resolveMobileDispatchHost(
+    hostRuntimeId,
+    readMobileDispatchPeers(data),
+    fallbackLabel
+  )
+  if (resolved.kind === 'unresolved') {
+    return { ok: false, note: formatDispatchUnresolvedMessage(resolved) }
+  }
+  const client = data.allClients.find((entry) => entry.hostId === resolved.hostId)?.client ?? null
+  if (!client) {
+    return { ok: false, note: `未连接到「${resolved.hostLabel}」，先等它连上再发` }
+  }
+  return { ok: true, client, resolved }
+}
+
+async function rpcCall<T>(client: RpcClient, method: string, params: unknown): Promise<T> {
+  const response = await client.sendRequest(method, params)
+  if (!response.ok) {
+    throw new Error(response.error?.message || `${method} failed`)
+  }
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: callers supply the RPC contract type returned by sendRequest.
+  return response.result as T
+}
+
+export async function resolveMobileOrcaSessionId(
+  client: RpcClient,
+  win: DispatchWindowRef
+): Promise<string | null> {
+  if (win.orcaSessionId) {
+    return win.orcaSessionId
+  }
+  try {
+    const res = await rpcCall<AgentListResult>(
+      client,
+      'agent.list',
+      win.worktreeId ? { worktreeId: win.worktreeId } : {}
+    )
+    const match = res.agents.find((row) => {
+      if (!row.orcaSessionId) {
+        return false
+      }
+      if (win.paneKey && row.paneKey === win.paneKey) {
+        return true
+      }
+      if (win.botSessionId && row.orcaSessionId === win.botSessionId) {
+        return true
+      }
+      return false
+    })
+    return match?.orcaSessionId ?? null
+  } catch {
+    return null
+  }
+}
+
+/** Strictly calls agent.send with orcaSessionId; never falls back to raw shell input. */
+export async function sendToMobileDispatchWindow(
+  data: MobileHomeData,
+  win: DispatchWindowRef,
+  text: string
+): Promise<{ ok: boolean; note: string; resolvedSessionId?: string }> {
+  const prompt = text.trim()
+  if (!prompt) {
+    return { ok: false, note: '请先输入要发送的内容' }
+  }
+  const route = resolveClient(data, win.hostRuntimeId, win.hostLabel)
+  if (!route.ok) {
+    return { ok: false, note: route.note }
+  }
+  const sessionId = await resolveMobileOrcaSessionId(route.client, win)
+  if (!sessionId) {
+    return { ok: false, note: '窗口里的 agent 已不在运行或未就绪，请用「新开标签页派发」' }
+  }
+  try {
+    await rpcCall(route.client, 'agent.send', { id: sessionId, text: prompt })
+    return {
+      ok: true,
+      note: `已发给「${route.resolved.hostLabel} · ${win.repoName || win.worktreeName || win.botName || win.label}」`,
+      resolvedSessionId: sessionId
+    }
+  } catch {
+    return {
+      ok: false,
+      note: '窗口里的 agent 已不在运行，请用「新开标签页派发」',
+      resolvedSessionId: sessionId
+    }
+  }
+}
+
+export async function openNewMobileTabAndDispatch(args: {
+  data: MobileHomeData
+  hostRuntimeId: string
+  hostLabel: string
+  worktreeId: string
+  worktreeName: string
+  repoName?: string
+  agent: string
+  prompt: string
+  label: string
+}): Promise<{ window: DispatchWindowRef; promptOutcome: string; warning?: string }> {
+  const route = resolveClient(args.data, args.hostRuntimeId, args.hostLabel)
+  if (!route.ok) {
+    throw new Error(route.note)
+  }
+  const prompt = args.prompt.trim()
+  const result = await rpcCall<AgentLaunchResult>(route.client, 'agent.launch', {
+    agent: args.agent,
+    target: { kind: 'existing', worktree: `id:${args.worktreeId}` },
+    surface: 'terminal',
+    presentation: 'background',
+    launchSource: 'dispatch',
+    ...(prompt ? { prompt: { text: prompt, delivery: 'submit' } } : {})
+  })
+
+  const o = result.outcome
+  const paneKey = o.kind === 'terminal' ? o.paneKey : undefined
+  const tabId = o.kind === 'structured' ? o.tabId : undefined
+  const terminalHandle = o.handle
+  const orcaSessionId = o.kind === 'structured' ? o.sessionId : undefined
+  const promptOutcome = result.prompt?.outcome ?? 'none'
+  const delivered = promptOutcome === 'journaled' || promptOutcome === 'handed-to-terminal'
+
+  const windowRef: DispatchWindowRef = {
+    id: createDispatchId('win'),
+    kind: 'project',
+    hostRuntimeId: args.hostRuntimeId,
+    hostId: route.resolved.hostId,
+    hostLabel: route.resolved.hostLabel,
+    repoName: args.repoName,
+    worktreeId: result.worktreeId || args.worktreeId,
+    worktreeName: args.worktreeName,
+    tabId,
+    paneKey,
+    terminalHandle,
+    orcaSessionId,
+    agent: args.agent,
+    label: args.label,
+    status: delivered ? 'working' : 'idle'
+  }
+
+  let warning = result.warning
+  if (prompt && promptOutcome === 'not-delivered') {
+    warning = '新窗口已打开，但首条消息未送达，请手动核对后再发（未自动重发）。'
+  } else if (prompt && promptOutcome === 'unconfirmed') {
+    warning = '新窗口已打开，首条消息送达状态待确认，请先看窗口避免重复发送。'
+  }
+
+  return { window: windowRef, promptOutcome, warning }
+}
+
+export async function readMobileDispatchWindowResult(
+  data: MobileHomeData,
+  win: DispatchWindowRef
+): Promise<string> {
+  const route = resolveClient(data, win.hostRuntimeId, win.hostLabel)
+  if (!route.ok) {
+    return `（${route.note}，暂时读不到最新输出）`
+  }
+  const sessionId = await resolveMobileOrcaSessionId(route.client, win)
+  if (sessionId) {
+    try {
+      const res = await rpcCall<AgentReadResult>(route.client, 'agent.read', {
+        id: sessionId,
+        limit: 20
+      })
+      const tail = res.entries
+        .filter(
+          (e): e is Extract<AgentReadResult['entries'][number], { kind: 'message' }> =>
+            e.kind === 'message' && e.role === 'assistant'
+        )
+        .slice(-3)
+        .map((e) => e.text.trim())
+        .filter(Boolean)
+        .join('\n\n')
+      if (tail) {
+        const prefix = res.state === 'working' ? '（agent 还在干活，结果可能不完整）\n\n' : ''
+        const body = tail.length > 2000 ? `…\n${tail.slice(-2000)}` : tail
+        return `${prefix}${body}`
+      }
+    } catch {
+      // Fall through to read-only terminal.read below.
+    }
+  }
+  if (win.terminalHandle) {
+    try {
+      const res = await rpcCall<{ lines?: string[]; text?: string }>(
+        route.client,
+        'terminal.read',
+        {
+          terminal: win.terminalHandle,
+          limit: 120
+        }
+      )
+      const lines = Array.isArray(res.lines)
+        ? res.lines
+            .filter((l) => l.trim().length > 0)
+            .slice(-30)
+            .join('\n')
+        : (res.text ?? '').trim()
+      if (lines) {
+        return lines.length > 2000 ? `…\n${lines.slice(-2000)}` : lines
+      }
+    } catch {
+      // Ignore and return status summary.
+    }
+  }
+  return win.lastSummary || `（当前状态：${win.status}；未能自动读取最新输出，可点「看窗口」确认）`
+}

@@ -24,6 +24,9 @@ import { MobileHomeBotsTab } from './tabs/MobileHomeBotsTab'
 import { MobileHomeFeedTab } from './tabs/MobileHomeFeedTab'
 import { MobileHomeProjectsTab } from './tabs/MobileHomeProjectsTab'
 import { MobileHomeRunningTab } from './tabs/MobileHomeRunningTab'
+import { MobileHomeDispatchTab } from './dispatch/MobileHomeDispatchTab'
+import { readMobileDispatchPeers } from './dispatch/mobile-dispatch-actions'
+import { resolveMobileDispatchHost } from '../../../src/shared/dispatch/dispatch-host-route'
 import { MobileHomeTabHeaderButton } from './tabs/MobileHomeTabHeader'
 import { MobileHomeTeamsTab } from './tabs/MobileHomeTeamsTab'
 import type { useHomeActivityHost } from './tabs/use-home-activity-host'
@@ -99,6 +102,43 @@ export function MobileHomeTabContent(props: {
         onOpenAgent={props.onOpenAgent}
         onOpenBot={props.onOpenBot}
         onOpenSettings={props.onOpenSettings}
+      />
+    )
+  }
+  if (id === 'dispatch') {
+    return (
+      <MobileHomeDispatchTab
+        data={data}
+        bottomInset={contentBottom}
+        onOpenWindow={(win) => {
+          const resolved = resolveMobileDispatchHost(
+            win.hostRuntimeId,
+            readMobileDispatchPeers(data),
+            win.hostLabel
+          )
+          if (resolved.kind === 'unresolved') {
+            return
+          }
+          if (win.kind === 'bot' && win.botId) {
+            const botRow = data.bots.rows.find(
+              (r) =>
+                r.kind === 'bot' && r.bot.id === win.botId && r.pairedHostId === resolved.hostId
+            )
+            if (botRow) {
+              props.onOpenBot(botRow)
+              return
+            }
+          }
+          if (win.worktreeId) {
+            const host = data.sortedHostCatalog.find((h) => h.id === resolved.hostId)
+            const wtRow = data.worktreeInfo[resolved.hostId]?.rows?.find(
+              (row) => row.worktreeId === win.worktreeId
+            )
+            if (host && wtRow) {
+              props.onOpenWorktree(host, wtRow, win.paneKey)
+            }
+          }
+        }}
       />
     )
   }

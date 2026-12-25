@@ -3,7 +3,7 @@ import type { ExecutionHostId } from '../../../../../shared/execution-host/execu
 import type { RuntimeEnvironmentStatus } from '../../../../../shared/remote-runtime/host-status/runtime-host-status'
 import type { SshConnectionState } from '../../../../../shared/remote-runtime/ssh/ssh-types'
 
-export type SidebarZoneMode = 'teams' | 'bots' | 'running' | 'win' | 'mac' | 'all'
+export type SidebarZoneMode = 'teams' | 'bots' | 'running' | 'dispatch' | 'win' | 'mac' | 'all'
 export type HostPlatformBucket = 'win' | 'mac' | 'other'
 
 export const SIDEBAR_ZONE_STORAGE_KEY = 'orca.custom.sidebarZoneMode'
@@ -13,6 +13,7 @@ export const DEFAULT_SIDEBAR_ZONE_ORDER: readonly SidebarZoneMode[] = [
   'teams',
   'bots',
   'running',
+  'dispatch',
   'win',
   'mac',
   'all'

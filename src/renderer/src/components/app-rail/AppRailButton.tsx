@@ -11,6 +11,7 @@ const APP_RAIL_ITEM_IDS = [
   'zone-teams',
   'zone-bots',
   'zone-running',
+  'zone-dispatch',
   'zone-win',
   'zone-mac',
   'workspaces',

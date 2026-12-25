@@ -50,6 +50,7 @@ import {
   type CodexCreatingGroupTarget
 } from './SidebarCodexHostProjectsList'
 import { SidebarCodexEmptyState, SidebarCodexPaneToolbar } from './SidebarCodexPaneToolbar'
+import { CodexClearGroupsConfirmDialog } from './CodexClearGroupsConfirmDialog'
 import { useCodexAddProjectToGroup } from './use-codex-add-project-to-group'
 import { useSidebarCodexPaneModel } from './use-sidebar-codex-pane-model'
 import { useRemoteCodexProjectGroups } from './use-remote-codex-project-groups'
@@ -241,22 +242,10 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
   )
   const handleCancelNewGroup = useCallback(() => setCreatingGroupTarget(null), [])
   const handleAddProjectToGroup = useCodexAddProjectToGroup(model.projects)
+  const [clearGroupsHostId, setClearGroupsHostId] = useState<ExecutionHostId | null>(null)
   const handleClearHostGroups = useCallback(
-    (hostId: ExecutionHostId) => {
-      if (
-        typeof window !== 'undefined' &&
-        !window.confirm(
-          t(
-            'fourZone.ungroupAllProjectsOnThisHostProjectsAnd',
-            'Ungroup all projects on this host? Projects and task windows will be kept at the top level.'
-          )
-        )
-      ) {
-        return
-      }
-      clearCodexProjectGroupsForHost(hostId)
-    },
-    [t]
+    (hostId: ExecutionHostId) => setClearGroupsHostId(hostId),
+    []
   )
   const handleToggleExpandAll = useCallback(
     () =>
@@ -395,6 +384,16 @@ export const SidebarPlatformCodexPane = React.memo(function SidebarPlatformCodex
           onShowAll={handleShowAllRecent}
         />
       )}
+      <CodexClearGroupsConfirmDialog
+        open={clearGroupsHostId !== null}
+        onCancel={() => setClearGroupsHostId(null)}
+        onConfirm={() => {
+          if (clearGroupsHostId) {
+            clearCodexProjectGroupsForHost(clearGroupsHostId)
+          }
+          setClearGroupsHostId(null)
+        }}
+      />
     </div>
   )
 })
