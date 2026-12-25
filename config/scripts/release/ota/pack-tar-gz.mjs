@@ -62,6 +62,9 @@ function walkFiles(rootDir, currentDir, out) {
     if (dirent.isDirectory()) {
       walkFiles(rootDir, abs, out)
     } else if (dirent.isFile()) {
+      if (dirent.name.endsWith('.map')) {
+        continue
+      }
       out.push({ path: relative(rootDir, abs).replace(/\\/g, '/'), data: readFileSync(abs) })
     }
   }

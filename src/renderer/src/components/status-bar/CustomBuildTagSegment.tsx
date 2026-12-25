@@ -30,6 +30,7 @@ export function CustomBuildTagSegment(): React.JSX.Element | null {
   const info = getDesktopCustomBuildInfo()
   const [ota, setOta] = useState<DesktopOtaStatus | null>(null)
   const [checking, setChecking] = useState(false)
+  const [feedback, setFeedback] = useState<string | null>(null)
 
   const loadStatus = useCallback(async () => {
     try {
@@ -44,6 +45,10 @@ export function CustomBuildTagSegment(): React.JSX.Element | null {
 
   useEffect(() => {
     void loadStatus()
+    const earlyTimers = [
+      window.setTimeout(() => void loadStatus(), 10_000),
+      window.setTimeout(() => void loadStatus(), 22_000)
+    ]
     const onFocus = () => {
       void loadStatus()
     }
@@ -52,10 +57,21 @@ export function CustomBuildTagSegment(): React.JSX.Element | null {
       void loadStatus()
     }, 60_000)
     return () => {
+      for (const id of earlyTimers) {
+        window.clearTimeout(id)
+      }
       window.removeEventListener('focus', onFocus)
       window.clearInterval(timer)
     }
   }, [loadStatus])
+
+  useEffect(() => {
+    if (!feedback) {
+      return
+    }
+    const timer = window.setTimeout(() => setFeedback(null), 2_500)
+    return () => window.clearTimeout(timer)
+  }, [feedback])
 
   const displayShortTag = ota?.activeShortTag || info?.shortTag
   if (!displayShortTag) {
@@ -74,9 +90,21 @@ export function CustomBuildTagSegment(): React.JSX.Element | null {
       return
     }
     setChecking(true)
+    setFeedback(null)
     void callRuntimeRpc<DesktopOtaStatus>({ kind: 'local' }, 'ota.check', null)
-      .then((next) => setOta(next))
-      .catch(() => undefined)
+      .then((next) => {
+        setOta(next)
+        if (!next.readyShortTag && !next.baseUpgradeShortTag) {
+          setFeedback(
+            next.lastError
+              ? t('ota.checkFailedShort', 'Check failed')
+              : t('ota.upToDateShort', '{{tag}} · Latest', {
+                  tag: next.activeShortTag || displayShortTag
+                })
+          )
+        }
+      })
+      .catch(() => setFeedback(t('ota.checkFailedShort', 'Check failed')))
       .finally(() => setChecking(false))
   }
 
@@ -88,7 +116,7 @@ export function CustomBuildTagSegment(): React.JSX.Element | null {
       ? t('ota.baseUpgrade', 'New base {{tag}}', { tag: ota?.baseUpgradeShortTag ?? '' })
       : checking || ota?.phase === 'checking' || ota?.phase === 'downloading'
         ? t('ota.checking', 'Checking…')
-        : displayShortTag
+        : (feedback ?? displayShortTag)
 
   const tooltip = isReady
     ? t('ota.readyTooltip', 'Update {{tag}} downloaded. Click to restart and apply.', {

@@ -36846,6 +36846,8 @@
     "readyTooltip": "Update {{tag}} downloaded. Click to restart and apply.",
     "baseUpgrade": "New base {{tag}}",
     "baseUpgradeTooltip": "New base installer {{tag}} available. Click to download.",
-    "checking": "Checking…"
+    "checking": "Checking…",
+    "upToDateShort": "{{tag}} · Latest",
+    "checkFailedShort": "Check failed"
   }
 }

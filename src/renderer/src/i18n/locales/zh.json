@@ -36735,6 +36735,8 @@
     "readyTooltip": "热更新 {{tag}} 已下载就绪，点击重启立即生效。",
     "baseUpgrade": "有新底座 {{tag}}",
     "baseUpgradeTooltip": "检测到新的底座安装包 {{tag}}，点击前往下载。",
-    "checking": "检查热更…"
+    "checking": "检查热更…",
+    "upToDateShort": "{{tag}} · 最新",
+    "checkFailedShort": "检查失败"
   }
 }

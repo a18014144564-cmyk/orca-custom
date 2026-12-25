@@ -282,7 +282,7 @@ export const DEFAULT_LAZY_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
     async () => (await import('./client-state/client-ui')).CLIENT_UI_METHODS
   ),
   group(
-    ['dispatch.'],
+    ['dispatch.', 'ota.'],
     async () => (await import('./client-state/dispatch-sync-methods')).DISPATCH_SYNC_METHODS
   )
 ]
