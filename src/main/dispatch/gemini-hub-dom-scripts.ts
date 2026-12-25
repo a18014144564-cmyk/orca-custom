@@ -6,7 +6,7 @@ const HUB_STOP_SELECTOR = 'button[aria-label*="停止"], button[aria-label*="Sto
 const HUB_SEND_SELECTOR =
   'button[aria-label*="发送"], button[aria-label*="Send" i], .send-button-container button'
 const HUB_ICON_STRIP =
-  'mat-icon, svg, [role="img"], .google-symbols, .material-icons, .material-symbols-outlined, [data-orca-dispatch-bar]'
+  'mat-icon, svg, [role="img"], .google-symbols, .material-icons, .material-symbols-outlined, [data-orca-dispatch-bar], .cdk-visually-hidden, .sr-only, .screen-reader-only, button, [role="button"], message-actions, .response-container-header, model-thoughts, .code-block-decoration, .query-file-preview'
 
 const HUB_SIGNED_IN_AVATAR_SELECTOR =
   'a[href*="SignOutOptions"], a[aria-label*="Google 账号"], a[aria-label*="Google Account" i], button[aria-label*="Google 账号"], button[aria-label*="Google Account" i]'
@@ -53,10 +53,27 @@ export function buildHubScanNotebooksScript(forceOpenMenu: boolean): string {
 export function buildHubReadConversationScript(): string {
   return `(() => {
     const strip = ${JSON.stringify(HUB_ICON_STRIP)};
-    function clean(el) {
-      const clone = el.cloneNode(true);
+    function clean(el, role) {
+      const target =
+        role === 'user'
+          ? (el.querySelector('.query-text') || el)
+          : (el.querySelector('message-content .markdown, .markdown, message-content') || el);
+      const clone = target.cloneNode(true);
       clone.querySelectorAll(strip).forEach((n) => n.remove());
-      return (clone.innerText || clone.textContent || '').trim().slice(0, 12000);
+      clone.querySelectorAll('br').forEach((n) => n.replaceWith(document.createTextNode('\\n')));
+      clone.querySelectorAll('p, li, h1, h2, h3, h4, pre, tr, blockquote').forEach((n) => {
+        n.appendChild(document.createTextNode('\\n'));
+      });
+      clone.querySelectorAll('p, h1, h2, h3, h4, pre, blockquote').forEach((n) => {
+        n.appendChild(document.createTextNode('\\n'));
+      });
+      let text = (clone.textContent || '');
+      if (role === 'user') {
+        text = text.replace(/^(?:你说|You said)\\s*[:：]?\\s*/i, '');
+      } else {
+        text = text.replace(/^(?:Gemini\\s*说|Gemini\\s*said)\\s*[:：]?\\s*/i, '');
+      }
+      return text.replace(/\\n[ \\t]+/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, 12000);
     }
     const rawNodes = Array.from(
       document.querySelectorAll(
@@ -72,7 +89,7 @@ export function buildHubReadConversationScript(): string {
     filtered.forEach((el, idx) => {
       const tag = el.tagName.toLowerCase();
       const role = tag === 'user-query' || el.getAttribute('data-message-author-role') === 'user' ? 'user' : 'model';
-      const text = clean(el);
+      const text = clean(el, role);
       if (!text) return;
       messages.push({ id: role + '_' + idx, role, text });
     });
@@ -98,7 +115,9 @@ export function buildHubSendMessageScript(text: string): string {
     const modelNodes = Array.from(document.querySelectorAll('model-response, [data-message-author-role="model"]'))
       .filter((el) => el.tagName.toLowerCase() === 'model-response' || !el.closest('model-response'));
     const prevCount = modelNodes.length;
-    const prevLast = modelNodes.length > 0 ? (modelNodes[modelNodes.length - 1].innerText || '').trim() : '';
+    const prevLast = modelNodes.length > 0
+      ? ((modelNodes[modelNodes.length - 1].querySelector('message-content .markdown, .markdown, message-content') || modelNodes[modelNodes.length - 1]).innerText || '').trim()
+      : '';
 
     const el = document.querySelector(${JSON.stringify(HUB_INPUT_SELECTOR)});
     if (!el) {
@@ -136,6 +155,6 @@ export function buildHubSendMessageScript(text: string): string {
       el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
       resolve({ sent: true, prevCount, prevLast });
-    }, 180);
+    }, 260);
   });`
 }

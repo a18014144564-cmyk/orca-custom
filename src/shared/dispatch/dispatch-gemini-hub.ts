@@ -150,7 +150,7 @@ export const DispatchGeminiLoginInteractParams = lazyZodSchema(() =>
 
 export type DispatchGeminiLoginInteractInput = z.infer<typeof DispatchGeminiLoginInteractParams>
 
-export const GEMINI_HUB_LOCAL_MODE_KEY = 'orca.custom.dispatch.geminiHubPref.v2'
+export const GEMINI_HUB_LOCAL_MODE_KEY = 'orca.custom.dispatch.geminiHubPref.v3'
 export type GeminiHubViewMode = 'remote' | 'local'
 
 export type GeminiHubCandidate = {

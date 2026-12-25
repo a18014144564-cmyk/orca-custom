@@ -3,11 +3,11 @@ import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import type { DispatchNotebook } from '../../shared/dispatch/dispatch-model'
 import type {
   GeminiHubConversationResult,
-  GeminiHubMessage,
   GeminiHubScanResult,
   GeminiHubSendResult,
   GeminiHubStatusResult
 } from '../../shared/dispatch/dispatch-gemini-hub'
+import { parseConversationPayload } from './gemini-hub-parse'
 import type { ScannedGeminiNotebook } from '../../shared/dispatch/dispatch-gemini-scripts'
 import { mergeScannedNotebooks } from '../../shared/dispatch/dispatch-notebooks'
 import { extractDispatchSyncPayload } from '../../shared/dispatch/dispatch-sync'
@@ -20,8 +20,10 @@ import {
 import {
   enqueueHubTask,
   ensureHubWindow,
+  hasLiveHubWindow,
   hubSleep,
   isElectronAvailable,
+  isHubBusy,
   navigateHubToTarget,
   setGeminiHubPartition
 } from './gemini-hub-window'
@@ -31,6 +33,18 @@ export { setGeminiHubPartition }
 const POLL_INTERVAL_MS = 600
 const STABLE_MS = 1800
 const SEND_TIMEOUT_MS = 90_000
+const STATUS_CACHE_TTL_MS = 30_000
+let lastStatus: (GeminiHubStatusResult & { checkedAt: number }) | null = null
+function noteStatus(loggedIn: boolean, currentUrl: string, notebooks?: DispatchNotebook[]): void {
+  lastStatus = {
+    available: true,
+    platform: process.platform,
+    loggedIn,
+    currentUrl,
+    notebooks: notebooks ?? lastStatus?.notebooks ?? [],
+    checkedAt: Date.now()
+  }
+}
 
 async function persistScannedNotebooks(
   scanned: readonly ScannedGeminiNotebook[],
@@ -93,46 +107,6 @@ export async function scanNotebooksOnWindow(
   return persistScannedNotebooks(scanned, activeNotebook)
 }
 
-function parseConversationPayload(raw: unknown, fallbackUrl: string): GeminiHubConversationResult {
-  if (!raw || typeof raw !== 'object') {
-    return {
-      available: true,
-      loggedIn: false,
-      conversationUrl: fallbackUrl,
-      title: 'Google Gemini',
-      generating: false,
-      messages: []
-    }
-  }
-  const rawMsgs = 'messages' in raw && Array.isArray(raw.messages) ? raw.messages : []
-  const messages: GeminiHubMessage[] = rawMsgs
-    .filter(
-      (m): m is GeminiHubMessage =>
-        Boolean(m) &&
-        typeof m === 'object' &&
-        'role' in m &&
-        (m.role === 'user' || m.role === 'model') &&
-        'text' in m &&
-        typeof m.text === 'string'
-    )
-    .map((m, idx) => ({
-      id: typeof m.id === 'string' ? m.id : `${m.role}_${idx}`,
-      role: m.role,
-      text: m.text
-    }))
-  return {
-    available: true,
-    loggedIn: 'loggedIn' in raw && raw.loggedIn === true,
-    conversationUrl:
-      'conversationUrl' in raw && typeof raw.conversationUrl === 'string'
-        ? raw.conversationUrl
-        : fallbackUrl,
-    title: 'title' in raw && typeof raw.title === 'string' ? raw.title : 'Google Gemini',
-    generating: 'generating' in raw && raw.generating === true,
-    messages
-  }
-}
-
 export async function getGeminiHubStatus(): Promise<GeminiHubStatusResult> {
   if (!isElectronAvailable()) {
     return {
@@ -144,12 +118,20 @@ export async function getGeminiHubStatus(): Promise<GeminiHubStatusResult> {
       notebooks: []
     }
   }
+  if (
+    lastStatus &&
+    (isHubBusy() || (hasLiveHubWindow() && Date.now() - lastStatus.checkedAt < STATUS_CACHE_TTL_MS))
+  ) {
+    const { checkedAt: _checkedAt, ...cached } = lastStatus
+    return cached
+  }
   return enqueueHubTask(async () => {
     const win = await ensureHubWindow()
     const nav = await navigateHubToTarget(win)
     const notebooks = nav.loggedIn
       ? await scanNotebooksOnWindow(win, false)
       : (await readDispatchSyncStore(getAppEnvironment().getPath('userData'))).notebooks
+    noteStatus(nav.loggedIn, nav.currentUrl, notebooks)
     return {
       available: true,
       platform: process.platform,
@@ -171,6 +153,7 @@ export async function scanGeminiHubNotebooks(forceOpenMenu = true): Promise<Gemi
       return { available: true, loggedIn: false, notebooks: [] }
     }
     const notebooks = await scanNotebooksOnWindow(win, forceOpenMenu)
+    noteStatus(true, win.webContents.getURL(), notebooks)
     return { available: true, loggedIn: true, notebooks }
   })
 }
@@ -207,7 +190,9 @@ export async function readGeminiHubConversation(args: {
     const raw: unknown = await win.webContents
       .executeJavaScript(buildHubReadConversationScript())
       .catch(() => null)
-    return parseConversationPayload(raw, nav.currentUrl)
+    const parsed = parseConversationPayload(raw, nav.currentUrl)
+    noteStatus(parsed.loggedIn, parsed.conversationUrl)
+    return parsed
   })
 }
 

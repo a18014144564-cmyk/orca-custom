@@ -24,6 +24,7 @@ let hubPartition: string | null = null
 let configuredPartition: string | null = null
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 let taskQueue: Promise<void> = Promise.resolve()
+let busyCount = 0
 let registeredBrowserWindow: typeof ElectronBrowserWindow | null = null
 let registeredPreparePartition: ((partition: string) => Promise<void>) | null = null
 let preparedPartition: string | null = null
@@ -146,15 +147,24 @@ function touchIdleTimer(): void {
   idleTimer.unref?.()
 }
 
+export function isHubBusy(): boolean {
+  return busyCount > 0
+}
+
+export function hasLiveHubWindow(): boolean {
+  return Boolean(hubWindow && !hubWindow.isDestroyed())
+}
+
 export function enqueueHubTask<T>(fn: () => Promise<T>): Promise<T> {
+  busyCount += 1
   const run = taskQueue.then(() => {
     touchIdleTimer()
     return fn()
   })
-  taskQueue = run.then(
-    () => undefined,
-    () => undefined
-  )
+  const release = () => {
+    busyCount = Math.max(0, busyCount - 1)
+  }
+  taskQueue = run.then(release, release)
   return run
 }
 

@@ -70,7 +70,11 @@ export function MobileRemoteGeminiLoginModal(props: Props) {
       inFlightRef.current = true
       setErrorText(null)
       try {
-        const res = await client.sendRequest('dispatch.geminiLoginSnapshot', { openSignIn })
+        const res = await client.sendRequest(
+          'dispatch.geminiLoginSnapshot',
+          { openSignIn },
+          { timeoutMs: 45_000 }
+        )
         if (res.ok && res.result) {
           applySnapshot(res.result as GeminiLoginSnapshotResult)
         } else if (!res.ok) {
@@ -114,7 +118,9 @@ export function MobileRemoteGeminiLoginModal(props: Props) {
       setBusy(true)
       setErrorText(null)
       try {
-        const res = await client.sendRequest('dispatch.geminiLoginInteract', payload)
+        const res = await client.sendRequest('dispatch.geminiLoginInteract', payload, {
+          timeoutMs: 45_000
+        })
         if (res.ok && res.result) {
           applySnapshot(res.result as GeminiLoginSnapshotResult)
         } else if (!res.ok) {

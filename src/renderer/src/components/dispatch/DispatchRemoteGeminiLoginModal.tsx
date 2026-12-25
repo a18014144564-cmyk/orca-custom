@@ -64,7 +64,8 @@ export function DispatchRemoteGeminiLoginModal({
         const res = await callRuntimeRpc<GeminiLoginSnapshotResult>(
           target,
           'dispatch.geminiLoginSnapshot',
-          { openSignIn }
+          { openSignIn },
+          { timeoutMs: 45_000, responseTimeoutMs: 45_000 }
         )
         applySnapshot(res)
       } catch (err) {
@@ -108,7 +109,8 @@ export function DispatchRemoteGeminiLoginModal({
         const res = await callRuntimeRpc<GeminiLoginSnapshotResult>(
           target,
           'dispatch.geminiLoginInteract',
-          payload
+          payload,
+          { timeoutMs: 45_000, responseTimeoutMs: 45_000 }
         )
         applySnapshot(res)
       } catch (err) {

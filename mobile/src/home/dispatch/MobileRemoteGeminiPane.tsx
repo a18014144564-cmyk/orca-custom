@@ -88,10 +88,14 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
         const convUrl = isGeminiSpecificUrl(nextUrl) ? nextUrl : undefined
         const nbName = !convUrl ? (nbOverride ?? notebookLabel ?? undefined) : undefined
         try {
-          const res = await activeHub.client.sendRequest('dispatch.geminiReadConversation', {
-            conversationUrl: convUrl,
-            notebookName: nbName
-          })
+          const res = await activeHub.client.sendRequest(
+            'dispatch.geminiReadConversation',
+            {
+              conversationUrl: convUrl,
+              notebookName: nbName
+            },
+            { timeoutMs: 60_000 }
+          )
           if (res.ok && res.result) {
             const payload = res.result as GeminiHubConversationResult
             setLoggedIn(payload.loggedIn)
@@ -137,11 +141,15 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
       const convUrl = isGeminiSpecificUrl(currentUrlRef.current) ? currentUrlRef.current : undefined
       const nbName = !convUrl ? (notebookLabel ?? undefined) : undefined
       try {
-        const res = await hubHost.client.sendRequest('dispatch.geminiSendMessage', {
-          text,
-          conversationUrl: convUrl,
-          notebookName: nbName
-        })
+        const res = await hubHost.client.sendRequest(
+          'dispatch.geminiSendMessage',
+          {
+            text,
+            conversationUrl: convUrl,
+            notebookName: nbName
+          },
+          { timeoutMs: 120_000 }
+        )
         if (res.ok && res.result) {
           const payload = res.result as GeminiHubSendResult
           setLoggedIn(payload.loggedIn)
@@ -180,9 +188,13 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
         return { count: 0 }
       }
       try {
-        const res = await hubHost.client.sendRequest('dispatch.geminiScanNotebooks', {
-          forceOpenMenu: true
-        })
+        const res = await hubHost.client.sendRequest(
+          'dispatch.geminiScanNotebooks',
+          {
+            forceOpenMenu: true
+          },
+          { timeoutMs: 60_000 }
+        )
         if (res.ok && res.result) {
           const payload = res.result as GeminiHubScanResult
           if (Array.isArray(payload.notebooks) && payload.notebooks.length > 0) {

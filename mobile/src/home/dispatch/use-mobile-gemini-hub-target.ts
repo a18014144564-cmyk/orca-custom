@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  pickBestGeminiHubHost,
-  type GeminiHubStatusResult,
-  type GeminiHubViewMode
+import type {
+  GeminiHubStatusResult,
+  GeminiHubViewMode
 } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { applyScannedMobileDispatchNotebooks } from './mobile-dispatch-store'
@@ -41,7 +40,7 @@ export function useMobileGeminiHubTarget(
     await Promise.all(
       entries.map(async ({ hostId, client }) => {
         try {
-          const res = await client.sendRequest('dispatch.geminiStatus', {})
+          const res = await client.sendRequest('dispatch.geminiStatus', {}, { timeoutMs: 45_000 })
           if (res.ok && res.result) {
             const payload = res.result as GeminiHubStatusResult
             setProbeByHostId((prev) => {
@@ -83,27 +82,17 @@ export function useMobileGeminiHubTarget(
     )
   }, [data.allClients])
 
+  const hubMode: GeminiHubViewMode = manualPref ? manualPref.mode : 'local'
+
   useEffect(() => {
-    void refreshHubStatus()
-  }, [connectedKeys, refreshHubStatus])
+    if (hubMode === 'remote') {
+      void refreshHubStatus()
+    }
+  }, [connectedKeys, hubMode, refreshHubStatus])
 
-  const autoDecision = useMemo(() => {
-    const candidates = targets.hosts.map((h) => ({
-      id: h.id,
-      platform: h.platform,
-      isLocal: false,
-      connected: h.connected,
-      loggedIn: probeByHostId[h.id]?.loggedIn ?? null,
-      itemCount: h.projects.length + h.bots.length
-    }))
-    return pickBestGeminiHubHost({ isWinDesktop: false, candidates })
-  }, [probeByHostId, targets.hosts])
-
-  const hubMode: GeminiHubViewMode = manualPref ? manualPref.mode : autoDecision.mode
   const remoteHubHost = useMemo(() => {
     const online = targets.hosts.filter((h) => h.connected)
-    const desiredId =
-      manualPref?.mode === 'remote' && manualPref.hostId ? manualPref.hostId : autoDecision.hostId
+    const desiredId = manualPref?.mode === 'remote' && manualPref.hostId ? manualPref.hostId : null
     const picked =
       (desiredId ? online.find((h) => h.id === desiredId) : undefined) ??
       online.find((h) => probeByHostId[h.id]?.loggedIn === true) ??
@@ -123,7 +112,7 @@ export function useMobileGeminiHubTarget(
       client,
       loggedIn: probeByHostId[picked.id]?.loggedIn ?? null
     }
-  }, [autoDecision.hostId, data.allClients, manualPref, probeByHostId, targets.hosts])
+  }, [data.allClients, manualPref, probeByHostId, targets.hosts])
 
   const setManualHubSelection = useCallback((mode: GeminiHubViewMode, hostId?: string) => {
     setManualPref(hostId ? { mode, hostId } : { mode })

@@ -91,7 +91,8 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           const res = await callRuntimeRpc<GeminiHubConversationResult>(
             target,
             'dispatch.geminiReadConversation',
-            { conversationUrl: convUrl, notebookName: nbName }
+            { conversationUrl: convUrl, notebookName: nbName },
+            { timeoutMs: 60_000, responseTimeoutMs: 60_000 }
           )
           setLoggedIn(res.loggedIn)
           onHubLoginStateRef.current?.(res.loggedIn)
@@ -143,7 +144,8 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
         const res = await callRuntimeRpc<GeminiHubSendResult>(
           target,
           'dispatch.geminiSendMessage',
-          { text, conversationUrl: convUrl, notebookName: nbName }
+          { text, conversationUrl: convUrl, notebookName: nbName },
+          { timeoutMs: 120_000, responseTimeoutMs: 120_000 }
         )
         setLoggedIn(res.loggedIn)
         onHubLoginStateRef.current?.(res.loggedIn)
@@ -178,7 +180,8 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
         const res = await callRuntimeRpc<GeminiHubScanResult>(
           target,
           'dispatch.geminiScanNotebooks',
-          { forceOpenMenu: true }
+          { forceOpenMenu: true },
+          { timeoutMs: 60_000, responseTimeoutMs: 60_000 }
         )
         if (res.notebooks.length > 0) {
           applyScannedDispatchNotebooks(res.notebooks)
