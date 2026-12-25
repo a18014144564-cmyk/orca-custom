@@ -336,10 +336,13 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       expect(evilConnect.status).toBe(403)
 
       // Official DingTalk whitelist domain -> ALLOWED (200)!
+      // Phase 2 Round-2: oapi.dingtalk.com removed from default allowlist (blocks blind HTTPS /robot/send tunnel)!
       const dtHttp = await sendProxyHttpRequest(port, 'https://api.dingtalk.com/v1.0/oauth2/accessToken')
       expect(dtHttp.status).toBe(200)
-      const dtConnect = await sendProxyConnect(port, 'oapi.dingtalk.com:443')
+      const dtConnect = await sendProxyConnect(port, 'api.dingtalk.com:443')
       expect(dtConnect.status).toBe(200)
+      const oapiConnect = await sendProxyConnect(port, 'oapi.dingtalk.com:443')
+      expect(oapiConnect.status).toBe(403)
     } finally {
       await egressProxy.stop()
       await new Promise<void>((r) => mockTarget.close(() => r()))
@@ -389,7 +392,11 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     })
 
     expect(() => engine.bossPromoteToCompany(BOSS, 42, 'mod_review_test')).toThrow(ModulePolicyError)
-    const promoted = engine.bossPromoteToCompany(BOSS, 42, 'mod_review_test', { reviewConfirmed: true })
+    const bossPrev = engine.previewBossPromoteToCompany(BOSS, 42, 'mod_review_test')
+    const promoted = engine.bossPromoteToCompany(BOSS, 42, 'mod_review_test', {
+      reviewConfirmed: true,
+      expectedPreviewDigest: bossPrev.previewDigest
+    })
     expect(promoted.scope).toBe('company')
 
     expect(() =>
@@ -403,6 +410,14 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       })
     ).toThrow(ModulePolicyError)
 
+    const supPrev = engine.superadminPreviewOfficial({
+      actor: SUPERADMIN,
+      sourceTenantHome: tenantRoot,
+      sourceTenantName: '阿尔法',
+      sourceTenantSlug: 'alpha_co',
+      sourceScope: 'company',
+      moduleId: 'mod_review_test'
+    })
     const official = engine.superadminPromoteToOfficial({
       actor: SUPERADMIN,
       sourceTenantHome: tenantRoot,
@@ -410,7 +425,8 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       sourceTenantSlug: 'alpha_co',
       sourceScope: 'company',
       moduleId: 'mod_review_test',
-      reviewConfirmed: true
+      reviewConfirmed: true,
+      expectedPreviewDigest: supPrev.previewDigest
     })
     expect(official.scope).toBe('official')
   })

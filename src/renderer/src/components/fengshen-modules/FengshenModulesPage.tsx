@@ -4,8 +4,11 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import { UbCompactDataTable } from './UbCompactDataTable'
 import {
+  buildBossPromoteConfirmPayload,
   readStoredManagedUserSummary,
   sanitizeUiErrorMessage,
+  type UiBossPromoteConfirmPayload,
+  type UiBossPromotionPreview,
   type UiEmployeePrivateShell,
   type UiModuleItem,
   type UiSuperadminGlobalItem,
@@ -53,7 +56,18 @@ const DEMO_OFFICIAL_MODULES: UiModuleItem[] = [
  *   官方精选 -> 本公司共享 -> 我的私有
  *   (+ 全员私有巡检 for boss, + 全网总管反哺 for platform superadmin)
  */
-export default function FengshenModulesPage(): React.JSX.Element {
+export type FengshenModulesPageProps = {
+  onBossPreviewPromote?: (args: {
+    targetUserId: number
+    moduleId: string
+  }) => Promise<UiBossPromotionPreview>
+  onBossPromote?: (payload: UiBossPromoteConfirmPayload) => Promise<UiModuleItem>
+}
+
+export default function FengshenModulesPage({
+  onBossPreviewPromote,
+  onBossPromote
+}: FengshenModulesPageProps = {}): React.JSX.Element {
   const user = useMemo(() => readStoredManagedUserSummary(), [])
   const isBoss = Boolean(user.is_boss) || user.role === 'owner'
   const isSuperAdmin = Boolean(user.is_superadmin)
@@ -64,6 +78,8 @@ export default function FengshenModulesPage(): React.JSX.Element {
   const [privateModules, setPrivateModules] = useState<UiModuleItem[]>([])
   const [employeePrivate] = useState<UiEmployeePrivateShell[]>([])
   const [globalRanking] = useState<UiSuperadminGlobalItem[]>([])
+  const [pendingBossPreview, setPendingBossPreview] = useState<UiBossPromotionPreview | null>(null)
+  const [promoting, setPromoting] = useState(false)
   const [runningId, setRunningId] = useState<string | null>(null)
   const [runResult, setRunResult] = useState<UiZeroTokenRunResult | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -141,6 +157,46 @@ export default function FengshenModulesPage(): React.JSX.Element {
       prev.some((m) => m.id === mod.id) ? prev : [{ ...mod, scope: 'company' }, ...prev]
     )
     setNotice(`已完成纯空壳脱敏并分享至「本公司共享」：${mod.title}`)
+  }
+
+  const handleRequestBossPreview = async (item: UiEmployeePrivateShell): Promise<void> => {
+    setNotice(null)
+    if (!onBossPreviewPromote || !item.ownerUserId) {
+      setNotice('请先连接托管服务端以预览员工模块脱敏全文与防篡改摘要。')
+      return
+    }
+    try {
+      const preview = await onBossPreviewPromote({
+        targetUserId: item.ownerUserId,
+        moduleId: item.id
+      })
+      setPendingBossPreview(preview)
+    } catch (err) {
+      setNotice(sanitizeUiErrorMessage(err, '预览员工模块失败，请稍后重试。'))
+    }
+  }
+
+  const handleConfirmBossPromote = async (): Promise<void> => {
+    if (!pendingBossPreview || !onBossPromote) {
+      return
+    }
+    setPromoting(true)
+    setNotice(null)
+    try {
+      const payload = buildBossPromoteConfirmPayload(pendingBossPreview)
+      const promoted = await onBossPromote(payload)
+      setCompanyModules((prev) =>
+        prev.some((m) => m.id === promoted.id)
+          ? prev.map((m) => (m.id === promoted.id ? promoted : m))
+          : [promoted, ...prev]
+      )
+      setPendingBossPreview(null)
+      setNotice(`已核验预览摘要并提拔至「本公司共享」：${promoted.title}`)
+    } catch (err) {
+      setNotice(sanitizeUiErrorMessage(err, '模块内容在预览后可能发生变化，请重新预览后再确认。'))
+    } finally {
+      setPromoting(false)
+    }
   }
 
   const tabs: Array<{ id: ActiveTab; label: string; visible: boolean }> = [
@@ -293,14 +349,55 @@ export default function FengshenModulesPage(): React.JSX.Element {
                         {item.runCount} 次
                       </p>
                     </div>
-                    <Button type="button" size="sm" variant="outline" className="h-7 gap-1 text-xs">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1 text-xs"
+                      onClick={() => void handleRequestBossPreview(item)}
+                    >
                       <ArrowUpRight className="size-3" />
-                      <span>提拔至本公司共享</span>
+                      <span>预览并提拔至本公司共享</span>
                     </Button>
                   </div>
                 ))}
               </div>
             )}
+            {pendingBossPreview ? (
+              <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-4 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">
+                    脱敏预览确认：{pendingBossPreview.title}
+                  </span>
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    摘要：{pendingBossPreview.previewDigest.slice(0, 12)}…
+                  </span>
+                </div>
+                {pendingBossPreview.description ? (
+                  <p className="text-muted-foreground">{pendingBossPreview.description}</p>
+                ) : null}
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() => setPendingBossPreview(null)}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 text-xs"
+                    disabled={promoting}
+                    onClick={() => void handleConfirmBossPromote()}
+                  >
+                    {promoting ? '提交中…' : '确认无误并提拔'}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
           </section>
         ) : null}
 

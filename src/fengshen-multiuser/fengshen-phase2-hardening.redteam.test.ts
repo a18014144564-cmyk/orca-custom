@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request as httpRequest } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +17,7 @@ import {
   buildPsqlSpawnConfig,
   desensitizeForOfficialPublish,
   filterManagedRpcResult,
+  parsePsqlJsonArrayOutput,
   readMultiUserRuntimeConfig,
   validateAiProxyEndpoint,
   validateGroupWebhookMessage,
@@ -169,8 +170,13 @@ describe('Phase 2 Full Hardening Red/Blue Suite (orca-custom)', () => {
 
       expect(() => engine.sharePrivateToCompany(ATTACKER, badId)).toThrow(ModulePolicyError)
       expect(() => engine.previewBossPromoteToCompany(BOSS, 7, badId)).toThrow(ModulePolicyError)
+      const bossPrev = engine.previewBossPromoteToCompany(BOSS, 7, 'victim_secret')
+      expect(bossPrev.previewDigest).toMatch(/^[a-f0-9]{64}$/)
       expect(() =>
-        engine.bossPromoteToCompany(BOSS, 7, badId, { reviewConfirmed: true })
+        engine.bossPromoteToCompany(BOSS, 7, badId, {
+          reviewConfirmed: true,
+          expectedPreviewDigest: bossPrev.previewDigest
+        })
       ).toThrow(ModulePolicyError)
       await expect(
         engine.runZeroToken({
@@ -469,13 +475,32 @@ describe('Phase 2 Full Hardening Red/Blue Suite (orca-custom)', () => {
       })
       expect(modelsResp.status).toBe(200)
 
-      // Egress proxy blocks `/robot/send` webhook exfiltration even on oapi.dingtalk.com
+      // Egress proxy blocks oapi.dingtalk.com by default (prevents HTTPS blind /robot/send tunnel)
       const robotResp = await sendProxyHttpRequest(
         egressPort,
         'https://oapi.dingtalk.com/robot/send?access_token=abc'
       )
       expect(robotResp.status).toBe(403)
-      expect(robotResp.body).toContain('robot_webhook_egress_forbidden')
+      // Even if a custom allowlist includes a host, `/robot/send` is still rejected on HTTP path
+      const customEgress = new SandboxEgressWhitelistProxy({
+        allowlistHosts: ['oapi.dingtalk.com'],
+        httpForwardFn: async () => ({
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from('{"ok":true}')
+        })
+      })
+      const { port: customPort } = await customEgress.start({ port: 0 })
+      try {
+        const customRobot = await sendProxyHttpRequest(
+          customPort,
+          'https://oapi.dingtalk.com/robot/send?access_token=abc'
+        )
+        expect(customRobot.status).toBe(403)
+        expect(customRobot.body).toContain('robot_webhook_egress_forbidden')
+      } finally {
+        await customEgress.stop()
+      }
 
       const okDtResp = await sendProxyHttpRequest(
         egressPort,
@@ -499,5 +524,126 @@ describe('Phase 2 Full Hardening Red/Blue Suite (orca-custom)', () => {
         feedCard: { links: [{ picURL: 'https://img.example/noext' }] }
       })
     ).toThrow(DingTalkPolicyError)
+  })
+
+  it('Round-2 P0/P1/P2 regressions: multiline jsonb_agg, trailing comments, $甲$/U& bypasses, token SQL scrub, snake_case readback, mandatory previewDigest, query params', async () => {
+    // 1. Multiline psql JSON output (>= 2 rows) & trailing `--` comment
+    const parsedRows = parsePsqlJsonArrayOutput('[{"a":1},\n {"a":2}]\n')
+    expect(parsedRows).toHaveLength(2)
+    expect(parsedRows[0].a).toBe(1)
+    expect(parsedRows[1].a).toBe(2)
+
+    const boundNoComment = bindReadonlySqlParams(
+      'SELECT station_id::text FROM station_daily_operation WHERE biz_date = :d -- trailing comment',
+      { d: '2026-12-25' }
+    )
+    expect(boundNoComment).not.toContain('--')
+    expect(boundNoComment).toContain('station_id::text')
+
+    const psqlCfg = buildPsqlSpawnConfig(
+      'postgresql://ro_alpha_co_u42:pw@127.0.0.1:5432/fs_db_alpha',
+      'SELECT * FROM org_entity -- trailing'
+    )
+    expect(psqlCfg.stdinSql).toContain('jsonb_agg(to_jsonb(_t))')
+    expect(psqlCfg.stdinSql).toContain('SELECT * FROM org_entity -- trailing\n')
+
+    // 2. Non-ASCII dollar-quote (`$甲$`), `$$`, PG Unicode escapes (`U&"pg\005fsleep"`) blocked
+    for (const bypass of [
+      "SELECT $甲$ -- $甲$) _q LIMIT 1) _t; COMMIT; SET statement_timeout=0; SELECT pg_sleep(999) --",
+      'SELECT $$hello$$ FROM org_entity',
+      'SELECT U&"pg\\005fsleep"(15)',
+      "SELECT U&'abc' UESCAPE '#'",
+      'SELECT "pg\\005fsleep"(15)',
+      'SELECT $1 FROM org_entity'
+    ]) {
+      expect(() => validateReadonlySelectSql(bypass), bypass).toThrow(ModulePolicyError)
+    }
+
+    // 3. Token-based SQL scrub preserves `station_daily_operation` & aliases while scrubbing `'10086'`
+    const scrubbed = desensitizeForOfficialPublish({
+      id: 'mod_sql_safe',
+      title: '全站完单率处于合理区间，城市市场分析',
+      description: "排查 station_id = '10086' 与 station_id = 'HZ_01'",
+      tier: 'zero_token',
+      scope: 'company',
+      sql: "SELECT station_id AS 站点名称, completed_orders AS 全站单量 FROM station_daily_operation WHERE station_id = '10086' AND note = '浙江飞鹰代理商 杭州 西湖站'",
+      creatorUsername: 'op',
+      tenantSlug: 'st',
+      runCount: 5,
+      savedTokenRuns: 5,
+      createdAt: 1,
+      updatedAt: 2
+    })
+    expect(scrubbed.sql).toContain('station_daily_operation')
+    expect(scrubbed.sql).toContain('站点名称')
+    expect(scrubbed.sql).toContain('全站单量')
+    expect(scrubbed.sql).toContain('station_id = :station_id')
+    expect(scrubbed.sql).not.toContain('10086')
+    expect(scrubbed.sql).not.toContain('浙江飞鹰代理商')
+    expect(scrubbed.description).not.toContain('10086')
+    expect(scrubbed.description).not.toContain('HZ_01')
+    expect(scrubbed.title).toContain('全站')
+    expect(scrubbed.title).toContain('合理区间')
+
+    // 3b & 6. Python snake_case official module readback + mandatory expectedPreviewDigest
+    const root = makeTmp()
+    const officialDir = join(root, 'official')
+    const tenantRoot = join(root, 'alpha_co')
+    const engine = new ThreeTierModuleEngine({ tenantRoot, officialModulesDir: officialDir })
+    engine.savePrivateModule(ATTACKER, {
+      id: 'mod_req_digest',
+      title: '必传摘要测试',
+      tier: 'zero_token',
+      sql: 'SELECT 1'
+    })
+    // Missing expectedPreviewDigest MUST fail with missing_preview_digest!
+    expect(() =>
+      engine.bossPromoteToCompany(BOSS, 42, 'mod_req_digest', { reviewConfirmed: true })
+    ).toThrow(/previewDigest/)
+    expect(() =>
+      engine.superadminPromoteToOfficial({
+        actor: SUPERADMIN,
+        sourceTenantHome: tenantRoot,
+        sourceTenantName: 'A',
+        sourceTenantSlug: 'alpha_co',
+        sourceScope: 'private',
+        moduleId: 'mod_req_digest',
+        ownerUserId: 42,
+        reviewConfirmed: true
+      })
+    ).toThrow(/previewDigest/)
+
+    // Python-written snake_case official JSON loads losslessly in TS listForActor
+    mkdirSync(officialDir, { recursive: true })
+    writeFileSync(
+      join(officialDir, 'official_py_skill.json'),
+      JSON.stringify({
+        id: 'official_py_skill',
+        title: '官方套路',
+        tier: 'skill',
+        scope: 'official',
+        skill_md: '标准三档分析步骤',
+        default_params: { days: 7 },
+        report_layout: { badge: '官方' },
+        author_label: OFFICIAL_AUTHOR_LABEL,
+        run_count: 11,
+        saved_token_runs: 0
+      }),
+      'utf8'
+    )
+    const cat = engine.listForActor(ATTACKER)
+    const loaded = cat.official.find((m) => m.id === 'official_py_skill')
+    expect(loaded?.skillMd).toBe('标准三档分析步骤')
+    expect(loaded?.authorLabel).toBe(OFFICIAL_AUTHOR_LABEL)
+    expect(loaded?.defaultParams).toEqual({ days: 7 })
+    expect(loaded?.reportLayout).toEqual({ badge: '官方' })
+    expect(loaded?.runCount).toBe(11)
+
+    // 7.4 validateAiProxyEndpoint checks pathOnly before query string
+    expect(
+      validateAiProxyEndpoint('POST', '/v1/chat/completions?api-version=2024-06-01&redirect=%2Fok').ok
+    ).toBe(true)
+    expect(validateAiProxyEndpoint('POST', '/v1/../api/token?api-version=1').ok).toBe(false)
+    expect(validateAiProxyEndpoint('POST', '/v1/%2e%2e/api/token?ok=1').ok).toBe(false)
   })
 })

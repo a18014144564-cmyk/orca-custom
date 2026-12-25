@@ -749,9 +749,8 @@ export class FengshenMultiUserController {
             String(p.moduleId ?? ''),
             {
               reviewConfirmed: p.reviewConfirmed === true,
-              ...(typeof p.expectedPreviewDigest === 'string'
-                ? { expectedPreviewDigest: p.expectedPreviewDigest }
-                : {})
+              expectedPreviewDigest:
+                typeof p.expectedPreviewDigest === 'string' ? p.expectedPreviewDigest : ''
             }
           )
         }

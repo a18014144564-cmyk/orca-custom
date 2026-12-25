@@ -25,7 +25,9 @@ export const MAX_ZERO_TOKEN_ROWS = 2000
 export const SAFE_MODULE_ID_RE = /^[a-z0-9][a-z0-9_-]{1,62}$/
 const SAFE_TENANT_SLUG_RE = /^[a-z][a-z0-9_]{2,28}$/
 const SLUG_UID_COLLISION_RE = /_u[0-9]+(?:_|$)/
+const USER_DIR_NAME_RE = /^u_[1-9][0-9]*$/
 const SAFE_PARAM_RE = /^[A-Za-z0-9_.:/\-\u4e00-\u9fff ]{0,64}$/
+const HEX64_RE = /^[a-f0-9]{64}$/
 
 const FORBIDDEN_EXTENSIONS = new Set([
   '.sh',
@@ -114,7 +116,8 @@ const SQL_FORBIDDEN_KEYWORDS = new Set([
   'trigger',
   'procedure',
   'publication',
-  'subscription'
+  'subscription',
+  'uescape'
 ])
 
 const SQL_FORBIDDEN_FUNCTION_RE =
@@ -135,11 +138,11 @@ const SQL_FORBIDDEN_SCHEMAS = new Set([
   'public'
 ])
 
-// R2: Offline report layout forbids external URLs, remote fonts/images, and embedded HTML/CSS loads.
+const STATION_SQL_COLUMNS = new Set(['station_id', 'site_id', 'shop_id', 'org_id'])
+
 const LAYOUT_EXTERNAL_ASSET_RE =
   /(?:(?:https?|ftp|wss?|file|javascript):|(?<![A-Za-z0-9:])\/\/[A-Za-z0-9.-]+\.[A-Za-z]{2,}|<\s*(?:img|script|iframe|link|style|object|embed)\b|@import\b|\burl\s*\()/i
 
-// R2: SKILL.md treated as code — block exfiltration commands, external webhooks/URLs, env/secret theft.
 const SKILL_INJECTION_PATTERNS: ReadonlyArray<{ code: string; pattern: RegExp }> = [
   {
     code: 'skill_exfil_command',
@@ -164,7 +167,20 @@ const SKILL_INJECTION_PATTERNS: ReadonlyArray<{ code: string; pattern: RegExp }>
   }
 ]
 
-// Common Chinese provinces, cities, and districts matched even without "市/区/县" suffix.
+const GENERIC_CN_BUSINESS_TERMS = new Set([
+  '站点', '全站', '单站', '驻站', '到站', '驿站', '站长', '站队', '各站', '本站', '同站', '分站', '子站',
+  '城市', '省市', '市区', '全市', '本市', '各市', '跨市', '市场', '市民', '市级', '上市', '超市',
+  '商圈', '商圈片', '区间', '区别', '区域', '地区', '大区', '片区', '分区', '校区', '园区', '社区',
+  '全区', '本区', '各区', '跨区', '区县', '区级', '省区', '县级', '全省', '本省', '各省', '跨省',
+  '营业部', '分部', '合理区间', '数据区间', '统计区间', '时间区间', '全站完单', '全站单量', '单站日均',
+  '站点名称', '站点维度', '站点汇总', '商圈汇总'
+])
+
+const GENERIC_CN_NON_PROPER_PREFIXES = [
+  '默认', '授权', '下属', '全部', '当前', '每日', '月度', '本周', '统计', '合理', '有效', '目标', '异常',
+  '所在', '管辖', '全网', '公司', '全', '单', '各', '本', '同', '按', '跨'
+]
+
 const CN_BARE_GEO_TERMS = [
   '北京', '上海', '天津', '重庆', '浙江', '江苏', '广东', '山东', '四川', '湖北', '湖南',
   '河南', '河北', '福建', '安徽', '江西', '陕西', '山西', '辽宁', '吉林', '黑龙江', '云南',
@@ -187,7 +203,14 @@ const CN_BARE_GEO_TERMS = [
   '历下', '市中', '槐荫', '天桥', '市南', '市北', '崂山', '思明', '湖里', '集美'
 ].sort((a, b) => b.length - a.length)
 
-const CN_BARE_GEO_RE = new RegExp(CN_BARE_GEO_TERMS.join('|'), 'g')
+const CN_BARE_GEO_RE = new RegExp(
+  `(?:${CN_BARE_GEO_TERMS.join('|')})(?:省|市|区|县|自治区|商圈片|商圈|片区|站队|站点|站|营业部|分部)?`,
+  'g'
+)
+const ASCII_WORD_RE = /^[A-Za-z0-9_.-]+$/
+const GENERIC_SHORT_ASCII_STOPWORDS = new Set([
+  'op', 'st', 'id', 'to', 'by', 'as', 'in', 'on', 'or', 'is', 'of', 'at', 'ub', 'ok', 'no', 'db', 'ai'
+])
 const STATION_KEY_NAMES = new Set(['station_id', 'stationid', 'station_ids', 'stationids'])
 
 export type ModuleTier = 'zero_token' | 'skill'
@@ -267,16 +290,10 @@ export function validateSafeModuleId(moduleId: string): string {
 
 export function resolveSafeModuleFilePath(baseDir: string, moduleId: string): string {
   const cleanId = validateSafeModuleId(moduleId)
-  const resolvedBase = existsSync(baseDir) ? realpathSync.native(baseDir) : resolve(baseDir)
-  const candidate = resolve(resolvedBase, `${cleanId}.json`)
-  let targetToCheck = candidate
-  if (existsSync(candidate)) {
-    targetToCheck = realpathSync.native(candidate)
-  } else {
+  if (existsSync(baseDir)) {
     try {
-      // Catch dangling symlinks pointing outside baseDir.
-      if (lstatSync(candidate).isSymbolicLink()) {
-        throw new ModulePolicyError('invalid_module_id', '模块路径禁止使用符号链接。')
+      if (lstatSync(baseDir).isSymbolicLink()) {
+        throw new ModulePolicyError('invalid_module_id', '模块根目录禁止使用符号链接。')
       }
     } catch (err) {
       if (err instanceof ModulePolicyError) {
@@ -284,6 +301,18 @@ export function resolveSafeModuleFilePath(baseDir: string, moduleId: string): st
       }
     }
   }
+  const resolvedBase = existsSync(baseDir) ? realpathSync.native(baseDir) : resolve(baseDir)
+  const candidate = resolve(resolvedBase, `${cleanId}.json`)
+  try {
+    if (lstatSync(candidate).isSymbolicLink()) {
+      throw new ModulePolicyError('invalid_module_id', '模块文件路径禁止使用符号链接。')
+    }
+  } catch (err) {
+    if (err instanceof ModulePolicyError) {
+      throw err
+    }
+  }
+  const targetToCheck = existsSync(candidate) ? realpathSync.native(candidate) : candidate
   try {
     assertPathInsideRoot(resolvedBase, targetToCheck)
   } catch {
@@ -295,6 +324,111 @@ export function resolveSafeModuleFilePath(baseDir: string, moduleId: string): st
   return targetToCheck
 }
 
+function normalizeLoadedModule(raw: Record<string, unknown>): DeclarativeModuleRecord {
+  const skillMd =
+    typeof raw.skillMd === 'string'
+      ? raw.skillMd
+      : typeof raw.skill_md === 'string'
+        ? raw.skill_md
+        : undefined
+  const reportLayout =
+    raw.reportLayout && typeof raw.reportLayout === 'object'
+      ? (raw.reportLayout as Record<string, unknown>)
+      : raw.report_layout && typeof raw.report_layout === 'object'
+        ? (raw.report_layout as Record<string, unknown>)
+        : undefined
+  const defaultParams =
+    raw.defaultParams && typeof raw.defaultParams === 'object'
+      ? (raw.defaultParams as Record<string, unknown>)
+      : raw.default_params && typeof raw.default_params === 'object'
+        ? (raw.default_params as Record<string, unknown>)
+        : undefined
+  const paramsSchema =
+    raw.paramsSchema && typeof raw.paramsSchema === 'object'
+      ? (raw.paramsSchema as Record<string, unknown>)
+      : raw.params_schema && typeof raw.params_schema === 'object'
+        ? (raw.params_schema as Record<string, unknown>)
+        : undefined
+  const requiresOfflineCost =
+    raw.requiresOfflineCost !== undefined
+      ? Boolean(raw.requiresOfflineCost)
+      : raw.requires_offline_cost !== undefined
+        ? Boolean(raw.requires_offline_cost)
+        : undefined
+  const authorLabel =
+    typeof raw.authorLabel === 'string'
+      ? raw.authorLabel
+      : typeof raw.author_label === 'string'
+        ? raw.author_label
+        : undefined
+  const sanitizationLevel =
+    typeof raw.sanitizationLevel === 'string'
+      ? raw.sanitizationLevel
+      : typeof raw.sanitization_level === 'string'
+        ? raw.sanitization_level
+        : undefined
+  const ownerUserId =
+    typeof raw.ownerUserId === 'number'
+      ? raw.ownerUserId
+      : typeof raw.owner_user_id === 'number'
+        ? raw.owner_user_id
+        : undefined
+  const creatorUsername =
+    typeof raw.creatorUsername === 'string'
+      ? raw.creatorUsername
+      : typeof raw.creator_username === 'string'
+        ? raw.creator_username
+        : undefined
+  const sharedByUsername =
+    typeof raw.sharedByUsername === 'string'
+      ? raw.sharedByUsername
+      : typeof raw.shared_by_username === 'string'
+        ? raw.shared_by_username
+        : undefined
+  const tenantSlug =
+    typeof raw.tenantSlug === 'string'
+      ? raw.tenantSlug
+      : typeof raw.tenant_slug === 'string'
+        ? raw.tenant_slug
+        : undefined
+  const tenantName =
+    typeof raw.tenantName === 'string'
+      ? raw.tenantName
+      : typeof raw.tenant_name === 'string'
+        ? raw.tenant_name
+        : undefined
+  const runCount = Number(raw.runCount ?? raw.run_count ?? 0) || 0
+  const savedTokenRuns = Number(raw.savedTokenRuns ?? raw.saved_token_runs ?? 0) || 0
+  const createdAt = Number(raw.createdAt ?? raw.created_at ?? Date.now()) || Date.now()
+  const updatedAt = Number(raw.updatedAt ?? raw.updated_at ?? createdAt) || createdAt
+
+  return {
+    id: String(raw.id ?? ''),
+    title: String(raw.title ?? ''),
+    ...(typeof raw.description === 'string' ? { description: raw.description } : {}),
+    tier: (raw.tier === 'skill' ? 'skill' : 'zero_token') as ModuleTier,
+    scope: (raw.scope === 'official' || raw.scope === 'company' ? raw.scope : 'private') as ModuleScope,
+    ...(typeof raw.sql === 'string' ? { sql: raw.sql } : {}),
+    ...(skillMd !== undefined ? { skillMd } : {}),
+    ...(paramsSchema ? { paramsSchema } : {}),
+    ...(defaultParams ? { defaultParams } : {}),
+    ...(requiresOfflineCost !== undefined ? { requiresOfflineCost } : {}),
+    ...(reportLayout ? { reportLayout } : {}),
+    ...(Array.isArray(raw.files) ? { files: raw.files as ModuleAttachment[] } : {}),
+    ...(ownerUserId !== undefined ? { ownerUserId } : {}),
+    ...(creatorUsername ? { creatorUsername } : {}),
+    ...(sharedByUsername ? { sharedByUsername } : {}),
+    ...(tenantSlug ? { tenantSlug } : {}),
+    ...(tenantName ? { tenantName } : {}),
+    ...(authorLabel ? { authorLabel } : {}),
+    ...(sanitizationLevel ? { sanitizationLevel } : {}),
+    runCount,
+    savedTokenRuns,
+    createdAt,
+    updatedAt
+  }
+}
+
 // ---------------------------------------------------------------------------
 // State-Machine PostgreSQL SQL Lexer
 // ---------------------------------------------------------------------------
@@ -304,20 +438,19 @@ type SqlTokenKind =
   | 'line_comment'
   | 'block_comment'
   | 'string'
-  | 'dollar_string'
   | 'quoted_ident'
   | 'double_colon'
   | 'param'
+  | 'number'
   | 'word'
   | 'semicolon'
   | 'dot'
   | 'lparen'
   | 'rparen'
+  | 'eq'
   | 'other'
 
 type SqlToken = { kind: SqlTokenKind; value: string }
-
-const DOLLAR_TAG_RE = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/
 
 function isIdentStart(ch: string): boolean {
   return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_'
@@ -379,6 +512,22 @@ function tokenizeSql(sql: string): SqlToken[] {
       continue
     }
 
+    // Forbid PG Unicode escape literals/identifiers: U&"..." or U&'...'
+    if ((ch === 'U' || ch === 'u') && i + 2 < n && sql[i + 1] === '&' && (sql[i + 2] === '"' || sql[i + 2] === "'")) {
+      throw new ModulePolicyError(
+        'unicode_escape_sql_forbidden',
+        '禁止在模块查询中使用 PostgreSQL Unicode 转义字面量或标识符（U&）。'
+      )
+    }
+
+    // Forbid ANY bare `$` outside strings/quoted-idents/comments (blocks `$$`, `$tag$`, `$甲$`, `$1`)
+    if (ch === '$') {
+      throw new ModulePolicyError(
+        'dollar_quote_or_positional_param_forbidden',
+        '禁止在 0-Token 模块查询中使用 Dollar-Quote（$...$）或位置参数（$1），请使用 :param 具名参数。'
+      )
+    }
+
     // Escape string literal: E'...' / e'...'
     if ((ch === 'E' || ch === 'e') && i + 1 < n && sql[i + 1] === "'") {
       const start = i
@@ -431,13 +580,21 @@ function tokenizeSql(sql: string): SqlToken[] {
       continue
     }
 
-    // Double-quoted identifier: "..."
+    // Double-quoted identifier: "..." (reject backslash or control chars)
     if (ch === '"') {
       const start = i
       i += 1
       let closed = false
       while (i < n) {
-        if (sql[i] === '"') {
+        const c = sql[i]
+        const code = sql.charCodeAt(i)
+        if (c === '\\' || code < 0x20 || code === 0x7f) {
+          throw new ModulePolicyError(
+            'unicode_escape_sql_forbidden',
+            '双引号标识符不得包含反斜杠或控制字符。'
+          )
+        }
+        if (c === '"') {
           if (i + 1 < n && sql[i + 1] === '"') {
             i += 2
             continue
@@ -453,22 +610,6 @@ function tokenizeSql(sql: string): SqlToken[] {
       }
       tokens.push({ kind: 'quoted_ident', value: sql.slice(start, i) })
       continue
-    }
-
-    // Dollar-quoted string: $$...$$ or $tag$...$tag$
-    if (ch === '$') {
-      const m = DOLLAR_TAG_RE.exec(sql.slice(i))
-      if (m) {
-        const tag = m[0]
-        const start = i
-        const endPos = sql.indexOf(tag, i + tag.length)
-        if (endPos === -1) {
-          throw new ModulePolicyError('invalid_sql', 'SQL 存在未闭合的 Dollar-Quote 字符串。')
-        }
-        i = endPos + tag.length
-        tokens.push({ kind: 'dollar_string', value: sql.slice(start, i) })
-        continue
-      }
     }
 
     // PostgreSQL type cast `::`
@@ -489,11 +630,22 @@ function tokenizeSql(sql: string): SqlToken[] {
       continue
     }
 
-    // Unquoted identifier / keyword
+    // Numeric literal
+    if (ch >= '0' && ch <= '9') {
+      const start = i
+      i += 1
+      while (i < n && ((sql[i] >= '0' && sql[i] <= '9') || sql[i] === '.')) {
+        i += 1
+      }
+      tokens.push({ kind: 'number', value: sql.slice(start, i) })
+      continue
+    }
+
+    // Unquoted identifier / keyword (do NOT swallow `$` so `$` always triggers forbid!)
     if (isIdentStart(ch)) {
       const start = i
       i += 1
-      while (i < n && (isIdentPart(sql[i]) || sql[i] === '$')) {
+      while (i < n && isIdentPart(sql[i])) {
         i += 1
       }
       tokens.push({ kind: 'word', value: sql.slice(start, i) })
@@ -517,6 +669,11 @@ function tokenizeSql(sql: string): SqlToken[] {
     }
     if (ch === ')') {
       tokens.push({ kind: 'rparen', value: ')' })
+      i += 1
+      continue
+    }
+    if (ch === '=') {
+      tokens.push({ kind: 'eq', value: '=' })
       i += 1
       continue
     }
@@ -579,7 +736,6 @@ export function validateReadonlySelectSql(sql: string): string {
       )
     }
 
-    // Block row-locking clauses: FOR UPDATE / FOR SHARE / FOR KEY SHARE / FOR NO KEY UPDATE
     if (tok.kind === 'word' && norm === 'for' && idx + 1 < sig.length) {
       const nxt = sig[idx + 1]
       const nxtNorm =
@@ -613,7 +769,6 @@ export function validateReadonlySelectSql(sql: string): string {
       }
     }
 
-    // Forbidden function calls (normalized quoted OR unquoted ident followed by `(`)
     if (idx + 1 < sig.length && sig[idx + 1].kind === 'lparen') {
       if (SQL_FORBIDDEN_FUNCTION_RE.test(norm)) {
         throw new ModulePolicyError(
@@ -623,7 +778,6 @@ export function validateReadonlySelectSql(sql: string): string {
       }
     }
 
-    // Schema escape prefixes (normalized quoted OR unquoted ident followed by `.`)
     if (idx + 1 < sig.length && sig[idx + 1].kind === 'dot') {
       if (SQL_FORBIDDEN_SCHEMAS.has(norm)) {
         throw new ModulePolicyError(
@@ -751,8 +905,24 @@ export function validateNoExecutableModuleFiles(
   }
 }
 
-function scrubLevel1(text: string, isSql = false): string {
-  let out = text
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function replaceTerritorySuffix(word: string): string {
+  if (GENERIC_CN_BUSINESS_TERMS.has(word)) {
+    return word
+  }
+  for (const prefix of GENERIC_CN_NON_PROPER_PREFIXES) {
+    if (word.startsWith(prefix)) {
+      return word
+    }
+  }
+  return '{{territory}}'
+}
+
+function scrubLevel1(text: string): string {
+  return text
     .replace(
       /(?:\/home\/[A-Za-z0-9_.-]+(?:\/[^\s'"`<>)]*)?|\/Users\/[A-Za-z0-9_.-]+(?:\/[^\s'"`<>)]*)?|[A-Za-z]:\\[^\s'"`<>)]+)/g,
       '<workspace_path>'
@@ -763,39 +933,154 @@ function scrubLevel1(text: string, isSql = false): string {
     )
     .replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, '<phone>')
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '<email>')
-    .replace(/\bstation_id\s+IN\s*\([^)]+\)/gi, 'station_id = ANY(:station_ids)')
-    .replace(/\bstation_id\s*=\s*(?:'[A-Za-z0-9_.:-]+'|"[A-Za-z0-9_.:-]+"|\d+)\b/gi, 'station_id = :station_id')
+    .replace(/\b(?:station_id|site_id|shop_id|org_id)\s+IN\s*\([^)]+\)/gi, 'station_id = ANY(:station_ids)')
+    .replace(
+      /\b(station_id|site_id|shop_id|org_id)\s*=\s*(?:'[A-Za-z0-9_.:-]+'|"[A-Za-z0-9_.:-]+"|\d+(?![A-Za-z0-9_]))/gi,
+      (_m, col: string) => `${col} = :station_id`
+    )
     .replace(/\bST_[A-Za-z0-9_-]{2,32}\b/gi, ':station_id')
-    .replace(/'9\d{6,}'|\b9\d{6,}\b/g, isSql ? ':station_id' : '[已脱敏站点]')
+    .replace(/'9\d{6,}'|\b9\d{6,}\b/g, '[已脱敏站点]')
     .replace(/(?:\u00a5|\uffe5)\s*\d[\d,]*(?:\.\d+)?|\b\d{4,}(?:\.\d+)?\s*(?:\u5143|\u4e07\u5143|\u5757)/g, '{{amount}}')
-  return out
 }
 
-function scrubLevel2(text: string, fingerprints: readonly string[], isSql = false): string {
-  let out = scrubLevel1(text, isSql)
+function applyFingerprintRedaction(
+  text: string,
+  fingerprints: readonly string[],
+  explicitTerms: ReadonlySet<string> = new Set()
+): string {
+  let out = text
   const sorted = [...new Set(fingerprints.map((s) => s.trim()).filter((s) => s.length >= 2))].sort(
     (a, b) => b.length - a.length
   )
   for (const fp of sorted) {
-    out = out.split(fp).join('{{org_scope}}')
+    if (ASCII_WORD_RE.test(fp)) {
+      if (GENERIC_SHORT_ASCII_STOPWORDS.has(fp.toLowerCase()) && !explicitTerms.has(fp)) {
+        continue
+      }
+      const pat = new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(fp)}(?![A-Za-z0-9_])`, 'gi')
+      out = out.replace(pat, '{{org_scope}}')
+    } else {
+      out = out.split(fp).join('{{org_scope}}')
+    }
   }
+  return out
+}
+
+function scrubLevel2(
+  text: string,
+  fingerprints: readonly string[],
+  explicitTerms: ReadonlySet<string> = new Set()
+): string {
+  let out = scrubLevel1(text)
+  out = applyFingerprintRedaction(out, fingerprints, explicitTerms)
   out = out
     .replace(
       /[\u4e00-\u9fffA-Za-z0-9]{2,16}(?:\u4ee3\u7406\u5546|\u79d1\u6280\u6709\u9650\u516c\u53f8|\u914d\u9001\u6709\u9650\u516c\u53f8|\u4f9b\u5e94\u94fe\u6709\u9650\u516c\u53f8|\u7269\u6d41\u6709\u9650\u516c\u53f8|\u5546\u8d38\u6709\u9650\u516c\u53f8|\u6709\u9650\u516c\u53f8|\u5206\u516c\u53f8|\u5408\u4f5c\u5546|\u914d\u9001\u4e2d\u5fc3|\u670d\u52a1\u5546)/g,
       '{{agency_name}}'
     )
     .replace(
-      /[\u4e00-\u9fff]{1,8}(?:\u5e02|\u533a|\u53bf|\u7701|\u81ea\u6cbb\u533a|\u5546\u5708\u7247|\u5546\u5708|\u7247\u533a|\u7ad9\u961f|\u7ad9\u70b9|\u7ad9|\u8425\u4e1a\u90e8|\u5206\u90e8)/g,
-      '{{territory}}'
+      /[\u4e00-\u9fff]{2,4}(?:\u5546\u5708\u7247|\u5546\u5708|\u7247\u533a|\u7ad9\u961f|\u7ad9\u70b9|\u8425\u4e1a\u90e8|\u5206\u90e8)/g,
+      (m) => replaceTerritorySuffix(m)
     )
     .replace(CN_BARE_GEO_RE, '{{territory}}')
-  if (!isSql) {
-    out = out.replace(
+    .replace(
       /(>=|<=|>|<|\u4f4e\u4e8e|\u9ad8\u4e8e|\u8d85\u8fc7|\u5c0f\u4e8e|\u5927\u4e8e)\s*\d+(?:\.\d+)?\s*(%|\u5143|\u5355|\u4eba|\u5206|\u5c0f\u65f6|\u5929)?/g,
       (_m, op: string, unit?: string) => `${op} {{threshold}}${unit ?? ''}`
     )
-  }
   return out
+}
+
+/**
+ * Token-aware SQL desensitization:
+ * - NEVER modifies SQL keywords, table names, column names, aliases, or unquoted identifiers.
+ * - Replaces `<station_col> = <literal>` -> `<station_col> = :station_id`.
+ * - Replaces `<station_col> IN (<literals>)` -> `<station_col> = ANY(:station_ids)`.
+ * - Scrubs ONLY inside single-quoted string literals `'...'`.
+ */
+function scrubSqlTokens(
+  sql: string,
+  level: 1 | 2,
+  fingerprints: readonly string[] = [],
+  explicitTerms: ReadonlySet<string> = new Set()
+): string {
+  validateReadonlySelectSql(sql)
+  const tokens = tokenizeSql(sql)
+  const n = tokens.length
+  const out: string[] = []
+
+  const nextSig = (startIdx: number): number | null => {
+    let j = startIdx
+    while (
+      j < n &&
+      (tokens[j].kind === 'ws' ||
+        tokens[j].kind === 'line_comment' ||
+        tokens[j].kind === 'block_comment')
+    ) {
+      j += 1
+    }
+    return j < n ? j : null
+  }
+
+  let i = 0
+  while (i < n) {
+    const tok = tokens[i]
+    if (tok.kind === 'line_comment' || tok.kind === 'block_comment') {
+      out.push(' ')
+      i += 1
+      continue
+    }
+
+    if (
+      (tok.kind === 'word' || tok.kind === 'quoted_ident') &&
+      STATION_SQL_COLUMNS.has(normalizeIdentToken(tok))
+    ) {
+      const jOp = nextSig(i + 1)
+      if (jOp !== null) {
+        const op = tokens[jOp]
+        if (op.kind === 'eq') {
+          const jRhs = nextSig(jOp + 1)
+          if (jRhs !== null && (tokens[jRhs].kind === 'string' || tokens[jRhs].kind === 'number')) {
+            out.push(tok.value, ' = :station_id')
+            i = jRhs + 1
+            continue
+          }
+        }
+        if (op.kind === 'word' && op.value.toLowerCase() === 'in') {
+          const jLp = nextSig(jOp + 1)
+          if (jLp !== null && tokens[jLp].kind === 'lparen') {
+            let depth = 1
+            let k = jLp + 1
+            while (k < n && depth > 0) {
+              if (tokens[k].kind === 'lparen') depth += 1
+              else if (tokens[k].kind === 'rparen') depth -= 1
+              k += 1
+            }
+            if (depth === 0) {
+              out.push(tok.value, ' = ANY(:station_ids)')
+              i = k
+              continue
+            }
+          }
+        }
+      }
+    }
+
+    if (tok.kind === 'string') {
+      const prefix = tok.value[0] === 'E' || tok.value[0] === 'e' ? tok.value[0] : ''
+      const innerStart = prefix ? 2 : 1
+      const inner = tok.value.slice(innerStart, -1).replace(/''/g, "'")
+      const scrubbedInner =
+        level === 2 ? scrubLevel2(inner, fingerprints, explicitTerms) : scrubLevel1(inner)
+      out.push(`${prefix}'${scrubbedInner.replace(/'/g, "''")}'`)
+      i += 1
+      continue
+    }
+
+    out.push(tok.value)
+    i += 1
+  }
+
+  return validateReadonlySelectSql(out.join('').trim())
 }
 
 function scrubRecursive(value: unknown, scrubFn: (s: string) => string, keyHint = ''): unknown {
@@ -870,20 +1155,28 @@ export function computeModulePreviewDigest(mod: Partial<DeclarativeModuleRecord>
   return createHash('sha256').update(canonical, 'utf8').digest('hex')
 }
 
-function digestsEqual(a: string, b: string): boolean {
-  const ba = Buffer.from(a, 'utf8')
-  const bb = Buffer.from(b, 'utf8')
-  if (ba.length !== bb.length) {
-    return false
+function assertMatchingPreviewDigest(actualDigest: string, expectedDigest: unknown): void {
+  if (typeof expectedDigest !== 'string' || !HEX64_RE.test(expectedDigest.trim())) {
+    throw new ModulePolicyError(
+      'missing_preview_digest',
+      '正式提拔或发布前必须先预览审阅并传入有效的 64 位 previewDigest 摘要。'
+    )
   }
-  return timingSafeEqual(ba, bb)
+  const ba = Buffer.from(actualDigest, 'utf8')
+  const bb = Buffer.from(expectedDigest.trim(), 'utf8')
+  if (ba.length !== bb.length || !timingSafeEqual(ba, bb)) {
+    throw new ModulePolicyError(
+      'module_modified_after_preview',
+      '预览后源模块内容已发生变化，请重新预览审阅后再确认。'
+    )
+  }
 }
 
 export function desensitizeForCompanyShare(
   mod: DeclarativeModuleRecord
 ): DeclarativeModuleRecord {
   validateNoExecutableModuleFiles(mod)
-  const scrubText = (s: string): string => scrubLevel1(s, false)
+  const scrubText = (s: string): string => scrubLevel1(s)
   const scrubbedLayout = mod.reportLayout
     ? (scrubRecursive(mod.reportLayout, scrubText) as Record<string, unknown>)
     : undefined
@@ -897,7 +1190,7 @@ export function desensitizeForCompanyShare(
     ...(mod.description ? { description: scrubText(mod.description) } : {}),
     tier: mod.tier,
     scope: 'company',
-    ...(mod.sql ? { sql: validateReadonlySelectSql(scrubLevel1(mod.sql, true)) } : {}),
+    ...(mod.sql ? { sql: scrubSqlTokens(mod.sql, 1) } : {}),
     ...(mod.skillMd ? { skillMd: scrubText(mod.skillMd) } : {}),
     ...(mod.paramsSchema
       ? { paramsSchema: scrubRecursive(mod.paramsSchema, scrubText) as Record<string, unknown> }
@@ -919,17 +1212,12 @@ export function desensitizeForCompanyShare(
   return cleaned
 }
 
-/**
- * Allowlist-reconstructed Level-2 strong-shell desensitization for `official-modules/`.
- * Never copies arbitrary/unknown source fields; recursively scrubs all strings across
- * `title`, `description`, `sql`, `skillMd`, `paramsSchema`, `defaultParams`, `reportLayout`,
- * and `files[].content`.
- */
 export function desensitizeForOfficialPromotion(
   mod: DeclarativeModuleRecord,
   extraFingerprints: readonly string[] = []
 ): DeclarativeModuleRecord {
   validateNoExecutableModuleFiles(mod)
+  const explicitSet = new Set(extraFingerprints.map((s) => s.trim()).filter((s) => s.length >= 2))
   const fps = [
     ...extraFingerprints,
     mod.tenantSlug ?? '',
@@ -937,7 +1225,7 @@ export function desensitizeForOfficialPromotion(
     mod.creatorUsername ?? '',
     mod.sharedByUsername ?? ''
   ]
-  const scrubText = (s: string): string => scrubLevel2(s, fps, false)
+  const scrubText = (s: string): string => scrubLevel2(s, fps, explicitSet)
   const scrubbedLayout = mod.reportLayout
     ? (scrubRecursive(mod.reportLayout, scrubText) as Record<string, unknown>)
     : undefined
@@ -947,14 +1235,13 @@ export function desensitizeForOfficialPromotion(
   const scrubbedFiles = sanitizeFilesList(mod.files, scrubText)
   const now = Date.now()
 
-  // Strictly allowlisted public declarative fields ONLY (drops source tenant/author/stats/unknown keys).
   const promoted: DeclarativeModuleRecord = {
     id: `official_${randomUUID().replace(/-/g, '').slice(0, 10)}`,
     title: scrubText(mod.title),
     ...(mod.description ? { description: scrubText(mod.description) } : {}),
     tier: mod.tier,
     scope: 'official',
-    ...(mod.sql ? { sql: validateReadonlySelectSql(scrubLevel2(mod.sql, fps, true)) } : {}),
+    ...(mod.sql ? { sql: scrubSqlTokens(mod.sql, 2, fps, explicitSet) } : {}),
     ...(mod.skillMd ? { skillMd: scrubText(mod.skillMd) } : {}),
     ...(mod.paramsSchema
       ? { paramsSchema: scrubRecursive(mod.paramsSchema, scrubText) as Record<string, unknown> }
@@ -987,6 +1274,11 @@ export function bindReadonlySqlParams(
   const tokens = tokenizeSql(sql)
   const out: string[] = []
   for (const tok of tokens) {
+    // Strip all comments cleanly to eliminate comment-splicing & trailing `--` ambiguity.
+    if (tok.kind === 'line_comment' || tok.kind === 'block_comment') {
+      out.push(' ')
+      continue
+    }
     if (tok.kind !== 'param') {
       out.push(tok.value)
       continue
@@ -1019,7 +1311,7 @@ export function bindReadonlySqlParams(
       out.push(`'${s.replace(/'/g, "''")}'`)
     }
   }
-  return out.join('')
+  return out.join('').trim()
 }
 
 export function groupUbDistrictRows(rows: ZeroTokenRunRow[]): {
@@ -1072,8 +1364,8 @@ export type PsqlSpawnConfig = {
 }
 
 /**
- * Parses `seatDatabaseUrl` into PG* environment variables so ZERO password ever appears in `psql` argv,
- * and wraps the query with `BEGIN READ ONLY`, `statement_timeout = '15000'`, and hard `LIMIT 2000`.
+ * Parses `seatDatabaseUrl` into PG* env vars (ZERO password in `psql` argv) and wraps the query
+ * with compact `jsonb_agg(to_jsonb(_t))` + newline-safe subquery boundaries + hard `LIMIT 2000`.
  */
 export function buildPsqlSpawnConfig(
   seatDatabaseUrl: string,
@@ -1104,8 +1396,14 @@ export function buildPsqlSpawnConfig(
   }
 
   const stdinSql =
-    "BEGIN READ ONLY; SET LOCAL statement_timeout = '15000'; " +
-    `SELECT COALESCE(json_agg(row_to_json(_t)), '[]'::json) FROM (SELECT * FROM (${readonlySql.replace(/;$/, '')}) _q LIMIT ${MAX_ZERO_TOKEN_ROWS}) _t; COMMIT;\n`
+    'BEGIN READ ONLY;\n' +
+    "SET LOCAL statement_timeout = '15000';\n" +
+    "SELECT COALESCE(jsonb_agg(to_jsonb(_t)), '[]'::jsonb)::text FROM (\n" +
+    '  SELECT * FROM (\n' +
+    `${readonlySql.replace(/;$/, '')}\n` +
+    `  ) _q LIMIT ${MAX_ZERO_TOKEN_ROWS}\n` +
+    ') _t;\n' +
+    'COMMIT;\n'
 
   return {
     file: 'psql',
@@ -1113,6 +1411,19 @@ export function buildPsqlSpawnConfig(
     env,
     stdinSql
   }
+}
+
+/**
+ * Parses full `psql -X -A -t -q` JSON/JSONB array output (handles BOTH single-line `jsonb_agg`
+ * AND multi-line `json_agg` pretty output `[{"a":1},\n {"a":2}]`).
+ */
+export function parsePsqlJsonArrayOutput(stdout: string): ZeroTokenRunRow[] {
+  const trimmed = (stdout || '').trim()
+  if (!trimmed) {
+    return []
+  }
+  const parsed = JSON.parse(trimmed) as unknown
+  return Array.isArray(parsed) ? (parsed as ZeroTokenRunRow[]) : []
 }
 
 async function defaultPsqlExecutor(
@@ -1160,14 +1471,8 @@ async function defaultPsqlExecutor(
         rejectRun(new ModulePolicyError('pg_query_failed', '经营数据查询未通过校验或超时。'))
         return
       }
-      const trimmed = stdout.trim()
-      if (!trimmed) {
-        resolveRun([])
-        return
-      }
       try {
-        const parsed = JSON.parse(trimmed.split(/\r?\n/).pop() || '[]') as unknown
-        resolveRun(Array.isArray(parsed) ? (parsed as ZeroTokenRunRow[]) : [])
+        resolveRun(parsePsqlJsonArrayOutput(stdout))
       } catch {
         rejectRun(new ModulePolicyError('pg_query_parse_failed', '经营数据结果解析失败。'))
       }
@@ -1195,8 +1500,52 @@ function atomicWriteJson(filePath: string, data: unknown, mode = 0o640): void {
   renameSync(tmp, filePath)
 }
 
+function iterSafeUserDirs(usersRoot: string): string[] {
+  if (!existsSync(usersRoot)) {
+    return []
+  }
+  try {
+    if (lstatSync(usersRoot).isSymbolicLink()) {
+      return []
+    }
+  } catch {
+    return []
+  }
+  const canonicalUsersRoot = realpathSync.native(usersRoot)
+  const valid: string[] = []
+  for (const entry of readdirSync(usersRoot, { withFileTypes: true }).sort((a, b) =>
+    a.name.localeCompare(b.name)
+  )) {
+    if (entry.isSymbolicLink() || !entry.isDirectory() || !USER_DIR_NAME_RE.test(entry.name)) {
+      continue
+    }
+    const candidate = join(canonicalUsersRoot, entry.name)
+    try {
+      if (lstatSync(candidate).isSymbolicLink()) {
+        continue
+      }
+      const realEntry = realpathSync.native(candidate)
+      assertPathInsideRoot(canonicalUsersRoot, realEntry)
+      if (dirname(realEntry) !== canonicalUsersRoot) {
+        continue
+      }
+      valid.push(realEntry)
+    } catch {
+      continue
+    }
+  }
+  return valid
+}
+
 function readModulesDir(dirPath: string): DeclarativeModuleRecord[] {
   if (!existsSync(dirPath)) {
+    return []
+  }
+  try {
+    if (lstatSync(dirPath).isSymbolicLink()) {
+      return []
+    }
+  } catch {
     return []
   }
   const results: DeclarativeModuleRecord[] = []
@@ -1204,13 +1553,15 @@ function readModulesDir(dirPath: string): DeclarativeModuleRecord[] {
     if (!name.endsWith('.json')) {
       continue
     }
+    const stem = name.slice(0, -5)
     try {
-      const parsed = JSON.parse(readFileSync(join(dirPath, name), 'utf8')) as DeclarativeModuleRecord
+      const safePath = resolveSafeModuleFilePath(dirPath, stem)
+      const parsed = JSON.parse(readFileSync(safePath, 'utf8')) as Record<string, unknown>
       if (parsed && typeof parsed === 'object' && parsed.id) {
-        results.push(parsed)
+        results.push(normalizeLoadedModule(parsed))
       }
     } catch {
-      // Skip unreadable file.
+      // Skip symlinks, escaping entries, invalid moduleIds, or unreadable files without breaking listing.
     }
   }
   return results
@@ -1226,10 +1577,6 @@ function assertNotOpsReadonly(user: Pick<FengshenUserContext, 'role'>): void {
   }
 }
 
-/**
- * Manages the 3-tier module directories (`official`, `company`, `private`),
- * async 0-Token direct execution, boss company-wide private inspection, and superadmin curation.
- */
 export class ThreeTierModuleEngine {
   private readonly officialDir: string
   private readonly tenantRoot: string
@@ -1315,8 +1662,6 @@ export class ThreeTierModuleEngine {
       return { official, company, private: mine }
     }
 
-    // Boss sees ALL employees' private module shells (NEVER private chats or unshared Excel files!).
-    const usersRoot = join(this.tenantRoot, 'users')
     const employeePrivate: Array<{
       id: string
       title: string
@@ -1328,24 +1673,19 @@ export class ThreeTierModuleEngine {
       savedTokenRuns: number
       updatedAt: number
     }> = []
-    if (existsSync(usersRoot)) {
-      for (const entry of readdirSync(usersRoot, { withFileTypes: true })) {
-        if (!entry.isDirectory() || !entry.name.startsWith('u_')) {
-          continue
-        }
-        for (const mod of readModulesDir(join(usersRoot, entry.name, 'my_modules'))) {
-          employeePrivate.push({
-            id: mod.id,
-            title: mod.title,
-            ...(mod.description ? { description: mod.description } : {}),
-            tier: mod.tier,
-            ownerUserId: mod.ownerUserId,
-            creatorUsername: mod.creatorUsername,
-            runCount: mod.runCount,
-            savedTokenRuns: mod.savedTokenRuns,
-            updatedAt: mod.updatedAt
-          })
-        }
+    for (const userDir of iterSafeUserDirs(join(this.tenantRoot, 'users'))) {
+      for (const mod of readModulesDir(join(userDir, 'my_modules'))) {
+        employeePrivate.push({
+          id: mod.id,
+          title: mod.title,
+          ...(mod.description ? { description: mod.description } : {}),
+          tier: mod.tier,
+          ownerUserId: mod.ownerUserId,
+          creatorUsername: mod.creatorUsername,
+          runCount: mod.runCount,
+          savedTokenRuns: mod.savedTokenRuns,
+          updatedAt: mod.updatedAt
+        })
       }
     }
     employeePrivate.sort((a, b) => b.runCount - a.runCount)
@@ -1359,7 +1699,7 @@ export class ThreeTierModuleEngine {
     if (!existsSync(src)) {
       throw new ModulePolicyError('not_found', '未找到该私有模块。')
     }
-    const raw = JSON.parse(readFileSync(src, 'utf8')) as DeclarativeModuleRecord
+    const raw = normalizeLoadedModule(JSON.parse(readFileSync(src, 'utf8')) as Record<string, unknown>)
     const cleaned = desensitizeForCompanyShare({ ...raw, id: cleanId })
     const dst = resolveSafeModuleFilePath(this.companyDir, cleanId)
     atomicWriteJson(dst, cleaned, 0o640)
@@ -1380,7 +1720,7 @@ export class ThreeTierModuleEngine {
     if (!existsSync(src)) {
       throw new ModulePolicyError('not_found', '未找到目标员工的私有模块。')
     }
-    const raw = JSON.parse(readFileSync(src, 'utf8')) as DeclarativeModuleRecord
+    const raw = normalizeLoadedModule(JSON.parse(readFileSync(src, 'utf8')) as Record<string, unknown>)
     const cleaned = desensitizeForCompanyShare({ ...raw, id: cleanId })
     const previewDigest = computeModulePreviewDigest(cleaned)
     return { ...cleaned, previewDigest }
@@ -1404,17 +1744,7 @@ export class ThreeTierModuleEngine {
     }
     const cleanId = validateSafeModuleId(moduleId)
     const cleaned = this.previewBossPromoteToCompany(actor, targetUserId, cleanId)
-    if (options?.expectedPreviewDigest !== undefined) {
-      if (
-        typeof options.expectedPreviewDigest !== 'string' ||
-        !digestsEqual(cleaned.previewDigest, options.expectedPreviewDigest.trim())
-      ) {
-        throw new ModulePolicyError(
-          'module_modified_after_preview',
-          '预览后源模块内容已发生变化，请重新预览审阅后再确认提拔。'
-        )
-      }
-    }
+    assertMatchingPreviewDigest(cleaned.previewDigest, options?.expectedPreviewDigest)
     const dst = resolveSafeModuleFilePath(this.companyDir, cleanId)
     atomicWriteJson(dst, cleaned, 0o640)
     return cleaned
@@ -1440,7 +1770,9 @@ export class ThreeTierModuleEngine {
     if (!existsSync(filePath)) {
       throw new ModulePolicyError('not_found', '未找到要运行的模块。')
     }
-    const mod = JSON.parse(readFileSync(filePath, 'utf8')) as DeclarativeModuleRecord
+    const mod = normalizeLoadedModule(
+      JSON.parse(readFileSync(filePath, 'utf8')) as Record<string, unknown>
+    )
     validateNoExecutableModuleFiles(mod)
     if (mod.tier !== 'zero_token') {
       throw new ModulePolicyError('not_zero_token', '该模块不是 0-Token 秒刷直跑模块。')
@@ -1462,7 +1794,6 @@ export class ThreeTierModuleEngine {
           : null
         : null
 
-    // Increment run_count and saved_token_runs atomically.
     mod.runCount = (mod.runCount || 0) + 1
     mod.savedTokenRuns = (mod.savedTokenRuns || 0) + 1
     mod.updatedAt = Date.now()
@@ -1487,9 +1818,6 @@ export class ThreeTierModuleEngine {
     }
   }
 
-  /**
-   * Superadmin-only cross-tenant popularity ranking across all registered agency roots.
-   */
   superadminInspectGlobal(
     actor: FengshenUserContext,
     tenantHomes: ReadonlyArray<{ slug: string; name: string; home: string }>
@@ -1534,25 +1862,19 @@ export class ThreeTierModuleEngine {
           savedTokenRuns: mod.savedTokenRuns
         })
       }
-      const usersDir = join(t.home, 'users')
-      if (existsSync(usersDir)) {
-        for (const entry of readdirSync(usersDir, { withFileTypes: true })) {
-          if (!entry.isDirectory() || !entry.name.startsWith('u_')) {
-            continue
-          }
-          for (const mod of readModulesDir(join(usersDir, entry.name, 'my_modules'))) {
-            items.push({
-              id: mod.id,
-              title: mod.title,
-              tier: mod.tier,
-              sourceScope: 'private',
-              sourceTenantSlug: t.slug,
-              sourceTenantName: t.name,
-              ownerUserId: mod.ownerUserId,
-              runCount: mod.runCount,
-              savedTokenRuns: mod.savedTokenRuns
-            })
-          }
+      for (const userDir of iterSafeUserDirs(join(t.home, 'users'))) {
+        for (const mod of readModulesDir(join(userDir, 'my_modules'))) {
+          items.push({
+            id: mod.id,
+            title: mod.title,
+            tier: mod.tier,
+            sourceScope: 'private',
+            sourceTenantSlug: t.slug,
+            sourceTenantName: t.name,
+            ownerUserId: mod.ownerUserId,
+            runCount: mod.runCount,
+            savedTokenRuns: mod.savedTokenRuns
+          })
         }
       }
     }
@@ -1594,7 +1916,9 @@ export class ThreeTierModuleEngine {
     if (!existsSync(srcPath)) {
       throw new ModulePolicyError('not_found', '未找到目标来源模块。')
     }
-    const raw = JSON.parse(readFileSync(srcPath, 'utf8')) as DeclarativeModuleRecord
+    const raw = normalizeLoadedModule(
+      JSON.parse(readFileSync(srcPath, 'utf8')) as Record<string, unknown>
+    )
     const official = desensitizeForOfficialPromotion(raw, [
       args.sourceTenantName,
       args.sourceTenantSlug,
@@ -1604,10 +1928,6 @@ export class ThreeTierModuleEngine {
     return { ...official, previewDigest }
   }
 
-  /**
-   * Superadmin-only secondary strong-shell desensitization + atomic publish to official-modules/.
-   * Requires `reviewConfirmed: true` and supports `expectedPreviewDigest` TOCTOU verification.
-   */
   superadminPromoteToOfficial(args: {
     actor: FengshenUserContext
     sourceTenantHome: string
@@ -1641,17 +1961,7 @@ export class ThreeTierModuleEngine {
       ownerUserId: args.ownerUserId,
       extraFingerprints: args.extraFingerprints
     })
-    if (args.expectedPreviewDigest !== undefined) {
-      if (
-        typeof args.expectedPreviewDigest !== 'string' ||
-        !digestsEqual(official.previewDigest, args.expectedPreviewDigest.trim())
-      ) {
-        throw new ModulePolicyError(
-          'module_modified_after_preview',
-          '预览后源模块内容已发生变化，请重新预览二次脱敏结果后再确认发布。'
-        )
-      }
-    }
+    assertMatchingPreviewDigest(official.previewDigest, args.expectedPreviewDigest)
     if (args.officialId !== undefined) {
       official.id = validateSafeModuleId(args.officialId)
     }

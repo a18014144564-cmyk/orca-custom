@@ -59,14 +59,14 @@ export function validateAiProxyEndpoint(
 ): { ok: true; normalizedPath: string } | { ok: false; reason: string } {
   const upperMethod = (method || 'POST').toUpperCase()
   const urlStr = String(rawUrl || '')
-  if (!urlStr || !urlStr.startsWith('/')) {
+  if (!urlStr || !urlStr.startsWith('/') || urlStr.includes('\0')) {
     return { ok: false, reason: 'invalid_path' }
-  }
-  if (urlStr.includes('..') || /%2e|%2f|\\|\0/i.test(urlStr)) {
-    return { ok: false, reason: 'path_traversal_forbidden' }
   }
   const qIdx = urlStr.indexOf('?')
   const pathOnly = qIdx >= 0 ? urlStr.slice(0, qIdx) : urlStr
+  if (pathOnly.includes('..') || /%2e|%2f|\\|\0/i.test(pathOnly)) {
+    return { ok: false, reason: 'path_traversal_forbidden' }
+  }
   if (!ALLOWED_AI_ENDPOINTS.has(`${upperMethod} ${pathOnly}`)) {
     return { ok: false, reason: 'forbidden_ai_endpoint' }
   }
