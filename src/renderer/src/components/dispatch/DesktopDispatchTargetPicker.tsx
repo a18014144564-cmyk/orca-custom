@@ -5,6 +5,7 @@ import { useCodexProjectGroups } from '@/components/sidebar/four-zone/sidebar-co
 import type { HostPlatformBucket } from '@/components/sidebar/four-zone/sidebar-four-zone-model'
 import { cn } from '@/lib/class-names'
 import { formatCleanBranchName } from '../../../../shared/dispatch/dispatch-model'
+import { isDispatchHostOnline } from './dispatch-target-types'
 import type { DispatchTargetHost, DispatchTargetProject } from './use-dispatch-targets'
 import type { TargetKind } from './dispatch-target-selection'
 
@@ -20,10 +21,6 @@ type Props = {
   onSelectProject: (projectId: string) => void
   onSelectWorktree: (worktreeId: string) => void
   onSelectBot: (botId: string) => void
-}
-
-function isHostOnline(host: DispatchTargetHost): boolean {
-  return host.kind === 'local' || host.health === 'ready' || host.health === 'connected'
 }
 
 export function DesktopDispatchTargetPicker({
@@ -131,7 +128,7 @@ export function DesktopDispatchTargetPicker({
     if (list.length === 0) {
       return null
     }
-    const online = list.some(isHostOnline)
+    const online = list.some(isDispatchHostOnline)
     return (
       <button
         key={bucket}
@@ -213,7 +210,7 @@ export function DesktopDispatchTargetPicker({
               <span
                 className={cn(
                   'size-1.5 rounded-full',
-                  isHostOnline(host) ? 'bg-status-success' : 'bg-muted-foreground/50'
+                  isDispatchHostOnline(host) ? 'bg-status-success' : 'bg-muted-foreground/50'
                 )}
               />
               <span className="truncate">{host.label}</span>

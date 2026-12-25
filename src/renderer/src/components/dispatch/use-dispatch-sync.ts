@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { useRuntimeStatusByEnvironmentId } from '@/store/slices/runtime-status/views/use-runtime-status-view'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import {
@@ -77,10 +78,27 @@ async function syncOnce(targets: readonly RuntimeClientTarget[]): Promise<void> 
 
 export function useDispatchSync(): void {
   const runtimeEnvironments = useAppStoreKey('runtimeEnvironments')
+  const runtimeStatusByEnvironmentId = useRuntimeStatusByEnvironmentId()
   const targetsRef = useRef<RuntimeClientTarget[]>([{ kind: 'local' }])
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const inFlightRef = useRef(false)
   const dirtyRef = useRef(false)
+  const runRef = useRef<(() => void) | null>(null)
+
+  const syncTargetsKey = useMemo(
+    () =>
+      runtimeEnvironments
+        .map((env) => {
+          const entry = runtimeStatusByEnvironmentId.get(env.id)
+          const ready = entry?.status ? '1' : '0'
+          const gen = entry?.connectionGeneration ?? 0
+          const epoch = entry?.hostContactEpoch ?? 0
+          return `${env.id}:${ready}:${gen}:${epoch}`
+        })
+        .sort()
+        .join('|'),
+    [runtimeEnvironments, runtimeStatusByEnvironmentId]
+  )
 
   useEffect(() => {
     targetsRef.current = [
@@ -88,6 +106,12 @@ export function useDispatchSync(): void {
       ...runtimeEnvironments.map((env) => ({ kind: 'environment' as const, environmentId: env.id }))
     ]
   }, [runtimeEnvironments])
+
+  useEffect(() => {
+    if (syncTargetsKey) {
+      runRef.current?.()
+    }
+  }, [syncTargetsKey])
 
   useEffect(() => {
     let disposed = false
@@ -155,12 +179,16 @@ export function useDispatchSync(): void {
       }
     }
 
+    runRef.current = () => {
+      void run()
+    }
     void run()
     const unsubscribe = subscribeDispatchLocalMutation(schedule)
     document.addEventListener('visibilitychange', onVisibilityChange)
 
     return () => {
       disposed = true
+      runRef.current = null
       unsubscribe()
       document.removeEventListener('visibilitychange', onVisibilityChange)
       if (pollTimer) {

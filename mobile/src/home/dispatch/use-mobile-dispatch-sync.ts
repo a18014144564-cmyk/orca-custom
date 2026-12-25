@@ -157,8 +157,19 @@ export function useMobileDispatchSync(data: MobileHomeData): void {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const inFlightRef = useRef(false)
   const dirtyRef = useRef(false)
+  const runRef = useRef<(() => void) | null>(null)
 
   dataRef.current = data
+  const clientIdsKey = data.allClients
+    .map((entry) => entry.hostId)
+    .sort()
+    .join('|')
+
+  useEffect(() => {
+    if (clientIdsKey) {
+      runRef.current?.()
+    }
+  }, [clientIdsKey])
 
   useEffect(() => {
     const run = async () => {
@@ -191,6 +202,9 @@ export function useMobileDispatchSync(data: MobileHomeData): void {
       }, SYNC_DEBOUNCE_MS)
     }
 
+    runRef.current = () => {
+      void run()
+    }
     void run()
     const unsubscribe = subscribeMobileDispatchLocalMutation(schedule)
     const interval = setInterval(() => {
@@ -198,6 +212,7 @@ export function useMobileDispatchSync(data: MobileHomeData): void {
     }, SYNC_INTERVAL_MS)
 
     return () => {
+      runRef.current = null
       unsubscribe()
       clearInterval(interval)
       if (timerRef.current) {

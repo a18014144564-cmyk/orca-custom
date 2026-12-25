@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { useCodexProjectGroups } from '@/components/sidebar/four-zone/sidebar-codex-project-groups'
 import { cn } from '@/lib/class-names'
+import { isDispatchHostOnline } from './dispatch-target-types'
 import type { DispatchTargetHost, DispatchTargetProject } from './use-dispatch-targets'
 import type { TargetKind } from './dispatch-target-selection'
 
@@ -26,10 +27,6 @@ type Props = {
   onSelectProject: (projectId: string) => void
   onDoubleClickProject: (projectId: string) => void
   onSelectBot: (botId: string) => void
-}
-
-function isHostOnline(host: DispatchTargetHost): boolean {
-  return host.kind === 'local' || host.health === 'ready' || host.health === 'connected'
 }
 
 export function DispatchWizardStepDirectory({
@@ -168,7 +165,7 @@ export function DispatchWizardStepDirectory({
                 <span
                   className={cn(
                     'size-1.5 rounded-full',
-                    isHostOnline(host) ? 'bg-status-success' : 'bg-muted-foreground/40'
+                    isDispatchHostOnline(host) ? 'bg-status-success' : 'bg-muted-foreground/40'
                   )}
                 />
                 <span>{host.label}</span>

@@ -13,6 +13,7 @@ import {
   type DispatchNotebook,
   type DispatchWindowRef
 } from './dispatch-model'
+import { isDispatchHostOnline } from './dispatch-target-types'
 import type { DispatchTargetHost } from './use-dispatch-targets'
 import {
   buildWindowRefFromSelection,
@@ -72,7 +73,7 @@ export function DispatchWizardDialog({
             hosts.map((h) => ({
               id: h.id,
               itemCount: h.projects.length + h.bots.length,
-              connected: h.kind === 'local' || h.health === 'ready' || h.health === 'connected',
+              connected: isDispatchHostOnline(h),
               isLocal: h.kind === 'local'
             }))
           ),

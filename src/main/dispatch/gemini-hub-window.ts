@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { getAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import { ORCA_BROWSER_PARTITION } from '../../shared/browser/browser-session-partition'
+import { getOrcaProfileBrowserDefaultPartition } from '../../shared/orca-profiles/orca-profiles'
 import { DEFAULT_GEMINI_URL } from '../../shared/dispatch/dispatch-model'
 import {
   sanitizeGeminiHubPartition,
@@ -81,6 +82,27 @@ function writePersistedPartition(partition: string): void {
   }
 }
 
+function readActiveProfilePartition(): string | null {
+  try {
+    const file = join(getAppEnvironment().getPath('userData'), 'orca-profile-index.json')
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf-8'))
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      'activeProfileId' in parsed &&
+      typeof parsed.activeProfileId === 'string' &&
+      parsed.activeProfileId.trim().length > 0
+    ) {
+      return sanitizeGeminiHubPartition(
+        getOrcaProfileBrowserDefaultPartition(parsed.activeProfileId.trim())
+      )
+    }
+  } catch {
+    // Missing or unreadable profile index falls back to ORCA_BROWSER_PARTITION.
+  }
+  return null
+}
+
 function effectivePartition(): string {
   if (configuredPartition) {
     return configuredPartition
@@ -90,7 +112,7 @@ function effectivePartition(): string {
     configuredPartition = persisted
     return persisted
   }
-  return ORCA_BROWSER_PARTITION
+  return readActiveProfilePartition() ?? ORCA_BROWSER_PARTITION
 }
 
 export function destroyHubWindow(): void {
@@ -193,10 +215,16 @@ export async function waitForGeminiReady(win: ElectronBrowserWindow): Promise<{
       .catch(() => null)
     if (raw && typeof raw === 'object') {
       const loggedIn = 'loggedIn' in raw && raw.loggedIn === true
+      const hasSignInCta = 'hasSignInCta' in raw && raw.hasSignInCta === true
       const currentUrl =
         'currentUrl' in raw && typeof raw.currentUrl === 'string' ? raw.currentUrl : ''
       const title = 'title' in raw && typeof raw.title === 'string' ? raw.title : 'Google Gemini'
-      if (loggedIn || currentUrl.includes('accounts.google.com')) {
+      if (
+        loggedIn ||
+        hasSignInCta ||
+        currentUrl.includes('accounts.google.com') ||
+        currentUrl.includes('consent.google.com')
+      ) {
         return { loggedIn, currentUrl, title }
       }
     }

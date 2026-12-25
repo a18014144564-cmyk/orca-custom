@@ -18,7 +18,7 @@ export function buildHubCheckLoginScript(): string {
     const hasInput = Boolean(document.querySelector(${JSON.stringify(HUB_INPUT_SELECTOR)}));
     const hasSignInCta = Boolean(document.querySelector(${JSON.stringify(HUB_SIGN_IN_CTA_SELECTOR)}));
     const loggedIn = !onAccounts && !hasSignInCta && url.includes('gemini.google.com') && hasInput;
-    return { loggedIn, currentUrl: url, title: document.title || 'Google Gemini' };
+    return { loggedIn, hasSignInCta, currentUrl: url, title: document.title || 'Google Gemini' };
   })();`
 }
 

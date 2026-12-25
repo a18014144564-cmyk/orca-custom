@@ -20,6 +20,7 @@ import {
   normalizeExecutionHostId,
   type ExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
+import type { ExecutionHostHealth } from '../../../../shared/execution-host/execution-host-health'
 import { formatCleanBranchName } from '../../../../shared/dispatch/dispatch-model'
 import { updateDispatchState } from './dispatch-model'
 import { ensureLocalDispatchHostId, useLocalDispatchHostId } from './dispatch-host-identity'
@@ -129,7 +130,7 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
       id: ExecutionHostId,
       fallbackLabel?: string,
       kind?: 'local' | 'ssh' | 'runtime',
-      health = 'ready'
+      health: ExecutionHostHealth = 'available'
     ): DispatchTargetHost => {
       let existing = hostMap.get(id)
       if (!existing) {

@@ -150,7 +150,7 @@ export const DispatchGeminiLoginInteractParams = lazyZodSchema(() =>
 
 export type DispatchGeminiLoginInteractInput = z.infer<typeof DispatchGeminiLoginInteractParams>
 
-export const GEMINI_HUB_LOCAL_MODE_KEY = 'orca.custom.dispatch.geminiHubMode.v1'
+export const GEMINI_HUB_LOCAL_MODE_KEY = 'orca.custom.dispatch.geminiHubPref.v2'
 export type GeminiHubViewMode = 'remote' | 'local'
 
 export type GeminiHubCandidate = {
@@ -180,6 +180,8 @@ export function pickBestGeminiHubHost(args: {
   }
 
   const loggedInRemotes = remotes.filter((c) => c.loggedIn === true).sort(scoreRemote)
+  const bestRemoteWin =
+    remotes.filter((c) => c.platform === 'win' && c.itemCount > 0).sort(scoreRemote)[0] ?? null
   const bestRemote = [...remotes].sort(scoreRemote)[0] ?? null
 
   if (args.isWinDesktop) {
@@ -188,6 +190,9 @@ export function pickBestGeminiHubHost(args: {
     }
     if (loggedInRemotes[0]) {
       return { mode: 'remote', hostId: loggedInRemotes[0].id }
+    }
+    if ((local?.itemCount ?? 0) === 0 && bestRemoteWin) {
+      return { mode: 'remote', hostId: bestRemoteWin.id }
     }
     return { mode: 'local', hostId: local?.id ?? null }
   }

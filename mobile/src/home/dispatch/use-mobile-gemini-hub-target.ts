@@ -38,14 +38,16 @@ export function useMobileGeminiHubTarget(
     if (entries.length === 0) {
       return
     }
-    const results: [string, MobileHubProbeStatus][] = []
     await Promise.all(
       entries.map(async ({ hostId, client }) => {
         try {
           const res = await client.sendRequest('dispatch.geminiStatus', {})
           if (res.ok && res.result) {
             const payload = res.result as GeminiHubStatusResult
-            results.push([hostId, { available: payload.available, loggedIn: payload.loggedIn }])
+            setProbeByHostId((prev) => ({
+              ...prev,
+              [hostId]: { available: payload.available, loggedIn: payload.loggedIn }
+            }))
             if (
               payload.loggedIn &&
               Array.isArray(payload.notebooks) &&
@@ -54,16 +56,19 @@ export function useMobileGeminiHubTarget(
               applyScannedMobileDispatchNotebooks(payload.notebooks)
             }
           } else {
-            results.push([hostId, { available: false, loggedIn: false }])
+            setProbeByHostId((prev) => ({
+              ...prev,
+              [hostId]: { available: false, loggedIn: false }
+            }))
           }
         } catch {
-          results.push([hostId, { available: false, loggedIn: false }])
+          setProbeByHostId((prev) => ({
+            ...prev,
+            [hostId]: { available: false, loggedIn: false }
+          }))
         }
       })
     )
-    if (results.length > 0) {
-      setProbeByHostId((prev) => ({ ...prev, ...Object.fromEntries(results) }))
-    }
   }, [data.allClients])
 
   useEffect(() => {

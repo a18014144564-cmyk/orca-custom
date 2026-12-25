@@ -8,6 +8,7 @@ import {
   normalizeExecutionHostId,
   type ExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
+import type { ExecutionHostHealth } from '../../../../shared/execution-host/execution-host-health'
 import type { HostPlatformBucket } from '@/components/sidebar/four-zone/sidebar-four-zone-model'
 import { isExcludedProjectSession } from '@/components/sidebar/four-zone/sidebar-codex-bot-filter'
 import type { AgentPaneThread } from '@/components/activity/threads/activity-thread-types'
@@ -74,9 +75,13 @@ export type DispatchTargetHost = {
   label: string
   kind: 'local' | 'ssh' | 'runtime'
   platform: HostPlatformBucket
-  health: string
+  health: ExecutionHostHealth
   projects: DispatchTargetProject[]
   bots: DispatchTargetBot[]
+}
+
+export function isDispatchHostOnline(host: Pick<DispatchTargetHost, 'kind' | 'health'>): boolean {
+  return host.kind === 'local' || host.health === 'local' || host.health === 'available'
 }
 
 export function mapTargetAgentStatus(raw: string | undefined): DispatchWindowStatus {

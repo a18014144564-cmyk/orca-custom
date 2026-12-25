@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isAllowedGoogleUrl } from './dispatch-gemini-scripts'
 import {
   aggregateProjectWindows,
+  GEMINI_HUB_LOCAL_MODE_KEY,
   pickBestGeminiHubHost,
   pickDefaultDispatchHostId
 } from './dispatch-gemini-hub'
@@ -90,5 +91,71 @@ describe('dispatch b73 helpers', () => {
       { window: { id: 'w2', paneKey: 'p2' }, worktreeId: 'wt-2', worktreeLabel: 'feat/dispatch' },
       { window: { id: 'w3', paneKey: 'p3' }, worktreeId: 'wt-2', worktreeLabel: 'feat/dispatch' }
     ])
+  })
+
+  it('bumps hub preference storage key to v2 to clear stale local overrides', () => {
+    expect(GEMINI_HUB_LOCAL_MODE_KEY).toBe('orca.custom.dispatch.geminiHubPref.v2')
+  })
+
+  it('immediately picks connected remote win with projects on client win32 PC while probing or unlogged-in', () => {
+    for (const localLoggedIn of [null, false] as const) {
+      expect(
+        pickBestGeminiHubHost({
+          isWinDesktop: true,
+          candidates: [
+            {
+              id: 'local',
+              platform: 'win',
+              isLocal: true,
+              connected: true,
+              loggedIn: localLoggedIn,
+              itemCount: 0
+            },
+            {
+              id: 'runtime:win-home',
+              platform: 'win',
+              isLocal: false,
+              connected: true,
+              loggedIn: null,
+              itemCount: 16
+            },
+            {
+              id: 'runtime:mac',
+              platform: 'mac',
+              isLocal: false,
+              connected: true,
+              loggedIn: null,
+              itemCount: 24
+            }
+          ]
+        })
+      ).toEqual({ mode: 'remote', hostId: 'runtime:win-home' })
+    }
+  })
+
+  it('keeps main win32 PC local once local Gemini is confirmed logged in', () => {
+    expect(
+      pickBestGeminiHubHost({
+        isWinDesktop: true,
+        candidates: [
+          {
+            id: 'local',
+            platform: 'win',
+            isLocal: true,
+            connected: true,
+            loggedIn: true,
+            itemCount: 16
+          },
+          {
+            id: 'runtime:mac',
+            platform: 'mac',
+            isLocal: false,
+            connected: true,
+            loggedIn: true,
+            itemCount: 24
+          }
+        ]
+      })
+    ).toEqual({ mode: 'local', hostId: 'local' })
   })
 })

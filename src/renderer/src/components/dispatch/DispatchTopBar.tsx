@@ -21,6 +21,7 @@ import {
 import { cn } from '@/lib/class-names'
 import type { GeminiHubViewMode } from '../../../../shared/dispatch/dispatch-gemini-hub'
 import type { DispatchTask, DispatchWindowRef } from './dispatch-model'
+import { isDispatchHostOnline } from './dispatch-target-types'
 import type { DispatchTargetHost } from './use-dispatch-targets'
 import type { HubProbeStatus } from './use-gemini-hub-target'
 import { dispatchStatusDotClass } from './DispatchTaskList'
@@ -78,9 +79,9 @@ export function DispatchTopBar({
   onFocusWindow
 }: Props): React.JSX.Element {
   const t = useTranslate()
-  const onlineRuntimes = hosts.filter(
-    (h) => h.kind === 'runtime' && (h.health === 'ready' || h.health === 'connected')
-  )
+  const runtimeHosts = hosts
+    .filter((h) => h.kind === 'runtime')
+    .sort((a, b) => Number(isDispatchHostOnline(b)) - Number(isDispatchHostOnline(a)))
   const sourceDot =
     hubMode === 'remote'
       ? remoteHubHost?.loggedIn === true
@@ -137,15 +138,16 @@ export function DispatchTopBar({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="min-w-[210px]">
-            {onlineRuntimes.map((host) => {
+            {runtimeHosts.map((host) => {
               const status = probeByHostId[host.id]
               const isCurrent = hubMode === 'remote' && remoteHubHost?.hostId === host.id
+              const online = isDispatchHostOnline(host)
               return (
                 <DropdownMenuItem key={host.id} onSelect={() => onSelectHub('remote', host.id)}>
                   <span
                     className={cn(
                       'size-1.5 rounded-full',
-                      status?.loggedIn ? 'bg-status-success' : 'bg-muted-foreground/50'
+                      status?.loggedIn || online ? 'bg-status-success' : 'bg-muted-foreground/50'
                     )}
                   />
                   <span className="flex-1 truncate">

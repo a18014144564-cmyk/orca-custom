@@ -8,6 +8,7 @@ import {
   type GeminiHubViewMode
 } from '../../../../shared/dispatch/dispatch-gemini-hub'
 import { applyScannedDispatchNotebooks } from './dispatch-model'
+import { isDispatchHostOnline } from './dispatch-target-types'
 import type { DispatchTargetHost } from './use-dispatch-targets'
 
 export type HubProbeStatus = {
@@ -51,18 +52,21 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
   const [probeByHostId, setProbeByHostId] = useState<Readonly<Record<string, HubProbeStatus>>>({})
 
   const probeTargetsKey = useMemo(() => {
-    const ids = ['local']
+    const ids = ['local:1']
     for (const h of hosts) {
-      if (h.kind === 'runtime' && (h.health === 'ready' || h.health === 'connected')) {
-        ids.push(h.id)
+      if (h.kind === 'runtime') {
+        ids.push(`${h.id}:${isDispatchHostOnline(h) ? '1' : '0'}`)
       }
     }
-    return ids.join('|')
+    return ids.sort().join('|')
   }, [hosts])
 
   const probeAll = useCallback(async () => {
-    const hostIds = probeTargetsKey.split('|').filter(Boolean)
-    const nextEntries: [string, HubProbeStatus][] = []
+    const hostIds = probeTargetsKey
+      .split('|')
+      .filter(Boolean)
+      .filter((entry) => entry.endsWith(':1'))
+      .map((entry) => entry.slice(0, -2))
     await Promise.all(
       hostIds.map(async (hostId) => {
         const target =
@@ -76,18 +80,21 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
             {},
             { background: true }
           )
-          nextEntries.push([hostId, { available: res.available, loggedIn: res.loggedIn }])
+          setProbeByHostId((prev) => ({
+            ...prev,
+            [hostId]: { available: res.available, loggedIn: res.loggedIn }
+          }))
           if (res.loggedIn && res.notebooks.length > 0) {
             applyScannedDispatchNotebooks(res.notebooks)
           }
         } catch {
-          nextEntries.push([hostId, { available: false, loggedIn: false }])
+          setProbeByHostId((prev) => ({
+            ...prev,
+            [hostId]: { available: false, loggedIn: false }
+          }))
         }
       })
     )
-    if (nextEntries.length > 0) {
-      setProbeByHostId((prev) => ({ ...prev, ...Object.fromEntries(nextEntries) }))
-    }
   }, [probeTargetsKey])
 
   useEffect(() => {
@@ -95,6 +102,10 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
   }, [probeAll])
 
   const autoDecision = useMemo(() => {
+    const localHost = hosts.find((h) => h.kind === 'local')
+    const localRealCount =
+      (localHost?.projects.filter((p) => p.name !== '~' && p.name !== 'home').length ?? 0) +
+      (localHost?.bots.length ?? 0)
     const candidates = [
       ...(isWinDesktop
         ? [
@@ -104,7 +115,7 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
               isLocal: true,
               connected: true,
               loggedIn: probeByHostId.local?.loggedIn ?? null,
-              itemCount: 0
+              itemCount: localRealCount
             }
           ]
         : []),
@@ -114,7 +125,7 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
           id: h.id,
           platform: h.platform,
           isLocal: false,
-          connected: h.health === 'ready' || h.health === 'connected',
+          connected: isDispatchHostOnline(h),
           loggedIn: probeByHostId[h.id]?.loggedIn ?? null,
           itemCount: h.projects.length + h.bots.length
         }))
@@ -124,9 +135,9 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
 
   const effectiveMode: GeminiHubViewMode = manualPref ? manualPref.mode : autoDecision.mode
   const effectiveRemoteHost = useMemo(() => {
-    const onlineRuntimes = hosts.filter(
-      (h) => h.kind === 'runtime' && (h.health === 'ready' || h.health === 'connected')
-    )
+    const allRuntimes = hosts.filter((h) => h.kind === 'runtime')
+    const onlineRuntimes = allRuntimes.filter(isDispatchHostOnline)
+    const pool = onlineRuntimes.length > 0 ? onlineRuntimes : allRuntimes
     const desiredId =
       manualPref?.mode === 'remote' && manualPref.hostId
         ? manualPref.hostId
@@ -134,10 +145,10 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
           ? autoDecision.hostId
           : null
     const picked =
-      (desiredId ? onlineRuntimes.find((h) => h.id === desiredId) : undefined) ??
-      onlineRuntimes.find((h) => probeByHostId[h.id]?.loggedIn === true) ??
-      onlineRuntimes.find((h) => h.platform === 'win') ??
-      onlineRuntimes[0] ??
+      (desiredId ? allRuntimes.find((h) => h.id === desiredId) : undefined) ??
+      pool.find((h) => probeByHostId[h.id]?.loggedIn === true) ??
+      pool.find((h) => h.platform === 'win') ??
+      pool[0] ??
       null
     if (!picked) {
       return null
