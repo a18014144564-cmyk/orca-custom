@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import {
   existsSync,
@@ -1810,12 +1810,35 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
           proxySocketDir: proxyDir,
           platform: 'linux'
         })
-        const out = spawnSync(spec.file, spec.args, {
-          cwd: spec.cwd,
-          env: spec.env,
-          encoding: 'utf8',
-          timeout: 15_000
-        })
+        const out = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
+          (resolveRun, rejectRun) => {
+            const child = spawn(spec.file, spec.args, {
+              cwd: spec.cwd,
+              env: spec.env,
+              stdio: ['ignore', 'pipe', 'pipe']
+            })
+            let stdout = ''
+            let stderr = ''
+            child.stdout.on('data', (c) => {
+              stdout += String(c)
+            })
+            child.stderr.on('data', (c) => {
+              stderr += String(c)
+            })
+            const timer = setTimeout(() => {
+              child.kill('SIGKILL')
+              rejectRun(new Error(`bwrap ro-bind test timed out: ${stderr}`))
+            }, 15_000)
+            child.once('error', (err) => {
+              clearTimeout(timer)
+              rejectRun(err)
+            })
+            child.once('close', (code) => {
+              clearTimeout(timer)
+              resolveRun({ status: code, stdout, stderr })
+            })
+          }
+        )
         expect(out.status).toBe(0)
         const parsed = JSON.parse(out.stdout.trim()) as { unlinkErr: string; aiStatus: number }
         expect(parsed.unlinkErr).toBe('EROFS')

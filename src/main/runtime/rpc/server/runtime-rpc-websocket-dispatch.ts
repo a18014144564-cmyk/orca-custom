@@ -247,7 +247,12 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
         reply(
           JSON.stringify(
             builtin.ok
-              ? { id: request.id, ok: true, result: builtin.result }
+              ? {
+                  id: request.id,
+                  ok: true,
+                  result: builtin.result,
+                  _meta: { runtimeId: this.runtime.getRuntimeId() }
+                }
               : this.buildError(request.id, builtin.code, builtin.message)
           )
         )

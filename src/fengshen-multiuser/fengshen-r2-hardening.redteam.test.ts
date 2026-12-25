@@ -201,7 +201,9 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       expect(childPrintedEnv).not.toContain(MASTER_KEY)
       // Child sees ONLY short-lived local proxy token & local proxy BaseURL
       expect(parsedChildEnv.ORCA_LOCAL_AI_PROXY_TOKEN).toBe(localToken)
-      expect(parsedChildEnv.ORCA_LOCAL_AI_PROXY_URL).toBe(baseUrl)
+      expect(parsedChildEnv.ORCA_LOCAL_AI_PROXY_URL).toBe(
+        process.platform === 'linux' ? `http://127.0.0.1:${SANDBOX_AI_PORT}/v1` : baseUrl
+      )
 
       // First call through local proxy succeeds: proxy injects real master key ONLY to upstream loopback New API
       const resp1 = await fetch(`${baseUrl}/v1/chat/completions`, {
@@ -535,8 +537,17 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     expect(finishedCount).toBe(20)
     expect(peakActive).toBeLessThanOrEqual(9)
     expect(peakActive).toBeGreaterThanOrEqual(3)
-    // Verify 0 leftover lockfiles (zero deadlocks / zero leaks)
-    expect(readdirSync(slotsDir)).toHaveLength(0)
+    // Verify zero deadlocks / zero leaked leases (Linux flock retains persistent slot_*.lock files per R2 Fix #5)
+    if (process.platform !== 'linux') {
+      expect(readdirSync(slotsDir)).toHaveLength(0)
+    } else {
+      const verifySem = new GlobalSlotSemaphore({ slotsDir, maxSlots: 9, pollIntervalMs: 5, acquireTimeoutMs: 3_000 })
+      const leases = await Promise.all(Array.from({ length: 9 }, (_, i) => verifySem.acquire(`verify_${i}`)))
+      expect(leases).toHaveLength(9)
+      for (const l of leases) {
+        l.release()
+      }
+    }
 
     // R2 Fix #5a: auto-creates non-existent nested slotsDir on init
     const nestedMissing = join(makeTmp('orca-slots-missing-'), 'sub', 'orca-global-slots')
