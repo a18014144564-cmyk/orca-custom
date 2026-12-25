@@ -4,7 +4,7 @@ const { withDangerousMod } = require('expo/config-plugins')
 
 const MARKER = 'orca: OTA bundleURL override'
 
-const IOS_IMPORT = 'import OrcaOtaBundle'
+const IOS_IMPORT = 'internal import OrcaOtaBundle'
 const IOS_BUNDLE_URL_RETURN = 'Bundle.main.url(forResource: "main", withExtension: "jsbundle")'
 
 function patchAppDelegate(contents) {
