@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react'
-import { ArrowUpRight, Eye, Play, Share2, Sparkles, Zap } from 'lucide-react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { ArrowUpRight, Eye, Play, RefreshCw, Share2, Sparkles, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
+import { callFengshenRpc } from './fengshen-rpc-client'
 import { UbCompactDataTable } from './UbCompactDataTable'
 import {
   buildBossPromoteConfirmPayload,
@@ -17,44 +18,18 @@ import {
 
 type ActiveTab = 'official' | 'company' | 'private' | 'boss_inspect' | 'superadmin_global'
 
-const DEMO_OFFICIAL_MODULES: UiModuleItem[] = [
-  {
-    id: 'official_ub_daily_ops',
-    title: '商圈片与站点日经营总览',
-    description: '原 UB 按商圈片汇总可展开下属站队，新专送按站点展示，自动按当前岗位缩圈。',
-    tier: 'zero_token',
-    scope: 'official',
-    authorLabel: '风神官方精选',
-    requiresOfflineCost: true,
-    runCount: 128,
-    savedTokenRuns: 128
-  },
-  {
-    id: 'official_attendance_anomaly',
-    title: '出勤与排班异常巡检',
-    description: '一键拉取所辖站队出勤波动与排班缺口，0 大模型消耗。',
-    tier: 'zero_token',
-    scope: 'official',
-    authorLabel: '风神官方精选',
-    runCount: 94,
-    savedTokenRuns: 94
-  },
-  {
-    id: 'official_three_tier_skill',
-    title: '三档分片经营复盘套路',
-    description: '固化“总盘 → 商圈片/站点 → 异常明细”分析口径，显著减少重复提问 Token。',
-    tier: 'skill',
-    scope: 'official',
-    authorLabel: '风神官方精选',
-    runCount: 62,
-    savedTokenRuns: 0
-  }
-]
+type ModulesListRpcResult = {
+  official?: UiModuleItem[]
+  company?: UiModuleItem[]
+  private?: UiModuleItem[]
+  companyEmployeePrivate?: UiEmployeePrivateShell[]
+}
 
 /**
  * Three-tier Module Hub page for VITE_ORCA_MANAGED=1:
  *   官方精选 -> 本公司共享 -> 我的私有
  *   (+ 全员私有巡检 for boss, + 全网总管反哺 for platform superadmin)
+ * Wired directly to live `fengshen.modules.*` WebSocket RPCs.
  */
 export type FengshenModulesPageProps = {
   onBossPreviewPromote?: (args: {
@@ -73,125 +48,109 @@ export default function FengshenModulesPage({
   const isSuperAdmin = Boolean(user.is_superadmin)
 
   const [tab, setTab] = useState<ActiveTab>('official')
-  const [officialModules, setOfficialModules] = useState<UiModuleItem[]>(DEMO_OFFICIAL_MODULES)
+  const [officialModules, setOfficialModules] = useState<UiModuleItem[]>([])
   const [companyModules, setCompanyModules] = useState<UiModuleItem[]>([])
   const [privateModules, setPrivateModules] = useState<UiModuleItem[]>([])
-  const [employeePrivate] = useState<UiEmployeePrivateShell[]>([])
+  const [employeePrivate, setEmployeePrivate] = useState<UiEmployeePrivateShell[]>([])
   const [globalRanking] = useState<UiSuperadminGlobalItem[]>([])
+  const [loadingList, setLoadingList] = useState(true)
   const [pendingBossPreview, setPendingBossPreview] = useState<UiBossPromotionPreview | null>(null)
   const [promoting, setPromoting] = useState(false)
   const [runningId, setRunningId] = useState<string | null>(null)
   const [runResult, setRunResult] = useState<UiZeroTokenRunResult | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
 
+  const loadModules = useCallback(async (): Promise<void> => {
+    setLoadingList(true)
+    try {
+      const data = await callFengshenRpc<ModulesListRpcResult>('fengshen.modules.list', {}, 15_000)
+      setOfficialModules(Array.isArray(data?.official) ? data.official : [])
+      setCompanyModules(Array.isArray(data?.company) ? data.company : [])
+      setPrivateModules(Array.isArray(data?.private) ? data.private : [])
+      setEmployeePrivate(
+        Array.isArray(data?.companyEmployeePrivate) ? data.companyEmployeePrivate : []
+      )
+    } catch (err) {
+      setNotice(sanitizeUiErrorMessage(err, '加载模块列表失败，请稍后重试。'))
+    } finally {
+      setLoadingList(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadModules()
+  }, [loadModules])
+
   const handleRunZeroToken = async (mod: UiModuleItem): Promise<void> => {
     setNotice(null)
     setRunningId(mod.id)
     try {
-      // Zero-token runner works locally against caller's PG seat even if LLM quota is 402 exhausted.
-      const simulatedRows: Array<Record<string, unknown>> = [
-        {
-          business: 'ub',
-          entity_type: 'district',
-          district_name: '默认授权商圈片',
-          entity_name: '默认授权商圈片',
-          completed_orders: 1280,
-          attendance_rate: 94.5,
-          offline_cost: mod.requiresOfflineCost ? null : 0
-        },
-        {
-          business: 'ub',
-          entity_type: 'station',
-          district_name: '默认授权商圈片',
-          station_name: '一队',
-          completed_orders: 720,
-          attendance_rate: 95.1,
-          offline_cost: mod.requiresOfflineCost ? null : 0
-        },
-        {
-          business: 'ub',
-          entity_type: 'station',
-          district_name: '默认授权商圈片',
-          station_name: '二队',
-          completed_orders: 560,
-          attendance_rate: 93.8,
-          offline_cost: mod.requiresOfflineCost ? null : 0
-        }
-      ]
-      setRunResult({
-        moduleId: mod.id,
-        title: mod.title,
-        llmCalls: 0,
-        tokensUsed: 0,
-        rowCount: simulatedRows.length,
-        grouping: 'ub_district_expandable',
-        groups: [
-          {
-            districtName: '默认授权商圈片',
-            business: 'ub',
-            summary: simulatedRows[0],
-            stations: simulatedRows.slice(1)
-          }
-        ],
-        rows: simulatedRows,
-        offlineCostNotice: mod.requiresOfflineCost ? '财务那边暂未提供' : null
-      })
-      const bump = (list: UiModuleItem[]): UiModuleItem[] =>
-        list.map((m) =>
-          m.id === mod.id
-            ? { ...m, runCount: m.runCount + 1, savedTokenRuns: m.savedTokenRuns + 1 }
-            : m
-        )
-      if (mod.scope === 'official') setOfficialModules(bump)
-      if (mod.scope === 'company') setCompanyModules(bump)
-      if (mod.scope === 'private') setPrivateModules(bump)
+      const result = await callFengshenRpc<UiZeroTokenRunResult>(
+        'fengshen.modules.runZeroToken',
+        { scope: mod.scope, moduleId: mod.id, params: {} },
+        30_000
+      )
+      setRunResult(result)
+      void loadModules()
     } catch (err) {
-      setNotice(sanitizeUiErrorMessage(err, '模块运行暂未完成，请稍后重试。'))
+      setNotice(sanitizeUiErrorMessage(err, '模块运行遇到临时波动，请稍后重试。'))
     } finally {
       setRunningId(null)
     }
   }
 
-  const handleSharePrivate = (mod: UiModuleItem): void => {
-    setCompanyModules((prev) =>
-      prev.some((m) => m.id === mod.id) ? prev : [{ ...mod, scope: 'company' }, ...prev]
-    )
-    setNotice(`已完成纯空壳脱敏并分享至「本公司共享」：${mod.title}`)
+  const handleSharePrivate = async (mod: UiModuleItem): Promise<void> => {
+    setNotice(null)
+    try {
+      const shared = await callFengshenRpc<UiModuleItem>(
+        'fengshen.modules.shareToCompany',
+        { moduleId: mod.id },
+        15_000
+      )
+      setNotice(`已通过纯空壳脱敏扫描并分享至「本公司共享」：${shared.title}`)
+      void loadModules()
+    } catch (err) {
+      setNotice(sanitizeUiErrorMessage(err, '模块分享失败，请确认仅含安全只读查询。'))
+    }
   }
 
   const handleRequestBossPreview = async (item: UiEmployeePrivateShell): Promise<void> => {
-    setNotice(null)
-    if (!onBossPreviewPromote || !item.ownerUserId) {
-      setNotice('请先连接托管服务端以预览员工模块脱敏全文与防篡改摘要。')
+    if (!item.ownerUserId) {
+      setNotice('缺少目标员工标识，无法预览。')
       return
     }
+    setNotice(null)
     try {
-      const preview = await onBossPreviewPromote({
+      const previewFn =
+        onBossPreviewPromote ??
+        ((args: { targetUserId: number; moduleId: string }) =>
+          callFengshenRpc<UiBossPromotionPreview>('fengshen.modules.bossPreviewPromote', args))
+      const preview = await previewFn({
         targetUserId: item.ownerUserId,
         moduleId: item.id
       })
       setPendingBossPreview(preview)
     } catch (err) {
-      setNotice(sanitizeUiErrorMessage(err, '预览员工模块失败，请稍后重试。'))
+      setNotice(sanitizeUiErrorMessage(err, '获取脱敏预览失败，请稍后重试。'))
     }
   }
 
   const handleConfirmBossPromote = async (): Promise<void> => {
-    if (!pendingBossPreview || !onBossPromote) {
+    if (!pendingBossPreview) {
       return
     }
     setPromoting(true)
     setNotice(null)
     try {
       const payload = buildBossPromoteConfirmPayload(pendingBossPreview)
-      const promoted = await onBossPromote(payload)
-      setCompanyModules((prev) =>
-        prev.some((m) => m.id === promoted.id)
-          ? prev.map((m) => (m.id === promoted.id ? promoted : m))
-          : [promoted, ...prev]
-      )
+      const promoteFn =
+        onBossPromote ??
+        ((p: UiBossPromoteConfirmPayload) =>
+          callFengshenRpc<UiModuleItem>('fengshen.modules.bossPromote', p))
+      const promoted = await promoteFn(payload)
       setPendingBossPreview(null)
       setNotice(`已核验预览摘要并提拔至「本公司共享」：${promoted.title}`)
+      void loadModules()
     } catch (err) {
       setNotice(sanitizeUiErrorMessage(err, '模块内容在预览后可能发生变化，请重新预览后再确认。'))
     } finally {
@@ -219,11 +178,24 @@ export default function FengshenModulesPage({
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
-        <header className="flex flex-col gap-1 border-b border-border pb-4">
-          <h1 className="text-lg font-semibold tracking-tight">模块部</h1>
-          <p className="text-xs leading-5 text-muted-foreground">
-            0-Token 秒刷模块直连您当前岗位的安全屏障只读视图，不消耗公司 AI 算力包；所有共享模块强制纯空壳脱敏且禁裸脚本。
-          </p>
+        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
+          <div className="flex flex-col gap-1">
+            <h1 className="text-lg font-semibold tracking-tight">模块部</h1>
+            <p className="text-xs leading-5 text-muted-foreground">
+              0-Token 秒刷模块直连您当前岗位的安全屏障只读视图，不消耗公司 AI 算力包；所有共享模块强制纯空壳脱敏且禁裸脚本。
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1.5 text-xs"
+            disabled={loadingList}
+            onClick={() => void loadModules()}
+          >
+            <RefreshCw className={cn('size-3', loadingList && 'animate-spin')} />
+            <span>刷新</span>
+          </Button>
         </header>
 
         <nav className="flex flex-wrap gap-1.5 border-b border-border/70 pb-3">
@@ -254,7 +226,11 @@ export default function FengshenModulesPage({
 
         {(tab === 'official' || tab === 'company' || tab === 'private') && (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {activeList.length === 0 ? (
+            {loadingList && activeList.length === 0 ? (
+              <div className="col-span-full rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
+                正在加载模块列表…
+              </div>
+            ) : activeList.length === 0 ? (
               <div className="col-span-full rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
                 当前栏目暂无模块，可在对话中沉淀常用查询或业务分析套路。
               </div>
@@ -300,7 +276,7 @@ export default function FengshenModulesPage({
                           variant="outline"
                           size="sm"
                           className="h-7 gap-1 px-2 text-xs"
-                          onClick={() => handleSharePrivate(mod)}
+                          onClick={() => void handleSharePrivate(mod)}
                         >
                           <Share2 className="size-3" />
                           <span>分享公司</span>
@@ -339,7 +315,7 @@ export default function FengshenModulesPage({
               <div className="divide-y divide-border rounded-xl border border-border bg-card">
                 {employeePrivate.map((item) => (
                   <div
-                    key={item.id}
+                    key={`${item.ownerUserId ?? 'u'}-${item.id}`}
                     className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
                   >
                     <div>
@@ -439,7 +415,8 @@ export default function FengshenModulesPage({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">{runResult.title} · 实时直跑结果</h2>
               <span className="text-xs text-muted-foreground">
-                本次消耗 {runResult.tokensUsed} Token（大模型调用 {runResult.llmCalls} 次）
+                共 {runResult.rowCount} 条 · 本次消耗 {runResult.tokensUsed} Token（大模型调用{' '}
+                {runResult.llmCalls} 次）
               </span>
             </div>
             <UbCompactDataTable result={runResult} />

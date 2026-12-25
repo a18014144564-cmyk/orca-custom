@@ -48,6 +48,9 @@ const FengshenModulesPage = lazy(
   () => import('../components/fengshen-modules/FengshenModulesPage')
 )
 const FengshenCronPage = lazy(() => import('../components/fengshen-modules/FengshenCronPage'))
+const ManagedAdvisorChatSurface = lazy(
+  () => import('../components/fengshen-modules/ManagedAdvisorChatSurface')
+)
 const ArtifactsPage = lazy(() => import('../components/artifacts/ArtifactsPage'))
 const WorkspaceSpacePage = lazy(() => import('../components/workspace-space/WorkspaceSpacePage'))
 const MobilePage = lazy(() => import('../components/mobile/MobilePage'))
@@ -128,6 +131,7 @@ function SkillsPageRoute(): React.JSX.Element | null {
 
 function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element {
   const { activeView, activePendingCreationId, creationLayoutActive } = layout
+  const managedWeb = isManagedWebClient()
   return (
     <>
       {activeView === 'settings' ? <Settings /> : null}
@@ -135,7 +139,7 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
       {activeView === 'artifacts' ? <ArtifactsPage /> : null}
       {activeView === 'tasks' ? <TaskPage /> : null}
       {activeView === 'automations' ? (
-        isManagedWebClient() ? (
+        managedWeb ? (
           <FengshenCronPage />
         ) : (
           <AutomationsPage />
@@ -145,14 +149,15 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
       {activeView === 'space' ? <WorkspaceSpacePage /> : null}
       {activeView === 'mobile' ? <MobilePage /> : null}
       {activeView === 'plugins' ? <PluginsPage /> : null}
-      <BotDialogMounts />
-      {activeView === 'terminal' && creationLayoutActive && activePendingCreationId ? (
+      {!managedWeb ? <BotDialogMounts /> : null}
+      {managedWeb && activeView === 'terminal' ? <ManagedAdvisorChatSurface /> : null}
+      {!managedWeb && activeView === 'terminal' && creationLayoutActive && activePendingCreationId ? (
         <PendingCreationSurface
           creationId={activePendingCreationId}
           reserveCollapsedSidebarHeaderSpace={layout.leftTitlebarChromeLayout.isFloating}
         />
       ) : null}
-      {layout.showLanding ? <Landing /> : null}
+      {!managedWeb && layout.showLanding ? <Landing /> : null}
     </>
   )
 }
@@ -353,7 +358,8 @@ export function AppWorkspaceShell(props: {
           </RightSidebarLazyHost>
         ) : null}
         {/* Why: outside the content column so the parked launcher stays above the right sidebar too; hide while Settings is shown (unless open) so it never covers Settings switches. */}
-        {floatingWorkspace.showToggleButton &&
+        {!isManagedWebClient() &&
+        floatingWorkspace.showToggleButton &&
         !capturingPluginShot &&
         (layout.activeView !== 'settings' || floatingWorkspace.open) ? (
           <MemoFloatingTerminalToggleButton

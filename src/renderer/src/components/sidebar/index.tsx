@@ -58,6 +58,8 @@ import {
   useSidebarFourZoneView
 } from './four-zone/SidebarFourZoneLayout'
 import { isWorkspaceBoardAvailable } from '../../../../shared/settings/workspace-board-availability'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { ManagedSidebarNav } from '@/components/fengshen-modules/ManagedSidebarNav'
 import { appStoreActions } from '@/store/actions'
 import { sidebarSectionOrder } from '../../../../shared/sidebar-section-order'
 
@@ -158,6 +160,21 @@ function Sidebar({
   const threadsEnabled = !setScoped && sectionsVisible.threads
   const threadsShown = mainList && classicMode && sectionsVisible.threads
   const projectsHidden = mainList && classicMode && !sectionsVisible.projects
+
+  if (isManagedWebClient()) {
+    return (
+      <div className="relative flex min-h-0 flex-shrink-0 scrollbar-sleek-parent">
+        <div
+          id={WORKSPACE_LIST_REGION_ID}
+          data-sidebar-content-shell=""
+          className="relative flex min-h-0 flex-shrink-0 grow flex-col overflow-hidden bg-worktree-sidebar"
+          style={leftSidebarStyle}
+        >
+          <ManagedSidebarNav />
+        </div>
+      </div>
+    )
+  }
   // Projects folds only when Bots is shown, so turning bots off always brings the list back.
   const projectsCollapsed = useAppStoreKey(
     'collapsedGroups',

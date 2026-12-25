@@ -5,6 +5,7 @@ import type { ExecutionHostId } from '../../../shared/execution-host/execution-h
 import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
 import { settleAllOrThrowFirst } from '../../../shared/concurrency/map-with-concurrency'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { onBotsChanged } from './bots-changed-window-event'
 import { botHostTarget, callBotRpc, forEachBotHost } from './bot-hosts'
 import {
@@ -32,6 +33,9 @@ const pendingOrders = new Map<
 
 /** Re-reads one host's groups; a slower earlier read never undoes a later one. */
 export function refreshBotHostGroups(hostId: ExecutionHostId, signal?: AbortSignal): Promise<void> {
+  if (isManagedWebClient()) {
+    return Promise.resolve()
+  }
   let publishedGroups: readonly BotGroup[] | undefined
   const read = Promise.resolve()
     .then(async () => {

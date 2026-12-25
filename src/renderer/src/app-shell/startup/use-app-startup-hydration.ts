@@ -1,4 +1,5 @@
 import { preloadWorktreeList } from '@/components/sidebar/worktree-list/listing/worktree-list-chunks'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { FileExplorer } from '@/components/right-sidebar/right-sidebar-panel-loaders'
 import { restoreStructuredLaunchSurfaces } from '@/lib/agent-session/launch/structured-agent-session-launch-surface'
 import { useEffect, useRef } from 'react'
@@ -71,6 +72,60 @@ export function useAppStartupHydration(onOnboardingLoaded: (state: OnboardingSta
     void (async () => {
       const startupStartedAt = performance.now()
       logRendererStartupDiagnostic('startup-chain-start')
+      if (isManagedWebClient()) {
+        try {
+          await timeRendererStartupStep('fetch-settings', () =>
+            actions.fetchSettings({ deferOwnerWorktreeVisibilityDefaults: true })
+          ).catch(() => {})
+          const settings = useAppStore.getState().settings
+          publishTerminalViewAttributesAtAppStart(settings, getSystemPrefersDark())
+          const persistedUI = await timeRendererStartupStep('ui-get', () =>
+            window.api.ui.get()
+          ).catch(() => null)
+          if (persistedUI) {
+            uiHydrated = timeRendererStartupSyncStep('hydrate-persisted-ui', () =>
+              hydratePersistedUIAfterStartupRead({
+                persistedUI: {
+                  ...persistedUI,
+                  sidebarOpen: true,
+                  rightSidebarOpen: false
+                },
+                cancelled,
+                hydratePersistedUI: actions.hydratePersistedUI
+              })
+            )
+          }
+          if (!cancelled) {
+            useAppStore.setState({
+              startupSessionHydrated: true,
+              workspaceSessionReady: true,
+              rightSidebarOpen: false,
+              sidebarOpen: true
+            })
+            await restoreLocalStructuredChatsAtStartup(useAppStore.getState().settings, (restore) =>
+              timeRendererStartupStep('project-structured-session-tabs', restore)
+            ).catch(() => {})
+            syncZoomCSSVar()
+            actions.setHydrationSucceeded(true)
+            actions.setTerminalStartupRestorationReady(true)
+            logRendererStartupDiagnostic('startup-hydration-done', {
+              durationMs: Math.round(performance.now() - startupStartedAt)
+            })
+          }
+        } catch {
+          if (!cancelled) {
+            useAppStore.setState({
+              startupSessionHydrated: true,
+              workspaceSessionReady: true,
+              rightSidebarOpen: false,
+              sidebarOpen: true
+            })
+            actions.setHydrationSucceeded(true)
+            actions.setTerminalStartupRestorationReady(true)
+          }
+        }
+        return
+      }
       try {
         // Profiles need no synchronous read here; overlap their IPC with settings.
         void actions.fetchOrcaProfiles()

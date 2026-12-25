@@ -16,6 +16,7 @@ import AccountSwitchDialog from './components/provider-accounts/account-switch/A
 import { UnreadDockBadgeSync } from './attention/unread/UnreadDockBadgeSync'
 import { supportsUnreadIconBadge } from './app-shell/platform/unread-icon-badge-support'
 import { isWebClientLocation } from './app-shell/platform/web-client-location'
+import { isManagedWebClient } from './app-shell/platform/managed-web-mode'
 import { AppBackgroundServices } from './app-shell/AppBackgroundServices'
 import { AppRootSurfaces } from './app-shell/AppRootSurfaces'
 import { AppWorkspaceShell } from './app-shell/AppWorkspaceShell'
@@ -226,9 +227,11 @@ function App(): React.JSX.Element {
       </TooltipProvider>
       {!managedAuthBlocked && (
         <>
-          <LazyBackgroundService boundaryId="app.background.skill-freshness-nudge">
-            <SkillFreshnessNudge />
-          </LazyBackgroundService>
+          {!isManagedWebClient() && (
+            <LazyBackgroundService boundaryId="app.background.skill-freshness-nudge">
+              <SkillFreshnessNudge />
+            </LazyBackgroundService>
+          )}
           {/* One account-link confirm at a time, over whatever screen the owner is on. */}
           <WorktreeBaseFallbackDialog />
           <BotFollowUpsChangeDialog />

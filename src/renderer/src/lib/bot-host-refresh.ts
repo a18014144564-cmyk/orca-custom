@@ -75,7 +75,12 @@ type BotsListAnswer = {
   connectorStatus?: BotHostConnectorStatus
 }
 
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+
 async function readBotHost(hostId: ExecutionHostId, state: HostRefresh): Promise<void> {
+  if (isManagedWebClient()) {
+    return
+  }
   // A disconnected server keeps its last read; it reads again once it is back.
   if (readBotHostState(hostId) !== 'live') {
     return

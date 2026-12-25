@@ -4,11 +4,16 @@ import type { UiZeroTokenRunResult } from './types'
 
 const COLUMN_LABELS: Record<string, string> = {
   entity_name: '商圈片 / 站点',
+  station_id: '站点编号',
   station_name: '站点名称',
   district_name: '商圈片',
   city_name: '城市',
   biz_date: '日期',
+  record_days: '记录天数',
+  start_date: '起始日期',
+  end_date: '截止日期',
   completed_orders: '有效完单',
+  total_completed_orders: '累计完单',
   accepted_orders: '接单量',
   attendance_rate: '出勤率(%)',
   ontime_rate: '准时率(%)',
@@ -19,7 +24,6 @@ const COLUMN_LABELS: Record<string, string> = {
 
 const HIDDEN_KEYS = new Set([
   'source_account',
-  'station_id',
   'entity_id',
   'district_id',
   'station_ids',

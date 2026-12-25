@@ -6,6 +6,7 @@ import { TerminalSessionNameSyncGate } from '../lib/agent-session/history/sessio
 import { SavedHostScopeWidenGate } from '../components/sidebar/worktree-list/listing/SavedHostScopeWidenGate'
 import { RemoteHostBrowserControlNoticeHost } from '../components/browser-pane/remote-host-control/RemoteHostBrowserControlNoticeHost'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { ActiveWorkspaceSyncGate } from './ActiveWorkspaceSyncGate'
 import { usePairedMobileDevices } from '../components/mobile/paired-mobile-devices'
 import { useBotsEnabled, useHasListedBot, useHasSyncedConnectorBot } from '../lib/bot-catalog'
@@ -82,6 +83,7 @@ export function AppBackgroundServices(): React.JSX.Element {
       RightSidebarBotBadgeSource.preload()
     }
   }, [warmBotBadges])
+  const managedWeb = isManagedWebClient()
   const agentHibernationEnabled = useAppStoreKey(
     'settings',
     (settings) => settings?.experimentalAgentHibernation === true
@@ -92,7 +94,7 @@ export function AppBackgroundServices(): React.JSX.Element {
       <LazyBackgroundService boundaryId="app.background.native-chat-visual-guest-theme">
         <NativeChatVisualGuestThemePublisher />
       </LazyBackgroundService>
-      {workspaceSessionReady ? (
+      {!managedWeb && workspaceSessionReady ? (
         <LazyBackgroundService boundaryId="app.background.workspace-port-scanner">
           <WorkspacePortScanner />
         </LazyBackgroundService>
@@ -103,17 +105,17 @@ export function AppBackgroundServices(): React.JSX.Element {
           <MacosTccPromptNoticeHost />
         </LazyBackgroundService>
       ) : null}
-      <RemoteHostBrowserControlNoticeHost />
+      {!managedWeb ? <RemoteHostBrowserControlNoticeHost /> : null}
       {/* Keep agent-status retention subscriptions out of the App render tree. */}
-      <AiVaultTabTitleSyncGate />
-      <TerminalSessionNameSyncGate />
-      <SavedHostScopeWidenGate />
-      {dashboardPopoutEnabled ? (
+      {!managedWeb ? <AiVaultTabTitleSyncGate /> : null}
+      {!managedWeb ? <TerminalSessionNameSyncGate /> : null}
+      {!managedWeb ? <SavedHostScopeWidenGate /> : null}
+      {!managedWeb && dashboardPopoutEnabled ? (
         <LazyBackgroundService boundaryId="app.background.dashboard-popout-bridge">
           <DashboardPopoutBridge />
         </LazyBackgroundService>
       ) : null}
-      {agentHibernationEnabled ? (
+      {!managedWeb && agentHibernationEnabled ? (
         <LazyBackgroundService boundaryId="app.background.agent-hibernation-gate">
           <AgentHibernationGate />
         </LazyBackgroundService>

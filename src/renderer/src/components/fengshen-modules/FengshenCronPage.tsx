@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { CalendarClock, Plus, ShieldAlert, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { readStoredManagedUserSummary } from './types'
+import { callFengshenRpc } from './fengshen-rpc-client'
+import { readStoredManagedUserSummary, sanitizeUiErrorMessage } from './types'
 
 type ManagedCronJob = {
   id: string
@@ -14,16 +15,28 @@ type ManagedCronJob = {
   jitterNote: string
 }
 
+type DingtalkQuotaStatus = {
+  month?: string
+  used?: number
+  monthlyLimit?: number
+  limit?: number
+  remaining?: number
+  bossReserved?: number
+  employeePollingPaused?: boolean
+  status?: string
+}
+
 const MIN_EMPLOYEE_DWS_MINUTES = 30
 
 /**
  * Minimalist Chinese 「定时任务」 view for VITE_ORCA_MANAGED=1.
- * Enforces >= 30 min floor on employee dws polling & notes automatic 0-180s hourly jitter.
+ * Wired to live `fengshen.dingtalk.quota` & `fengshen.cron.validateInterval` RPCs.
  */
 export default function FengshenCronPage(): React.JSX.Element {
   const user = useMemo(() => readStoredManagedUserSummary(), [])
   const isBoss = Boolean(user.is_boss) || user.role === 'owner'
 
+  const [quota, setQuota] = useState<DingtalkQuotaStatus | null>(null)
   const [jobs, setJobs] = useState<ManagedCronJob[]>([
     {
       id: 'cron_morning_0tok',
@@ -38,9 +51,26 @@ export default function FengshenCronPage(): React.JSX.Element {
   const [cronExpr, setCronExpr] = useState('0 9 * * *')
   const [mode, setMode] = useState<'zero_token' | 'dws_poll'>('zero_token')
   const [intervalMinutes, setIntervalMinutes] = useState(60)
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const handleAdd = (): void => {
+  useEffect(() => {
+    let cancelled = false
+    void callFengshenRpc<DingtalkQuotaStatus>('fengshen.dingtalk.quota', {}, 10_000)
+      .then((res) => {
+        if (!cancelled && res && typeof res === 'object') {
+          setQuota(res)
+        }
+      })
+      .catch(() => {
+        // Non-blocking: UI remains usable even if quota fetch is delayed.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const handleAdd = async (): Promise<void> => {
     const cleanName = name.trim()
     if (!cleanName) {
       setError('请输入定时任务名称。')
@@ -51,20 +81,46 @@ export default function FengshenCronPage(): React.JSX.Element {
       return
     }
     setError(null)
-    const isHourly = /^(?:0|00)\s+/.test(cronExpr.trim())
-    setJobs((prev) => [
-      {
-        id: `cron_${Date.now()}`,
-        name: cleanName,
-        cronExpr: cronExpr.trim(),
-        mode,
-        intervalMinutes,
-        jitterNote: isHourly ? '整点自动错峰 0–180 秒' : '按计划触发'
-      },
-      ...prev
-    ])
-    setName('')
+    setSubmitting(true)
+    const jobId = `cron_${Date.now()}`
+    try {
+      let jitterNote = /^(?:0|00)\s+/.test(cronExpr.trim()) ? '整点自动错峰 0–180 秒' : '按计划触发'
+      if (mode === 'dws_poll') {
+        const res = await callFengshenRpc<{ valid: boolean; jitterMs?: number }>(
+          'fengshen.cron.validateInterval',
+          {
+            jobId,
+            cronExpr: cronExpr.trim(),
+            intervalSeconds: intervalMinutes * 60
+          },
+          10_000
+        )
+        if (typeof res?.jitterMs === 'number' && res.jitterMs > 0) {
+          jitterNote = `服务端自动错峰 ${Math.round(res.jitterMs / 1000)} 秒`
+        }
+      }
+      setJobs((prev) => [
+        {
+          id: jobId,
+          name: cleanName,
+          cronExpr: cronExpr.trim(),
+          mode,
+          intervalMinutes,
+          jitterNote
+        },
+        ...prev
+      ])
+      setName('')
+    } catch (err) {
+      setError(sanitizeUiErrorMessage(err, '定时任务参数校验未通过，请检查执行间隔与时段。'))
+    } finally {
+      setSubmitting(false)
+    }
   }
+
+  const quotaLimit = quota?.monthlyLimit ?? quota?.limit ?? 10000
+  const quotaUsed = quota?.used ?? 0
+  const quotaRemaining = quota?.remaining ?? Math.max(0, quotaLimit - quotaUsed)
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
@@ -75,6 +131,23 @@ export default function FengshenCronPage(): React.JSX.Element {
             优先绑定 0-Token 直跑模块实现全天定时出表（0 算力消耗）；整点任务自动注入 0–180 秒错峰，员工钉钉轮询间隔不低于 30 分钟以保护公司月度 10,000 次配额。
           </p>
         </header>
+
+        {quota ? (
+          <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3 text-xs">
+            <div className="space-y-0.5">
+              <p className="font-medium text-foreground">
+                本公司本月钉钉开放平台免费配额水位（{quota.month || '当月'}）
+              </p>
+              <p className="text-muted-foreground">
+                已用 {quotaUsed.toLocaleString('zh-CN')} / {quotaLimit.toLocaleString('zh-CN')} 次 ·
+                剩余 {quotaRemaining.toLocaleString('zh-CN')} 次
+              </p>
+            </div>
+            <span className="rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground">
+              {quota.employeePollingPaused ? '90% 保护中（仅保底老板热窗口）' : '配额充裕'}
+            </span>
+          </section>
+        ) : null}
 
         <section className="rounded-xl border border-border bg-card p-4 space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -140,9 +213,15 @@ export default function FengshenCronPage(): React.JSX.Element {
               ) : null}
             </div>
 
-            <Button type="button" size="sm" className="h-7 gap-1 text-xs" onClick={handleAdd}>
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 gap-1 text-xs"
+              disabled={submitting}
+              onClick={() => void handleAdd()}
+            >
               <Plus className="size-3.5" />
-              <span>新增定时任务</span>
+              <span>{submitting ? '校验中…' : '新增定时任务'}</span>
             </Button>
           </div>
 

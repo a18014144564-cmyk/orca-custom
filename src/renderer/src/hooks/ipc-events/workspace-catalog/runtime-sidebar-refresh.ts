@@ -1,4 +1,5 @@
 import { settleAllOrThrowFirst } from '../../../../../shared/concurrency/map-with-concurrency'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { useAppStore } from '../../../store'
 import { refreshRuntimeProjectWorktreesAndLineage } from './runtime-project-refresh-scheduler'
 
@@ -6,6 +7,9 @@ export async function refreshRuntimeSidebar(
   environmentId: string,
   { refreshGroups = false } = {}
 ): Promise<void> {
+  if (isManagedWebClient()) {
+    return
+  }
   const store = useAppStore.getState()
   await store.fetchRuntimeEnvironmentRepos(environmentId, async (repos) => {
     const worktrees = refreshRuntimeProjectWorktreesAndLineage(

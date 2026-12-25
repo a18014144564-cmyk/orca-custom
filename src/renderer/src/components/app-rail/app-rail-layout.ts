@@ -1,4 +1,5 @@
 import { isMainWindow } from '@/lib/workspace/ownership/window-ownership-client'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { TopLevelView } from '../../../../shared/ui-chrome/ui-chrome-types'
 import type { UISlice } from '@/store/slices/ui/ui-slice-contract'
@@ -23,6 +24,9 @@ export function isAppRailOn(state: AppRailOnState): boolean {
 }
 
 export function selectAppRailVisible(state: AppRailOnState): boolean {
+  if (isManagedWebClient()) {
+    return false
+  }
   // Set windows (project and bot) keep a scoped sidebar without the app-wide navigation rail.
   return isMainWindow() && isAppRailOn(state)
 }
