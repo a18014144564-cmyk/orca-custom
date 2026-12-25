@@ -1,4 +1,5 @@
 import { appStoreActions } from '@/store/actions'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { memo, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { lazyWithLocalRetry, lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { useTranslate } from '@/i18n/use-translate'
@@ -43,6 +44,10 @@ const AutomationsPage = lazy(() => import('../components/automations/Automations
 const ActivityPrototypePage = lazy(() => import('../components/activity/ActivityPrototypePage'))
 const Settings = lazy(() => import('../components/settings/Settings'))
 const SkillsPage = lazy(() => import('../components/skills/SkillsPage'))
+const FengshenModulesPage = lazy(
+  () => import('../components/fengshen-modules/FengshenModulesPage')
+)
+const FengshenCronPage = lazy(() => import('../components/fengshen-modules/FengshenCronPage'))
 const ArtifactsPage = lazy(() => import('../components/artifacts/ArtifactsPage'))
 const WorkspaceSpacePage = lazy(() => import('../components/workspace-space/WorkspaceSpacePage'))
 const MobilePage = lazy(() => import('../components/mobile/MobilePage'))
@@ -107,13 +112,17 @@ function PendingCreationSurface(props: {
 }
 
 function SkillsPageRoute(): React.JSX.Element | null {
+  const managedWeb = isManagedWebClient()
   const available = useAppStoreKey('settings', (settings) => settings?.skillsPageAvailable)
   // A paired browser can change hosts while the page is open or in navigation history.
   useEffect(() => {
-    if (available === false) {
+    if (!managedWeb && available === false) {
       appStoreActions.closeSkillsPage()
     }
-  }, [available])
+  }, [available, managedWeb])
+  if (managedWeb) {
+    return <FengshenModulesPage />
+  }
   return available ? <SkillsPage /> : null
 }
 
@@ -125,7 +134,13 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
       {activeView === 'skills' ? <SkillsPageRoute /> : null}
       {activeView === 'artifacts' ? <ArtifactsPage /> : null}
       {activeView === 'tasks' ? <TaskPage /> : null}
-      {activeView === 'automations' ? <AutomationsPage /> : null}
+      {activeView === 'automations' ? (
+        isManagedWebClient() ? (
+          <FengshenCronPage />
+        ) : (
+          <AutomationsPage />
+        )
+      ) : null}
       {activeView === 'activity' ? <ActivityPrototypePage /> : null}
       {activeView === 'space' ? <WorkspaceSpacePage /> : null}
       {activeView === 'mobile' ? <MobilePage /> : null}

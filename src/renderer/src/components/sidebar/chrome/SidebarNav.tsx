@@ -20,6 +20,8 @@ import { selectAppRailVisible } from '../../app-rail/app-rail-layout'
 import { useCurrentWindowProjectClaim } from '@/lib/workspace/ownership/window-ownership-client'
 import { findProjectWindowRepo } from '@/lib/workspace/creation/project-window-create-target'
 import { appStoreActions } from '@/store/actions'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { ManagedSidebarNav } from '@/components/fengshen-modules/ManagedSidebarNav'
 
 export function shouldShowMobileButton(
   settings: Partial<Pick<GlobalSettings, 'showMobileButton'>> | null | undefined
@@ -128,6 +130,10 @@ const SidebarNav = React.memo(function SidebarNav({
   const hideSkillsButton = React.useCallback(() => {
     void updateSettings({ showSkillsButton: false })
   }, [updateSettings])
+
+  if (isManagedWebClient()) {
+    return <ManagedSidebarNav />
+  }
 
   return (
     <div

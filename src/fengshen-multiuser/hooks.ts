@@ -11,7 +11,19 @@ import {
   computeOnTheHourJitterMs,
   formatFriendlyQuotaError
 } from './concurrency-and-quota'
+import {
+  DingTalkQuotaTracker,
+  forwardCostLedgerCommitLoopback,
+  validateEmployeeDwsInterval,
+  type CostLedgerCommitInput
+} from './dingtalk-and-incident'
 import { FengshenInternalHmacServer } from './internal-hmac-server'
+import {
+  ModulePolicyError,
+  ThreeTierModuleEngine,
+  type DeclarativeModuleRecord,
+  type ModuleScope
+} from './module-engine'
 import {
   MultiUserAccessError,
   PrivateResourceOwnershipStore,
@@ -53,6 +65,8 @@ export class FengshenMultiUserController {
   readonly ownershipStore: PrivateResourceOwnershipStore
   readonly quotaGuard: DailyTokenQuotaGuard
   readonly heavyQueue: HeavyProcessQueue
+  readonly moduleEngine: ThreeTierModuleEngine
+  readonly dingtalkQuota: DingTalkQuotaTracker
   private internalServer: FengshenInternalHmacServer | null = null
 
   constructor(config: MultiUserRuntimeConfig = readMultiUserRuntimeConfig()) {
@@ -61,6 +75,8 @@ export class FengshenMultiUserController {
     this.ownershipStore = new PrivateResourceOwnershipStore(config.tenantRoot)
     this.quotaGuard = new DailyTokenQuotaGuard(config.tenantRoot, config.dailyTokenSoftCap)
     this.heavyQueue = new HeavyProcessQueue(config.maxHeavyConcurrency)
+    this.moduleEngine = new ThreeTierModuleEngine({ tenantRoot: config.tenantRoot })
+    this.dingtalkQuota = new DingTalkQuotaTracker(config.tenantRoot)
   }
 
   async start(host: FengshenRpcServerBridgeHost): Promise<number | null> {
@@ -268,6 +284,106 @@ export class FengshenMultiUserController {
 
   computeCronJitterMs(jobId: string, cronExpr: string): number {
     return computeOnTheHourJitterMs(jobId, cronExpr, this.config.cronHourlyMaxJitterSec)
+  }
+
+  /**
+   * Handles built-in `fengshen.*` RPCs (3-tier modules, 0-Token run, DingTalk quota,
+   * and confirmed offline cost commit) directly without touching official RPC registries.
+   */
+  async handleBuiltinRpc(
+    request: { id: string; method: string; params?: unknown },
+    binding: PersistedDeviceBinding
+  ): Promise<{ handled: false } | { handled: true; ok: true; result: unknown } | { handled: true; ok: false; code: string; message: string }> {
+    if (!request.method.startsWith('fengshen.')) {
+      return { handled: false }
+    }
+    const p =
+      request.params && typeof request.params === 'object'
+        ? (request.params as Record<string, unknown>)
+        : {}
+    const user = binding.userContext
+    try {
+      if (request.method === 'fengshen.modules.list') {
+        return { handled: true, ok: true, result: this.moduleEngine.listForActor(user) }
+      }
+      if (request.method === 'fengshen.modules.savePrivate') {
+        return {
+          handled: true,
+          ok: true,
+          result: this.moduleEngine.savePrivateModule(user, p as Partial<DeclarativeModuleRecord>)
+        }
+      }
+      if (request.method === 'fengshen.modules.shareToCompany') {
+        return {
+          handled: true,
+          ok: true,
+          result: this.moduleEngine.sharePrivateToCompany(user, String(p.moduleId ?? ''))
+        }
+      }
+      if (request.method === 'fengshen.modules.bossPromote') {
+        return {
+          handled: true,
+          ok: true,
+          result: this.moduleEngine.bossPromoteToCompany(
+            user,
+            Number(p.targetUserId),
+            String(p.moduleId ?? '')
+          )
+        }
+      }
+      if (request.method === 'fengshen.modules.runZeroToken') {
+        const res = this.moduleEngine.runZeroToken({
+          actor: user,
+          scope: (String(p.scope ?? 'official') as ModuleScope) || 'official',
+          moduleId: String(p.moduleId ?? ''),
+          seatDatabaseUrl: binding.seatDatabaseUrl ?? '',
+          params:
+            p.params && typeof p.params === 'object' ? (p.params as Record<string, unknown>) : {}
+        })
+        return { handled: true, ok: true, result: res }
+      }
+      if (request.method === 'fengshen.dingtalk.quota') {
+        return { handled: true, ok: true, result: this.dingtalkQuota.status() }
+      }
+      if (request.method === 'fengshen.cron.validateInterval') {
+        validateEmployeeDwsInterval(Number(p.intervalSeconds), user.isBoss)
+        return {
+          handled: true,
+          ok: true,
+          result: {
+            valid: true,
+            jitterMs: this.computeCronJitterMs(String(p.jobId ?? 'job'), String(p.cronExpr ?? ''))
+          }
+        }
+      }
+      if (request.method === 'fengshen.costLedger.commit') {
+        const res = await forwardCostLedgerCommitLoopback({
+          actor: user,
+          input: p as unknown as CostLedgerCommitInput,
+          hmacSecret: this.config.internalHmacSecret
+        })
+        if (res.status >= 400) {
+          return {
+            handled: true,
+            ok: false,
+            code: String(res.body.code ?? 'commit_rejected'),
+            message: String(res.body.error ?? '入账提交未通过校验。')
+          }
+        }
+        return { handled: true, ok: true, result: res.body }
+      }
+      return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
+    } catch (error) {
+      if (error instanceof ModulePolicyError) {
+        return { handled: true, ok: false, code: error.code, message: error.message }
+      }
+      return {
+        handled: true,
+        ok: false,
+        code: 'operation_failed',
+        message: error instanceof Error ? error.message : '操作暂未完成，请稍后重试。'
+      }
+    }
   }
 }
 
