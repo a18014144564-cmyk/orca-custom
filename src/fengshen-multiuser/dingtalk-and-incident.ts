@@ -215,8 +215,7 @@ export class DingTalkQuotaTracker {
       nowOrOpts instanceof Date ? { now: nowOrOpts } : nowOrOpts
     const now = opts.now ?? new Date()
     const isHotWindow =
-      isBoss &&
-      (opts.shortcode === '1#' || opts.channel === undefined || opts.channel === 'owner_hot_window')
+      isBoss && (opts.shortcode === '1#' || opts.channel === 'owner_hot_window')
 
     if (opts.enforceWorkingHours && !isHotWindow) {
       validateEmployeePollWindow(isBoss, now)

@@ -556,13 +556,20 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     expect(st70.watermarkLevel).toBe('warn_70')
     expect(st70.ownerAlertTriggered).toBe(true)
 
-    // 90% watermark -> employee polling circuit-broken, boss 1# hot-window ALLOWED!
+    // 90% watermark -> employee polling circuit-broken; boss WITHOUT explicit channel/shortcode ALSO blocked;
+    // ONLY explicit boss 1# / owner_hot_window allowed; non-boss cannot spoof owner_hot_window!
     const st90 = tracker.consume(false, 2_000, { now: workTime })
     expect(st90.used).toBe(9_000)
     expect(st90.watermarkLevel).toBe('breaker_90')
 
     expect(() =>
       tracker.consume(false, 1, { channel: 'employee_poll', now: workTime })
+    ).toThrow(DingTalkPolicyError)
+    // Boss default call (channel undefined, e.g. boss scheduled poll) MUST NOT bypass 90% breaker!
+    expect(() => tracker.consume(true, 1, { now: workTime })).toThrow(DingTalkPolicyError)
+    // Non-boss spoofing channel: 'owner_hot_window' MUST still be blocked!
+    expect(() =>
+      tracker.consume(false, 1, { channel: 'owner_hot_window', now: workTime })
     ).toThrow(DingTalkPolicyError)
 
     const bossHot = tracker.consume(true, 1, {

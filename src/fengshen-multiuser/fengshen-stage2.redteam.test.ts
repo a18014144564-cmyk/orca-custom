@@ -359,7 +359,7 @@ describe('V2 Stage 2 Red/Blue Acceptance Suite', () => {
     const tracker = new DingTalkQuotaTracker(makeTmp(), 10_000, 1_500)
     tracker.consume(false, 8_500)
     expect(() => tracker.consume(false, 1)).toThrow(DingTalkPolicyError)
-    expect(tracker.consume(true, 10).used).toBe(8_510)
+    expect(tracker.consume(true, 10, { shortcode: '1#' }).used).toBe(8_510)
 
     // Silent incident payload scrubs secrets & amounts
     const inc = buildSilentIncidentPayload({
