@@ -1,3 +1,4 @@
+import { buildDispatchActionBarJsSnippet } from './dispatch-gemini-action-bar-script'
 import {
   buildActivateGeminiNotebookScript,
   buildNotebookScannerJsSnippet,
@@ -159,60 +160,35 @@ export function buildDispatchInjectScript(
     ${sendExpr}
   }
 
-  function extractText(container) {
-    const clone = container.cloneNode(true);
-    clone.querySelectorAll('[' + MARK + ']').forEach((el) => el.remove());
-    return (clone.innerText || clone.textContent || '').trim();
-  }
 ${buildNotebookScannerJsSnippet()}
-
-  function makeBtn(label, action, primary) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.textContent = label;
-    btn.style.cssText = [
-      'appearance:none',
-      'font:500 12px/1.2 system-ui,-apple-system,"PingFang SC",sans-serif',
-      'padding:5px 10px',
-      'border-radius:999px',
-      'cursor:pointer',
-      'transition:opacity .15s',
-      primary
-        ? 'border:1px solid transparent;background:#1a73e8;color:#fff;'
-        : 'border:1px solid rgba(128,128,128,0.35);background:rgba(128,128,128,0.08);color:inherit;'
-    ].join(';');
-    btn.addEventListener('mouseenter', () => { btn.style.opacity = '0.85'; });
-    btn.addEventListener('mouseleave', () => { btn.style.opacity = '1'; });
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const root = btn.closest('model-response, message-content, [data-message-author-role="model"]') || btn.parentElement.parentElement;
-      const text = extractText(root);
-      send({ token: TOKEN, action, text });
-    });
-    return btn;
-  }
+${buildDispatchActionBarJsSnippet()}
 
   function scan() {
     if (location.hostname !== 'gemini.google.com') {
       return;
     }
+    ensureStyle();
     const nodes = document.querySelectorAll('model-response, [data-message-author-role="model"]');
     nodes.forEach((node) => {
-      if (node.querySelector('[' + MARK + ']')) {
+      const actionsRow = node.querySelector(ACTIONS_SELECTOR);
+      const existing = node.querySelector('[' + MARK + ']');
+      if (existing) {
+        if (actionsRow && existing.getAttribute('data-standalone') === '1') {
+          existing.remove();
+          actionsRow.appendChild(buildBar(true));
+        }
         return;
       }
       const text = extractText(node);
       if (text.length < 12) {
         return;
       }
-      const bar = document.createElement('div');
-      bar.setAttribute(MARK, '1');
-      bar.style.cssText = 'display:flex;align-items:center;gap:6px;margin:8px 0 4px;flex-wrap:wrap;';
-      bar.appendChild(makeBtn('发给绑定窗口', 'send-bound', true));
-      bar.appendChild(makeBtn('新开标签页派发', 'new-tab', false));
-      const host = node.querySelector('message-content') || node;
-      host.appendChild(bar);
+      if (actionsRow) {
+        actionsRow.appendChild(buildBar(true));
+      } else {
+        const host = node.querySelector('message-content') || node;
+        host.appendChild(buildBar(false));
+      }
     });
     scanNotebooks(false);
   }

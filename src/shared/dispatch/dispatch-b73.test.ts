@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isAllowedGoogleUrl } from './dispatch-gemini-scripts'
+import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
 import {
   aggregateProjectWindows,
   GEMINI_HUB_LOCAL_MODE_KEY,
@@ -93,8 +93,18 @@ describe('dispatch b73 helpers', () => {
     ])
   })
 
-  it('bumps hub preference storage key to v2 to clear stale local overrides', () => {
-    expect(GEMINI_HUB_LOCAL_MODE_KEY).toBe('orca.custom.dispatch.geminiHubPref.v2')
+  it('bumps hub preference storage key to v3 so all devices default to local native Gemini web', () => {
+    expect(GEMINI_HUB_LOCAL_MODE_KEY).toBe('orca.custom.dispatch.geminiHubPref.v3')
+  })
+
+  it('injects Trusted-Types-safe monochrome icon actions without blue pills or innerHTML', () => {
+    const script = buildDispatchInjectScript('tok-test-1', 'console')
+    expect(script).toContain('createElementNS(SVG_NS')
+    expect(script).toContain('data-orca-tip')
+    expect(script).toContain('发给绑定窗口')
+    expect(script).toContain('新开聊天窗口派发')
+    expect(script).not.toContain('#1a73e8')
+    expect(script).not.toContain('.innerHTML')
   })
 
   it('immediately picks connected remote win with projects on client win32 PC while probing or unlogged-in', () => {

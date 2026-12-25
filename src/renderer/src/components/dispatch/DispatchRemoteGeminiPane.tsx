@@ -7,9 +7,10 @@ import React, {
   useState
 } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
-import { Plus, Send } from 'lucide-react'
+import { Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
+import { DispatchRemoteMessageActions } from './DispatchRemoteMessageActions'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type {
@@ -274,24 +275,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
               >
                 <div className="break-words whitespace-pre-wrap">{msg.text}</div>
                 {msg.role === 'model' ? (
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    <Button
-                      variant="default"
-                      size="xs"
-                      onClick={() => onActionFromGemini('send-bound', msg.text)}
-                    >
-                      <Send className="size-3" />
-                      <span>{t('dispatch.sendToBound', 'Send to bound')}</span>
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={() => onActionFromGemini('new-tab', msg.text)}
-                    >
-                      <Plus className="size-3" />
-                      <span>{t('dispatch.newTabDispatch', 'New tab dispatch')}</span>
-                    </Button>
-                  </div>
+                  <DispatchRemoteMessageActions text={msg.text} onAction={onActionFromGemini} />
                 ) : null}
               </div>
             ))

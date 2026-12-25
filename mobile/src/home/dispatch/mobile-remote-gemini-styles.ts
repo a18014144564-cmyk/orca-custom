@@ -71,6 +71,14 @@ export const mobileRemoteGeminiStyles = themedStyleSheet((colors) => ({
   modelBubble: { alignSelf: 'flex-start', maxWidth: '94%', backgroundColor: colors.bgPanel },
   msgText: { fontSize: 14, lineHeight: 20, color: colors.textPrimary },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 },
+  msgIconRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: -4, paddingTop: 2 },
+  msgIconBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   primaryPill: {
     flexDirection: 'row',
     alignItems: 'center',

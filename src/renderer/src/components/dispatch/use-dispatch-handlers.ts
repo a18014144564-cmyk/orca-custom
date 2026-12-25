@@ -152,6 +152,51 @@ export function useDispatchHandlers(args: {
         }
 
         const res = await sendToDispatchWindow(activeWindow, content)
+        if (
+          !res.ok &&
+          res.missingSession &&
+          !activeWindow.orcaSessionId &&
+          activeWindow.kind === 'project' &&
+          activeWindow.worktreeId
+        ) {
+          const launched = await openNewTabAndDispatch({
+            hostRuntimeId: activeWindow.hostRuntimeId,
+            hostLabel: activeWindow.hostLabel,
+            repoId: activeWindow.repoId,
+            repoName: activeWindow.repoName,
+            worktreeId: activeWindow.worktreeId,
+            worktreeName: activeWindow.worktreeName || activeWindow.repoName || '项目',
+            agent:
+              activeWindow.agent &&
+              activeWindow.agent !== 'terminal' &&
+              activeWindow.agent !== 'agent'
+                ? activeWindow.agent
+                : 'antigravity',
+            prompt: content,
+            label: translate('dispatch.mainWindowLabel', '{{host}} · {{project}} · Main', {
+              host: activeWindow.hostLabel,
+              project: activeWindow.repoName || activeWindow.worktreeName || ''
+            })
+          })
+          updateDispatchTask(activeTask.id, (prev) => ({
+            ...prev,
+            title: prev.title === '新任务' ? summarizePromptTitle(content) : prev.title,
+            windows: prev.windows.map((w, idx) =>
+              idx === prev.activeWindowIndex ? launched.window : w
+            ),
+            updatedAt: Date.now()
+          }))
+          if (launched.promptOutcome !== 'not-delivered') {
+            setPrompt('')
+            setSuggestedAction(null)
+            onDispatchSuccess?.()
+          }
+          showNotice(
+            launched.warning || `已启动聊天窗口并派发给「${launched.window.label}」`,
+            launched.warning ? 'warn' : 'ok'
+          )
+          return
+        }
         updateDispatchTask(activeTask.id, (prev) => ({
           ...prev,
           windows: prev.windows.map((w, idx) =>

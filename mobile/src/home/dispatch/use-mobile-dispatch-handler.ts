@@ -105,6 +105,48 @@ export function useMobileDispatchHandler(args: {
           return
         }
         const res = await sendToMobileDispatchWindow(data, activeWindow, content)
+        if (
+          !res.ok &&
+          res.missingSession &&
+          !activeWindow.orcaSessionId &&
+          activeWindow.kind === 'project' &&
+          activeWindow.worktreeId
+        ) {
+          const launched = await openNewMobileTabAndDispatch({
+            data,
+            hostRuntimeId: activeWindow.hostRuntimeId,
+            hostLabel: activeWindow.hostLabel,
+            worktreeId: activeWindow.worktreeId,
+            worktreeName: activeWindow.worktreeName || activeWindow.repoName || 'Project',
+            repoName: activeWindow.repoName,
+            agent:
+              activeWindow.agent &&
+              activeWindow.agent !== 'terminal' &&
+              activeWindow.agent !== 'agent'
+                ? activeWindow.agent
+                : 'antigravity',
+            prompt: content,
+            label: t('dispatch.mainWindowLabel', '{{host}} · {{project}} · Main', {
+              host: activeWindow.hostLabel,
+              project: activeWindow.repoName || activeWindow.worktreeName || ''
+            })
+          })
+          updateMobileDispatchTask(activeTask.id, (prev) => ({
+            ...prev,
+            title: prev.title === '新任务' ? summarizePromptTitle(content) : prev.title,
+            windows: prev.windows.map((w, idx) =>
+              idx === prev.activeWindowIndex ? launched.window : w
+            ),
+            updatedAt: Date.now()
+          }))
+          if (launched.promptOutcome !== 'not-delivered') {
+            setPrompt('')
+            setSuggestedAction(null)
+            onDispatchSuccess?.()
+          }
+          setNotice({ tone: launched.warning ? 'warn' : 'ok', text: launched.warning || '已派发' })
+          return
+        }
         updateMobileDispatchTask(activeTask.id, (prev) => ({
           ...prev,
           windows: prev.windows.map((w, idx) =>

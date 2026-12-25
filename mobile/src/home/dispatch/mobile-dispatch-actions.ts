@@ -9,6 +9,10 @@ import {
   type ResolvedMobileHost
 } from '../../../../src/shared/dispatch/dispatch-host-route'
 import type { AgentLaunchResult } from '../../../../src/shared/agent-launch/contracts/agent-launch-intent'
+import {
+  chatPaneKey,
+  structuredAgentSessionTabId
+} from '../../../../src/shared/agent-session/view/chat-pane-address'
 import type {
   AgentListResult,
   AgentReadResult
@@ -93,7 +97,12 @@ export async function sendToMobileDispatchWindow(
   data: MobileHomeData,
   win: DispatchWindowRef,
   text: string
-): Promise<{ ok: boolean; note: string; resolvedSessionId?: string }> {
+): Promise<{
+  ok: boolean
+  note: string
+  resolvedSessionId?: string
+  missingSession?: boolean
+}> {
   const prompt = text.trim()
   if (!prompt) {
     return { ok: false, note: '请先输入要发送的内容' }
@@ -104,7 +113,11 @@ export async function sendToMobileDispatchWindow(
   }
   const sessionId = await resolveMobileOrcaSessionId(route.client, win)
   if (!sessionId) {
-    return { ok: false, note: '窗口里的 agent 已不在运行或未就绪，请用「新开标签页派发」' }
+    return {
+      ok: false,
+      note: '窗口里的 agent 已不在运行或未就绪，请用「新开标签页派发」',
+      missingSession: !win.orcaSessionId && win.kind === 'project' && Boolean(win.worktreeId)
+    }
   }
   try {
     await rpcCall(route.client, 'agent.send', { id: sessionId, text: prompt })
@@ -141,17 +154,23 @@ export async function openNewMobileTabAndDispatch(args: {
   const result = await rpcCall<AgentLaunchResult>(route.client, 'agent.launch', {
     agent: args.agent,
     target: { kind: 'existing', worktree: `id:${args.worktreeId}` },
-    surface: 'terminal',
+    surface: 'chat',
     presentation: 'background',
     launchSource: 'dispatch',
     ...(prompt ? { prompt: { text: prompt, delivery: 'submit' } } : {})
   })
 
   const o = result.outcome
-  const paneKey = o.kind === 'terminal' ? o.paneKey : undefined
-  const tabId = o.kind === 'structured' ? o.tabId : undefined
-  const terminalHandle = o.handle
   const orcaSessionId = o.kind === 'structured' ? o.sessionId : undefined
+  const paneKey =
+    o.kind === 'terminal'
+      ? o.paneKey
+      : o.kind === 'structured'
+        ? chatPaneKey(o.sessionId)
+        : undefined
+  const tabId =
+    o.kind === 'structured' ? (o.tabId ?? structuredAgentSessionTabId(o.sessionId)) : undefined
+  const terminalHandle = o.handle
   const promptOutcome = result.prompt?.outcome ?? 'none'
   const delivered = promptOutcome === 'journaled' || promptOutcome === 'handed-to-terminal'
 

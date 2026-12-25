@@ -43,6 +43,18 @@ export function DispatchBottomComposer({
         rows={2}
         value={prompt}
         onChange={(e) => onPromptChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (
+            e.key === 'Enter' &&
+            (e.ctrlKey || e.metaKey) &&
+            !e.nativeEvent.isComposing &&
+            !busy &&
+            prompt.trim()
+          ) {
+            e.preventDefault()
+            onDispatch(suggestedAction ?? 'send-bound')
+          }
+        }}
         placeholder={t(
           'dispatch.promptPlaceholder',
           'Click a button under a Gemini reply to fill it here, then confirm and send…'

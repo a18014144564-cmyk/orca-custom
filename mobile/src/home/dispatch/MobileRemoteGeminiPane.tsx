@@ -6,7 +6,7 @@ import React, {
   useState,
   type ComponentRef
 } from 'react'
-import { Plus, Send } from 'lucide-react-native'
+import { Forward, MessageSquarePlus, Send } from 'lucide-react-native'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import {
   DEFAULT_GEMINI_URL,
@@ -294,24 +294,20 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
                   {msg.text}
                 </Text>
                 {msg.role === 'model' ? (
-                  <View style={styles.actionRow}>
+                  <View style={styles.msgIconRow}>
                     <Pressable
-                      style={styles.primaryPill}
+                      style={styles.msgIconBtn}
+                      accessibilityLabel={t('dispatch.sendToBound', 'Send to bound')}
                       onPress={() => onActionFromGemini('send-bound', msg.text)}
                     >
-                      <Send size={12} color={colors.bgBase} />
-                      <Text style={styles.primaryPillText}>
-                        {t('dispatch.sendToBound', 'Send to bound')}
-                      </Text>
+                      <Forward size={15} color={colors.textMuted} />
                     </Pressable>
                     <Pressable
-                      style={styles.outlinePill}
+                      style={styles.msgIconBtn}
+                      accessibilityLabel={t('dispatch.newTabDispatch', 'New tab dispatch')}
                       onPress={() => onActionFromGemini('new-tab', msg.text)}
                     >
-                      <Plus size={12} color={colors.textPrimary} />
-                      <Text style={styles.outlinePillText}>
-                        {t('dispatch.newTabDispatch', 'New tab dispatch')}
-                      </Text>
+                      <MessageSquarePlus size={15} color={colors.textMuted} />
                     </Pressable>
                   </View>
                 ) : null}
