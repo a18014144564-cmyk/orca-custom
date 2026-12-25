@@ -11,6 +11,7 @@ import {
   type RustPtyHostEndpoint
 } from './rust-pty-host-endpoint'
 import { errorMessage } from '../../../shared/errors/error-message'
+import { assertManagedMultiUserForbidsHostShell } from '../../../fengshen-multiuser/hooks'
 
 let ensureSpawnHelperPromise: Promise<void> | null = null
 
@@ -43,6 +44,7 @@ export async function spawnNodePtyFallback(
   args: string[],
   options: RustPtySpawnOptions & { name?: string }
 ): Promise<pty.IPty> {
+  assertManagedMultiUserForbidsHostShell('node-pty-fallback')
   await ensureNodePtySpawnHelperExecutableAsync()
   const nodePty = await import('node-pty')
   return spawnWithSystemConptyFallback(

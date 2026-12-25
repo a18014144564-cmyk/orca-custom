@@ -17,6 +17,10 @@ import {
 import { WorktreeRemove } from '../../../../shared/rpc-contract/workspaces/worktree-params'
 import { errorMessage } from '../../../../shared/errors/error-message'
 import { routeOwnerDeviceViewRequest } from '../../../bots/team-share/teammate-peer-view-request'
+import {
+  FORBIDDEN_MANAGED_METHOD_CODE,
+  FORBIDDEN_MANAGED_METHOD_MESSAGE
+} from '../../../../fengshen-multiuser/rpc-policy-whitelist'
 import { getActiveFengshenMultiUserController } from '../../../../fengshen-multiuser/hooks'
 
 export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
@@ -130,8 +134,21 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
       reply(JSON.stringify(this.buildError(request.id, 'unauthorized', 'Device token mismatch')))
       return
     }
+    const multiUser = getActiveFengshenMultiUserController()
     const share = authenticatedSocket?.device.botShare
     if (authenticatedSocket && share) {
+      if (multiUser) {
+        reply(
+          JSON.stringify(
+            this.buildError(
+              request.id,
+              FORBIDDEN_MANAGED_METHOD_CODE,
+              FORBIDDEN_MANAGED_METHOD_MESSAGE
+            )
+          )
+        )
+        return
+      }
       await this.dispatchForShare(
         request,
         rawMessage,
@@ -156,6 +173,51 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
     if (!device) {
       reply(JSON.stringify(this.buildError(request.id, 'unauthorized', 'Invalid device token')))
       return
+    }
+    // Phase 1 (P0-1): Run managed multi-user default-deny guard BEFORE every dispatch branch
+    // (including teammate views, staged replies, mobile/runtime relays, and builtin RPCs).
+    let multiUserBinding:
+      | Awaited<ReturnType<NonNullable<typeof multiUser>['guardRpcRequestAsync']>>
+      | null = null
+    if (multiUser) {
+      multiUserBinding = await multiUser.guardRpcRequestAsync({
+        deviceId: device.deviceId,
+        parentDeviceId: device.parentDeviceId ?? device.forkedFrom,
+        deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null,
+        method: request.method,
+        params: request.params
+      })
+      if (!multiUserBinding.ok) {
+        reply(
+          JSON.stringify(
+            this.buildError(request.id, multiUserBinding.code, multiUserBinding.message)
+          )
+        )
+        return
+      }
+      if (request.executionHost !== undefined) {
+        reply(
+          JSON.stringify(
+            this.buildError(
+              request.id,
+              FORBIDDEN_MANAGED_METHOD_CODE,
+              FORBIDDEN_MANAGED_METHOD_MESSAGE
+            )
+          )
+        )
+        return
+      }
+      const builtin = await multiUser.handleBuiltinRpc(request, multiUserBinding.binding)
+      if (builtin.handled) {
+        reply(
+          JSON.stringify(
+            builtin.ok
+              ? { id: request.id, ok: true, result: builtin.result }
+              : this.buildError(request.id, builtin.code, builtin.message)
+          )
+        )
+        return
+      }
     }
     if (this.accountPhones.refuses(device.accountPhone, request.method)) {
       return reply(JSON.stringify(this.buildError(request.id, 'phone_pass_required', 'No pass')))
@@ -186,6 +248,18 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
       return
     }
     if (viewed) {
+      if (multiUser) {
+        reply(
+          JSON.stringify(
+            this.buildError(
+              request.id,
+              FORBIDDEN_MANAGED_METHOD_CODE,
+              FORBIDDEN_MANAGED_METHOD_MESSAGE
+            )
+          )
+        )
+        return
+      }
       await this.dispatchForDevice(admitted.request, reply, sendBinary, ws, authenticatedSocket, {
         deviceId: viewed.deviceId,
         parentDeviceId: device.parentDeviceId,
@@ -247,10 +321,14 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
     if (wsTransport && ws) {
       wsTransport.setClientId(ws, principal.deviceId)
     }
+    const effectiveReply =
+      multiUser && multiUserBinding?.ok
+        ? multiUser.wrapManagedReply(request.method, multiUserBinding.binding, reply)
+        : reply
     const dispatch = (): Promise<void> =>
       this.dispatchForDevice(
         request,
-        reply,
+        effectiveReply,
         sendBinary,
         ws,
         authenticatedSocket,
@@ -269,31 +347,8 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
         },
         this.pairedDeviceContext(device, authenticatedSocket, ws)
       )
-    const multiUser = getActiveFengshenMultiUserController()
-    if (multiUser) {
-      const guard = await multiUser.guardRpcRequestAsync({
-        deviceId: device.deviceId,
-        parentDeviceId: device.parentDeviceId ?? device.forkedFrom,
-        deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null,
-        method: request.method,
-        params: request.params
-      })
-      if (!guard.ok) {
-        reply(JSON.stringify(this.buildError(request.id, guard.code, guard.message)))
-        return
-      }
-      const builtin = await multiUser.handleBuiltinRpc(request, guard.binding)
-      if (builtin.handled) {
-        reply(
-          JSON.stringify(
-            builtin.ok
-              ? { id: request.id, ok: true, result: builtin.result }
-              : this.buildError(request.id, builtin.code, builtin.message)
-          )
-        )
-        return
-      }
-      await multiUser.runWithBinding(guard.binding, dispatch)
+    if (multiUser && multiUserBinding?.ok) {
+      await multiUser.runWithBinding(multiUserBinding.binding, dispatch)
       return
     }
     await dispatch()

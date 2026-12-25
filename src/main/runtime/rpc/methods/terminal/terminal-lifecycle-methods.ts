@@ -25,6 +25,7 @@ import {
 } from '../../../../../shared/rpc-contract/terminal/terminal-unary-params'
 import { TerminalSplit } from '../../../../../shared/rpc-contract/terminal/terminal-split-params'
 import { TerminalResizeForClient } from '../../../../../shared/rpc-contract/terminal/terminal-stream-params'
+import { assertManagedMultiUserForbidsHostShell } from '../../../../../fengshen-multiuser/hooks'
 
 export const TERMINAL_LIFECYCLE_METHODS = [
   defineMethod({
@@ -45,6 +46,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
     ...notShared('workspace'),
     params: TerminalCreateParams,
     handler: async (params, context) => {
+      assertManagedMultiUserForbidsHostShell('terminal.create')
       const { runtime, pairedDeviceId, clientId, clientKind } = context
       // Paired viewers create in the background; only caller-local session-tab navigation may select it, never the host renderer.
       const pairedViewer = clientKind !== undefined
@@ -165,6 +167,7 @@ export const TERMINAL_LIFECYCLE_METHODS = [
     ...notShared('workspace'),
     params: TerminalSplit,
     handler: async (params, context) => {
+      assertManagedMultiUserForbidsHostShell('terminal.split')
       const { runtime, caller } = context
       const viewerSupported = terminalImageViewerSupported(context)
       const viewer =

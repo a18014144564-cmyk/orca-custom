@@ -23,6 +23,22 @@ export type MintPairingOfferResult = {
 export type InternalServerCallbacks = {
   mintPairingOffer: (address: string) => Promise<MintPairingOfferResult>
   revokeDeviceIds: (deviceIds: readonly string[], reason: string) => Promise<void> | void
+  deactivateUser?: (
+    userId: number,
+    reason: string
+  ) =>
+    | Promise<{
+        revokedDeviceIds: string[]
+        revokedProxyTokens: number
+        pausedCronJobIds: string[]
+        killedProcessCount: number
+      }>
+    | {
+        revokedDeviceIds: string[]
+        revokedProxyTokens: number
+        pausedCronJobIds: string[]
+        killedProcessCount: number
+      }
 }
 
 export function signHmacHeaders(
@@ -297,6 +313,19 @@ export class FengshenInternalHmacServer {
       return
     }
     const reason = String(payload.reason ?? 'user_revoked').trim() || 'user_revoked'
+    if (this.callbacks.deactivateUser) {
+      const outcome = await this.callbacks.deactivateUser(userId, reason)
+      sendJson(res, 200, {
+        ok: true,
+        userId,
+        revokedDeviceIds: outcome.revokedDeviceIds,
+        revokedCount: outcome.revokedDeviceIds.length,
+        revokedProxyTokens: outcome.revokedProxyTokens,
+        pausedCronJobIds: outcome.pausedCronJobIds,
+        killedProcessCount: outcome.killedProcessCount
+      })
+      return
+    }
     const revokedDeviceIds = this.deviceStore.revokeUser(userId)
     if (revokedDeviceIds.length > 0) {
       await this.callbacks.revokeDeviceIds(revokedDeviceIds, reason)

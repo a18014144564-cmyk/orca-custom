@@ -56,6 +56,7 @@ import {
 } from './local-pty-session-operations'
 import { spawnLocalPty } from './local-pty-spawn'
 import { killAllLocalPtys, killOrphanedLocalPtys, shutdownLocalPty } from './local-pty-termination'
+import { assertManagedMultiUserForbidsHostShell } from '../../../fengshen-multiuser/hooks'
 
 export class LocalPtyProvider implements IPtyProvider {
   private readonly foregroundAuthority = randomUUID()
@@ -72,6 +73,7 @@ export class LocalPtyProvider implements IPtyProvider {
   }
 
   async spawn(args: PtySpawnOptions): Promise<PtySpawnResult> {
+    assertManagedMultiUserForbidsHostShell('local-pty-provider')
     const result = await spawnLocalPty(args, () => this.opts)
     if (result.isReattach && ptyIncarnations.get(result.id) === result.incarnationId) {
       this.refreshLoadGeneration(result.id)

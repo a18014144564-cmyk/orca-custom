@@ -17,6 +17,7 @@ import { takePtySpawnRetirement } from '../../pty/rust-pty-host/rust-pty-spawn-r
 import { assignHostProcessToKillOnCloseJob } from '../../windows/windows-pty-job'
 import { wrapPtySpawnInTerminalScope } from '../process-scopes/terminal-scopes-runtime'
 import { spawnConptyWithInputReader, type ConptyStartupEvents } from './conpty-startup-input-reader'
+import { assertManagedMultiUserForbidsHostShell } from '../../../fengshen-multiuser/hooks'
 
 export type DisposableNativePty = pty.IPty & {
   destroy?: () => void
@@ -62,6 +63,7 @@ export async function spawnNativeDaemonPty(args: {
   assertCreateAllowed?: () => void
   onMacosTccSpawnStrategy?: (strategy: 'wrapped' | 'direct') => void
 }): Promise<SpawnedDaemonPty> {
+  assertManagedMultiUserForbidsHostShell('native-pty-spawn')
   let reportsChildExitStatus = true
   let unpublishedOwner: DaemonPtyPhysicalOwner | undefined
   const spawnOnce = async (

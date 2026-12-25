@@ -41,6 +41,7 @@ import {
 } from './daemon-aot-runtime-relocation'
 import { TERMINAL_SPAWN_ADMISSION_ARG } from '../admission/terminal-spawn-admission-mode'
 import { FD_CLOSING_EXEC_ARGS } from './daemon-fd-closing-exec'
+import { assertManagedMultiUserForbidsHostShell } from '../../../fengshen-multiuser/hooks'
 
 export { JIT_DAEMON_MEMORY_ENV, resolveAotDaemonExecutablePath }
 export { DAEMON_CHILD_STARTUP_TIMEOUT_MS } from './daemon-startup-timeout'
@@ -210,6 +211,7 @@ export function spawnDaemonChildProcess(
   options: DaemonChildSpawnOptions,
   useDurableScope: boolean
 ): ChildProcess {
+  assertManagedMultiUserForbidsHostShell('daemon-launched-child-spawn')
   const {
     forkEntryPath,
     relocatedExecPath,

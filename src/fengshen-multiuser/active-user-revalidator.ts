@@ -1,3 +1,5 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { signHmacHeaders } from './internal-hmac-server'
 import type { FengshenUserContext } from './types'
 
@@ -54,6 +56,10 @@ export class UserActiveRevalidator {
     return this.ttlMs
   }
 
+  get hasFetcher(): boolean {
+    return this.fetcher !== null
+  }
+
   invalidate(userId: number): void {
     this.cache.delete(userId)
   }
@@ -62,7 +68,7 @@ export class UserActiveRevalidator {
     user: Pick<FengshenUserContext, 'tenantId' | 'userId' | 'scopeHash'>
   ): Promise<{ active: true; scopeChanged: boolean } | { active: false; reason: string }> {
     if (!this.fetcher) {
-      return { active: true, scopeChanged: false }
+      return { active: false, reason: 'auth_gate_unconfigured' }
     }
     const now = this.nowFn()
     const cached = this.cache.get(user.userId)
@@ -73,12 +79,9 @@ export class UserActiveRevalidator {
       try {
         live = await this.fetcher(user.tenantId, user.userId)
       } catch {
-        // If auth-gate is transiently unreachable, rely on last fresh cache if still active;
-        // if no cache exists, fail open only during transient loopback blip or fail closed if previously inactive.
-        if (cached && !cached.status.isActive) {
-          return { active: false, reason: cached.status.reason || 'user_deactivated' }
-        }
-        return { active: true, scopeChanged: false }
+        // Phase 1 (P1-3) Fail-Closed: when auth-gate is unreachable / times out and there is no
+        // fresh (<=30s) cache entry, NEVER default to active:true.
+        return { active: false, reason: 'auth_gate_unreachable' }
       }
       this.cache.set(user.userId, { status: live, checkedAtMs: now })
     }
@@ -170,19 +173,93 @@ export type ManagedCronJobState = {
   pausedAt?: number
 }
 
+export { UserActiveRevalidator as ActiveUserRevalidator }
+
+type PausedUserRecord = {
+  reason: string
+  pausedAt: number
+}
+
+type CronGuardDiskState = {
+  version: 1
+  jobs: Record<string, ManagedCronJobState>
+  pausedUsers: Record<string, PausedUserRecord>
+}
+
 /**
- * Tracks employee-owned cron jobs so offboarding automatically pauses ALL jobs owned by
- * `userId` and refuses execution before every scheduled fire.
+ * Tracks employee-owned cron jobs with disk persistence so offboarding automatically pauses
+ * ALL jobs owned by `userId` and keeps them paused across `orcad` restarts.
  */
 export class ManagedCronJobGuard {
+  private readonly filePath: string | null
   private readonly jobs = new Map<string, ManagedCronJobState>()
+  private readonly pausedUsers = new Map<number, PausedUserRecord>()
+
+  constructor(tenantRoot?: string) {
+    this.filePath = tenantRoot ? join(resolve(tenantRoot), 'cron_jobs_state.json') : null
+    this.load()
+  }
+
+  private load(): void {
+    if (!this.filePath || !existsSync(this.filePath)) {
+      return
+    }
+    try {
+      const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<CronGuardDiskState>
+      if (parsed.jobs && typeof parsed.jobs === 'object') {
+        for (const [id, job] of Object.entries(parsed.jobs)) {
+          if (job && typeof job === 'object' && typeof job.ownerUserId === 'number') {
+            this.jobs.set(id, job)
+          }
+        }
+      }
+      if (parsed.pausedUsers && typeof parsed.pausedUsers === 'object') {
+        for (const [uidStr, rec] of Object.entries(parsed.pausedUsers)) {
+          const uid = Number.parseInt(uidStr, 10)
+          if (Number.isInteger(uid) && uid > 0 && rec && typeof rec === 'object') {
+            this.pausedUsers.set(uid, {
+              reason: String(rec.reason || 'user_deactivated'),
+              pausedAt: Number(rec.pausedAt) || Date.now()
+            })
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt state file on boot.
+    }
+  }
+
+  private persist(): void {
+    if (!this.filePath) {
+      return
+    }
+    mkdirSync(dirname(this.filePath), { recursive: true })
+    const payload: CronGuardDiskState = {
+      version: 1,
+      jobs: Object.fromEntries(this.jobs.entries()),
+      pausedUsers: Object.fromEntries(
+        Array.from(this.pausedUsers.entries()).map(([uid, rec]) => [String(uid), rec])
+      )
+    }
+    const tmp = `${this.filePath}.tmp.${process.pid}.${Date.now()}`
+    writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 })
+    try {
+      chmodSync(tmp, 0o600)
+    } catch {
+      // Best-effort on Windows.
+    }
+    renameSync(tmp, this.filePath)
+  }
 
   registerJob(job: { jobId: string; ownerUserId: number; tenantId: string; cronExpr: string }): ManagedCronJobState {
+    const userPaused = this.pausedUsers.get(job.ownerUserId)
     const state: ManagedCronJobState = {
       ...job,
-      paused: false
+      paused: Boolean(userPaused),
+      ...(userPaused ? { pausedReason: userPaused.reason, pausedAt: userPaused.pausedAt } : {})
     }
     this.jobs.set(job.jobId, state)
+    this.persist()
     return state
   }
 
@@ -194,7 +271,16 @@ export class ManagedCronJobGuard {
     return Array.from(this.jobs.values()).filter((j) => j.ownerUserId === userId)
   }
 
+  isUserPaused(userId: number): boolean {
+    return this.pausedUsers.has(userId)
+  }
+
+  pauseUserJobs(userId: number, reason = 'user_deactivated', nowMs = Date.now()): string[] {
+    return this.pauseAllForUser(userId, reason, nowMs)
+  }
+
   pauseAllForUser(userId: number, reason = 'user_deactivated', nowMs = Date.now()): string[] {
+    this.pausedUsers.set(userId, { reason, pausedAt: nowMs })
     const pausedIds: string[] = []
     for (const job of this.jobs.values()) {
       if (job.ownerUserId === userId && !job.paused) {
@@ -204,6 +290,7 @@ export class ManagedCronJobGuard {
         pausedIds.push(job.jobId)
       }
     }
+    this.persist()
     return pausedIds
   }
 
@@ -215,8 +302,9 @@ export class ManagedCronJobGuard {
     if (!job) {
       return { allowed: false, reason: 'job_not_found' }
     }
-    if (job.paused) {
-      return { allowed: false, reason: job.pausedReason || 'job_paused' }
+    const pausedUser = this.pausedUsers.get(job.ownerUserId)
+    if (job.paused || pausedUser) {
+      return { allowed: false, reason: job.pausedReason || pausedUser?.reason || 'job_paused' }
     }
     const status = await revalidator.ensureActive({
       tenantId: job.tenantId,

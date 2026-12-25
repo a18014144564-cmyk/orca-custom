@@ -446,13 +446,19 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     controller.deviceStore.bindDevice({ deviceId: 'dev_staff_live', userContext: STAFF })
     const aiToken = controller.aiMeteringProxy.mintUserToken(STAFF).token
 
-    // While active: RPC succeeds and staff creates a scheduled cron job
-    const okCreate = await controller.guardRpcRequestAsync({
+    // While active: whitelisted RPC succeeds and staff registers a scheduled cron job
+    const okStatus = await controller.guardRpcRequestAsync({
       deviceId: 'dev_staff_live',
-      method: 'automations.create',
-      params: { automationId: 'cron_staff_morning', cronExpr: '0 8 * * *' }
+      method: 'fengshen.cron.validateInterval',
+      params: { intervalSeconds: 1800, cronExpr: '0 8 * * *' }
     })
-    expect(okCreate.ok).toBe(true)
+    expect(okStatus.ok).toBe(true)
+    controller.cronGuard.registerJob({
+      jobId: 'cron_staff_morning',
+      ownerUserId: STAFF.userId,
+      tenantId: STAFF.tenantId,
+      cronExpr: '0 8 * * *'
+    })
     expect(
       (await controller.cronGuard.canExecuteJob('cron_staff_morning', controller.revalidator)).allowed
     ).toBe(true)
@@ -464,7 +470,7 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     // Next RPC immediately fails AND kicks live WS socket + revokes AI token + pauses cron job!
     const deniedAfterOffboard = await controller.guardRpcRequestAsync({
       deviceId: 'dev_staff_live',
-      method: 'chat.session.list',
+      method: 'aiVault.listSessions',
       params: {}
     })
     expect(deniedAfterOffboard.ok).toBe(false)
