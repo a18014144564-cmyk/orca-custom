@@ -24,6 +24,13 @@ type AuthGateSuccess = {
   tenantName?: string
   displayName?: string
   collectUrl?: string
+  userContext?: {
+    user_id?: number
+    username?: string
+    role?: string
+    is_boss?: boolean
+    scope_mode?: string
+  }
 }
 
 type AuthGateError = {
@@ -87,6 +94,11 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
         | AuthGateSuccess
         | AuthGateError
         | null
+      if (response.status === 402) {
+        throw new Error(
+          '本公司当月 AI 参谋算力包已用尽（已置顶的 0 消耗秒刷模块仍可正常使用），请联系企业管理员补充算力包'
+        )
+      }
       if (!response.ok || !payload || payload.ok !== true || typeof payload.pairingUrl !== 'string') {
         const errorPayload = payload && payload.ok !== true ? payload : null
         const serverMessage =
@@ -113,6 +125,16 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
       const safeCollectUrl = resolveSafeRelativePath(payload.collectUrl)
       if (safeCollectUrl) {
         setCollectUrl(safeCollectUrl)
+      }
+      if (payload.userContext) {
+        try {
+          window.sessionStorage.setItem(
+            'orca.managedUserContext',
+            JSON.stringify({ ...payload.userContext, tenantName: payload.tenantName })
+          )
+        } catch {
+          // Ignore storage restrictions in private browsing modes.
+        }
       }
       const offer = parseWebPairingInput(payload.pairingUrl)
       if (!offer || offer.scope === 'mobile') {

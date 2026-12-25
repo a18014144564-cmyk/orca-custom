@@ -30,6 +30,7 @@ import {
   ORCAD_STOPPING_CLOSE_REASON,
   ORCAD_IDLE_STOP_CLOSE_REASON
 } from '../../../../shared/remote-runtime/orcad-lifecycle/orcad-idle-stop-signal'
+import { createFengshenMultiUserBridgeIfEnabled } from '../../../../fengshen-multiuser/hooks'
 
 export type RuntimeRpcClientActivity = {
   openConnections: number
@@ -62,6 +63,7 @@ export class OrcaRuntimeRpcServer extends RuntimeRpcPairing implements BotShareD
   })
   private readonly stopFollowingSharing: () => void
   private readonly stopFollowingLanes: () => void
+  private readonly fengshenMultiUser = createFengshenMultiUserBridgeIfEnabled()
 
   constructor(options: OrcaRuntimeRpcServerOptions) {
     super(options)
@@ -232,7 +234,20 @@ export class OrcaRuntimeRpcServer extends RuntimeRpcPairing implements BotShareD
     )
   }
 
+  override async start(): Promise<void> {
+    await super.start()
+    await this.fengshenMultiUser?.start({
+      getDeviceRegistry: () => this.getDeviceRegistry(),
+      getE2EEPublicKey: () => this.getE2EEPublicKey(),
+      revokePairingDevice: (deviceId) => this.revokePairingDevice(deviceId),
+      closeSocketsForDevices: (deviceIds) => {
+        this.mobileSocketWiring?.closeSockets((socket) => deviceIds.has(socket.device.deviceId))
+      }
+    })
+  }
+
   async stop(): Promise<void> {
+    await this.fengshenMultiUser?.stop()
     this.stopFollowingSharing()
     this.stopFollowingLanes()
     // Fence new exposure and await pending rebind before snapshotting transports, or late wide listeners can leak into cleared arrays (STA-2370).
