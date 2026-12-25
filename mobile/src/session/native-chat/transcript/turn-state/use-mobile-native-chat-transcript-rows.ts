@@ -12,7 +12,8 @@ import {
 import {
   EMPTY_MOBILE_NATIVE_CHAT_FOLD_BASE,
   mobileNativeChatFoldBase,
-  mobileNativeChatTurnFold
+  mobileNativeChatTurnFold,
+  type MobileNativeChatTurnFold
 } from './mobile-native-chat-turn-fold'
 import { mobileNativeChatStartRowTurnKeys } from './mobile-native-chat-start-row-turn-keys'
 import {
@@ -21,10 +22,7 @@ import {
 } from '../projection/mobile-native-chat-row-gaps'
 import { rowDrawsNothing } from '../../../../../../src/shared/bots/bot-item-note-runs'
 import type { NativeChatResolvedPrompt } from '../../../../../../src/shared/native-chat/input/questions/native-chat-resolution-receipt'
-import {
-  NATIVE_CHAT_EMPTY_TURN_FOLD,
-  type NativeChatTurnFold
-} from '../../../../../../src/shared/native-chat/transcript/folding/native-chat-turn-fold'
+import { NATIVE_CHAT_EMPTY_TURN_FOLD } from '../../../../../../src/shared/native-chat/transcript/folding/native-chat-turn-fold'
 import {
   nativeChatRowRendersProse,
   nativeChatRowSpeaksOrActs
@@ -105,6 +103,7 @@ export function useMobileNativeChatTranscriptRows({
   undrawnRows,
   completedByTurn,
   expandedTurnKeys,
+  collapseActiveTurnKey = null,
   liveReasoningId,
   turnDiffs,
   turnBars: { bars, quiet, active, activeTurnKey } = NO_TURN_BARS,
@@ -119,6 +118,8 @@ export function useMobileNativeChatTranscriptRows({
   turnDiffs: ReadonlyMap<string, unknown>
   completedByTurn: Readonly<Record<string, NativeChatTurnStatus>>
   expandedTurnKeys: ReadonlySet<string>
+  /** Running turn key whose superseded narration steps collapse behind its status line. */
+  collapseActiveTurnKey?: string | null
   liveReasoningId: string | undefined
   /** Where turn bars draw, and the rows and bars quiet turns hide. */
   turnBars?: MobileNativeChatTurnBars
@@ -127,7 +128,7 @@ export function useMobileNativeChatTranscriptRows({
   /** Notes whose changes their reply says. */
   othersInReply?: ReadonlySet<number>
 }): {
-  fold: NativeChatTurnFold
+  fold: MobileNativeChatTurnFold
   trailingRunIndex: number
   workRuns: MobileNativeChatWorkRuns
   /** The gap above each drawn row, from its neighbour past rows this projection hides. */
@@ -164,9 +165,24 @@ export function useMobileNativeChatTranscriptRows({
   const fold = useMemo(
     () =>
       enabled
-        ? mobileNativeChatTurnFold(rows, workTurnKeys, foldBase, settledTurnKeys, expandedTurnKeys)
+        ? mobileNativeChatTurnFold(
+            rows,
+            workTurnKeys,
+            foldBase,
+            settledTurnKeys,
+            expandedTurnKeys,
+            collapseActiveTurnKey
+          )
         : NATIVE_CHAT_EMPTY_TURN_FOLD,
-    [enabled, expandedTurnKeys, foldBase, rows, settledTurnKeys, workTurnKeys]
+    [
+      collapseActiveTurnKey,
+      enabled,
+      expandedTurnKeys,
+      foldBase,
+      rows,
+      settledTurnKeys,
+      workTurnKeys
+    ]
   )
   // The turn owns liveness: its frontier stays live between calls, while earlier runs are settled.
   const trailingRunIndex = useMemo(

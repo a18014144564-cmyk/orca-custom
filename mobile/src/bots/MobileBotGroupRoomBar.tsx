@@ -28,7 +28,7 @@ import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import { mobileTabCountLabel } from '../session/tabs/mobile-tab-count-label'
 import type { MobileBotGroupThreadsState } from './use-closed-bot-group-threads'
 import type { BotGroup } from '../../../src/shared/bots/bot-group'
-import { botHomeWorktreeId } from './host-bots-read'
+import { botHomeWorktreeId } from './core/host-bots-read'
 import { parseGroupWorkspaceTabs, type GroupWorkspaceTab } from './bot-group-hidden-threads'
 import { MobileBotGroupCreateSheet } from './MobileBotGroupCreateSheet'
 

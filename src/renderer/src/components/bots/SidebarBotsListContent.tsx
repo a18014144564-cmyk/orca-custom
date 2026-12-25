@@ -5,7 +5,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import type { Bot } from '../../../../shared/bot-types'
 import type { BotGroup } from '../../../../shared/bots/bot-group'
 import type { getHostKeyedBotSidebarEntries } from './bot-sidebar-entry-keys'
-import { LazyBotCreationDialog, LazyBotGroupMembersDialog } from './lazy-bot-dialogs'
+import { LazyBotCreationDialog, LazyBotGroupMembersDialog } from './create/lazy-bot-dialogs'
 import { SidebarBotsEmptyState } from './SidebarBotsEmptyState'
 import type { SidebarBotsSectionProps } from './SidebarBotsSection'
 

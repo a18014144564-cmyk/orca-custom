@@ -1,4 +1,4 @@
-import { MobileBotAvatar } from '../../../../bots/MobileBotAvatar'
+import { MobileBotAvatar } from '../../../../bots/avatars/MobileBotAvatar'
 import { MobileNativeChatWaitingOnYouContext } from '../turn-state/mobile-native-chat-waiting-on-you'
 import { MobileNativeChatBotIdentityContext } from '../../mobile-native-chat-bot-identity'
 import { useContext, useState } from 'react'
@@ -61,7 +61,8 @@ export function MobileNativeChatTurnStatus({
   onToggleExpanded,
   trailing,
   live = false,
-  summary
+  summary,
+  foldedStepCount
 }: {
   pendingLabel?: string
   startedAt: number | null
@@ -76,6 +77,8 @@ export function MobileNativeChatTurnStatus({
   live?: boolean
   /** What the turn did: a settled turn that succeeded says this, with its time at the row's end. */
   summary?: MobileNativeChatTurnSummary
+  /** Count of earlier narration rows hidden while a running turn is collapsed. */
+  foldedStepCount?: number
 }): React.JSX.Element {
   const styles = useThemedStyles(stylesSheet)
   const colors = useMobileColors()
@@ -196,6 +199,54 @@ export function MobileNativeChatTurnStatus({
   }
 
   const label = words ?? <WorkingTime startedAt={startedAt} mountedAt={mountedAt} />
+  if (!settled && onToggleExpanded) {
+    return (
+      <Pressable
+        style={({ pressed }) => [styles.row, styles.hit, pressed && styles.pressed]}
+        onPress={onToggleExpanded}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        accessibilityLabel={[bot?.name, nativeChatTurnStatusCopy(t).toggleDetails]
+          .filter(Boolean)
+          .join(', ')}
+      >
+        {identity}
+        {bot?.showName ? spinner : null}
+        {bot?.showName ? (
+          <Text style={[styles.name, nameScale]} numberOfLines={1}>
+            {bot.name}
+          </Text>
+        ) : null}
+        {label ? (
+          <Text
+            ref={shimmer.ref}
+            style={[
+              styles.label,
+              bot?.showName && styles.labelBesideName,
+              labelScale,
+              shimmer.style
+            ]}
+            numberOfLines={1}
+          >
+            {label}
+          </Text>
+        ) : null}
+        {!expanded && foldedStepCount && foldedStepCount > 0 ? (
+          <Text style={[styles.value, chatMetaType(fontScale)]} numberOfLines={1}>
+            · {foldedStepCount}
+          </Text>
+        ) : null}
+        <View style={[!inline && !foldedStepCount && styles.rowEnd, expanded && styles.caretOpen]}>
+          <ChevronRight
+            size={TRANSCRIPT_CHEVRON_SIZE * fontScale}
+            color={colors.textMuted}
+            strokeWidth={2}
+          />
+        </View>
+        {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
+      </Pressable>
+    )
+  }
   return (
     <View style={styles.row}>
       {identity}

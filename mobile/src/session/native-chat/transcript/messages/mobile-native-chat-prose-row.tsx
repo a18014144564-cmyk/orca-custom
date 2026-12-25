@@ -38,7 +38,8 @@ export function renderMobileNativeChatStatusRow({
   turnKey,
   onToggleTurn,
   turnStatusLive,
-  turnSummary
+  turnSummary,
+  turnFoldedStepCount
 }: {
   turnStatus?: MobileNativeChatMessageProps['turnStatus']
   turnStatusAbove: boolean
@@ -49,6 +50,7 @@ export function renderMobileNativeChatStatusRow({
   onToggleTurn?: (turnKey: string) => void
   turnStatusLive: boolean
   turnSummary?: MobileNativeChatMessageProps['turnSummary']
+  turnFoldedStepCount?: number
 }) {
   if (!turnStatus) {
     return null
@@ -66,6 +68,7 @@ export function renderMobileNativeChatStatusRow({
         onToggleExpanded={turnKey && onToggleTurn ? () => onToggleTurn(turnKey) : undefined}
         live={turnStatusLive}
         summary={turnSummary}
+        foldedStepCount={turnFoldedStepCount}
       />
     </View>
   )

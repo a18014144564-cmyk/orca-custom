@@ -8,6 +8,7 @@ import { AGENT_SESSION_GOAL_CHECK_PRESENTATION } from '../../../agent-session/th
 import { NATIVE_CHAT_GOAL_CHECK_SUMMARY } from '../turns/native-chat-thread-goal-rows'
 import { AGENT_SESSION_ORCA_STOP_PRESENTATION } from '../../../agent-session/lifecycle/stopping/agent-session-orca-stop'
 import { AGENT_SESSION_TURN_NOTICE_PRESENTATION } from '../../../agent-session/journal/agent-session-turn-notice'
+import { repeatedAfterBoundary } from './native-chat-repeated-bot-answer'
 import { isAgentSessionReplyBoundaryBlock } from '../../../agent-session/journal/agent-session-reply-boundary'
 import { isQuietBotResult } from '../../../bot-quiet-result'
 import { nativeChatReportBeforeMarker } from '../turns/native-chat-quiet-turns'
@@ -55,6 +56,7 @@ export type NativeChatTurnFoldRow = {
   asks: boolean
   /** How an agent's spoken reply ends; a row draws its tool calls after its words, so `work` means work followed them. */
   replyEnd: 'words' | 'work' | undefined
+  replyBoundary?: boolean
   botReply?: NativeChatMessage
   quietMarker?: boolean
   /** A hook failed; it reports on the turn without ending it. */
@@ -153,6 +155,7 @@ function deriveTurnFoldRow(
       ) ||
       (message.blocks.some(isGeneratedImageOperation) &&
         message.blocks.some((block) => block.type === 'image-ref')),
+    replyBoundary: message.blocks.some(isAgentSessionReplyBoundaryBlock),
     // Another agent's message and an orphaned tool result are work inside the turn, not a person's boundary.
     endsAnswer:
       (message.role === 'user' && message.from === undefined && content.tools.length === 0) ||
@@ -222,7 +225,6 @@ export function nativeChatTurnAnswerRows(
   const answers = new Set<number>()
   const latest = new Map<string, number>()
   const previousDrawn = new Map<string, number>()
-  const lastThought = new Map<string, number>()
   const beforeMarker = new Map<number, number>()
   const retainReply = (index: number) => {
     answers.add(index)
@@ -231,7 +233,7 @@ export function nativeChatTurnAnswerRows(
       answers.add(report)
     }
   }
-  // Later piece -> earlier piece of one reply split by thinking; the pieces show or fold together.
+  // Later piece -> earlier piece of back-to-back words replies; they stay visible or fold together.
   const splitFrom = new Map<number, number>()
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index]!
@@ -251,20 +253,18 @@ export function nativeChatTurnAnswerRows(
       retainReply(answer)
       latest.delete(row.turnKey)
     }
-    if (row.draws && row.role === 'reasoning') {
-      lastThought.set(row.turnKey, index)
-    } else if (row.draws && !row.outlivesTurn) {
+    if (row.draws && row.role !== 'reasoning' && !row.outlivesTurn) {
       // Durable task/roster cards outlive the turn and do not stand as post-reply work.
       if (previous !== undefined && row.quietMarker && latest.has(row.turnKey)) {
         beforeMarker.set(index, previous)
       }
-      // Back-to-back replies within a turn all stay visible; a reply that work follows folds.
-      if (previous !== undefined && rows[previous]?.replyEnd === 'words' && row.replyEnd) {
-        if ((lastThought.get(row.turnKey) ?? -1) > previous) {
-          splitFrom.set(index, previous)
-        } else {
-          answers.add(previous)
-        }
+      // Back-to-back words replies stay visible together; a words reply followed by work folds.
+      if (
+        previous !== undefined &&
+        rows[previous]?.replyEnd === 'words' &&
+        row.replyEnd === 'words'
+      ) {
+        splitFrom.set(index, previous)
       }
       previousDrawn.set(row.turnKey, index)
     }
@@ -284,9 +284,10 @@ export function nativeChatTurnAnswerRows(
     retainReply(index)
   }
   for (const answer of answers) {
-    const piece = splitFrom.get(answer)
-    if (piece !== undefined) {
+    let piece = splitFrom.get(answer)
+    while (piece !== undefined && !answers.has(piece)) {
       answers.add(piece)
+      piece = splitFrom.get(piece)
     }
   }
   return answers
@@ -327,7 +328,10 @@ export function nativeChatTurnFold({
       continue
     }
     // No-prose turns fold wholly behind the status anchor instead of leaving every command expanded.
-    if (answers.has(index) || (row.failedHook && index > (lastWorkByTurn.get(turnKey) ?? -1))) {
+    if (
+      (answers.has(index) && !repeatedAfterBoundary(rows, index, answers)) ||
+      (row.failedHook && index > (lastWorkByTurn.get(turnKey) ?? -1))
+    ) {
       continue
     }
     foldableTurnKeys.add(turnKey)

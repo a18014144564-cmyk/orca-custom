@@ -1,4 +1,9 @@
-import { normalizeNativeChatTaskList, type NativeChatTaskList } from './native-chat-task-list'
+import {
+  nativeChatTaskListTool,
+  normalizeNativeChatTaskList,
+  type NativeChatTaskList,
+  type NativeChatTaskListTool
+} from './native-chat-task-list'
 import { removedTaskListPlanId } from './native-chat-task-list-frames'
 import type { NativeChatMessage, NativeChatToolCallBlock } from '../../native-chat-types'
 import { pairToolBlocks } from '../../tools/native-chat-tool-pairs'
@@ -15,7 +20,7 @@ export function nativeChatTaskListFromCall(
   return callSnapshots.get(call) ?? null
 }
 
-type DockEntry = { list: NativeChatTaskList; running: boolean }
+type DockEntry = { list: NativeChatTaskList; tool: NativeChatTaskListTool; running: boolean }
 const snapshots = new WeakMap<NativeChatMessage, DockEntry[] | null>()
 
 function messageSnapshots(message: NativeChatMessage): DockEntry[] | null {
@@ -30,9 +35,10 @@ function messageSnapshots(message: NativeChatMessage): DockEntry[] | null {
         continue
       }
       const list = nativeChatTaskListFromCall(call)
-      if (list) {
+      const tool = list ? nativeChatTaskListTool(call.name) : null
+      if (list && tool) {
         entries ??= []
-        entries.push({ list, running: call.state === 'running' })
+        entries.push({ list, tool, running: call.state === 'running' })
       }
     }
   }
@@ -42,6 +48,19 @@ function messageSnapshots(message: NativeChatMessage): DockEntry[] | null {
 
 const finished = (list: NativeChatTaskList): boolean =>
   list.tasks.every(({ status }) => status !== 'pending' && status !== 'in_progress')
+
+function isCompactionBoundary(message: NativeChatMessage): boolean {
+  return message.blocks.some(
+    (block) => block.type === 'text' && block.presentation === 'compaction'
+  )
+}
+
+function hasAssistantReplyText(message: NativeChatMessage): boolean {
+  return (
+    message.role === 'assistant' &&
+    message.blocks.some((block) => block.type === 'text' && block.text.trim().length > 0)
+  )
+}
 
 /** A recorded send that starts its own turn: not a steer, a queued follow-up, a send that never
  *  went, or an echo the host has yet to place in a turn. */
@@ -66,7 +85,13 @@ function opensLaterTurn(
   return turnKeys === undefined || turnKeys[index] === message.id
 }
 
-type Snapshot = { list: NativeChatTaskList; afterLaterTurn: boolean }
+type Snapshot = {
+  list: NativeChatTaskList
+  tool: NativeChatTaskListTool
+  afterLaterTurn: boolean
+  laterTurnProgressed: boolean
+  afterFinalReply: boolean
+}
 
 function newestSnapshot(
   messages: readonly NativeChatMessage[],
@@ -74,11 +99,21 @@ function newestSnapshot(
 ): Snapshot | null {
   const keys = turnKeys?.length === messages.length ? turnKeys : undefined
   const removed = new Set<string>()
-  let afterLaterTurn = false
+  let laterTurnCount = 0
+  let laterTurnHasReply = false
+  let seenAssistantSinceTurnOpen = false
+  let seenAssistantReplyAfter = false
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!
-    if (!afterLaterTurn && opensLaterTurn(message, index, keys)) {
-      afterLaterTurn = true
+    if (isCompactionBoundary(message)) {
+      return null
+    }
+    if (opensLaterTurn(message, index, keys)) {
+      laterTurnCount += 1
+      if (seenAssistantSinceTurnOpen) {
+        laterTurnHasReply = true
+      }
+      seenAssistantSinceTurnOpen = false
       continue
     }
     const clearedPlanId = removedTaskListPlanId(message)
@@ -88,10 +123,14 @@ function newestSnapshot(
     }
     const entries = messageSnapshots(message)
     if (!entries) {
+      if (hasAssistantReplyText(message)) {
+        seenAssistantSinceTurnOpen = true
+        seenAssistantReplyAfter = true
+      }
       continue
     }
     for (let i = entries.length - 1; i >= 0; i--) {
-      const { list, running } = entries[i]!
+      const { list, tool, running } = entries[i]!
       if (list.planId && removed.has(list.planId)) {
         continue
       }
@@ -99,27 +138,59 @@ function newestSnapshot(
       if (running && list.tasks.length === 0) {
         continue
       }
-      return list.tasks.length > 0 ? { list, afterLaterTurn } : null
+      return list.tasks.length > 0
+        ? {
+            list,
+            tool,
+            afterLaterTurn: laterTurnCount > 0,
+            laterTurnProgressed: laterTurnCount >= 2 || laterTurnHasReply,
+            afterFinalReply: seenAssistantReplyAfter
+          }
+        : null
+    }
+    if (hasAssistantReplyText(message)) {
+      seenAssistantSinceTurnOpen = true
+      seenAssistantReplyAfter = true
     }
   }
   return null
 }
 
-/** The plan docked above the composer: the latest snapshot, gone once emptied or removed, and a
- *  finished one gone once a later turn starts. `turnKeys` (each row's turn, by index into
- *  `messages` in draw order) tells steers the agent took in from new turns. */
-export function nativeChatDockedTaskList(
-  messages: readonly NativeChatMessage[],
-  turnKeys?: readonly (string | undefined)[]
-): NativeChatTaskList | null {
-  const snapshot = newestSnapshot(messages, turnKeys)
-  return snapshot && !(snapshot.afterLaterTurn && finished(snapshot.list)) ? snapshot.list : null
+export type NativeChatDockedTaskListOptions = {
+  /** Whether the session currently has an active working turn; when false, an idle forgotten
+   *  `todowrite` list superseded by a final assistant reply drops instead of sticking at 0/N. */
+  isWorking?: boolean
 }
 
-/** Only a finished newest list depends on which turns later rows belong to. */
+/** The plan docked above the composer: the latest snapshot, gone once emptied, removed, compacted,
+ *  superseded by a progressed later turn, or left unfinished on an idle `todowrite` after a reply. */
+export function nativeChatDockedTaskList(
+  messages: readonly NativeChatMessage[],
+  turnKeys?: readonly (string | undefined)[],
+  options?: NativeChatDockedTaskListOptions
+): NativeChatTaskList | null {
+  const snapshot = newestSnapshot(messages, turnKeys)
+  if (!snapshot) {
+    return null
+  }
+  if (snapshot.afterLaterTurn && (finished(snapshot.list) || snapshot.laterTurnProgressed)) {
+    return null
+  }
+  if (
+    options?.isWorking === false &&
+    snapshot.tool === 'todowrite' &&
+    !finished(snapshot.list) &&
+    snapshot.afterFinalReply
+  ) {
+    return null
+  }
+  return snapshot.list
+}
+
+/** Finished or later-turn-progressed snapshots depend on which turns later user rows belong to. */
 export function nativeChatDockedTaskListNeedsTurns(
   messages: readonly NativeChatMessage[]
 ): boolean {
   const snapshot = newestSnapshot(messages, undefined)
-  return snapshot !== null && finished(snapshot.list)
+  return snapshot !== null && (finished(snapshot.list) || snapshot.laterTurnProgressed)
 }

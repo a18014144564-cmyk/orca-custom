@@ -71,6 +71,7 @@ function MobileNativeChatMessageImpl({
   turnStatusLive = false,
   turnStatusGap = 0,
   turnSummary,
+  turnFoldedStepCount,
   beforeActions,
   turnEffects,
   effectPlace,
@@ -184,7 +185,8 @@ function MobileNativeChatMessageImpl({
     turnKey,
     onToggleTurn,
     turnStatusLive,
-    turnSummary
+    turnSummary,
+    turnFoldedStepCount
   })
   const rowId = rowKey ?? message.id
   const withStatus = (row: React.ReactNode) => (

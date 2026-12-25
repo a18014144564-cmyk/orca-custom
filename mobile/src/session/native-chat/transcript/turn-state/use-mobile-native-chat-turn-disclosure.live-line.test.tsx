@@ -390,4 +390,40 @@ describe('where the turn line draws', () => {
     const turns = disclose(rows, settled('cancellation'), (latest) => latest.onToggleTurn(ask.id))
     expect(drawn(turns)).toEqual([ask.id, reply.id, 'line', interrupted.id])
   })
+
+  it('collapses earlier narration steps during a running turn when collapseRunningSteps is on', () => {
+    const step1: NativeChatMessage = {
+      id: 'step-1',
+      role: 'assistant',
+      blocks: [{ type: 'text', text: 'Checking flags:' }, ...commands.blocks],
+      timestamp: 2_000,
+      source: 'transcript'
+    }
+    const step2: NativeChatMessage = {
+      id: 'step-2',
+      role: 'assistant',
+      blocks: [{ type: 'text', text: 'Uploading bundle:' }, ...commands.blocks],
+      timestamp: 3_000,
+      source: 'transcript'
+    }
+    const step3: NativeChatMessage = {
+      id: 'step-3',
+      role: 'assistant',
+      blocks: [{ type: 'text', text: 'Polling smoke logs:' }, ...commands.blocks],
+      timestamp: 4_000,
+      source: 'transcript'
+    }
+    const collapsed = disclose([ask, step1, step2, step3], { collapseRunningSteps: true })
+    expect(drawn(collapsed)).toEqual([ask.id, 'line', step3.id])
+    expect(turnRow(collapsed).turnKey).toBe(ask.id)
+    expect(turnRow(collapsed).turnFoldedStepCount).toBe(2)
+
+    const expanded = disclose(
+      [ask, step1, step2, step3],
+      { collapseRunningSteps: true },
+      (latest) => latest.onToggleTurn(ask.id)
+    )
+    expect(drawn(expanded)).toEqual([ask.id, 'line', step1.id, step2.id, step3.id])
+    expect(turnRow(expanded).turnFoldedStepCount).toBeUndefined()
+  })
 })

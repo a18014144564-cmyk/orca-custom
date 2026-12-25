@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import type { AgentListRow } from '../../agents/agent-list-rows'
-import { botHomeWorktreeId } from '../../bots/host-bots-read'
+import { botHomeWorktreeId } from '../../bots/core/host-bots-read'
 import type { HostCatalogEntry, HostProfile } from '../../host-catalog/host-profile'
 import type { HostMachineDescriptor } from '../../host-descriptors/host-descriptor-store'
 import type { ConnectionState } from '../../transport/connection/connection-state'

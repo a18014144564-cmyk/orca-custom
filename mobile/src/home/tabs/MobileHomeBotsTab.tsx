@@ -3,7 +3,7 @@ import { MobileBotFaceIcon } from '../../components/icons/MobileBotFaceIcon'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Animated as ScrollAnimated, View, type HostInstance } from 'react-native'
 import { MobileBotsListEnd } from '../../bots/MobileBotsSectionHeader'
-import { pairedHostIdOfBotsKey } from '../../bots/host-bots-read'
+import { pairedHostIdOfBotsKey } from '../../bots/core/host-bots-read'
 import {
   HomeBotsFirstState,
   HomeBotsUpdateRows,

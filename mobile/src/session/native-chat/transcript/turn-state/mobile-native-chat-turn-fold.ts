@@ -77,14 +77,26 @@ export function mobileNativeChatFoldBase({
   }
 }
 
+export type MobileNativeChatTurnFold = NativeChatTurnFold & {
+  /** Earlier prose rows currently hidden inside a running turn, by turn key. */
+  activeFoldedProseCounts?: ReadonlyMap<string, number>
+}
+
 export function mobileNativeChatTurnFold(
   rows: readonly NativeChatMessage[],
   turnKeys: readonly (string | undefined)[],
   foldBase: MobileNativeChatFoldBase,
   settledTurnKeys: ReadonlySet<string>,
-  expandedTurnKeys: ReadonlySet<string>
-): NativeChatTurnFold {
-  if (settledTurnKeys.size === 0) {
+  expandedTurnKeys: ReadonlySet<string>,
+  collapseActiveTurnKey?: string | null
+): MobileNativeChatTurnFold {
+  const activeKey =
+    collapseActiveTurnKey &&
+    !settledTurnKeys.has(collapseActiveTurnKey) &&
+    foldBase.wouldFoldTurnKeys.has(collapseActiveTurnKey)
+      ? collapseActiveTurnKey
+      : null
+  if (settledTurnKeys.size === 0 && !activeKey) {
     return NATIVE_CHAT_EMPTY_TURN_FOLD
   }
   const foldableTurnKeys = new Set<string>()
@@ -93,13 +105,34 @@ export function mobileNativeChatTurnFold(
       foldableTurnKeys.add(turnKey)
     }
   }
+  let activeProseCount = 0
+  if (activeKey) {
+    for (const index of foldBase.wouldFoldRows) {
+      if (turnKeys[index] === activeKey && foldBase.foldRows[index]?.rendersProse) {
+        activeProseCount += 1
+      }
+    }
+    if (activeProseCount > 0) {
+      foldableTurnKeys.add(activeKey)
+    }
+  }
   const foldedRows = new Set<number>()
+  let activeFoldedProseCounts: Map<string, number> | undefined
   if (foldableTurnKeys.size > 0) {
+    const activeCollapsed =
+      activeKey !== null && activeProseCount > 0 && !expandedTurnKeys.has(activeKey)
     for (const index of foldBase.wouldFoldRows) {
       const turnKey = turnKeys[index]
-      if (turnKey !== undefined && settledTurnKeys.has(turnKey) && !expandedTurnKeys.has(turnKey)) {
+      if (
+        turnKey !== undefined &&
+        ((settledTurnKeys.has(turnKey) && !expandedTurnKeys.has(turnKey)) ||
+          (activeCollapsed && turnKey === activeKey))
+      ) {
         foldedRows.add(index)
       }
+    }
+    if (activeCollapsed && activeKey) {
+      activeFoldedProseCounts = new Map([[activeKey, activeProseCount]])
     }
   }
   // One command, one row: a task row goes while the step that started it shows as its own line.
@@ -121,5 +154,7 @@ export function mobileNativeChatTurnFold(
       foldedRows.add(index)
     }
   }
-  return { foldedRows, foldableTurnKeys }
+  return activeFoldedProseCounts
+    ? { foldedRows, foldableTurnKeys, activeFoldedProseCounts }
+    : { foldedRows, foldableTurnKeys }
 }

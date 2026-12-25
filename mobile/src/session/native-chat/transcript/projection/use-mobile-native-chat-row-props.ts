@@ -18,6 +18,8 @@ export type MobileNativeChatTurnRow = {
   turnStatus: NativeChatTurnStatus | null
   /** What the turn did, for its settled line. */
   turnSummary?: MobileNativeChatTurnSummary
+  /** Earlier prose steps folded inside a running turn. */
+  turnFoldedStepCount?: number
   turnStatusAbove?: boolean
   /** Between the row's words and its steps. */
   turnStatusWithin?: boolean

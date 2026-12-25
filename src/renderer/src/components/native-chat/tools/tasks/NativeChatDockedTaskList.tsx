@@ -8,6 +8,7 @@ import { NativeChatTaskList } from './NativeChatTaskList'
 export function NativeChatDockedTaskList({
   messages,
   turnKeys,
+  isWorking,
   inline = false
 }: {
   /** Rows as of their last change other than a streaming reply's text, so the list holds while
@@ -15,10 +16,20 @@ export function NativeChatDockedTaskList({
   messages: readonly NativeChatMessage[]
   /** Each row's turn, by index into `messages`. */
   turnKeys: readonly (string | undefined)[]
+  /** Whether the session currently has a working turn. */
+  isWorking?: boolean
   /** Keep inline (subagent sheets, standalone fixtures) rather than portaling into the tray stack. */
   inline?: boolean
 }): React.JSX.Element | null {
-  const list = useMemo(() => nativeChatDockedTaskList(messages, turnKeys), [messages, turnKeys])
+  const list = useMemo(
+    () =>
+      nativeChatDockedTaskList(
+        messages,
+        turnKeys,
+        isWorking === undefined ? undefined : { isWorking }
+      ),
+    [messages, turnKeys, isWorking]
+  )
   const traySlot = useNativeChatComposerTasksSlot()
   if (!list) {
     return null

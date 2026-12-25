@@ -26,6 +26,8 @@ export type MobileNativeChatMessageProps = {
   turnStatusLive?: boolean
   /** What the turn did, said by its settled line. */
   turnSummary?: MobileNativeChatTurnSummary
+  /** Earlier prose steps folded inside a running turn. */
+  turnFoldedStepCount?: number
   /** Drawn between the reply and its copy and ⋯: the turn's changes. */
   beforeActions?: React.ReactNode
   /** What the turn changed on the side, said beside this reply's Copy. */

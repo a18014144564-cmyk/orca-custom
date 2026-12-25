@@ -50,16 +50,19 @@ function turnsOf(messages: readonly NativeChatMessage[], journal: NativeChatTurn
 /** The plan above the composer; the journal's turns tell a steer the agent took in from a new turn. */
 export function useMobileNativeChatDockedTaskList(
   messages: readonly NativeChatMessage[],
-  turnJournal: NativeChatTurnJournal | null
+  turnJournal: NativeChatTurnJournal | null,
+  isWorking?: boolean
 ): NativeChatTaskList | null {
   return useMemo(() => {
+    const options = isWorking === undefined ? undefined : { isWorking }
     if (!turnJournal || !nativeChatDockedTaskListNeedsTurns(messages)) {
-      return nativeChatDockedTaskList(messages)
+      return nativeChatDockedTaskList(messages, undefined, options)
     }
     const { turnKeys, drawOrder } = turnsOf(messages, turnJournal)
     return nativeChatDockedTaskList(
       nativeChatRowsInDrawOrder(messages, drawOrder),
-      nativeChatRowsInDrawOrder(turnKeys, drawOrder)
+      nativeChatRowsInDrawOrder(turnKeys, drawOrder),
+      options
     )
-  }, [messages, turnJournal])
+  }, [messages, turnJournal, isWorking])
 }

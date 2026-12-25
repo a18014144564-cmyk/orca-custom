@@ -253,7 +253,9 @@ export function mobileNativeChatTurnLineSides({
     const top: TurnLineSide = { index: bar.index, side: bar.above ? 'above' : 'below' }
     let line: TurnLineSide | null
     if (status.workedSeconds == null) {
-      line = runningLine(top, turnKey, start, end, ctx)
+      line = fold.foldableTurnKeys.has(turnKey)
+        ? foldLine(top, turnKey, start, end, expandedTurnKeys.has(turnKey), ctx)
+        : runningLine(top, turnKey, start, end, ctx)
     } else {
       const input: SettledTurnInput = {
         turnKey,

@@ -3,8 +3,8 @@ import { useCallback, useMemo, useState } from 'react'
 import { useFocusEffect } from 'expo-router'
 import type { BotChatTreeChat } from '../../../../src/shared/bots/bot-chat-tree'
 import { isAnyBotGroupMemberSession } from '../../../../src/shared/bots/bot-group'
-import type { PhoneBot } from '../../bots/host-bots-operations'
-import { botHomeWorktreeId } from '../../bots/host-bots-read'
+import type { PhoneBot } from '../../bots/core/host-bots-operations'
+import { botHomeWorktreeId } from '../../bots/core/host-bots-read'
 import { AppState } from 'react-native'
 import {
   BOT_WORK_KINDS,
@@ -12,7 +12,10 @@ import {
   readBotChangeScope
 } from '../../../../src/shared/bots/bot-change-scope'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../src/shared/execution-host/execution-host'
-import { startBotChatTreeReads, type HostBotChatTrees } from '../../bots/bot-chat-tree-reads'
+import {
+  startBotChatTreeReads,
+  type HostBotChatTrees
+} from '../../bots/chat-tree/bot-chat-tree-reads'
 import { subscribeSharedClientEvents } from '../../transport/connection/shared-client-events'
 import {
   mobileStructuredSessionHref,

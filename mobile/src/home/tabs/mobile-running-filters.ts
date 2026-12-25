@@ -11,7 +11,7 @@ import {
 } from '../../agents/agent-list-rows'
 import { agentDotState, agentRowTimeAt } from '../../worktree/agent-lineage/agent-row-display'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
-import { botHomeWorktreeId } from '../../bots/host-bots-read'
+import { botHomeWorktreeId } from '../../bots/core/host-bots-read'
 import type { HomeBotRow } from '../bots/home-bot-rows'
 
 import type { TeamBotFilterContext } from './mobile-running-team-context'

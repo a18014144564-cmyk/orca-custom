@@ -4,7 +4,7 @@ import { IosSessionFallback } from '../../../../src/session/IosSessionFallback'
 import HostRoute from '../../../../src/mobile-web-shell/routing/HostItemsRoute'
 
 const LocalScreen = lazy(async () => {
-  const screen = await import('../../../../src/bots/MobileBotItemsScreen')
+  const screen = await import('../../../../src/bots/items/MobileBotItemsScreen')
   return { default: screen.MobileBotItemsScreen }
 })
 const LocalRoute = withWorkspaceRoute(() => <LocalScreen />)

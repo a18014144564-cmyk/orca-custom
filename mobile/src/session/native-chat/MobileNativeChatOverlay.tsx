@@ -136,7 +136,11 @@ export function MobileNativeChatOverlayContent({
     ],
     controller.nativeChatShowsCiResultLines
   )
-  const taskList = useMobileNativeChatDockedTaskList(folded, controller.nativeChatTurnJournal)
+  const taskList = useMobileNativeChatDockedTaskList(
+    folded,
+    controller.nativeChatTurnJournal,
+    controller.nativeChatTurnActive === true
+  )
   const streaming = controller.nativeChatStreamingText ?? null
   const senderSource = useContext(MobileAgentMessageContext)
   const dockWorkers = controller.nativeChatWorkerDock

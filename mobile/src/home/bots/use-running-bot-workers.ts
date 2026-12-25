@@ -10,7 +10,7 @@ import {
   startBotChatTreeReads,
   type HostBotChatTrees,
   type WantedBotChatTree
-} from '../../bots/bot-chat-tree-reads'
+} from '../../bots/chat-tree/bot-chat-tree-reads'
 import { subscribeSharedClientEvents } from '../../transport/connection/shared-client-events'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { scopeRpcClientToExecutionHost } from '../../worktree/execution-hosts/execution-host-scoped-rpc-client'

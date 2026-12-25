@@ -147,4 +147,51 @@ it('docks a finished list until a later turn starts, and an unfinished one acros
   expect(nativeChatDockedTaskList([...turn, user('u2')])).toBeNull()
   const open = stepCall('open', list('in_progress')).msg
   expect(nativeChatDockedTaskList([opener, open, user('u2')])?.tasks).toHaveLength(2)
+  const reply = msg('a2', 'assistant', [{ type: 'text', text: 'Next turn reply.' }])
+  expect(nativeChatDockedTaskList([opener, open, user('u2'), reply])).toBeNull()
+})
+
+it('normalizes OpenCode todowrite done/cancelled statuses and clears stale compacted or idle plans', () => {
+  expect(
+    normalizeNativeChatTaskList('todowrite', {
+      todos: [
+        { content: 'A', status: 'done' },
+        { content: 'B', status: 'cancelled' },
+        { content: 'C', status: 'canceled' },
+        { content: 'D', status: 'in_progress' }
+      ]
+    })
+  ).toEqual({
+    tasks: [
+      { content: 'A', status: 'completed' },
+      { content: 'B', status: 'skipped' },
+      { content: 'C', status: 'skipped' },
+      { content: 'D', status: 'in_progress' }
+    ]
+  })
+  const u1 = msg('u1', 'user', [{ type: 'text', text: 'start' }])
+  const todo = msg('t1', 'assistant', [
+    {
+      type: 'tool-call',
+      name: 'todowrite',
+      state: 'completed',
+      input: {
+        todos: [
+          { content: 'Step 1', status: 'in_progress' },
+          { content: 'Step 2', status: 'pending' }
+        ]
+      }
+    }
+  ])
+  const finalReply = msg('a1', 'assistant', [{ type: 'text', text: 'All finished.' }])
+  const compacted = msg('c1', 'system', [
+    { type: 'text', text: 'Context compacted', presentation: 'compaction' }
+  ])
+  expect(
+    nativeChatDockedTaskList([u1, todo, finalReply], undefined, { isWorking: true })
+  ).not.toBeNull()
+  expect(
+    nativeChatDockedTaskList([u1, todo, finalReply], undefined, { isWorking: false })
+  ).toBeNull()
+  expect(nativeChatDockedTaskList([u1, todo, compacted], undefined, { isWorking: true })).toBeNull()
 })

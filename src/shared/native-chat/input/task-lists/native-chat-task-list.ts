@@ -47,11 +47,20 @@ function parseTaskStatus(status: unknown, format: TaskListFormat): NativeChatTas
   if (status === 'in_progress' || (format.tool === 'update_plan' && status === 'inProgress')) {
     return 'in_progress'
   }
-  if (status === 'completed' || (format.entries === 'steps' && status === 'done')) {
+  if (
+    status === 'completed' ||
+    ((format.entries === 'steps' || format.tool === 'todowrite') && status === 'done')
+  ) {
     return 'completed'
   }
-  if (format.entries === 'steps' && (status === 'skipped' || status === 'failed')) {
+  if (
+    (format.entries === 'steps' || format.tool === 'todowrite') &&
+    (status === 'skipped' || status === 'failed')
+  ) {
     return status
+  }
+  if (format.tool === 'todowrite' && (status === 'cancelled' || status === 'canceled')) {
+    return 'skipped'
   }
   return 'pending'
 }
@@ -106,28 +115,6 @@ export function normalizeNativeChatTaskList(
     ...(planId ? { planId } : {})
   }
 }
-
-/** Shared task copy for desktop translations and direct mobile rendering. */
-export const NATIVE_CHAT_TASK_LIST_COPY = {
-  title: 'Tasks',
-  completed: 'Completed',
-  inProgress: 'In progress',
-  pending: 'Pending',
-  skipped: 'Skipped',
-  failed: 'Failed',
-  empty: 'No tasks',
-  progress: '{{completed}} of {{total}} tasks completed',
-  added: 'Added {{task}}',
-  removed: 'Removed {{task}}',
-  started: 'Started {{task}}',
-  finished: 'Completed {{task}}',
-  skippedTask: 'Skipped {{task}}',
-  failedTask: 'Failed {{task}}',
-  reset: 'Marked pending: {{task}}',
-  updated: 'Updated {{task}}',
-  unchanged: 'Tasks unchanged',
-  showAll: 'Full task list'
-} as const
 
 export type NativeChatTaskChangeCopyKey =
   | 'added'
