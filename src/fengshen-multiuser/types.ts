@@ -1,0 +1,161 @@
+/**
+ * Core types and environment configuration for Fengshen single-orcad multi-user mode.
+ * Completely inactive unless ORCA_MANAGED_MULTI_USER=1 is set.
+ */
+
+export type FengshenUserContext = {
+  tenantId: string
+  tenantSlug: string
+  userId: number
+  username: string
+  role: string
+  roleCodes: string[]
+  isBoss: boolean
+  isSuperAdmin: boolean
+  scopeMode: 'unrestricted' | 'station_scoped'
+  allowedViews: string[]
+  scopePredicates?: Record<string, unknown>
+  scopeHash: string
+}
+
+export type PersistedDeviceBinding = {
+  deviceId: string
+  deviceTokenHash?: string
+  userContext: FengshenUserContext
+  seatDatabaseUrl?: string
+  boundAt: number
+  lastSeenAt: number
+}
+
+export type MultiUserRuntimeConfig = {
+  enabled: boolean
+  tenantRoot: string
+  internalPort: number
+  internalHmacSecret: string
+  bwrapEnabled: boolean
+  bwrapBinary: string
+  sharedSkillsDir: string
+  pyRendererDir: string
+  playwrightBrowsersDir: string
+  runtimesDir: string
+  maxHeavyConcurrency: number
+  cronHourlyMaxJitterSec: number
+  dailyTokenSoftCap: number
+  subprocessTimeoutMs: number
+  subprocessMemLimitKb: number
+  userWorkspaceQuotaMb: number
+  tenantAiKey: string
+}
+
+export const COMPANY_QUOTA_EXHAUSTED_MESSAGE =
+  '本公司当月 AI 参谋算力包已用尽（已置顶的 0 消耗秒刷模块仍可正常使用），请联系企业管理员补充算力包'
+
+export function isFengshenMultiUserEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.ORCA_MANAGED_MULTI_USER === '1'
+}
+
+function parseIntEnv(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  if (!raw) {
+    return fallback
+  }
+  const n = Number.parseInt(raw, 10)
+  if (!Number.isFinite(n)) {
+    return fallback
+  }
+  return Math.max(min, Math.min(max, n))
+}
+
+export function readMultiUserRuntimeConfig(
+  env: NodeJS.ProcessEnv = process.env
+): MultiUserRuntimeConfig {
+  const enabled = isFengshenMultiUserEnabled(env)
+  const tenantRoot = (env.ORCA_TENANT_ROOT || env.HOME || process.cwd()).trim()
+  return {
+    enabled,
+    tenantRoot,
+    internalPort: parseIntEnv(env.ORCA_INTERNAL_PORT, 16768, 1024, 65535),
+    internalHmacSecret: (env.ORCA_INTERNAL_HMAC_SECRET || '').trim(),
+    bwrapEnabled: env.ORCA_BWRAP_ENABLED !== '0',
+    bwrapBinary: (env.ORCA_BWRAP_BIN || '/usr/bin/bwrap').trim(),
+    sharedSkillsDir: (env.ORCA_SHARED_SKILLS_DIR || '/opt/orca-runtime/shared-skills').trim(),
+    pyRendererDir: (env.ORCA_PY_RENDERER_DIR || '/opt/orca-runtime/py-renderer').trim(),
+    playwrightBrowsersDir: (
+      env.PLAYWRIGHT_BROWSERS_PATH || '/opt/orca-runtime/ms-playwright'
+    ).trim(),
+    runtimesDir: (env.ORCA_RUNTIMES_DIR || '/opt/orca-runtime/runtimes').trim(),
+    maxHeavyConcurrency: parseIntEnv(env.ORCA_MAX_HEAVY_CONCURRENCY, 3, 1, 4),
+    cronHourlyMaxJitterSec: parseIntEnv(env.ORCA_CRON_HOURLY_JITTER_SEC, 180, 0, 600),
+    dailyTokenSoftCap: parseIntEnv(env.ORCA_DAILY_TOKEN_SOFT_CAP, 200_000, 1_000, 100_000_000),
+    subprocessTimeoutMs: parseIntEnv(env.ORCA_SUBPROCESS_TIMEOUT_MS, 180_000, 5_000, 600_000),
+    subprocessMemLimitKb: parseIntEnv(
+      env.ORCA_SUBPROCESS_MEM_LIMIT_KB,
+      1_572_864,
+      131_072,
+      8_388_608
+    ),
+    userWorkspaceQuotaMb: parseIntEnv(env.ORCA_USER_WORKSPACE_QUOTA_MB, 512, 16, 10_240),
+    tenantAiKey: (env.ORCA_TENANT_AI_KEY || '').trim()
+  }
+}
+
+export function normalizeIncomingUserContext(raw: unknown): FengshenUserContext | null {
+  if (!raw || typeof raw !== 'object') {
+    return null
+  }
+  const obj = raw as Record<string, unknown>
+  const userId =
+    typeof obj.userId === 'number'
+      ? obj.userId
+      : typeof obj.user_id === 'number'
+        ? obj.user_id
+        : NaN
+  if (!Number.isInteger(userId) || userId <= 0) {
+    return null
+  }
+  const username = String(obj.username ?? '').trim()
+  const tenantId = String(obj.tenantId ?? obj.tenant_id ?? '').trim()
+  const tenantSlug = String(obj.tenantSlug ?? obj.tenant_slug ?? '').trim()
+  if (!username || !tenantSlug) {
+    return null
+  }
+  const role = String(obj.role ?? 'operator').trim().toLowerCase()
+  const rawRoleCodes = obj.roleCodes ?? obj.role_codes
+  const roleCodes = Array.isArray(rawRoleCodes)
+    ? rawRoleCodes.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+    : []
+  const isBoss =
+    Boolean(obj.isBoss ?? obj.is_boss) || role === 'owner' || roleCodes.includes('boss')
+  const isSuperAdmin = Boolean(obj.isSuperAdmin ?? obj.is_superadmin)
+  const rawScopeMode = String(obj.scopeMode ?? obj.scope_mode ?? 'station_scoped')
+  const scopeMode: 'unrestricted' | 'station_scoped' =
+    rawScopeMode === 'unrestricted' ? 'unrestricted' : 'station_scoped'
+  const rawViews = obj.allowedViews ?? obj.allowed_views
+  const allowedViews = Array.isArray(rawViews)
+    ? rawViews.filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    : []
+  const rawPreds = obj.scopePredicates ?? obj.scope_predicates ?? obj.scope_predicate_map
+  const scopePredicates =
+    rawPreds && typeof rawPreds === 'object' && !Array.isArray(rawPreds)
+      ? (rawPreds as Record<string, unknown>)
+      : undefined
+  const scopeHash = String(obj.scopeHash ?? obj.scope_hash ?? '').trim()
+  return {
+    tenantId,
+    tenantSlug,
+    userId,
+    username,
+    role,
+    roleCodes,
+    isBoss,
+    isSuperAdmin,
+    scopeMode,
+    allowedViews,
+    ...(scopePredicates ? { scopePredicates } : {}),
+    scopeHash
+  }
+}

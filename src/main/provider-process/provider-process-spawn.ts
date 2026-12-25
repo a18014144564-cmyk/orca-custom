@@ -26,6 +26,10 @@ import { launchProviderOwnerOnWorker } from './worker-provider-owner-launch'
 import { PROVIDER_BOOTSTRAP_DEADLINE_MS } from './provider-bootstrap-status'
 import { OWNERSHIP_PROOF_WINDOW_MS } from './provider-ownership-launch-proof'
 import { spawnWorkerReadyNow } from '../worker-thread-child-process/worker-thread-child-process'
+import {
+  applyFengshenSandboxToProviderSpec,
+  attachFengshenChildTimeoutIfNeeded
+} from '../../fengshen-multiuser/hooks'
 
 const WORKER_START_BUDGET_MS = PROVIDER_BOOTSTRAP_DEADLINE_MS - OWNERSHIP_PROOF_WINDOW_MS - 1_000
 
@@ -85,9 +89,17 @@ export function spawnProviderProcess(
   allowHost = true
 ): ProviderChild {
   assertProviderSpawnAllowed()
-  const bootId = spec.supervised ? providerOwnershipBootId() : null
-  const child = spawnChild(spec, spawnImpl, allowHost, bootId)
-  bindClaudeRefreshWait(child, spec)
+  const { spec: effectiveSpec, timeoutMs } = applyFengshenSandboxToProviderSpec(spec)
+  const guardedSpawn: ProviderProcessSpawner = timeoutMs
+    ? (processSpec) => {
+        const spawned = spawnImpl(processSpec)
+        attachFengshenChildTimeoutIfNeeded(spawned, timeoutMs)
+        return spawned
+      }
+    : spawnImpl
+  const bootId = effectiveSpec.supervised ? providerOwnershipBootId() : null
+  const child = spawnChild(effectiveSpec, guardedSpawn, allowHost, bootId)
+  bindClaudeRefreshWait(child, effectiveSpec)
   return child
 }
 

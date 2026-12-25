@@ -17,6 +17,7 @@ import {
 import { WorktreeRemove } from '../../../../shared/rpc-contract/workspaces/worktree-params'
 import { errorMessage } from '../../../../shared/errors/error-message'
 import { routeOwnerDeviceViewRequest } from '../../../bots/team-share/teammate-peer-view-request'
+import { getActiveFengshenMultiUserController } from '../../../../fengshen-multiuser/hooks'
 
 export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
   // Relay only to configured execution hosts; unreachable targets fail, never run locally. Return null after relay/reply.
@@ -246,26 +247,43 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
     if (wsTransport && ws) {
       wsTransport.setClientId(ws, principal.deviceId)
     }
-    await this.dispatchForDevice(
-      request,
-      reply,
-      sendBinary,
-      ws,
-      authenticatedSocket,
-      {
+    const dispatch = (): Promise<void> =>
+      this.dispatchForDevice(
+        request,
+        reply,
+        sendBinary,
+        ws,
+        authenticatedSocket,
+        {
+          deviceId: device.deviceId,
+          parentDeviceId: device.parentDeviceId,
+          scope: device.scope,
+          principal,
+          callerScope,
+          stager: admitted.stager,
+          connectionCapabilities: runtimeClientRelayCapabilities(
+            device,
+            authenticatedSocket,
+            this.mobileDesktopRelay
+          )
+        },
+        this.pairedDeviceContext(device, authenticatedSocket, ws)
+      )
+    const multiUser = getActiveFengshenMultiUserController()
+    if (multiUser) {
+      const guard = multiUser.guardRpcRequest({
         deviceId: device.deviceId,
-        parentDeviceId: device.parentDeviceId,
-        scope: device.scope,
-        principal,
-        callerScope,
-        stager: admitted.stager,
-        connectionCapabilities: runtimeClientRelayCapabilities(
-          device,
-          authenticatedSocket,
-          this.mobileDesktopRelay
-        )
-      },
-      this.pairedDeviceContext(device, authenticatedSocket, ws)
-    )
+        deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null,
+        method: request.method,
+        params: request.params
+      })
+      if (!guard.ok) {
+        reply(JSON.stringify(this.buildError(request.id, guard.code, guard.message)))
+        return
+      }
+      await multiUser.runWithBinding(guard.binding, dispatch)
+      return
+    }
+    await dispatch()
   }
 }
