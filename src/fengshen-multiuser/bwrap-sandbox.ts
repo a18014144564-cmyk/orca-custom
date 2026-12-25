@@ -2,7 +2,12 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { ensureUserDirectories, userDirectoryLayout } from './tenant-directory-router'
-import type { FengshenUserContext, MultiUserRuntimeConfig } from './types'
+import {
+  SANDBOX_AI_PORT,
+  SANDBOX_EGRESS_PORT,
+  type FengshenUserContext,
+  type MultiUserRuntimeConfig
+} from './types'
 
 export type SandboxedSpawnResult = {
   file: string
@@ -168,7 +173,20 @@ export function buildSandboxedChildEnv(args: {
     env.ORCA_AI_PROXY_SOCKET = '/run/orca-proxy/ai-meter.sock'
     env.ORCA_EGRESS_PROXY_SOCKET = '/run/orca-proxy/egress.sock'
   }
-  if (args.egressProxyUrl) {
+  if (useContainer && args.config.bwrapUnshareNet) {
+    // Under bwrap --unshare-net, host 127.0.0.1 is unreachable; sandbox-uds-bridge.mjs
+    // binds fixed in-sandbox loopback ports forwarding to the mounted host Unix sockets.
+    const sandboxAiUrl = `http://127.0.0.1:${SANDBOX_AI_PORT}/v1`
+    const sandboxEgressUrl = `http://127.0.0.1:${SANDBOX_EGRESS_PORT}`
+    env.ORCA_LOCAL_AI_PROXY_URL = sandboxAiUrl
+    env.OPENAI_BASE_URL = sandboxAiUrl
+    env.HTTP_PROXY = sandboxEgressUrl
+    env.HTTPS_PROXY = sandboxEgressUrl
+    env.http_proxy = sandboxEgressUrl
+    env.https_proxy = sandboxEgressUrl
+    env.NO_PROXY = '127.0.0.1,localhost'
+    env.no_proxy = '127.0.0.1,localhost'
+  } else if (args.egressProxyUrl) {
     env.HTTP_PROXY = args.egressProxyUrl
     env.HTTPS_PROXY = args.egressProxyUrl
     env.http_proxy = args.egressProxyUrl
@@ -187,6 +205,34 @@ export function buildSandboxedChildEnv(args: {
     }
   }
   return env
+}
+
+function resolveSandboxNodeBinary(
+  config: MultiUserRuntimeConfig,
+  checkExists: (p: string) => boolean
+): string {
+  if (config.sandboxNodeBinary) {
+    return config.sandboxNodeBinary
+  }
+  if (process.execPath && process.execPath.startsWith(config.runtimesDir)) {
+    return process.execPath
+  }
+  try {
+    if (existsSync(config.runtimesDir)) {
+      const entries = readdirSync(config.runtimesDir, { withFileTypes: true })
+      for (const entry of entries) {
+        if (entry.isDirectory() && entry.name.startsWith('node-')) {
+          const candidate = `${config.runtimesDir.replace(/\/+$/, '')}/${entry.name}/bin/node`
+          if (checkExists(candidate)) {
+            return candidate
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall back to /usr/bin/node when runtimes dir cannot be scanned (e.g. non-Linux tests).
+  }
+  return '/usr/bin/node'
 }
 
 /**
@@ -281,7 +327,8 @@ export function buildBwrapSpawnSpec(args: {
     args.config.sharedSkillsDir,
     args.config.pyRendererDir,
     args.config.playwrightBrowsersDir,
-    args.config.runtimesDir
+    args.config.runtimesDir,
+    args.config.sandboxBridgeDir
   ]
   for (const mountPath of roSystemMounts) {
     if (mountPath && checkExists(mountPath)) {
@@ -326,6 +373,22 @@ export function buildBwrapSpawnSpec(args: {
 
   bwrapArgs.push('--chdir', '/workspace', '--')
 
+  // Under --unshare-net, wrap the target command with the in-sandbox TCP->UDS bridge so
+  // opencode (127.0.0.1:18080) and dws (127.0.0.1:18081) reach the mounted host sockets.
+  const execCommand: string[] = args.config.bwrapUnshareNet
+    ? [
+        resolveSandboxNodeBinary(args.config, checkExists),
+        args.config.sandboxBridgeScript,
+        '--map',
+        `127.0.0.1:${SANDBOX_AI_PORT}=/run/orca-proxy/ai-meter.sock`,
+        '--map',
+        `127.0.0.1:${SANDBOX_EGRESS_PORT}=/run/orca-proxy/egress.sock`,
+        '--',
+        args.program,
+        ...args.programArgs
+      ]
+    : [args.program, ...args.programArgs]
+
   // Enforce per-subprocess virtual memory limit via ulimit -v before exec
   const memKb = args.config.subprocessMemLimitKb
   if (memKb > 0) {
@@ -334,11 +397,10 @@ export function buildBwrapSpawnSpec(args: {
       '-c',
       `ulimit -v ${memKb} 2>/dev/null || true; exec "$@"`,
       '--',
-      args.program,
-      ...args.programArgs
+      ...execCommand
     )
   } else {
-    bwrapArgs.push(args.program, ...args.programArgs)
+    bwrapArgs.push(...execCommand)
   }
 
   // Sanity guard: verify forbidden tenant files & master AI key NEVER appear in bwrap args

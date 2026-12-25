@@ -1,9 +1,9 @@
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { request as httpRequest } from 'node:http'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { createServer as createNetServer, connect as netConnect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   COMPANY_QUOTA_EXHAUSTED_MESSAGE,
@@ -14,6 +14,8 @@ import {
   GlobalSlotSemaphore,
   LocalAiMeteringProxy,
   ModulePolicyError,
+  SANDBOX_AI_PORT,
+  SANDBOX_EGRESS_PORT,
   SandboxEgressWhitelistProxy,
   ThreeTierModuleEngine,
   buildBwrapSpawnSpec,
@@ -247,7 +249,7 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       ORCA_BWRAP_UNSHARE_NET: '1'
     })
 
-    // Verify rootless Linux bwrap command line enforces --unshare-net, proxy socket bind, and 180s/15m timeouts
+    // Verify rootless Linux bwrap command line enforces --unshare-net, proxy socket bind, bridge wrapper, fixed sandbox ports, and 180s/15m timeouts
     const linuxSpec = buildBwrapSpawnSpec({
       program: '/usr/bin/opencode',
       programArgs: ['run'],
@@ -256,6 +258,8 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       config,
       seatDatabaseUrl: 'postgresql://ro_alpha_co_u42:pw@127.0.0.1:5432/fs_db_alpha',
       localAiProxyToken: 'fs_local_abc123',
+      localAiProxyUrl: 'http://127.0.0.1:49999',
+      egressProxyUrl: 'http://127.0.0.1:49998',
       platform: 'linux',
       pathExists: () => true
     })
@@ -263,6 +267,36 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     expect(linuxSpec.args).toContain('/run/orca-proxy')
     expect(linuxSpec.timeoutMs).toBe(180_000)
     expect(linuxSpec.taskTimeoutMs).toBe(900_000)
+    // Bridge script and `-- <program>` at tail of args
+    expect(linuxSpec.args).toContain('/opt/orca-runtime/sandbox/sandbox-uds-bridge.mjs')
+    expect(linuxSpec.args).toContain(`127.0.0.1:${SANDBOX_AI_PORT}=/run/orca-proxy/ai-meter.sock`)
+    expect(linuxSpec.args).toContain(`127.0.0.1:${SANDBOX_EGRESS_PORT}=/run/orca-proxy/egress.sock`)
+    expect(linuxSpec.args.slice(-3)).toEqual(['--', '/usr/bin/opencode', 'run'])
+    // Env points to fixed in-sandbox loopback ports, NOT host ephemeral ports
+    expect(linuxSpec.env.OPENAI_BASE_URL).toBe(`http://127.0.0.1:${SANDBOX_AI_PORT}/v1`)
+    expect(linuxSpec.env.ORCA_LOCAL_AI_PROXY_URL).toBe(`http://127.0.0.1:${SANDBOX_AI_PORT}/v1`)
+    expect(linuxSpec.env.HTTP_PROXY).toBe(`http://127.0.0.1:${SANDBOX_EGRESS_PORT}`)
+    expect(linuxSpec.env.HTTPS_PROXY).toBe(`http://127.0.0.1:${SANDBOX_EGRESS_PORT}`)
+    expect(linuxSpec.env.NO_PROXY).toBe('127.0.0.1,localhost')
+
+    // When bwrapUnshareNet=false, do NOT wrap with bridge and keep host TCP proxy URLs
+    const noUnshareSpec = buildBwrapSpawnSpec({
+      program: '/usr/bin/opencode',
+      programArgs: ['run'],
+      baseEnv: { PATH: '/usr/bin:/bin' },
+      user: STAFF,
+      config: { ...config, bwrapUnshareNet: false },
+      seatDatabaseUrl: 'postgresql://ro_alpha_co_u42:pw@127.0.0.1:5432/fs_db_alpha',
+      localAiProxyToken: 'fs_local_abc123',
+      localAiProxyUrl: 'http://127.0.0.1:49999',
+      egressProxyUrl: 'http://127.0.0.1:49998',
+      platform: 'linux',
+      pathExists: () => true
+    })
+    expect(noUnshareSpec.args).not.toContain('--unshare-net')
+    expect(noUnshareSpec.args).not.toContain('/opt/orca-runtime/sandbox/sandbox-uds-bridge.mjs')
+    expect(noUnshareSpec.env.OPENAI_BASE_URL).toBe('http://127.0.0.1:49999/v1')
+    expect(noUnshareSpec.env.HTTP_PROXY).toBe('http://127.0.0.1:49998')
 
     // Local dummy TCP server to act as the mocked DingTalk TLS endpoint for CONNECT tunnel test
     const mockTarget = createNetServer((sock) => {
@@ -571,4 +605,149 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       })
     ).toThrow(/非法 SQL/)
   })
+
+  it('R2 Fix #1: sandbox-uds-bridge.mjs forwards TCP loopback traffic to IPC/UDS socket and propagates child exit code', async () => {
+    const tmpDir = makeTmp('orca-uds-bridge-')
+    const sockPath =
+      process.platform === 'win32'
+        ? `\\\\.\\pipe\\orca-bridge-test-${process.pid}-${Date.now()}`
+        : join(tmpDir, 'ai-meter.sock')
+
+    const udsHttp = createHttpServer((req, res) => {
+      const body = JSON.stringify({ ok: true, path: req.url, auth: req.headers.authorization || '' })
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) })
+      res.end(body)
+    })
+    await new Promise<void>((r) => udsHttp.listen(sockPath, r))
+
+    // Pick a free ephemeral local TCP port
+    const probe = createNetServer()
+    await new Promise<void>((r) => probe.listen(0, '127.0.0.1', r))
+    const freePort = (probe.address() as { port: number }).port
+    await new Promise<void>((r) => probe.close(() => r()))
+
+    const bridgeScript = resolve(__dirname, 'sandbox-uds-bridge.mjs')
+    try {
+      const childScript = `
+        fetch('http://127.0.0.1:${freePort}/v1/models', { headers: { Authorization: 'Bearer fs_local_ok' } })
+          .then(async (r) => {
+            const text = await r.text();
+            process.stdout.write(text);
+            process.exit(42);
+          })
+          .catch((e) => {
+            process.stderr.write(String(e));
+            process.exit(2);
+          });
+      `
+      const res = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
+        (resolveRun, rejectRun) => {
+          const child = spawn(
+            process.execPath,
+            [
+              bridgeScript,
+              '--map',
+              `127.0.0.1:${freePort}=${sockPath}`,
+              '--',
+              process.execPath,
+              '-e',
+              childScript
+            ],
+            { stdio: ['ignore', 'pipe', 'pipe'] }
+          )
+          let stdout = ''
+          let stderr = ''
+          child.stdout.on('data', (c: Buffer) => {
+            stdout += c.toString('utf8')
+          })
+          child.stderr.on('data', (c: Buffer) => {
+            stderr += c.toString('utf8')
+          })
+          child.once('error', rejectRun)
+          child.once('exit', (code) => resolveRun({ status: code, stdout, stderr }))
+        }
+      )
+      expect(res.stderr).toBe('')
+      expect(res.status).toBe(42)
+      const parsed = JSON.parse(res.stdout.trim()) as { ok: boolean; path: string; auth: string }
+      expect(parsed.ok).toBe(true)
+      expect(parsed.path).toBe('/v1/models')
+      expect(parsed.auth).toBe('Bearer fs_local_ok')
+    } finally {
+      await new Promise<void>((r) => udsHttp.close(() => r()))
+    }
+  })
+
+  it.skipIf(process.platform !== 'linux' || !existsSync('/usr/bin/bwrap'))(
+    'R2 Fix #1 (Linux integration): real bwrap --unshare-net reaches local AI UDS via bridge and blocks direct example.com',
+    async () => {
+      const tenantRoot = makeTmp('orca-bwrap-live-')
+      const proxyDir = join(tenantRoot, '.proxy')
+      const quotaGuard = new DailyTokenQuotaGuard(tenantRoot, 10_000)
+      const aiProxy = new LocalAiMeteringProxy({
+        tenantAiKey: 'sk-test-master',
+        upstreamBaseUrl: 'http://127.0.0.1:3010/v1',
+        quotaGuard,
+        upstreamForward: async () => ({
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from('{"data":[{"id":"demo"}]}')
+        })
+      })
+      await aiProxy.start({ socketPath: join(proxyDir, 'ai-meter.sock') })
+      try {
+        const localToken = aiProxy.mintUserToken(STAFF).token
+        const cfg = readMultiUserRuntimeConfig({
+          ORCA_MANAGED_MULTI_USER: '1',
+          ORCA_TENANT_ROOT: tenantRoot,
+          ORCA_BWRAP_ENABLED: '1',
+          ORCA_BWRAP_UNSHARE_NET: '1',
+          ORCA_SANDBOX_BRIDGE_DIR: resolve(__dirname),
+          ORCA_SANDBOX_BRIDGE_SCRIPT: resolve(__dirname, 'sandbox-uds-bridge.mjs'),
+          ORCA_SANDBOX_NODE_BIN: process.execPath
+        })
+        const spec = buildBwrapSpawnSpec({
+          program: process.execPath,
+          programArgs: [
+            '-e',
+            `Promise.all([
+              fetch(process.env.OPENAI_BASE_URL + '/models', { headers: { Authorization: 'Bearer ' + process.env.ORCA_LOCAL_AI_PROXY_TOKEN } }).then(r => r.status),
+              fetch('https://example.com').then(() => 'leaked').catch(() => 'blocked')
+            ]).then(([aiStatus, ext]) => { console.log(JSON.stringify({ aiStatus, ext })); })`
+          ],
+          baseEnv: { PATH: process.env.PATH },
+          user: STAFF,
+          config: cfg,
+          seatDatabaseUrl: '',
+          localAiProxyToken: localToken,
+          proxySocketDir: proxyDir,
+          platform: 'linux'
+        })
+        const out = await new Promise<string>((resolveOut, rejectOut) => {
+          const child = spawn(spec.file, spec.args, { stdio: ['ignore', 'pipe', 'pipe'] })
+          let stdout = ''
+          let stderr = ''
+          child.stdout.on('data', (c: Buffer) => {
+            stdout += c.toString('utf8')
+          })
+          child.stderr.on('data', (c: Buffer) => {
+            stderr += c.toString('utf8')
+          })
+          child.once('error', rejectOut)
+          child.once('exit', (code) => {
+            if (code !== 0) {
+              rejectOut(new Error(`bwrap exited ${code}: ${stderr}`))
+            } else {
+              resolveOut(stdout)
+            }
+          })
+        })
+        const parsed = JSON.parse(out.trim()) as { aiStatus: number; ext: string }
+        expect(parsed.aiStatus).toBe(200)
+        expect(parsed.ext).toBe('blocked')
+      } finally {
+        await aiProxy.stop()
+      }
+    }
+  )
 })

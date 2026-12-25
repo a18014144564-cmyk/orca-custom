@@ -39,6 +39,9 @@ export type MultiUserRuntimeConfig = {
   pyRendererDir: string
   playwrightBrowsersDir: string
   runtimesDir: string
+  sandboxBridgeDir: string
+  sandboxBridgeScript: string
+  sandboxNodeBinary: string
   maxHeavyConcurrency: number
   globalSlotsDir: string
   globalMaxSlots: number
@@ -57,6 +60,9 @@ export type MultiUserRuntimeConfig = {
 
 export const COMPANY_QUOTA_EXHAUSTED_MESSAGE =
   '本公司当月 AI 参谋算力包已用尽（已置顶的 0 消耗秒刷模块仍可正常使用），请联系企业管理员补充算力包'
+
+export const SANDBOX_AI_PORT = 18080
+export const SANDBOX_EGRESS_PORT = 18081
 
 export const DEFAULT_EGRESS_ALLOWLIST_HOSTS = [
   'api.dingtalk.com',
@@ -113,6 +119,11 @@ export function readMultiUserRuntimeConfig(
       env.PLAYWRIGHT_BROWSERS_PATH || '/opt/orca-runtime/ms-playwright'
     ).trim(),
     runtimesDir: (env.ORCA_RUNTIMES_DIR || '/opt/orca-runtime/runtimes').trim(),
+    sandboxBridgeDir: (env.ORCA_SANDBOX_BRIDGE_DIR || '/opt/orca-runtime/sandbox').trim(),
+    sandboxBridgeScript: (
+      env.ORCA_SANDBOX_BRIDGE_SCRIPT || '/opt/orca-runtime/sandbox/sandbox-uds-bridge.mjs'
+    ).trim(),
+    sandboxNodeBinary: (env.ORCA_SANDBOX_NODE_BIN || '').trim(),
     maxHeavyConcurrency: parseIntEnv(env.ORCA_MAX_HEAVY_CONCURRENCY, 3, 1, 4),
     globalSlotsDir: (env.ORCA_GLOBAL_SLOTS_DIR || '/run/orca-global-slots').trim(),
     globalMaxSlots: parseIntEnv(env.ORCA_GLOBAL_MAX_SLOTS, 9, 1, 64),
