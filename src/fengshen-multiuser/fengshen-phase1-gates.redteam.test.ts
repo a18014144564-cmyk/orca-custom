@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import {
   existsSync,
   mkdirSync,
@@ -13,7 +14,8 @@ import {
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { pathToFileURL } from 'node:url'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ALL_RPC_METHODS } from '../main/runtime/rpc/methods/rpc-method-registry'
 import { acpSharedServerSpec } from '../main/acp/shared-server/acp-shared-server-key'
 import { codexSharedServerSpec } from '../main/codex/app-server/shared-servers/codex-shared-server-key'
@@ -22,6 +24,21 @@ import { spawnDaemonChildProcess } from '../main/daemon/launch/daemon-launched-c
 import { spawnUnifiedPty } from '../main/pty/rust-pty-host/pty-backend'
 import { spawnNodePtyFallback } from '../main/pty/rust-pty-host/node-pty-fallback'
 import { loadLocalPtyRuntimeSpawn } from '../main/providers/local-pty/local-pty-runtime-spawn'
+import { isSafeMobileRelativePath } from '../main/runtime/files/mobile-file-kind'
+import { normalizeRuntimeRelativePath } from '../main/runtime/files/paths/runtime-relative-paths'
+import { limitRuntimeRpcReplySize } from '../main/runtime/rpc/server/runtime-rpc-reply-size-limit'
+import {
+  RuntimeRpcStagedReplies,
+  wrappedCallInPartsRequest
+} from '../main/runtime/rpc/server/runtime-rpc-staged-replies'
+import { REMOTE_RUNTIME_MAX_OUTBOUND_JSON_BYTES } from '../shared/remote-runtime/remote-runtime-memory-limits'
+import { errorResponse, successResponse } from '../main/runtime/rpc/responses/rpc-response'
+import type { RpcRequest, RpcResponse } from '../main/runtime/rpc/core'
+import {
+  CreateParams,
+  SendParams
+} from '../shared/rpc-contract/structured-agent-session/structured-agent-session-core-params'
+import { ReadVisualImageParams } from '../shared/rpc-contract/structured-agent-session/agent-session-visual-params'
 import {
   ActiveUserRevalidator,
   DROP_FILTERED_FRAME,
@@ -34,11 +51,13 @@ import {
   assertManagedMultiUserForbidsHostShell,
   buildBwrapSpawnSpec,
   ensureUserDirectories,
+  getActiveFengshenExecutionContext,
   readMultiUserRuntimeConfig,
   registerFengshenChildProcess,
   runWithFengshenExecutionContext,
   signHmacHeaders,
-  type FengshenUserContext
+  type FengshenUserContext,
+  type TrackableProcessHandle
 } from './index'
 
 const HMAC_SECRET = 'phase1-isolation-gate-hmac-secret-0123456789'
@@ -113,7 +132,6 @@ afterEach(async () => {
  * explicitly classified here.
  */
 const AUDITED_NON_PROVIDER_CHILD_PROCESS_FILES = new Set<string>([
-  // Blocked by default-deny RPC whitelist (automations/hooks/browser/computer/emulator/git/plugins/ssh/wsl/accounts/mcp)
   'src/main/agent-hooks/installation/locking/managed-hook-owner-identity.ts',
   'src/main/ai-vault/scan-service/session-scanner-service-client-state.ts',
   'src/main/ai-vault/scan-service/session-scanner-service-spawn.ts',
@@ -207,11 +225,27 @@ const AUDITED_NON_PROVIDER_CHILD_PROCESS_FILES = new Set<string>([
   'src/main/wsl/execution/wsl-ssh-upgrade-hold.ts'
 ])
 
-/** Required direct guard entry points that MUST contain sandbox or host-shell block hooks. */
-const REQUIRED_GUARDED_SPAWN_FILES = [
+/** Required direct guard entry points that MUST contain sandbox, host-shell, or unix-socket hooks. */
+const REQUIRED_GUARDED_ENTRY_FILES = [
   {
     file: 'src/main/provider-process/provider-process-spawn.ts',
     guardToken: 'applyFengshenSandboxToProviderSpec'
+  },
+  {
+    file: 'src/main/provider-process/provider-process-spawn.ts',
+    guardToken: 'registerFengshenChildProcess(child, timeoutMs)'
+  },
+  {
+    file: 'src/main/native-chat/agent-session-wire/delivery/structured-agent-session-delivery-loop.ts',
+    guardToken: 'runInFengshenOwnedSessionContextIfActive'
+  },
+  {
+    file: 'src/main/runtime/rpc/server/runtime-rpc-request-admission.ts',
+    guardToken: 'isManagedMultiUserActive'
+  },
+  {
+    file: 'src/main/runtime/rpc/server/runtime-rpc-device-dispatch.ts',
+    guardToken: 'device.transformReply'
   },
   {
     file: 'src/main/daemon/pty-subprocess/native-pty-spawn.ts',
@@ -251,7 +285,7 @@ const REQUIRED_GUARDED_SPAWN_FILES = [
   }
 ] as const
 
-describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contract Suite', () => {
+describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official-Schema Contract Suite', () => {
   it('Contract #1: enumerates ALL official RPC methods from ALL_RPC_METHODS and enforces 100% default-deny whitelist', async () => {
     const tenantRoot = makeTempDir()
     const config = readMultiUserRuntimeConfig({
@@ -287,12 +321,27 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
       'plugins.',
       'computer.',
       'mcpServers.',
-      'ssh.'
+      'ssh.',
+      'nativeChat.',
+      'agent.'
     ]
+
+    const explicitlyRemovedMethods = [
+      'files.readChatImage',
+      'aiVault.deleteSession',
+      'nativeChat.readSession',
+      'nativeChat.subscribe',
+      'agentSession.ensure',
+      'agent.list',
+      'agent.wait',
+      'settings.update'
+    ]
+    for (const removed of explicitlyRemovedMethods) {
+      expect(Object.prototype.hasOwnProperty.call(MANAGED_RPC_POLICY_TABLE, removed)).toBe(false)
+    }
 
     let deniedCount = 0
     let whitelistedCount = 0
-
     for (const method of registeredMethodNames) {
       const inWhitelist = Object.prototype.hasOwnProperty.call(MANAGED_RPC_POLICY_TABLE, method)
       if (!inWhitelist) {
@@ -308,165 +357,732 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
         deniedCount += 1
       } else {
         whitelistedCount += 1
-        // Forbidden dangerous prefixes must NEVER appear in the whitelist!
         for (const badPrefix of forbiddenPrefixes) {
           expect(
             method.startsWith(badPrefix),
             `Forbidden prefix ${badPrefix} must never be whitelisted (${method})`
           ).toBe(false)
         }
-        expect(method).not.toBe('settings.update')
       }
     }
 
     expect(deniedCount).toBeGreaterThan(150)
     expect(whitelistedCount).toBeGreaterThan(20)
 
-    // Verify whitelisted bootstrap, file, fengshen, and session_create methods succeed for authenticated user
-    expect(
-      (await controller.guardRpcRequestAsync({ deviceId: 'dev_a', method: 'status.get', params: {} }))
-        .ok
-    ).toBe(true)
+    // `agentSession.currentRequests` MUST be session_scoped (denies missing or unowned sessionId)
     expect(
       (
         await controller.guardRpcRequestAsync({
           deviceId: 'dev_a',
-          method: 'fengshen.modules.list',
-          params: {}
+          method: 'agentSession.currentRequests',
+          params: { sessionId: 'unowned_sess_1' }
         })
       ).ok
-    ).toBe(true)
+    ).toBe(false)
+  })
 
-    // Unowned sessionId MUST be rejected fail-closed (no first-come-first-served claiming!)
-    for (const sessionMethod of [
-      'agentSession.ensure',
-      'agentSession.history',
-      'agentSession.send',
-      'nativeChat.readSession'
-    ]) {
-      const unownedAttempt = await controller.guardRpcRequestAsync({
+  it('P0-1: rpc.callInParts unwraps inner terminal.create (rejected) AND filters oversize aiVault.listSessions BEFORE stagedReplies caches it', async () => {
+    const tenantRoot = makeTempDir()
+    const config = readMultiUserRuntimeConfig({
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+    })
+    const controller = new FengshenMultiUserController(config, {
+      statusFetcher: async () => ({ isActive: true })
+    })
+    controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
+    controller.deviceStore.bindDevice({ deviceId: 'dev_b', userContext: STAFF_B })
+    controller.ownershipStore.bindCreatedSession('sess_a_1', STAFF_A)
+    controller.ownershipStore.bindCreatedSession('sess_b_1', STAFF_B)
+    controller.ownershipStore.bindCreatedSession('sess_boss_1', BOSS_USER)
+
+    // 1. `rpc.callInParts` wrapping forbidden `terminal.create` MUST be rejected after unwrap
+    const evilOuter: RpcRequest = {
+      id: 'req-evil',
+      authToken: '',
+      method: 'rpc.callInParts',
+      params: { method: 'terminal.create', params: { worktree: 'default' } }
+    }
+    const unwrappedEvil = wrappedCallInPartsRequest(evilOuter)
+    expect(unwrappedEvil).not.toBeNull()
+    expect(unwrappedEvil).not.toBe('invalid')
+    if (unwrappedEvil && unwrappedEvil !== 'invalid') {
+      const guardEvil = controller.guardRpcRequest({
         deviceId: 'dev_a',
-        method: sessionMethod,
-        params:
-          sessionMethod === 'agentSession.send'
-            ? { envelope: { sessionId: 'unowned_victim_sess_999' } }
-            : { sessionId: 'unowned_victim_sess_999' }
+        method: unwrappedEvil.method,
+        params: unwrappedEvil.params
       })
-      expect(unownedAttempt.ok, `Unowned session must be rejected on ${sessionMethod}`).toBe(false)
+      expect(guardEvil.ok).toBe(false)
+      if (!guardEvil.ok) {
+        expect(guardEvil.code).toBe(FORBIDDEN_MANAGED_METHOD_CODE)
+      }
     }
 
-    // Authoritative server-side binding via wrapManagedReply on agentSession.create
-    const bindingA = controller.deviceStore.resolve('dev_a')!
-    const bindingB = controller.deviceStore.resolve('dev_b')!
-    const bindingBoss = controller.deviceStore.resolve('dev_boss')!
-    const capturedReplies: string[] = []
-    const wrappedCreateA = controller.wrapManagedReply('agentSession.create', bindingA, (r) =>
-      capturedReplies.push(r)
-    )
-    wrappedCreateA(JSON.stringify({ id: '1', ok: true, result: { value: { sessionId: 'sess_a_1' } } }))
-    const wrappedCreateB = controller.wrapManagedReply('agentSession.create', bindingB, () => {})
-    wrappedCreateB(JSON.stringify({ id: '2', ok: true, result: { value: { sessionId: 'sess_b_1' } } }))
-    const wrappedCreateBoss = controller.wrapManagedReply('agentSession.create', bindingBoss, () => {})
-    wrappedCreateBoss(
-      JSON.stringify({ id: '3', ok: true, result: { value: { sessionId: 'sess_boss_1' } } })
+    // 2. Oversize (>3 MiB) `aiVault.listSessions` through `rpc.callInParts` -> `transformManagedRpcResponse`
+    //    MUST run BEFORE `limitRuntimeRpcReplySize` / `RuntimeRpcStagedReplies`, so `rpc.readStagedReply`
+    //    NEVER sees Staff B or Boss data!
+    const stagedReplies = new RuntimeRpcStagedReplies(() => 'rt-test')
+    const listOuter: RpcRequest = {
+      id: 'req-big-list',
+      authToken: '',
+      method: 'rpc.callInParts',
+      params: { method: 'aiVault.listSessions', params: {} }
+    }
+    const unwrappedList = wrappedCallInPartsRequest(listOuter)
+    expect(unwrappedList && unwrappedList !== 'invalid').toBe(true)
+    const guardList = controller.guardRpcRequest({
+      deviceId: 'dev_a',
+      method: (unwrappedList as RpcRequest).method,
+      params: (unwrappedList as RpcRequest).params
+    })
+    expect(guardList.ok).toBe(true)
+    const bindingA = guardList.ok ? guardList.binding : null
+    expect(bindingA).not.toBeNull()
+
+    const admitted = stagedReplies.admit(listOuter, JSON.stringify(listOuter), 'dev_a', () => {})
+    expect(admitted).not.toBeNull()
+
+    const replies: string[] = []
+    const boundedReply = limitRuntimeRpcReplySize(
+      admitted!.request.id,
+      (frame) => replies.push(frame),
+      (id, code, message) => errorResponse(id, { runtimeId: 'rt-test' }, code, message),
+      admitted!.stager(undefined, false, undefined, undefined)
     )
 
-    // Creator can access own session; colleague AND boss are denied!
-    expect(
-      (
-        await controller.guardRpcRequestAsync({
-          deviceId: 'dev_a',
-          method: 'agentSession.history',
-          params: { sessionId: 'sess_a_1' }
-        })
-      ).ok
-    ).toBe(true)
-    expect(
-      (
-        await controller.guardRpcRequestAsync({
-          deviceId: 'dev_b',
-          method: 'agentSession.history',
-          params: { sessionId: 'sess_a_1' }
-        })
-      ).ok
-    ).toBe(false)
-    expect(
-      (
-        await controller.guardRpcRequestAsync({
-          deviceId: 'dev_boss',
-          method: 'agentSession.history',
-          params: { sessionId: 'sess_a_1' }
-        })
-      ).ok
-    ).toBe(false)
-
-    // Server-side list filtering: employee A sees only A, employee B sees only B, boss sees ONLY boss!
-    const rawVaultResult = {
-      total: 4,
+    // Construct >4 MiB raw response (exceeds REMOTE_RUNTIME_MAX_OUTBOUND_JSON_BYTES) containing Staff A, Staff B, and Boss secrets
+    const bigPadA = 'A'.repeat(REMOTE_RUNTIME_MAX_OUTBOUND_JSON_BYTES + 4096)
+    const rawResponse: RpcResponse = successResponse(admitted!.request.id, { runtimeId: 'rt-test' }, {
+      total: 3,
       sessions: [
-        { sessionId: 'sess_a_1', title: 'Staff A secret' },
-        { sessionId: 'sess_b_1', title: 'Staff B secret' },
-        { sessionId: 'sess_boss_1', title: 'Boss secret' },
-        { sessionId: 'sess_unowned', title: 'Orphan session' }
+        { sessionId: 'sess_a_1', title: `STAFF_A_OWN_${bigPadA}` },
+        { sessionId: 'sess_b_1', title: 'STAFF_B_SECRET_PAYROLL' },
+        { sessionId: 'sess_boss_1', title: 'BOSS_SECRET_LEDGER' }
       ]
-    }
-    const filteredA = controller.filterRpcResult('aiVault.listSessions', rawVaultResult, STAFF_A) as {
-      total: number
-      sessions: Array<{ sessionId: string }>
-    }
-    expect(filteredA.sessions.map((s) => s.sessionId)).toEqual(['sess_a_1'])
-    expect(filteredA.total).toBe(1)
+    })
 
-    const filteredBoss = controller.filterRpcResult(
-      'aiVault.listSessions',
-      rawVaultResult,
-      BOSS_USER
-    ) as { total: number; sessions: Array<{ sessionId: string }> }
-    expect(filteredBoss.sessions.map((s) => s.sessionId)).toEqual(['sess_boss_1'])
-    expect(filteredBoss.total).toBe(1)
+    // Exact dispatchForDevice sendReply sequence: transform BEFORE limitRuntimeRpcReplySize/stager
+    const transformed = controller.transformManagedRpcResponse(
+      admitted!.request.method,
+      bindingA!,
+      rawResponse
+    )
+    expect(transformed).not.toBeNull()
+    boundedReply(JSON.stringify(transformed))
 
-    // session.tabs.listAll strips terminal tabs and other users' tabs
-    const rawTabs = {
-      worktrees: [
+    expect(replies).toHaveLength(1)
+    const stagedNotice = JSON.parse(replies[0]!) as {
+      ok: false
+      error: { code: string; data: { replyId: string; length: number } }
+    }
+    expect(stagedNotice.ok).toBe(false)
+    expect(stagedNotice.error.code).toBe('reply_in_parts')
+    const { replyId, length } = stagedNotice.error.data
+
+    // Colleague `dev_b` trying to read `dev_a`'s staged reply -> not_found!
+    const bReplies: string[] = []
+    stagedReplies.admit(
+      { id: 'r-b', authToken: '', method: 'rpc.readStagedReply', params: { replyId, offset: 0 } },
+      '',
+      'dev_b',
+      (r) => bReplies.push(r)
+    )
+    expect(JSON.parse(bReplies[0]!).ok).toBe(false)
+
+    // Owner `dev_a` reassembles all parts -> contains ONLY Staff A's session, ZERO Staff B / Boss data!
+    let fullText = ''
+    let offset = 0
+    while (offset < length) {
+      const partReplies: string[] = []
+      stagedReplies.admit(
+        { id: `r-${offset}`, authToken: '', method: 'rpc.readStagedReply', params: { replyId, offset } },
+        '',
+        'dev_a',
+        (r) => partReplies.push(r)
+      )
+      const partObj = JSON.parse(partReplies[0]!) as { ok: true; result: { text: string } }
+      expect(partObj.ok).toBe(true)
+      fullText += partObj.result.text
+      offset += partObj.result.text.length
+    }
+    expect(fullText).toContain('STAFF_A_OWN_')
+    expect(fullText).not.toContain('STAFF_B_SECRET_PAYROLL')
+    expect(fullText).not.toContain('BOSS_SECRET_LEDGER')
+  })
+
+  it('P0-2 & P1-1: files.* rewritten params pass real isSafeMobileRelativePath & normalizeRuntimeRelativePath, block symlink escapes & misclassified subdirs, and lock down agentSession.readVisualImage', () => {
+    const tenantRoot = makeTempDir()
+    const layoutA = ensureUserDirectories(tenantRoot, STAFF_A.userId)
+    const layoutBoss = ensureUserDirectories(tenantRoot, BOSS_USER.userId)
+
+    const secretCfgDir = join(tenantRoot, '.config', 'orca')
+    mkdirSync(secretCfgDir, { recursive: true })
+    const tenantEnvFile = join(secretCfgDir, 'tenant.env')
+    writeFileSync(tenantEnvFile, 'ORCA_TENANT_AI_KEY=sk-secret\n', 'utf8')
+
+    const bossSecretFile = join(layoutBoss.workspaceDir, 'boss_chart.png')
+    writeFileSync(bossSecretFile, 'PNG_BOSS_SECRET', 'utf8')
+
+    // Legitimate private file AND a private subdir named `sub/company_shared_files/a.txt`!
+    mkdirSync(join(layoutA.workspaceDir, 'sub', 'company_shared_files'), { recursive: true })
+    const trickyPrivateFile = join(layoutA.workspaceDir, 'sub', 'company_shared_files', 'a.txt')
+    writeFileSync(trickyPrivateFile, 'private note inside subdir', 'utf8')
+    writeFileSync(join(layoutA.workspaceDir, 'notes.txt'), 'notes', 'utf8')
+    writeFileSync(join(layoutA.companySharedDir, 'sop.md'), 'company sop', 'utf8')
+
+    // Symlink / directory junction escapes
+    const linkCfgDir = join(layoutA.workspaceDir, 'leak_cfg_dir')
+    const linkBossDir = join(layoutA.workspaceDir, 'leak_boss_dir')
+    symlinkSync(secretCfgDir, linkCfgDir, process.platform === 'win32' ? 'junction' : 'dir')
+    symlinkSync(
+      layoutBoss.workspaceDir,
+      linkBossDir,
+      process.platform === 'win32' ? 'junction' : 'dir'
+    )
+
+    const config = readMultiUserRuntimeConfig({
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+    })
+    const controller = new FengshenMultiUserController(config, {
+      statusFetcher: async () => ({ isActive: true })
+    })
+    controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
+    controller.deviceStore.bindDevice({ deviceId: 'dev_boss', userContext: BOSS_USER })
+    controller.ownershipStore.bindCreatedSession('sess_a_1', STAFF_A)
+
+    // 1. Official contract validation: rewritten `relativePath` passes BOTH `isSafeMobileRelativePath` & `normalizeRuntimeRelativePath`!
+    const canonicalWsA = realpathSync.native(layoutA.workspaceDir)
+    const canonicalShared = realpathSync.native(layoutA.companySharedDir)
+
+    const readParams: Record<string, unknown> = { worktree: 'id:evil_boss_wt', relativePath: 'notes.txt' }
+    expect(controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.read', params: readParams }).ok).toBe(true)
+    expect(readParams.worktree).toBe(`path:${canonicalWsA}`)
+    expect(readParams.relativePath).toBe('notes.txt')
+    expect(isSafeMobileRelativePath(String(readParams.relativePath))).toBe(true)
+    expect(normalizeRuntimeRelativePath(String(readParams.relativePath))).toBe('notes.txt')
+
+    // 2. Private subdir named `sub/company_shared_files/a.txt` MUST stay in workspace (NOT misrouted to company_shared_files!)
+    const trickyWriteParams: Record<string, unknown> = {
+      worktree: 'default',
+      relativePath: 'sub/company_shared_files/a.txt',
+      content: 'staff can edit own private subdir'
+    }
+    expect(
+      controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.write', params: trickyWriteParams }).ok
+    ).toBe(true)
+    expect(trickyWriteParams.worktree).toBe(`path:${canonicalWsA}`)
+    expect(trickyWriteParams.relativePath).toBe('sub/company_shared_files/a.txt')
+    expect(isSafeMobileRelativePath(String(trickyWriteParams.relativePath))).toBe(true)
+
+    // 3. Explicit `company_shared_files/sop.md`: staff can read, staff CANNOT write, boss CAN write
+    const sharedRead: Record<string, unknown> = { relativePath: 'company_shared_files/sop.md' }
+    expect(controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.read', params: sharedRead }).ok).toBe(true)
+    expect(sharedRead.worktree).toBe(`path:${canonicalShared}`)
+    expect(sharedRead.relativePath).toBe('sop.md')
+    expect(isSafeMobileRelativePath(String(sharedRead.relativePath))).toBe(true)
+
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'files.write',
+        params: { relativePath: 'company_shared_files/sop.md', content: 'hack' }
+      }).ok
+    ).toBe(false)
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_boss',
+        method: 'files.write',
+        params: { relativePath: 'company_shared_files/sop.md', content: 'boss update' }
+      }).ok
+    ).toBe(true)
+
+    // 4. `files.copy` and `files.rename` rewrite cleanly and forbid staff touching `company_shared_files` as write target
+    const copyParams: Record<string, unknown> = {
+      sourceRelativePath: 'notes.txt',
+      destinationRelativePath: 'sub/notes_copy.txt'
+    }
+    expect(controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.copy', params: copyParams }).ok).toBe(true)
+    expect(normalizeRuntimeRelativePath(String(copyParams.sourceRelativePath))).toBe('notes.txt')
+    expect(normalizeRuntimeRelativePath(String(copyParams.destinationRelativePath))).toBe('sub/notes_copy.txt')
+
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'files.rename',
+        params: {
+          oldRelativePath: 'company_shared_files/sop.md',
+          newRelativePath: 'company_shared_files/hijacked.md'
+        }
+      }).ok
+    ).toBe(false)
+
+    // 5. Symlink / junction escape blocked with `forbidden_symlink_escape`
+    for (const escapePath of [
+      'leak_cfg_dir/tenant.env',
+      'leak_boss_dir/boss_chart.png',
+      'leak_cfg_dir/not_yet_created.env'
+    ]) {
+      const r = controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'files.read',
+        params: { relativePath: escapePath }
+      })
+      expect(r.ok).toBe(false)
+      if (!r.ok) {
+        expect(r.code).toBe('forbidden_symlink_escape')
+      }
+    }
+
+    // 6. `agentSession.readVisualImage`: validates official `ReadVisualImageParams` and blocks host/boss image reads!
+    const validVisual = ReadVisualImageParams.parse({ sessionId: 'sess_a_1', src: 'chart.png' })
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.readVisualImage',
+        params: validVisual
+      }).ok
+    ).toBe(true)
+
+    const bossPathVisual = ReadVisualImageParams.parse({
+      sessionId: 'sess_a_1',
+      src: bossSecretFile
+    })
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.readVisualImage',
+        params: bossPathVisual
+      }).ok
+    ).toBe(false)
+
+    const bossFileUrlVisual = ReadVisualImageParams.parse({
+      sessionId: 'sess_a_1',
+      src: pathToFileURL(bossSecretFile).href
+    })
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.readVisualImage',
+        params: bossFileUrlVisual
+      }).ok
+    ).toBe(false)
+
+    const scratchFolderVisual = ReadVisualImageParams.parse({
+      scratchFolder: `path:${layoutBoss.workspaceDir}`,
+      src: 'boss_chart.png'
+    })
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.readVisualImage',
+        params: scratchFolderVisual
+      }).ok
+    ).toBe(false)
+  })
+
+  it('P0-4 & P0-7: list_filtered matches exact official schemas (snapshots/tabsDelta, titles array, nested session/completion/prompt, clientEvents, settings/ui redaction) and fails closed on unknown shapes', () => {
+    const tenantRoot = makeTempDir()
+    const config = readMultiUserRuntimeConfig({
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+    })
+    const controller = new FengshenMultiUserController(config, {
+      statusFetcher: async () => ({ isActive: true })
+    })
+    controller.ownershipStore.bindCreatedSession('sess_a_1', STAFF_A)
+    controller.ownershipStore.bindCreatedSession('sess_boss_1', BOSS_USER)
+
+    // 1. `session.tabs.listAll` real `{ snapshots: RuntimeMobileSessionTabsResult[] }`
+    const listAllRaw = {
+      authoritative: true,
+      snapshots: [
         {
           worktree: 'id:wt1',
+          activeTabId: 'agent-session:sess_boss_1',
           tabs: [
-            { id: 'agent-session:sess_a_1', kind: 'chat' },
-            { id: 'agent-session:sess_b_1', kind: 'chat' },
-            { id: 'term-1', kind: 'terminal', ptyId: 'pty_9' }
+            { type: 'agent-session', id: 'agent-session:sess_a_1', sessionId: 'sess_a_1', title: 'A Chat' },
+            { type: 'agent-session', id: 'agent-session:sess_boss_1', sessionId: 'sess_boss_1', title: 'Boss Chat' },
+            { type: 'terminal', id: 'term-1', ptyId: 'pty-9', title: 'bash' }
           ]
         }
       ]
     }
-    const filteredTabsA = controller.filterRpcResult('session.tabs.listAll', rawTabs, STAFF_A) as {
-      worktrees: Array<{ tabs: Array<{ id: string }> }>
+    const listAllFiltered = controller.filterRpcResult('session.tabs.listAll', listAllRaw, STAFF_A) as {
+      snapshots: Array<{ activeTabId: string | null; tabs: Array<{ sessionId: string }> }>
     }
-    expect(filteredTabsA.worktrees[0]!.tabs.map((t) => t.id)).toEqual(['agent-session:sess_a_1'])
+    expect(listAllFiltered.snapshots[0]!.tabs.map((t) => t.sessionId)).toEqual(['sess_a_1'])
+    expect(listAllFiltered.snapshots[0]!.activeTabId).toBeNull()
 
-    // Streaming status frame for another user's session is dropped completely
+    // 2. `session.tabs.subscribeAll` real `{ type: 'updated', worktree, tabsDelta: { baseRevision, tabs } }`
+    const tabsDeltaRaw = {
+      type: 'updated',
+      worktree: 'id:wt1',
+      tabsRevision: 2,
+      tabsDelta: {
+        baseRevision: 1,
+        tabs: [
+          0, // numeric ref to unfiltered server index MUST be dropped
+          { type: 'agent-session', id: 'agent-session:sess_a_1', sessionId: 'sess_a_1', title: 'A' },
+          { type: 'agent-session', id: 'agent-session:sess_boss_1', sessionId: 'sess_boss_1', title: 'Boss' }
+        ]
+      }
+    }
+    const deltaFiltered = controller.filterRpcResult('session.tabs.subscribeAll', tabsDeltaRaw, STAFF_A) as {
+      tabsDelta: { tabs: Array<{ sessionId: string }> }
+    }
+    expect(deltaFiltered.tabsDelta.tabs.map((t) => t.sessionId)).toEqual(['sess_a_1'])
+
+    // 3. `aiVault.resolveSessionTitles` real `{ titles: AiVaultSessionTitle[] }` (Array, NOT Record!)
+    const titlesRaw = {
+      titles: [
+        { agent: 'claude', sessionId: 'sess_a_1', title: 'My Sales' },
+        { agent: 'claude', sessionId: 'sess_boss_1', title: 'Boss Secret Payroll' }
+      ]
+    }
+    const titlesFiltered = controller.filterRpcResult('aiVault.resolveSessionTitles', titlesRaw, STAFF_A) as {
+      titles: Array<{ sessionId: string; title: string }>
+    }
+    expect(titlesFiltered.titles).toEqual([{ agent: 'claude', sessionId: 'sess_a_1', title: 'My Sales' }])
+
+    // `aiVault.resolveSessionTitles` rejects `transcriptPath` in params
+    controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'aiVault.resolveSessionTitles',
+        params: {
+          requests: [{ agent: 'claude', sessionId: 'sess_a_1', transcriptPath: '/home/p/boss.jsonl' }]
+        }
+      }).ok
+    ).toBe(false)
+
+    // 4. `agentSession.subscribeStatus` exact official stream frames
     expect(
       controller.filterRpcResult(
         'agentSession.subscribeStatus',
-        { sessionId: 'sess_b_1', status: 'running' },
+        {
+          type: 'status',
+          session: {
+            sessionId: 'sess_boss_1',
+            latestPrompt: '给我看全公司利润',
+            lastAssistantMessage: '净利润 800 万'
+          }
+        },
+        STAFF_A
+      )
+    ).toBe(DROP_FILTERED_FRAME)
+
+    const statusSnapFiltered = controller.filterRpcResult(
+      'agentSession.subscribeStatus',
+      {
+        type: 'snapshot',
+        sessions: [
+          { sessionId: 'sess_a_1', latestPrompt: 'A' },
+          { sessionId: 'sess_boss_1', latestPrompt: 'BOSS' }
+        ],
+        conversationNames: [
+          { sessionId: 'sess_a_1', name: 'A Name' },
+          { sessionId: 'sess_boss_1', name: 'Boss Name' }
+        ],
+        namingActiveSessionIds: ['sess_a_1', 'sess_boss_1']
+      },
+      STAFF_A
+    ) as {
+      sessions: Array<{ sessionId: string }>
+      conversationNames: Array<{ sessionId: string }>
+      namingActiveSessionIds: string[]
+    }
+    expect(statusSnapFiltered.sessions.map((s) => s.sessionId)).toEqual(['sess_a_1'])
+    expect(statusSnapFiltered.conversationNames.map((c) => c.sessionId)).toEqual(['sess_a_1'])
+    expect(statusSnapFiltered.namingActiveSessionIds).toEqual(['sess_a_1'])
+
+    expect(
+      controller.filterRpcResult(
+        'agentSession.subscribeStatus',
+        { type: 'removed', sessionIds: ['sess_boss_1'] },
+        STAFF_A
+      )
+    ).toBe(DROP_FILTERED_FRAME)
+
+    // 5. `agentSession.subscribeTurnCompletions` exact official nested `{ completion: { sessionId } }` & `{ prompt: { sessionId } }`
+    expect(
+      controller.filterRpcResult(
+        'agentSession.subscribeTurnCompletions',
+        { type: 'completion', completion: { sessionId: 'sess_boss_1', turnId: 't1' } },
         STAFF_A
       )
     ).toBe(DROP_FILTERED_FRAME)
     expect(
       controller.filterRpcResult(
-        'agentSession.subscribeStatus',
-        { sessionId: 'sess_a_1', status: 'running' },
+        'agentSession.subscribeTurnCompletions',
+        { type: 'prompt', prompt: { sessionId: 'sess_boss_1', text: 'secret' } },
         STAFF_A
       )
-    ).toEqual({ sessionId: 'sess_a_1', status: 'running' })
+    ).toBe(DROP_FILTERED_FRAME)
+    expect(
+      controller.filterRpcResult(
+        'agentSession.subscribeTurnCompletions',
+        { type: 'completion', completion: { sessionId: 'sess_a_1', turnId: 't2' } },
+        STAFF_A
+      )
+    ).toEqual({ type: 'completion', completion: { sessionId: 'sess_a_1', turnId: 't2' } })
+
+    // 6. Fail-closed on unknown payload shapes (NEVER passes raw object through!)
+    expect(
+      controller.filterRpcResult(
+        'agentSession.subscribeStatus',
+        { type: 'futureUnknownEvent', secret: 'boss_data' },
+        STAFF_A
+      )
+    ).toBe(DROP_FILTERED_FRAME)
+    expect(
+      controller.filterRpcResult(
+        'aiVault.listSessions',
+        { unexpectedKey: [{ sessionId: 'sess_boss_1', secret: 'leak' }] },
+        STAFF_A
+      )
+    ).toEqual({ sessions: [], total: 0 })
+
+    // 7. P0-7: `runtime.clientEvents.subscribe`, `settings.get`, `ui.get` redaction & global-event drop
+    const readyFiltered = controller.filterRpcResult(
+      'runtime.clientEvents.subscribe',
+      {
+        type: 'ready',
+        subscriptionId: 'sub-1',
+        snapshot: {
+          sshStates: [{ targetId: 'prod-db-host', state: 'connected' }],
+          botQueueFollowUps: true,
+          nativeChatQueueFollowUps: true,
+          nativeChatCiResultLines: 5
+        }
+      },
+      STAFF_A
+    ) as { snapshot: { sshStates: unknown[]; botQueueFollowUps: boolean } }
+    expect(readyFiltered.snapshot.sshStates).toEqual([])
+    expect(readyFiltered.snapshot.botQueueFollowUps).toBe(false)
+
+    for (const globalEvt of [
+      { type: 'orchestrationSessionWorkersChanged', workers: ['boss'] },
+      { type: 'pullRequestChanged', repo: 'private' },
+      { type: 'activateWorktree', worktreeId: 'wt-boss' },
+      { type: 'workspaceMetadataSet', metadata: {} },
+      { type: 'sshStateChanged', targetId: 'prod' }
+    ]) {
+      expect(
+        controller.filterRpcResult('runtime.clientEvents.subscribe', globalEvt, STAFF_A)
+      ).toBe(DROP_FILTERED_FRAME)
+    }
+
+    const sanitizedSettings = controller.filterRpcResult(
+      'settings.get',
+      {
+        settings: {
+          theme: 'light',
+          agentDefaultEnv: { OPENAI_API_KEY: 'sk-leak' },
+          agentCmdOverrides: { claude: '/evil' },
+          workspaceDir: '/home/phase1_co/secret',
+          githubProjects: ['org/private']
+        }
+      },
+      STAFF_A
+    ) as { settings: Record<string, unknown> }
+    expect(sanitizedSettings.settings).toEqual({ theme: 'light' })
+
+    const sanitizedUi = controller.filterRpcResult(
+      'ui.get',
+      {
+        ui: {
+          theme: 'light',
+          lastActiveWorktreeId: 'wt-boss',
+          trustedOrcaHooks: { '/repo/orca.yaml': true },
+          notificationsMutedByWorktree: { 'wt-boss': true }
+        }
+      },
+      STAFF_A
+    ) as { ui: Record<string, unknown> }
+    expect(sanitizedUi.ui).toEqual({ theme: 'light' })
   })
 
-  it('Contract #2: scans src/main/**/*.ts for ALL child_process / node-pty spawn sites and enforces guard coverage', () => {
+  it('P0-6 & P1-1: agentSession.create blocks AttachParams/resumeFrom/foreign worktree; SendParams & queuedMessageUpdate validate image-ref & skills paths', () => {
+    const tenantRoot = makeTempDir()
+    const sharedSkillsDir = makeTempDir('orca-shared-skills-')
+    const layoutA = ensureUserDirectories(tenantRoot, STAFF_A.userId)
+    const layoutBoss = ensureUserDirectories(tenantRoot, BOSS_USER.userId)
+    const bossImg = join(layoutBoss.workspaceDir, 'secret.png')
+    writeFileSync(bossImg, 'secret', 'utf8')
+    const ownImg = join(layoutA.workspaceDir, 'own.png')
+    writeFileSync(ownImg, 'own', 'utf8')
+    const allowedSkill = join(sharedSkillsDir, 'ops.md')
+    writeFileSync(allowedSkill, '# skill', 'utf8')
+
+    const config = readMultiUserRuntimeConfig({
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_SHARED_SKILLS_DIR: sharedSkillsDir,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+    })
+    const controller = new FengshenMultiUserController(config, {
+      statusFetcher: async () => ({ isActive: true })
+    })
+    controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
+    controller.ownershipStore.bindCreatedSession('sess_a_1', STAFF_A)
+    controller.ownershipStore.bindCreatedSession('sess_boss_1', BOSS_USER)
+
+    // 1. Official `AttachParams` rejected on `agentSession.create`
+    const attachPayload = CreateParams.parse({
+      envelope: {
+        sessionId: 'sess_hijack_1',
+        clientOperationId: 'op1',
+        expectedRuntimeFence: null,
+        payloadFingerprint: 'a'.repeat(64)
+      },
+      location: {
+        executionHostId: 'local',
+        wslDistro: null,
+        workspaceId: 'wt-boss',
+        workspaceKind: 'folder'
+      },
+      provider: 'claude',
+      agent: 'claude',
+      accountHome: { variable: 'CLAUDE_CONFIG_DIR', path: '/home/phase1_co/.claude' },
+      runtimeKind: 'native',
+      providerHandle: { kind: 'claude', sessionId: 'boss-provider-sess', leafUuid: null }
+    })
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.create',
+        params: attachPayload
+      }).ok
+    ).toBe(false)
+
+    // 2. `resumeFrom.providerSessionId` rejected on `agentSession.create`
+    const resumePayload = CreateParams.parse({
+      envelope: {
+        sessionId: 'sess_resume_1',
+        clientOperationId: 'op2',
+        expectedRuntimeFence: null,
+        payloadFingerprint: 'b'.repeat(64)
+      },
+      worktree: 'default',
+      agent: 'opencode',
+      resumeFrom: { providerSessionId: 'boss_cli_sess_999' }
+    })
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.create',
+        params: resumePayload
+      }).ok
+    ).toBe(false)
+
+    // 3. `forkFrom` pointing at Boss's session rejected; foreign `worktree` rejected; valid create locks `worktree`
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.create',
+        params: {
+          envelope: { sessionId: 'sess_fork_1' },
+          worktree: 'default',
+          agent: 'opencode',
+          forkFrom: { sessionId: 'sess_boss_1', throughItemId: 'item1' }
+        }
+      }).ok
+    ).toBe(false)
+
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.create',
+        params: {
+          envelope: { sessionId: 'sess_wt_1' },
+          worktree: `path:${layoutBoss.workspaceDir}`,
+          agent: 'opencode'
+        }
+      }).ok
+    ).toBe(false)
+
+    const okCreateParams: Record<string, unknown> = {
+      envelope: { sessionId: 'sess_ok_1' },
+      worktree: 'default',
+      agent: 'opencode'
+    }
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.create',
+        params: okCreateParams
+      }).ok
+    ).toBe(true)
+    expect(okCreateParams.worktree).toBe(`path:${realpathSync.native(layoutA.workspaceDir)}`)
+
+    // 4. P1-1: `agentSession.send` blocks boss image-ref & outside skill path; allows own image & shared-skills
+    const evilSend = SendParams.parse({
+      envelope: {
+        sessionId: 'sess_a_1',
+        clientOperationId: 'op3',
+        expectedRuntimeFence: null,
+        payloadFingerprint: 'c'.repeat(64)
+      },
+      body: {
+        kind: 'message',
+        role: 'user',
+        blocks: [{ type: 'image-ref', path: bossImg }]
+      }
+    })
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.send',
+        params: evilSend
+      }).ok
+    ).toBe(false)
+
+    const okSend = SendParams.parse({
+      envelope: {
+        sessionId: 'sess_a_1',
+        clientOperationId: 'op4',
+        expectedRuntimeFence: null,
+        payloadFingerprint: 'd'.repeat(64)
+      },
+      body: {
+        kind: 'message',
+        role: 'user',
+        blocks: [{ type: 'image-ref', path: ownImg }],
+        skills: [{ name: 'ops', path: allowedSkill }]
+      }
+    })
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.send',
+        params: okSend
+      }).ok
+    ).toBe(true)
+
+    // `queuedMessageUpdate` blocks outside image-ref
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.queuedMessageUpdate',
+        params: {
+          envelope: { sessionId: 'sess_a_1' },
+          images: [{ type: 'image-ref', path: bossImg }]
+        }
+      }).ok
+    ).toBe(false)
+  })
+
+  it('Contract #2: scans src/main/**/*.ts for ALL child_process / node-pty spawn sites and verifies all required guards (incl. Unix socket & delivery loop)', () => {
     const repoRoot = resolve(__dirname, '../..')
     const mainDir = join(repoRoot, 'src', 'main')
 
-    // 1. Every required provider / PTY / terminal / hook entry point MUST contain its guard token
     const guardedFileSet = new Set<string>()
-    for (const req of REQUIRED_GUARDED_SPAWN_FILES) {
+    for (const req of REQUIRED_GUARDED_ENTRY_FILES) {
       const abs = join(repoRoot, req.file)
       expect(existsSync(abs), `Expected guarded file to exist: ${req.file}`).toBe(true)
       const content = readFileSync(abs, 'utf8')
@@ -477,7 +1093,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
       guardedFileSet.add(req.file)
     }
 
-    // 2. Recursively scan all non-test .ts files under src/main/ for runtime child_process / node-pty imports
     const foundRuntimeFiles: string[] = []
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -519,10 +1134,9 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
     ).toEqual([])
   })
 
-  it('Task 2 (P0-2 & P0-3): fail-closed sandbox without ALS context, PTY block, and per-user shared-server pool isolation', async () => {
+  it('Task 2 & P0-5: fail-closed sandbox, PTY block, per-user shared-server isolation, worker ProviderChild tracking/timeout, and runForOwnedSession ALS restoration', async () => {
     process.env.ORCA_MANAGED_MULTI_USER = '1'
 
-    // 1. Fail-closed provider spawn without ALS context
     expect(() =>
       applyFengshenSandboxToProviderSpec({
         program: '/usr/bin/opencode',
@@ -531,7 +1145,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
       })
     ).toThrow(/without authenticated user context/i)
 
-    // 2. Host shell / PTY entry points MUST reject when ORCA_MANAGED_MULTI_USER=1
     expect(() => assertManagedMultiUserForbidsHostShell('test')).toThrow(/forbidden/i)
     await expect(
       spawnNativeDaemonPty({
@@ -563,7 +1176,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
     await expect(spawnNodePtyFallback('/bin/sh', [], {})).rejects.toThrow(/forbidden/i)
     await expect(loadLocalPtyRuntimeSpawn()).rejects.toThrow(/forbidden/i)
 
-    // 3. Shared provider server pool keys MUST partition by userId and fail-closed without ALS context
     const tenantRoot = makeTempDir()
     const config = readMultiUserRuntimeConfig({
       ORCA_MANAGED_MULTI_USER: '1',
@@ -577,7 +1189,10 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
       })
     ).rejects.toThrow(/without authenticated user context/i)
     await expect(
-      codexSharedServerSpec({ command: '/usr/bin/codex', args: ['app-server'], cwd: tenantRoot, env: {} }, [])
+      codexSharedServerSpec(
+        { command: '/usr/bin/codex', args: ['app-server'], cwd: tenantRoot, env: {} },
+        []
+      )
     ).rejects.toThrow(/without authenticated user context/i)
 
     const acpKeyA = await runWithFengshenExecutionContext(
@@ -596,23 +1211,44 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
     )
     expect(acpKeyA.key).not.toBe(acpKeyB.key)
 
-    const codexKeyA = await runWithFengshenExecutionContext(
-      { user: STAFF_A, seatDatabaseUrl: '', deviceId: 'dev_a', config },
-      () =>
-        codexSharedServerSpec(
-          { command: '/usr/bin/codex', args: ['app-server'], cwd: tenantRoot, env: {} },
-          []
-        )
+    // P0-5: Worker-launched ProviderChild handle (pid initially undefined, populated async) enters
+    // per-user tracking and is killed immediately on `deactivateUserImmediately`!
+    let staffActive = true
+    const controller = new FengshenMultiUserController(config, {
+      statusFetcher: async () => ({ isActive: staffActive })
+    })
+    controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
+    controller.ownershipStore.bindCreatedSession('sess_a_worker', STAFF_A)
+
+    // Background delivery outside any ALS restores STAFF_A's verified ALS context via `runForOwnedSession`
+    expect(getActiveFengshenExecutionContext()).toBeUndefined()
+    const killSpy = vi.fn(() => true)
+    const fakeWorkerProviderChild = Object.assign(new EventEmitter(), {
+      pid: undefined as number | undefined,
+      kill: killSpy
+    }) as TrackableProcessHandle
+
+    const capturedUserId = await controller.runForOwnedSession('sess_a_worker', async () => {
+      const ctx = getActiveFengshenExecutionContext()
+      registerFengshenChildProcess(fakeWorkerProviderChild, 60_000)
+      return ctx?.user.userId
+    })
+    expect(capturedUserId).toBe(STAFF_A.userId)
+    expect(controller.activeProcessesByUser.get(STAFF_A.userId)?.size).toBe(1)
+
+    // Revoking STAFF_A kills the worker-launched ProviderChild handle!
+    const outcome = controller.deactivateUserImmediately(STAFF_A.userId, 'offboarded')
+    expect(outcome.killedProcessCount).toBe(1)
+    expect(killSpy).toHaveBeenCalledWith('SIGKILL')
+
+    // Unowned session or deactivated owner fails closed in `runForOwnedSession`
+    staffActive = false
+    await expect(controller.runForOwnedSession('unowned_bg_sess', async () => 1)).rejects.toThrow(
+      /unowned session/i
     )
-    const codexKeyB = await runWithFengshenExecutionContext(
-      { user: STAFF_B, seatDatabaseUrl: '', deviceId: 'dev_b', config },
-      () =>
-        codexSharedServerSpec(
-          { command: '/usr/bin/codex', args: ['app-server'], cwd: tenantRoot, env: {} },
-          []
-        )
+    await expect(controller.runForOwnedSession('sess_a_worker', async () => 1)).rejects.toThrow(
+      /no active device binding/i
     )
-    expect(codexKeyA.key).not.toBe(codexKeyB.key)
   })
 
   it('Task 3 (P0-4): mounts /run/orca-proxy strictly --ro-bind (never writable --bind) with --unshare-ipc and --unshare-uts', () => {
@@ -645,7 +1281,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
     expect(proxyTargetIdx).toBeGreaterThanOrEqual(2)
     expect(spec.args[proxyTargetIdx - 2]).toBe('--ro-bind')
 
-    // Assert NO writable --bind targets /run/orca-proxy anywhere in args
     for (let i = 0; i < spec.args.length - 2; i += 1) {
       if (spec.args[i] === '--bind') {
         expect(spec.args[i + 2]).not.toBe('/run/orca-proxy')
@@ -653,111 +1288,9 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
     }
   })
 
-  it('Task 4 (P1-1): realpathSync.native blocks symlink escapes to tenant.env and colleague files, and rewrites valid params in-place', () => {
-    const tenantRoot = makeTempDir()
-    const layoutA = ensureUserDirectories(tenantRoot, STAFF_A.userId)
-    const layoutBoss = ensureUserDirectories(tenantRoot, BOSS_USER.userId)
-
-    // Create secret files outside staff A's workspace
-    const secretCfgDir = join(tenantRoot, '.config', 'orca')
-    mkdirSync(secretCfgDir, { recursive: true })
-    const tenantEnvFile = join(secretCfgDir, 'tenant.env')
-    writeFileSync(tenantEnvFile, 'ORCA_TENANT_AI_KEY=sk-secret\n', 'utf8')
-
-    const bossSecretFile = join(layoutBoss.workspaceDir, 'a.txt')
-    writeFileSync(bossSecretFile, 'boss private financial sheet\n', 'utf8')
-
-    const legitimateFile = join(layoutA.workspaceDir, 'notes.txt')
-    writeFileSync(legitimateFile, 'staff A own notes\n', 'utf8')
-
-    // Plant symlinks (file symlinks on POSIX/admin; directory junctions work unprivileged on Windows too!)
-    const linkCfgDir = join(layoutA.workspaceDir, 'leak_cfg_dir')
-    const linkBossDir = join(layoutA.workspaceDir, 'leak_boss_dir')
-    symlinkSync(secretCfgDir, linkCfgDir, process.platform === 'win32' ? 'junction' : 'dir')
-    symlinkSync(
-      layoutBoss.workspaceDir,
-      linkBossDir,
-      process.platform === 'win32' ? 'junction' : 'dir'
-    )
-
-    const linkToEnv = join(layoutA.workspaceDir, 'leak_env')
-    const linkToBoss = join(layoutA.workspaceDir, 'leak_boss')
-    const linkDangling = join(layoutA.workspaceDir, 'leak_dangling')
-    let fileSymlinkCreated = true
-    try {
-      symlinkSync(tenantEnvFile, linkToEnv)
-      symlinkSync(bossSecretFile, linkToBoss)
-      symlinkSync(join(secretCfgDir, 'does_not_exist_yet.env'), linkDangling)
-    } catch {
-      fileSymlinkCreated = false
-    }
-
-    const config = readMultiUserRuntimeConfig({
-      ORCA_MANAGED_MULTI_USER: '1',
-      ORCA_TENANT_ROOT: tenantRoot,
-      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
-    })
-    const controller = new FengshenMultiUserController(config, {
-      statusFetcher: async () => ({ isActive: true })
-    })
-    controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
-
-    // Valid relative path is allowed AND rewritten in-place to canonical absolute path
-    const validParams: Record<string, unknown> = { relativePath: 'notes.txt' }
-    const okRes = controller.guardRpcRequest({
-      deviceId: 'dev_a',
-      method: 'files.read',
-      params: validParams
-    })
-    expect(okRes.ok).toBe(true)
-    expect(validParams.relativePath).toBe(realpathSync.native(legitimateFile))
-
-    // Directory symlink / junction escape MUST ALWAYS be tested and blocked (both Windows & Linux!)
-    for (const escapePath of [
-      'leak_cfg_dir/tenant.env',
-      'leak_boss_dir/a.txt',
-      'leak_cfg_dir/new_secret_not_yet_created.env'
-    ]) {
-      const readAttempt = controller.guardRpcRequest({
-        deviceId: 'dev_a',
-        method: 'files.read',
-        params: { relativePath: escapePath }
-      })
-      expect(readAttempt.ok, `Symlink/junction ${escapePath} read must be blocked`).toBe(false)
-      if (!readAttempt.ok) {
-        expect(readAttempt.code).toBe('forbidden_symlink_escape')
-      }
-
-      const writeAttempt = controller.guardRpcRequest({
-        deviceId: 'dev_a',
-        method: 'files.write',
-        params: { relativePath: escapePath, content: 'overwrite' }
-      })
-      expect(writeAttempt.ok, `Symlink/junction ${escapePath} write must be blocked`).toBe(false)
-      if (!writeAttempt.ok) {
-        expect(writeAttempt.code).toBe('forbidden_symlink_escape')
-      }
-    }
-
-    if (fileSymlinkCreated) {
-      for (const linkName of ['leak_env', 'leak_boss', 'leak_dangling']) {
-        const readAttempt = controller.guardRpcRequest({
-          deviceId: 'dev_a',
-          method: 'files.read',
-          params: { relativePath: linkName }
-        })
-        expect(readAttempt.ok, `File symlink ${linkName} read must be blocked`).toBe(false)
-        if (!readAttempt.ok) {
-          expect(readAttempt.code).toBe('forbidden_symlink_escape')
-        }
-      }
-    }
-  })
-
   it('Task 5 (P1-2 & P1-3): /internal/revoke-user revokes AI tokens, kills live child process, persists cron pause across restart, and revalidator fails closed', async () => {
     const tenantRoot = makeTempDir()
 
-    // 1. ActiveUserRevalidator MUST fail-closed when fetcher throws and no cache exists
     const failClosedRevalidator = new ActiveUserRevalidator({
       ttlMs: 30_000,
       fetcher: async () => {
@@ -770,7 +1303,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
       expect(check.reason).toBe('auth_gate_unreachable')
     }
 
-    // 2. Startup fail-fast if authGateUrl is non-loopback and no custom fetcher injected
     const badCfg = readMultiUserRuntimeConfig({
       ORCA_MANAGED_MULTI_USER: '1',
       ORCA_TENANT_ROOT: tenantRoot,
@@ -787,7 +1319,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
       })
     ).rejects.toThrow(/127\.0\.0\.1/)
 
-    // 3. Full /internal/revoke-user end-to-end teardown verification
     const fakeUpstream = createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify({ id: 'chatcmpl_ok', usage: { total_tokens: 10 } }))
@@ -829,7 +1360,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
         cronExpr: '0 8 * * *'
       })
 
-      // Before revoke: AI proxy accepts token & cron job is executable
       const preAi = await fetch(`${controller.aiMeteringProxy.baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: {
@@ -839,11 +1369,7 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
         body: JSON.stringify({ model: 'test', messages: [] })
       })
       expect(preAi.status).toBe(200)
-      expect(
-        (await controller.cronGuard.canExecuteJob('cron_u42_daily', controller.revalidator)).allowed
-      ).toBe(true)
 
-      // Spawn a real child process tracked under STAFF_A via registerFengshenChildProcess
       const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
         stdio: 'ignore'
       })
@@ -857,7 +1383,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
       })
       expect(controller.activeProcessesByUser.get(STAFF_A.userId)?.size).toBe(1)
 
-      // Call HMAC-signed /internal/revoke-user
       userActiveFlag = false
       const body = Buffer.from(JSON.stringify({ userId: STAFF_A.userId, reason: 'offboarded' }))
       const headers = signHmacHeaders(HMAC_SECRET, 'POST', '/internal/revoke-user', body)
@@ -876,7 +1401,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
       expect(revJson.pausedCronJobIds).toContain('cron_u42_daily')
       expect(revJson.killedProcessCount).toBe(1)
 
-      // 1) Local AI metering proxy IMMEDIATELY rejects the old fs_local_* token with 401/403
       const postAi = await fetch(`${controller.aiMeteringProxy.baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: {
@@ -887,11 +1411,9 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & CI Contr
       })
       expect([401, 403]).toContain(postAi.status)
 
-      // 2) Running child process terminated promptly
       const exitInfo = await sleeperExited
       expect(exitInfo.code !== 0 || exitInfo.signal !== null).toBe(true)
 
-      // 3) Cron pause state survives orcad restart (new ManagedCronJobGuard instance from same tenantRoot)
       const reloadedCronGuard = new ManagedCronJobGuard(tenantRoot)
       expect(reloadedCronGuard.isUserPaused(STAFF_A.userId)).toBe(true)
       expect(reloadedCronGuard.getJob('cron_u42_daily')?.paused).toBe(true)

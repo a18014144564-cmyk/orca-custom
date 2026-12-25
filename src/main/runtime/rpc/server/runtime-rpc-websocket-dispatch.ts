@@ -18,6 +18,11 @@ import { WorktreeRemove } from '../../../../shared/rpc-contract/workspaces/workt
 import { errorMessage } from '../../../../shared/errors/error-message'
 import { routeOwnerDeviceViewRequest } from '../../../bots/team-share/teammate-peer-view-request'
 import {
+  RUNTIME_RPC_CALL_IN_PARTS_METHOD,
+  RUNTIME_RPC_READ_STAGED_REPLY_METHOD
+} from '../../../../shared/remote-runtime/rpc/runtime-rpc-staged-reply'
+import { wrappedCallInPartsRequest } from './runtime-rpc-staged-replies'
+import {
   FORBIDDEN_MANAGED_METHOD_CODE,
   FORBIDDEN_MANAGED_METHOD_MESSAGE
 } from '../../../../fengshen-multiuser/rpc-policy-whitelist'
@@ -174,18 +179,48 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
       reply(JSON.stringify(this.buildError(request.id, 'unauthorized', 'Invalid device token')))
       return
     }
-    // Phase 1 (P0-1): Run managed multi-user default-deny guard BEFORE every dispatch branch
-    // (including teammate views, staged replies, mobile/runtime relays, and builtin RPCs).
+    // Phase 1 (P0-1): Run managed multi-user auth, <=30s revalidation, `rpc.callInParts` unwrapping,
+    // and default-deny whitelist guard BEFORE every dispatch branch (share, viewed, staged, relay).
     let multiUserBinding:
       | Awaited<ReturnType<NonNullable<typeof multiUser>['guardRpcRequestAsync']>>
       | null = null
     if (multiUser) {
-      multiUserBinding = await multiUser.guardRpcRequestAsync({
+      const auth = await multiUser.authenticateAndRevalidateDevice({
+        deviceId: device.deviceId,
+        parentDeviceId: device.parentDeviceId ?? device.forkedFrom,
+        deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null
+      })
+      if (!auth.ok) {
+        reply(JSON.stringify(this.buildError(request.id, auth.code, auth.message)))
+        return
+      }
+      // Reading an already-filtered staged reply owned by THIS deviceId is allowed after live auth.
+      if (request.method === RUNTIME_RPC_READ_STAGED_REPLY_METHOD) {
+        this.stagedReplies.admit(request, rawMessage, device.deviceId, reply)
+        return
+      }
+      // Unwrap `rpc.callInParts` BEFORE whitelist & param validation so inner method/params are guarded.
+      let guardedTarget: RpcRequest = request
+      let isCallInParts = false
+      if (request.method === RUNTIME_RPC_CALL_IN_PARTS_METHOD) {
+        const unwrapped = wrappedCallInPartsRequest(request)
+        if (unwrapped === 'invalid' || unwrapped === null) {
+          reply(
+            JSON.stringify(
+              this.buildError(request.id, 'invalid_argument', 'Invalid request to run in parts')
+            )
+          )
+          return
+        }
+        guardedTarget = unwrapped
+        isCallInParts = true
+      }
+      multiUserBinding = multiUser.guardRpcRequest({
         deviceId: device.deviceId,
         parentDeviceId: device.parentDeviceId ?? device.forkedFrom,
         deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null,
-        method: request.method,
-        params: request.params
+        method: guardedTarget.method,
+        params: guardedTarget.params
       })
       if (!multiUserBinding.ok) {
         reply(
@@ -195,7 +230,7 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
         )
         return
       }
-      if (request.executionHost !== undefined) {
+      if (request.executionHost !== undefined || guardedTarget.executionHost !== undefined) {
         reply(
           JSON.stringify(
             this.buildError(
@@ -207,7 +242,7 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
         )
         return
       }
-      const builtin = await multiUser.handleBuiltinRpc(request, multiUserBinding.binding)
+      const builtin = await multiUser.handleBuiltinRpc(guardedTarget, multiUserBinding.binding)
       if (builtin.handled) {
         reply(
           JSON.stringify(
@@ -217,6 +252,16 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
           )
         )
         return
+      }
+      // Preserve in-place rewritten params on the `rpc.callInParts` envelope before `stagedReplies.admit`.
+      if (isCallInParts) {
+        request = {
+          ...request,
+          params: {
+            method: guardedTarget.method,
+            ...(guardedTarget.params === undefined ? {} : { params: guardedTarget.params })
+          }
+        }
       }
     }
     if (this.accountPhones.refuses(device.accountPhone, request.method)) {
@@ -321,14 +366,11 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
     if (wsTransport && ws) {
       wsTransport.setClientId(ws, principal.deviceId)
     }
-    const effectiveReply =
-      multiUser && multiUserBinding?.ok
-        ? multiUser.wrapManagedReply(request.method, multiUserBinding.binding, reply)
-        : reply
+    const bindingForDispatch = multiUser && multiUserBinding?.ok ? multiUserBinding.binding : null
     const dispatch = (): Promise<void> =>
       this.dispatchForDevice(
         request,
-        effectiveReply,
+        reply,
         sendBinary,
         ws,
         authenticatedSocket,
@@ -343,12 +385,22 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
             device,
             authenticatedSocket,
             this.mobileDesktopRelay
-          )
+          ),
+          ...(multiUser && bindingForDispatch
+            ? {
+                transformReply: (response) =>
+                  multiUser.transformManagedRpcResponse(
+                    request.method,
+                    bindingForDispatch,
+                    response
+                  )
+              }
+            : {})
         },
         this.pairedDeviceContext(device, authenticatedSocket, ws)
       )
-    if (multiUser && multiUserBinding?.ok) {
-      await multiUser.runWithBinding(multiUserBinding.binding, dispatch)
+    if (multiUser && bindingForDispatch) {
+      await multiUser.runWithBinding(bindingForDispatch, dispatch)
       return
     }
     await dispatch()

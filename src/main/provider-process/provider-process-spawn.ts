@@ -28,7 +28,7 @@ import { OWNERSHIP_PROOF_WINDOW_MS } from './provider-ownership-launch-proof'
 import { spawnWorkerReadyNow } from '../worker-thread-child-process/worker-thread-child-process'
 import {
   applyFengshenSandboxToProviderSpec,
-  attachFengshenChildTimeoutIfNeeded
+  registerFengshenChildProcess
 } from '../../fengshen-multiuser/hooks'
 
 const WORKER_START_BUDGET_MS = PROVIDER_BOOTSTRAP_DEADLINE_MS - OWNERSHIP_PROOF_WINDOW_MS - 1_000
@@ -90,15 +90,13 @@ export function spawnProviderProcess(
 ): ProviderChild {
   assertProviderSpawnAllowed()
   const { spec: effectiveSpec, timeoutMs } = applyFengshenSandboxToProviderSpec(spec)
-  const guardedSpawn: ProviderProcessSpawner = timeoutMs
-    ? (processSpec) => {
-        const spawned = spawnImpl(processSpec)
-        attachFengshenChildTimeoutIfNeeded(spawned, timeoutMs)
-        return spawned
-      }
-    : spawnImpl
   const bootId = effectiveSpec.supervised ? providerOwnershipBootId() : null
-  const child = spawnChild(effectiveSpec, guardedSpawn, allowHost, bootId)
+  const child = spawnChild(effectiveSpec, spawnImpl, allowHost, bootId)
+  // P0-5: Register at ProviderChild level so Linux worker-thread, hosted, direct, and legacy
+  // launches ALL enter per-user active process tracking (offboarding kill) and hard timeout.
+  if (timeoutMs !== null) {
+    registerFengshenChildProcess(child, timeoutMs)
+  }
   bindClaudeRefreshWait(child, effectiveSpec)
   return child
 }

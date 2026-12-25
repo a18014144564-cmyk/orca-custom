@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { signHmacHeaders } from './internal-hmac-server'
@@ -241,7 +242,7 @@ export class ManagedCronJobGuard {
         Array.from(this.pausedUsers.entries()).map(([uid, rec]) => [String(uid), rec])
       )
     }
-    const tmp = `${this.filePath}.tmp.${process.pid}.${Date.now()}`
+    const tmp = `${this.filePath}.tmp.${process.pid}.${randomUUID()}`
     writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 })
     try {
       chmodSync(tmp, 0o600)

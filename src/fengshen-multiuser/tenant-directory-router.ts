@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   chmodSync,
   existsSync,
@@ -188,6 +189,40 @@ export function assertPathInsideRoot(rootDir: string, candidatePath: string): st
   return canonicalTarget
 }
 
+/**
+ * Validates that `candidatePath` (resolved with `realpathSync.native`) falls inside at least one
+ * of `allowedRoots`. Throws `forbidden_symlink_escape` or `path_escape` otherwise.
+ */
+export function assertPathInsideAnyRoot(
+  allowedRoots: readonly string[],
+  candidatePath: string
+): { canonicalRoot: string; canonicalTarget: string } {
+  if (candidatePath.includes('\0')) {
+    throw new MultiUserAccessError('path_escape', 'Path contains null byte')
+  }
+  let sawSymlinkEscape = false
+  for (const rootDir of allowedRoots) {
+    if (!rootDir) {
+      continue
+    }
+    try {
+      const canonicalRoot = resolveCanonicalPath(resolve(rootDir)).canonical
+      const canonicalTarget = assertPathInsideRoot(canonicalRoot, candidatePath)
+      return { canonicalRoot, canonicalTarget }
+    } catch (error) {
+      if (error instanceof MultiUserAccessError && error.code === 'forbidden_symlink_escape') {
+        sawSymlinkEscape = true
+      }
+    }
+  }
+  throw new MultiUserAccessError(
+    sawSymlinkEscape ? 'forbidden_symlink_escape' : 'path_escape',
+    sawSymlinkEscape
+      ? 'Access denied: symlink escapes authorized user directories'
+      : 'Access denied: path outside authorized user directories'
+  )
+}
+
 export function resolvePrivateUserFile(
   tenantRoot: string,
   user: FengshenUserContext,
@@ -286,7 +321,7 @@ export class PrivateResourceOwnershipStore {
       sessions: Object.fromEntries(this.sessionOwners.entries()),
       cronJobs: Object.fromEntries(this.cronOwners.entries())
     }
-    const tmp = `${this.filePath}.tmp.${process.pid}.${Date.now()}`
+    const tmp = `${this.filePath}.tmp.${process.pid}.${randomUUID()}`
     writeFileSync(tmp, JSON.stringify(payload, null, 2), { encoding: 'utf8', mode: 0o600 })
     try {
       chmodSync(tmp, 0o600)

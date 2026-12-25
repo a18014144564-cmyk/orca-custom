@@ -163,6 +163,8 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcMobileDevices {
       stager?: AdmittedRpcRequest['stager']
       /** Stamped on this connection's status.get, beside the runtime's own capabilities. */
       connectionCapabilities?: readonly string[]
+      /** Optional response transformer executed BEFORE size-limiting / staged-reply caching (returns null to drop a stream frame). */
+      transformReply?: (response: RpcResponse) => RpcResponse | null
     },
     paired: Partial<PairedDeviceContext> = {}
   ): Promise<void> {
@@ -218,8 +220,12 @@ export class RuntimeRpcDeviceDispatch extends RuntimeRpcMobileDevices {
           : answer
       const ended =
         channel && viewed.ok && isTerminalStreamEnd(viewed.result) ? viewed.result : null
-      const response =
+      const preTransform =
         ended && viewed.ok ? { ...viewed, result: channelTerminalStreamEnd(ended) } : viewed
+      const response = device.transformReply ? device.transformReply(preTransform) : preTransform
+      if (response === null) {
+        return
+      }
       const whole = replyForRequest(JSON.stringify(response))
       if (!whole || !response.ok || !response.streaming || isEndResult(response.result)) {
         channel?.release()

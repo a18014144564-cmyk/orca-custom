@@ -1,10 +1,13 @@
+import { realpathSync } from 'node:fs'
+import { isAbsolute, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { FengshenUserContext } from './types'
 import {
   MultiUserAccessError,
   PrivateResourceOwnershipStore,
-  resolveCompanySharedFile,
-  resolvePrivateUserFile,
-  userDirectoryLayout
+  assertPathInsideAnyRoot,
+  assertPathInsideRoot,
+  ensureUserDirectories
 } from './tenant-directory-router'
 
 export type ManagedRpcPolicyKind =
@@ -16,19 +19,23 @@ export type ManagedRpcPolicyKind =
   | 'fengshen_custom'
 
 export type ManagedRpcPolicyRule =
-  | { kind: 'bootstrap_readonly'; optionalSessionIdFields?: readonly string[] }
-  | { kind: 'session_create'; optionalSourceSessionFields?: readonly string[] }
+  | {
+      kind: 'bootstrap_readonly'
+      optionalSessionIdFields?: readonly string[]
+      sanitizeResponse?: 'settings' | 'ui'
+    }
+  | { kind: 'session_create' }
   | {
       kind: 'session_scoped'
       sessionIdFields: readonly string[]
       consumesQuota?: boolean
-      allowOptionalSessionId?: boolean
+      validatesSendBody?: 'send' | 'queuedUpdate'
+      validatesVisualImageSrc?: true
     }
   | { kind: 'list_filtered' }
   | {
       kind: 'file_scoped'
-      pathFields: readonly string[]
-      mode: 'read' | 'write'
+      pathFields: readonly { field: string; access: 'read' | 'write' }[]
       allowEmptyPath?: boolean
     }
   | { kind: 'fengshen_custom' }
@@ -37,7 +44,7 @@ export const FORBIDDEN_MANAGED_METHOD_CODE = 'forbidden_method_in_managed_mode'
 export const FORBIDDEN_MANAGED_METHOD_MESSAGE = '托管模式下已禁用该操作'
 
 /**
- * Default-deny RPC whitelist for managed multi-user mode (`ORCA_MANAGED_MULTI_USER=1`).
+ * Strict default-deny RPC whitelist for managed multi-user mode (`ORCA_MANAGED_MULTI_USER=1`).
  *
  * Security invariant:
  * - ANY RPC method not registered in `MANAGED_RPC_POLICY_TABLE` is rejected immediately.
@@ -53,20 +60,22 @@ export const FORBIDDEN_MANAGED_METHOD_MESSAGE = '托管模式下已禁用该操�
  *     ssh.*, network.*, share.*, orchestration.*, pairedServerAsks.*, pairing.*,
  *     mobileRelay.*, mobileWeb.*, settings.update & all settings mutations,
  *     files.browseServerDir, files.hostPathsExist, files.resolveTerminalPath,
- *     files.*TerminalArtifact*, session.tabs.createTerminal, session.readTerminalScrollback,
- *     automation.*, skills.*, artifacts.*, clipboard.*, clientWrite.*, window.*, desktop.*
+ *     files.readChatImage, files.*TerminalArtifact*,
+ *     aiVault.deleteSession, nativeChat.*, agent.* (CLI orchestration),
+ *     agentSession.ensure (AttachParams), session.tabs.createTerminal,
+ *     session.readTerminalScrollback, automation.*, skills.*, artifacts.*,
+ *     clipboard.*, clientWrite.*, window.*, desktop.*
  */
 export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyRule>> =
   Object.freeze({
-    // 1. bootstrap_readonly: strictly read-only host/client bootstrap without cross-user data
+    // 1. bootstrap_readonly: strictly read-only host/client bootstrap (settings/ui redacted via allowlist)
     'status.get': { kind: 'bootstrap_readonly' },
     'host.platform': { kind: 'bootstrap_readonly' },
     'host.declareClient': { kind: 'bootstrap_readonly' },
     'runtime.clientCapabilities.update': { kind: 'bootstrap_readonly' },
-    'runtime.clientEvents.subscribe': { kind: 'bootstrap_readonly' },
     'runtime.clientEvents.unsubscribe': { kind: 'bootstrap_readonly' },
-    'settings.get': { kind: 'bootstrap_readonly' },
-    'ui.get': { kind: 'bootstrap_readonly' },
+    'settings.get': { kind: 'bootstrap_readonly', sanitizeResponse: 'settings' },
+    'ui.get': { kind: 'bootstrap_readonly', sanitizeResponse: 'ui' },
     'preflight.check': { kind: 'bootstrap_readonly' },
     'preflight.installedAgents': { kind: 'bootstrap_readonly' },
     'preflight.agentModels': { kind: 'bootstrap_readonly' },
@@ -78,35 +87,34 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
       optionalSessionIdFields: ['sessionId']
     },
 
-    // 2. session_create: server binds returned sessionId to caller.userId (no first-come-first-served claiming)
-    'agentSession.create': {
-      kind: 'session_create',
-      optionalSourceSessionFields: ['forkFrom.sessionId', 'resumeFrom.sessionId']
-    },
+    // 2. session_create: strictly CreateIntentParams (forbids AttachParams & resumeFrom),
+    //    locks worktree to caller workspace, and binds created sessionId server-side.
+    'agentSession.create': { kind: 'session_create' },
 
     // 3. session_scoped: strictly bound to an existing session already owned by caller.userId
-    'agentSession.ensure': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.send': {
       kind: 'session_scoped',
       sessionIdFields: ['envelope.sessionId', 'sessionId'],
-      consumesQuota: true
+      consumesQuota: true,
+      validatesSendBody: 'send'
     },
     'agentSession.sendRecorded': {
       kind: 'session_scoped',
       sessionIdFields: ['envelope.sessionId', 'sessionId'],
-      consumesQuota: true
+      consumesQuota: true,
+      validatesSendBody: 'send'
     },
     'agentSession.cancel': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.close': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.delete': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.history': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.find': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
@@ -115,44 +123,39 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'agentSession.liveTextShown': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.options': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.commands': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
+    'agentSession.currentRequests': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.setOption': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.setTargetSelection': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.rename': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.regenerateName': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.hold': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.release': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.respondToApproval': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.respondToQuestion': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
-    'agentSession.acknowledgeAttention': {
-      kind: 'session_scoped',
-      sessionIdFields: ['sessionId']
-    },
+    'agentSession.acknowledgeAttention': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.conversationCommand': {
       kind: 'session_scoped',
       sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
-    'agentSession.conversationOutline': {
-      kind: 'session_scoped',
-      sessionIdFields: ['sessionId']
-    },
+    'agentSession.conversationOutline': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.item': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.earlierOperations': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.rewind': {
@@ -161,10 +164,14 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     },
     'agentSession.rewindCheckpoint': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
     'agentSession.readVisual': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
-    'agentSession.readVisualImage': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
+    'agentSession.readVisualImage': {
+      kind: 'session_scoped',
+      sessionIdFields: ['sessionId'],
+      validatesVisualImageSrc: true
+    },
     'agentSession.queuedMessageDelete': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.queuedMessageEditHold': {
       kind: 'session_scoped',
@@ -172,44 +179,32 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     },
     'agentSession.queuedMessageMove': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.queuedMessageSend': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId'],
+      sessionIdFields: ['envelope.sessionId', 'sessionId'],
       consumesQuota: true
     },
     'agentSession.queuedMessageUpdate': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId'],
+      validatesSendBody: 'queuedUpdate'
     },
     'agentSession.queuedMessagesResume': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId']
+      sessionIdFields: ['envelope.sessionId', 'sessionId']
     },
     'agentSession.queuedMessagesSendAll': {
       kind: 'session_scoped',
-      sessionIdFields: ['sessionId', 'envelope.sessionId'],
+      sessionIdFields: ['envelope.sessionId', 'sessionId'],
       consumesQuota: true
     },
-    'nativeChat.readSession': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
-    'nativeChat.subscribe': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
-    'nativeChat.unsubscribe': {
-      kind: 'session_scoped',
-      sessionIdFields: ['sessionId'],
-      allowOptionalSessionId: true
-    },
-    'aiVault.deleteSession': { kind: 'session_scoped', sessionIdFields: ['sessionId'] },
-    'agent.show': { kind: 'session_scoped', sessionIdFields: ['id'] },
-    'agent.read': { kind: 'session_scoped', sessionIdFields: ['id'] },
-    'agent.send': { kind: 'session_scoped', sessionIdFields: ['id'], consumesQuota: true },
-    'agent.wait': { kind: 'session_scoped', sessionIdFields: ['id'] },
 
-    // 4. list_filtered: server filters response payloads to ONLY items owned by caller.userId
+    // 4. list_filtered: fail-closed server-side filtering against exact official schemas BEFORE staging
     'aiVault.listSessions': { kind: 'list_filtered' },
     'aiVault.searchSessions': { kind: 'list_filtered' },
     'aiVault.resolveSessionTitles': { kind: 'list_filtered' },
-    'agent.list': { kind: 'list_filtered' },
     'session.tabs.list': { kind: 'list_filtered' },
     'session.tabs.listAll': { kind: 'list_filtered' },
     'session.tabs.subscribe': { kind: 'list_filtered' },
@@ -218,55 +213,70 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'session.tabs.unsubscribeAll': { kind: 'list_filtered' },
     'agentSession.subscribeStatus': { kind: 'list_filtered' },
     'agentSession.subscribeTurnCompletions': { kind: 'list_filtered' },
-    'agentSession.currentRequests': { kind: 'list_filtered' },
+    'runtime.clientEvents.subscribe': { kind: 'list_filtered' },
 
-    // 5. file_scoped: realpathSync.native validation + in-place rewrite to canonical absolute path
-    'files.read': { kind: 'file_scoped', pathFields: ['relativePath', 'path'], mode: 'read' },
+    // 5. file_scoped: realpathSync.native validation + in-place rewrite of `worktree` to
+    //    `path:<canonicalRoot>` and path fields to clean POSIX relative paths passing
+    //    `isSafeMobileRelativePath` and `normalizeRuntimeRelativePath`.
+    'files.read': {
+      kind: 'file_scoped',
+      pathFields: [{ field: 'relativePath', access: 'read' }]
+    },
     'files.readPreview': {
       kind: 'file_scoped',
-      pathFields: ['relativePath', 'path'],
-      mode: 'read'
+      pathFields: [{ field: 'relativePath', access: 'read' }]
     },
-    'files.readChunk': { kind: 'file_scoped', pathFields: ['relativePath', 'path'], mode: 'read' },
+    'files.readChunk': {
+      kind: 'file_scoped',
+      pathFields: [{ field: 'relativePath', access: 'read' }]
+    },
     'files.readDir': {
       kind: 'file_scoped',
-      pathFields: ['relativePath', 'path'],
-      mode: 'read',
+      pathFields: [{ field: 'relativePath', access: 'read' }],
       allowEmptyPath: true
     },
-    'files.readChatImage': { kind: 'file_scoped', pathFields: ['path'], mode: 'read' },
-    'files.stat': { kind: 'file_scoped', pathFields: ['relativePath', 'path'], mode: 'read' },
-    'files.write': { kind: 'file_scoped', pathFields: ['relativePath', 'path'], mode: 'write' },
+    'files.stat': {
+      kind: 'file_scoped',
+      pathFields: [{ field: 'relativePath', access: 'read' }],
+      allowEmptyPath: true
+    },
+    'files.write': {
+      kind: 'file_scoped',
+      pathFields: [{ field: 'relativePath', access: 'write' }]
+    },
     'files.writeBase64': {
       kind: 'file_scoped',
-      pathFields: ['relativePath', 'path'],
-      mode: 'write'
+      pathFields: [{ field: 'relativePath', access: 'write' }]
     },
     'files.writeBase64Chunk': {
       kind: 'file_scoped',
-      pathFields: ['relativePath', 'path'],
-      mode: 'write'
+      pathFields: [{ field: 'relativePath', access: 'write' }]
     },
     'files.createDir': {
       kind: 'file_scoped',
-      pathFields: ['relativePath', 'path'],
-      mode: 'write'
+      pathFields: [{ field: 'relativePath', access: 'write' }]
     },
     'files.createFile': {
       kind: 'file_scoped',
-      pathFields: ['relativePath', 'path'],
-      mode: 'write'
+      pathFields: [{ field: 'relativePath', access: 'write' }]
     },
-    'files.delete': { kind: 'file_scoped', pathFields: ['relativePath', 'path'], mode: 'write' },
+    'files.delete': {
+      kind: 'file_scoped',
+      pathFields: [{ field: 'relativePath', access: 'write' }]
+    },
     'files.rename': {
       kind: 'file_scoped',
-      pathFields: ['oldRelativePath', 'newRelativePath'],
-      mode: 'write'
+      pathFields: [
+        { field: 'oldRelativePath', access: 'write' },
+        { field: 'newRelativePath', access: 'write' }
+      ]
     },
     'files.copy': {
       kind: 'file_scoped',
-      pathFields: ['sourceRelativePath', 'destinationRelativePath'],
-      mode: 'write'
+      pathFields: [
+        { field: 'sourceRelativePath', access: 'read' },
+        { field: 'destinationRelativePath', access: 'write' }
+      ]
     },
 
     // 6. fengshen_custom: built-in Fengshen business RPCs (with internal role & parameter checks)
@@ -303,10 +313,52 @@ export function readNestedStringField(
   return typeof cursor === 'string' && cursor.trim().length > 0 ? cursor.trim() : null
 }
 
+function canonicalDir(dirPath: string): string {
+  try {
+    return realpathSync.native(resolve(dirPath))
+  } catch {
+    return resolve(dirPath)
+  }
+}
+
+function isExactSharedSelector(worktree: unknown, canonicalSharedDir: string): boolean {
+  if (typeof worktree !== 'string') {
+    return false
+  }
+  const trimmed = worktree.trim()
+  if (trimmed === 'company_shared_files' || trimmed === 'path:company_shared_files') {
+    return true
+  }
+  if (trimmed.startsWith('path:')) {
+    const raw = trimmed.slice('path:'.length)
+    return canonicalDir(raw) === canonicalSharedDir
+  }
+  return false
+}
+
+function parseSharedPrefix(rawPath: string): { isShared: boolean; innerPath: string } {
+  const norm = rawPath.replace(/\\/g, '/')
+  if (norm === 'company_shared_files' || norm === '/workspace/company_shared_files') {
+    return { isShared: true, innerPath: '' }
+  }
+  if (norm.startsWith('company_shared_files/')) {
+    return { isShared: true, innerPath: norm.slice('company_shared_files/'.length) }
+  }
+  if (norm.startsWith('/workspace/company_shared_files/')) {
+    return { isShared: true, innerPath: norm.slice('/workspace/company_shared_files/'.length) }
+  }
+  return { isShared: false, innerPath: rawPath }
+}
+
 /**
- * Validates and rewrites all declared path parameters of a `file_scoped` RPC request in-place
- * using `realpathSync.native` containment so downstream handlers cannot re-resolve relative paths
- * or follow symlinks outside the employee's workspace / company_shared_files.
+ * Validates and rewrites `file_scoped` RPC parameters in-place:
+ *  - Distinguishes `company_shared_files` ONLY via explicit root prefix or `params.worktree`
+ *    (NEVER via `.includes('/company_shared_files/')` which misclassifies private subdirs).
+ *  - Verifies `realpathSync.native` containment inside the authorized root (throws
+ *    `forbidden_symlink_escape` on any symlink/junction escape).
+ *  - Rewrites `params.worktree` to `path:<canonicalRoot>` and each path field to a clean
+ *    POSIX relative path (`relative(canonicalRoot, canonicalTarget).replace(/\\/g, '/')`)
+ *    compatible with official `isSafeMobileRelativePath` & `normalizeRuntimeRelativePath`.
  */
 export function validateAndRewriteFileRpcParams(args: {
   tenantRoot: string
@@ -314,74 +366,330 @@ export function validateAndRewriteFileRpcParams(args: {
   params: Record<string, unknown>
   rule: Extract<ManagedRpcPolicyRule, { kind: 'file_scoped' }>
 }): void {
-  const layout = userDirectoryLayout(args.tenantRoot, args.user.userId)
-  let matchedAnyField = false
+  const layout = ensureUserDirectories(args.tenantRoot, args.user.userId)
+  const canonicalWorkspace = canonicalDir(layout.workspaceDir)
+  const canonicalShared = canonicalDir(layout.companySharedDir)
+  const worktreeIsShared = isExactSharedSelector(args.params.worktree, canonicalShared)
 
-  for (const field of args.rule.pathFields) {
-    const rawVal = args.params[field]
+  let selectedBucket: 'workspace' | 'shared' | null = null
+
+  for (const spec of args.rule.pathFields) {
+    const rawVal = args.params[spec.field]
     if (rawVal === undefined || rawVal === null) {
-      continue
-    }
-    if (typeof rawVal !== 'string') {
-      throw new MultiUserAccessError('path_escape', `Invalid path parameter: ${field}`)
-    }
-    const trimmed = rawVal.trim()
-    if (!trimmed) {
-      if (args.rule.allowEmptyPath) {
-        matchedAnyField = true
-        args.params[field] = resolvePrivateUserFile(args.tenantRoot, args.user, 'workspace', '.')
+      if (args.rule.allowEmptyPath && args.rule.pathFields.length === 1) {
+        const bucket = worktreeIsShared ? 'shared' : 'workspace'
+        if (bucket === 'shared' && spec.access === 'write' && !args.user.isBoss) {
+          throw new MultiUserAccessError(
+            'forbidden',
+            '仅企业管理员（老板）可修改公司共享资料夹，普通员工仅只读。'
+          )
+        }
+        selectedBucket = bucket
+        args.params[spec.field] = ''
         continue
       }
-      throw new MultiUserAccessError('path_escape', `Empty path parameter: ${field}`)
+      throw new MultiUserAccessError('path_escape', `Missing required file path: ${spec.field}`)
     }
-    matchedAnyField = true
-    const normalizedTarget = trimmed.replace(/\\/g, '/')
-    const isShared =
-      normalizedTarget === 'company_shared_files' ||
-      normalizedTarget.startsWith('company_shared_files/') ||
-      normalizedTarget.includes('/company_shared_files/') ||
-      normalizedTarget.endsWith('/company_shared_files')
+    if (typeof rawVal !== 'string') {
+      throw new MultiUserAccessError('path_escape', `Invalid path parameter: ${spec.field}`)
+    }
+    if (rawVal.includes('\0')) {
+      throw new MultiUserAccessError('path_escape', 'Path contains null byte')
+    }
 
-    let canonicalAbs: string
-    if (isShared) {
-      const rel = normalizedTarget
-        .replace(/^.*company_shared_files\/?/, '')
-        .replace(/^\/+/, '')
-      canonicalAbs = resolveCompanySharedFile(
-        args.tenantRoot,
-        args.user,
-        rel || '.',
-        args.rule.mode
+    const trimmed = rawVal.trim()
+    const prefixed = parseSharedPrefix(trimmed)
+    const targetBucket: 'workspace' | 'shared' =
+      worktreeIsShared || prefixed.isShared ? 'shared' : 'workspace'
+
+    if (targetBucket === 'shared' && spec.access === 'write' && !args.user.isBoss) {
+      throw new MultiUserAccessError(
+        'forbidden',
+        '仅企业管理员（老板）可修改公司共享资料夹，普通员工仅只读。'
       )
-    } else {
-      const candidate = normalizedTarget.startsWith('/workspace/')
-        ? normalizedTarget.slice('/workspace/'.length)
-        : normalizedTarget === '/workspace'
-          ? '.'
-          : trimmed.startsWith(layout.workspaceDir)
-            ? trimmed
-            : trimmed
-      canonicalAbs = resolvePrivateUserFile(args.tenantRoot, args.user, 'workspace', candidate)
     }
-    // Rewrite parameter in-place to the verified canonical absolute path.
-    args.params[field] = canonicalAbs
+
+    if (selectedBucket !== null && selectedBucket !== targetBucket) {
+      // Official files.rename / files.copy resolve both paths under a single `params.worktree`.
+      throw new MultiUserAccessError(
+        'forbidden',
+        '不允许跨私有工作区与公司共享资料夹直接执行该文件操作。'
+      )
+    }
+    selectedBucket = targetBucket
+
+    const canonicalRoot = targetBucket === 'shared' ? canonicalShared : canonicalWorkspace
+    let candidate = prefixed.isShared ? prefixed.innerPath : trimmed
+    const normCandidate = candidate.replace(/\\/g, '/')
+    if (targetBucket === 'workspace') {
+      if (normCandidate === '/workspace') {
+        candidate = ''
+      } else if (normCandidate.startsWith('/workspace/')) {
+        candidate = normCandidate.slice('/workspace/'.length)
+      }
+    }
+
+    if (candidate === '' || candidate === '.') {
+      if (!args.rule.allowEmptyPath) {
+        throw new MultiUserAccessError('path_escape', `Empty path parameter: ${spec.field}`)
+      }
+      args.params[spec.field] = ''
+      continue
+    }
+
+    // Disallow arbitrary absolute paths outside the selected canonical root
+    if (isAbsolute(candidate) && !candidate.startsWith(canonicalRoot)) {
+      // Let assertPathInsideRoot run so symlinks or escapes return the exact error code
+      assertPathInsideRoot(canonicalRoot, candidate)
+    }
+
+    const canonicalTarget = assertPathInsideRoot(canonicalRoot, candidate)
+    const relPosix = relative(canonicalRoot, canonicalTarget).replace(/\\/g, '/')
+    if (relPosix === '') {
+      if (!args.rule.allowEmptyPath) {
+        throw new MultiUserAccessError('path_escape', `Path resolves to workspace root: ${spec.field}`)
+      }
+      args.params[spec.field] = ''
+      continue
+    }
+    // Sanity guard: resulting relativePath MUST be a clean forward relative path with no '..' or leading '/'
+    if (
+      relPosix.startsWith('/') ||
+      /^[a-zA-Z]:[\\/]/.test(relPosix) ||
+      relPosix.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')
+    ) {
+      throw new MultiUserAccessError('path_escape', 'Invalid normalized relative path')
+    }
+    args.params[spec.field] = relPosix
   }
 
-  if (!matchedAnyField) {
-    if (args.rule.allowEmptyPath) {
-      const primaryField = args.rule.pathFields[0]
-      if (primaryField) {
-        args.params[primaryField] = resolvePrivateUserFile(
-          args.tenantRoot,
-          args.user,
-          'workspace',
-          '.'
-        )
-      }
+  const finalRoot = selectedBucket === 'shared' ? canonicalShared : canonicalWorkspace
+  args.params.worktree = `path:${finalRoot}`
+}
+
+function parseLocalOrFileUrl(raw: string): { isLocal: boolean; localPath: string | null } {
+  const trimmed = raw.trim()
+  if (/^file:\/\//i.test(trimmed)) {
+    try {
+      return { isLocal: true, localPath: fileURLToPath(trimmed) }
+    } catch {
+      throw new MultiUserAccessError('path_escape', 'Invalid file:// URL')
+    }
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^[a-zA-Z]:[\\/]/.test(trimmed)) {
+    // Non-file URL scheme (e.g. https://, data:)
+    return { isLocal: false, localPath: null }
+  }
+  if (isAbsolute(trimmed) || /^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith('/')) {
+    return { isLocal: true, localPath: trimmed }
+  }
+  return { isLocal: false, localPath: null }
+}
+
+/**
+ * P0-2: Validates `agentSession.readVisualImage` parameters:
+ *  - Forbids `scratchFolder` (caller must name an owned `sessionId`).
+ *  - Forces `src` local/file:// paths to pass `realpathSync.native` inside caller's workspace,
+ *    sessions dir, or company_shared_files; forbids `..` traversal in relative `src`.
+ */
+export function validateVisualImageRpcParams(args: {
+  tenantRoot: string
+  user: FengshenUserContext
+  params: Record<string, unknown>
+}): void {
+  if (args.params.scratchFolder !== undefined) {
+    throw new MultiUserAccessError('forbidden', '托管模式下禁止直接按 scratchFolder 读取图片。')
+  }
+  const src = args.params.src
+  if (typeof src !== 'string' || !src.trim() || src.includes('\0')) {
+    throw new MultiUserAccessError('path_escape', 'Invalid visual image src')
+  }
+  const trimmed = src.trim()
+  const parsed = parseLocalOrFileUrl(trimmed)
+  if (parsed.isLocal && parsed.localPath !== null) {
+    const layout = ensureUserDirectories(args.tenantRoot, args.user.userId)
+    assertPathInsideAnyRoot(
+      [layout.workspaceDir, layout.sessionsDir, layout.companySharedDir],
+      parsed.localPath
+    )
+    return
+  }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+    throw new MultiUserAccessError('forbidden', '托管模式下禁止通过外部 URI 读取可视化图片。')
+  }
+  // Relative path within session scratch folder: forbid traversal
+  const parts = trimmed.replace(/\\/g, '/').split('/')
+  if (parts.some((p) => p === '..' || p === '')) {
+    throw new MultiUserAccessError('path_escape', 'Invalid relative visual image src')
+  }
+}
+
+/**
+ * P1-1: Validates all local file/image/skill path references inside `SendBody` or `queuedMessageUpdate`.
+ */
+export function validateSendMessagePaths(args: {
+  tenantRoot: string
+  sharedSkillsDir: string
+  user: FengshenUserContext
+  blocks?: unknown
+  images?: unknown
+  skills?: unknown
+}): void {
+  const layout = ensureUserDirectories(args.tenantRoot, args.user.userId)
+  const imageRoots = [layout.workspaceDir, layout.sessionsDir, layout.companySharedDir]
+  const skillRoots = [
+    layout.workspaceDir,
+    layout.companySharedDir,
+    ...(args.sharedSkillsDir ? [args.sharedSkillsDir] : [])
+  ]
+
+  const checkImageBlock = (block: unknown): void => {
+    if (!block || typeof block !== 'object' || Array.isArray(block)) {
       return
     }
-    throw new MultiUserAccessError('path_escape', 'Missing required file path parameter')
+    const rec = block as Record<string, unknown>
+    if (rec.type !== 'image-ref') {
+      return
+    }
+    if (typeof rec.path === 'string' && rec.path.trim().length > 0) {
+      assertPathInsideAnyRoot(imageRoots, rec.path.trim())
+    }
+    if (typeof rec.url === 'string' && rec.url.trim().length > 0) {
+      const parsed = parseLocalOrFileUrl(rec.url.trim())
+      if (parsed.isLocal && parsed.localPath !== null) {
+        assertPathInsideAnyRoot(imageRoots, parsed.localPath)
+      }
+    }
   }
+
+  if (Array.isArray(args.blocks)) {
+    for (const block of args.blocks) {
+      checkImageBlock(block)
+    }
+  }
+  if (Array.isArray(args.images)) {
+    for (const img of args.images) {
+      checkImageBlock(img)
+    }
+  }
+  if (Array.isArray(args.skills)) {
+    for (const skill of args.skills) {
+      if (!skill || typeof skill !== 'object' || Array.isArray(skill)) {
+        continue
+      }
+      const skillPath = (skill as Record<string, unknown>).path
+      if (typeof skillPath === 'string' && skillPath.trim().length > 0) {
+        assertPathInsideAnyRoot(skillRoots, skillPath.trim())
+      }
+    }
+  }
+}
+
+/**
+ * P0-6: Strict guard for `agentSession.create`:
+ *  - Rejects `AttachParams` (`accountHome`, `providerHandle`, `location`, `provider`, `runtimeKind`).
+ *  - Rejects `resumeFrom` (no importing arbitrary CLI transcripts/provider sessions).
+ *  - Validates `forkFrom.sessionId` ownership if provided.
+ *  - Locks/rewrites `worktree` to `path:<callerCanonicalWorkspace>` and rejects explicit foreign paths.
+ *  - Validates `firstMessage.body` image-ref & skills paths (P1-1).
+ */
+export function validateCreateSessionRpcParams(args: {
+  tenantRoot: string
+  sharedSkillsDir: string
+  user: FengshenUserContext
+  params: Record<string, unknown>
+  ownershipStore: PrivateResourceOwnershipStore
+}): void {
+  const p = args.params
+  for (const forbiddenKey of [
+    'accountHome',
+    'providerHandle',
+    'location',
+    'provider',
+    'runtimeKind',
+    'resumeFrom'
+  ]) {
+    if (p[forbiddenKey] !== undefined) {
+      throw new MultiUserAccessError(
+        'forbidden',
+        `托管模式下禁止在创建会话时指定 ${forbiddenKey} 参数。`
+      )
+    }
+  }
+
+  const suppliedId =
+    readNestedStringField(p, 'envelope.sessionId') ?? readNestedStringField(p, 'sessionId')
+  if (suppliedId) {
+    args.ownershipStore.assertCanCreateSession(suppliedId, args.user)
+  }
+
+  if (p.forkFrom !== undefined) {
+    const forkSid = readNestedStringField(p, 'forkFrom.sessionId')
+    if (!forkSid) {
+      throw new MultiUserAccessError('forbidden', '无效的 forkFrom.sessionId。')
+    }
+    args.ownershipStore.assertSessionAccess(forkSid, args.user)
+  }
+
+  const layout = ensureUserDirectories(args.tenantRoot, args.user.userId)
+  const canonicalWorkspace = canonicalDir(layout.workspaceDir)
+
+  if (typeof p.worktree === 'string' && p.worktree.trim().length > 0) {
+    const wt = p.worktree.trim()
+    if (wt.startsWith('path:')) {
+      const candidate = wt.slice('path:'.length)
+      if (candidate !== '/workspace' && candidate !== 'workspace') {
+        assertPathInsideRoot(canonicalWorkspace, candidate)
+      }
+    } else if (wt !== 'default' && wt !== 'workspace') {
+      // Reject arbitrary `id:<other_user_worktree>` selectors in managed mode.
+      throw new MultiUserAccessError('forbidden', '托管模式下仅允许在本人专属工作区创建会话。')
+    }
+  }
+  p.worktree = `path:${canonicalWorkspace}`
+
+  if (p.firstMessage && typeof p.firstMessage === 'object' && !Array.isArray(p.firstMessage)) {
+    const body = (p.firstMessage as Record<string, unknown>).body
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+      const b = body as Record<string, unknown>
+      validateSendMessagePaths({
+        tenantRoot: args.tenantRoot,
+        sharedSkillsDir: args.sharedSkillsDir,
+        user: args.user,
+        blocks: b.blocks,
+        skills: b.skills
+      })
+    }
+  }
+}
+
+/**
+ * Validates `aiVault.resolveSessionTitles` request items:
+ * rejects any `transcriptPath` override and filters/rejects unowned sessionIds.
+ */
+export function validateResolveSessionTitlesParams(args: {
+  params: Record<string, unknown>
+  user: FengshenUserContext
+  ownershipStore: PrivateResourceOwnershipStore
+}): void {
+  const requests = args.params.requests
+  if (!Array.isArray(requests)) {
+    return
+  }
+  const safeRequests: unknown[] = []
+  for (const item of requests) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      continue
+    }
+    const rec = item as Record<string, unknown>
+    if (rec.transcriptPath !== undefined) {
+      throw new MultiUserAccessError('forbidden', '托管模式下禁止通过 transcriptPath 读取会话标题。')
+    }
+    if (typeof rec.sessionId === 'string' && args.ownershipStore.ownerOfSession(rec.sessionId) === args.user.userId) {
+      safeRequests.push(rec)
+    }
+  }
+  args.params.requests = safeRequests
 }
 
 /**
@@ -419,85 +727,207 @@ export function extractCreatedSessionIds(result: unknown): string[] {
 
 export const DROP_FILTERED_FRAME = Symbol('fengshen.dropFilteredFrame')
 
-function extractSessionIdFromRecord(rec: Record<string, unknown>): string | null {
-  for (const key of ['sessionId', 'orcaSessionId', 'conversationId', 'structuredSessionId']) {
-    const val = rec[key]
-    if (typeof val === 'string' && val.trim().length > 0) {
-      return val.trim()
-    }
-  }
-  if (typeof rec.id === 'string' && rec.id.trim().length > 0) {
-    const id = rec.id.trim()
-    if (id.startsWith('agent-session:')) {
-      return id.slice('agent-session:'.length)
-    }
-    return id
-  }
-  return null
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 }
 
-function isOwnedSessionRecord(
-  item: unknown,
+function isOwnedAgentSessionTab(
+  tab: unknown,
   ownershipStore: PrivateResourceOwnershipStore,
   user: FengshenUserContext
 ): boolean {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) {
+  if (!isPlainObject(tab)) {
     return false
   }
-  const rec = item as Record<string, unknown>
-  // Terminal tabs/panes are never exposed in managed mode.
-  if (rec.kind === 'terminal' || rec.type === 'terminal' || typeof rec.ptyId === 'string') {
+  // Only structured agent-session tabs are ever exposed in managed mode (never terminal/file/markdown/browser).
+  if (tab.type === 'terminal' || tab.kind === 'terminal' || typeof tab.ptyId === 'string') {
     return false
   }
-  const sid = extractSessionIdFromRecord(rec)
+  if (tab.type === 'file' || tab.type === 'markdown' || tab.type === 'browser') {
+    return false
+  }
+  const sid =
+    typeof tab.sessionId === 'string' && tab.sessionId.trim().length > 0
+      ? tab.sessionId.trim()
+      : typeof tab.id === 'string' && tab.id.startsWith('agent-session:')
+        ? tab.id.slice('agent-session:'.length).trim()
+        : null
   if (!sid) {
     return false
   }
-  // Strict private ownership: EVEN boss sees ONLY boss's own chat sessions!
   return ownershipStore.ownerOfSession(sid) === user.userId
 }
 
-function filterSessionTabFrame(
-  frame: Record<string, unknown>,
+function filterSingleTabSnapshot(
+  snapshot: Record<string, unknown>,
   ownershipStore: PrivateResourceOwnershipStore,
   user: FengshenUserContext
 ): Record<string, unknown> {
-  const next: Record<string, unknown> = { ...frame }
+  const next: Record<string, unknown> = { ...snapshot }
+  const keptTabIds = new Set<string>()
+
   if (Array.isArray(next.tabs)) {
-    next.tabs = next.tabs.filter((tab) => isOwnedSessionRecord(tab, ownershipStore, user))
-  }
-  if (Array.isArray(next.panes)) {
-    next.panes = next.panes.filter((pane) => isOwnedSessionRecord(pane, ownershipStore, user))
-  }
-  if (Array.isArray(next.worktrees)) {
-    next.worktrees = next.worktrees.map((wt) =>
-      wt && typeof wt === 'object' && !Array.isArray(wt)
-        ? filterSessionTabFrame(wt as Record<string, unknown>, ownershipStore, user)
-        : wt
+    const kept = (next.tabs as unknown[]).filter((t) =>
+      isOwnedAgentSessionTab(t, ownershipStore, user)
     )
+    next.tabs = kept
+    for (const t of kept) {
+      if (isPlainObject(t) && typeof t.id === 'string') {
+        keptTabIds.add(t.id)
+      }
+    }
   }
-  if (Array.isArray(next.entries)) {
-    next.entries = next.entries.map((entry) =>
-      entry && typeof entry === 'object' && !Array.isArray(entry)
-        ? filterSessionTabFrame(entry as Record<string, unknown>, ownershipStore, user)
-        : entry
+
+  if (isPlainObject(next.tabsDelta) && Array.isArray(next.tabsDelta.tabs)) {
+    // Filter delta entries strictly to owned tab objects; drop numeric index refs because
+    // indices refer to the unfiltered host snapshot and could reference another user's tab.
+    const keptDeltaTabs = (next.tabsDelta.tabs as unknown[]).filter((entry) =>
+      isOwnedAgentSessionTab(entry, ownershipStore, user)
     )
+    next.tabsDelta = {
+      ...next.tabsDelta,
+      tabs: keptDeltaTabs
+    }
+    for (const t of keptDeltaTabs) {
+      if (isPlainObject(t) && typeof t.id === 'string') {
+        keptTabIds.add(t.id)
+      }
+    }
   }
-  if (next.snapshot && typeof next.snapshot === 'object' && !Array.isArray(next.snapshot)) {
-    next.snapshot = filterSessionTabFrame(
-      next.snapshot as Record<string, unknown>,
-      ownershipStore,
-      user
-    )
+
+  // Strip cross-user metadata fields (activeTabId, groups, browserPages, agentSenders, agentSenderDelta)
+  if (typeof next.activeTabId === 'string' && !keptTabIds.has(next.activeTabId)) {
+    next.activeTabId = null
+  }
+  if ('browserPages' in next) {
+    next.browserPages = []
+  }
+  if ('groups' in next) {
+    delete next.groups
+  }
+  if ('agentSenders' in next) {
+    delete next.agentSenders
+  }
+  if ('agentSenderDelta' in next) {
+    delete next.agentSenderDelta
   }
   return next
 }
 
+function filterSessionTabsResult(
+  method: string,
+  result: unknown,
+  ownershipStore: PrivateResourceOwnershipStore,
+  user: FengshenUserContext
+): unknown | typeof DROP_FILTERED_FRAME {
+  const isStream = method.endsWith('.subscribe') || method.endsWith('.subscribeAll')
+  if (!isPlainObject(result)) {
+    return isStream ? DROP_FILTERED_FRAME : { snapshots: [] }
+  }
+  if (result.type === 'end') {
+    return result
+  }
+  // `session.tabs.listAll` -> `{ snapshots: RuntimeMobileSessionTabsResult[], authoritative? }`
+  // `session.tabs.subscribeAll` census -> `{ type: 'snapshots', snapshots: [...], authoritative? }`
+  if (Array.isArray(result.snapshots)) {
+    return {
+      ...result,
+      snapshots: (result.snapshots as unknown[])
+        .filter(isPlainObject)
+        .map((snap) => filterSingleTabSnapshot(snap, ownershipStore, user))
+    }
+  }
+  // Single-worktree snapshot or updated delta (`session.tabs.list`, `session.tabs.subscribe`, `session.tabs.subscribeAll` update)
+  if (
+    typeof result.worktree === 'string' &&
+    (Array.isArray(result.tabs) ||
+      (isPlainObject(result.tabsDelta) && Array.isArray(result.tabsDelta.tabs)) ||
+      result.removed === true)
+  ) {
+    return filterSingleTabSnapshot(result, ownershipStore, user)
+  }
+  // Unsubscribe ack
+  if (method.endsWith('.unsubscribe') || method.endsWith('.unsubscribeAll')) {
+    return { unsubscribed: Boolean(result.unsubscribed) }
+  }
+  // Fail-closed on any unrecognized shape
+  return isStream ? DROP_FILTERED_FRAME : { snapshots: [] }
+}
+
+function filterAiVaultSessionRow(
+  item: unknown,
+  ownershipStore: PrivateResourceOwnershipStore,
+  user: FengshenUserContext
+): boolean {
+  if (!isPlainObject(item)) {
+    return false
+  }
+  const sid =
+    typeof item.sessionId === 'string' && item.sessionId.trim().length > 0
+      ? item.sessionId.trim()
+      : typeof item.orcaSessionId === 'string' && item.orcaSessionId.trim().length > 0
+        ? item.orcaSessionId.trim()
+        : typeof item.id === 'string' && item.id.trim().length > 0
+          ? item.id.trim()
+          : null
+  if (!sid) {
+    return false
+  }
+  return ownershipStore.ownerOfSession(sid) === user.userId
+}
+
+const SAFE_MANAGED_SETTINGS_KEYS = new Set([
+  'theme',
+  'fontSize',
+  'fontFamily',
+  'locale',
+  'language',
+  'nativeChatQueueFollowUps',
+  'nativeChatCiResultLines',
+  'sendOnEnter',
+  'compactMode',
+  'reduceMotion',
+  'sidebarWidth'
+])
+
+const SAFE_MANAGED_UI_KEYS = new Set([
+  'theme',
+  'locale',
+  'sidebarCollapsed',
+  'rightSidebarCollapsed',
+  'sidebarWidth'
+])
+
+export function sanitizeManagedSettingsResult(result: unknown): Record<string, unknown> {
+  const rawSettings =
+    isPlainObject(result) && isPlainObject(result.settings) ? result.settings : {}
+  const safeSettings: Record<string, unknown> = {}
+  for (const key of SAFE_MANAGED_SETTINGS_KEYS) {
+    if (key in rawSettings) {
+      safeSettings[key] = rawSettings[key]
+    }
+  }
+  return { settings: safeSettings }
+}
+
+export function sanitizeManagedUiResult(result: unknown): Record<string, unknown> {
+  const rawUi = isPlainObject(result) && isPlainObject(result.ui) ? result.ui : {}
+  const safeUi: Record<string, unknown> = {}
+  for (const key of SAFE_MANAGED_UI_KEYS) {
+    if (key in rawUi) {
+      safeUi[key] = rawUi[key]
+    }
+  }
+  return { ui: safeUi }
+}
+
 /**
- * Server-side response filter for `list_filtered` RPCs.
- * Removes every session / tab / status record not strictly owned by `user.userId`
- * (including hiding employee chats from the company boss).
- * Returns `DROP_FILTERED_FRAME` when an entire single-session streaming event belongs to another user.
+ * FAIL-CLOSED server-side response filter for `list_filtered` and sanitized `bootstrap_readonly`
+ * RPCs. Executed BEFORE `limitRuntimeRpcReplySize` / `stagedReplies` so no unfiltered payload
+ * can ever enter the staged reply buffer.
+ *
+ * Security invariant: NO fallback `return next`. Any unknown method or unknown payload shape
+ * returns an empty safe container or `DROP_FILTERED_FRAME`.
  */
 export function filterManagedRpcResult(args: {
   method: string
@@ -506,92 +936,178 @@ export function filterManagedRpcResult(args: {
   ownershipStore: PrivateResourceOwnershipStore
 }): unknown | typeof DROP_FILTERED_FRAME {
   const { method, result, user, ownershipStore } = args
-  if (result === null || result === undefined || typeof result !== 'object') {
-    return result
+
+  // 1. Settings & UI allowlist sanitization (P0-7)
+  if (method === 'settings.get') {
+    return sanitizeManagedSettingsResult(result)
+  }
+  if (method === 'ui.get') {
+    return sanitizeManagedUiResult(result)
   }
 
-  // Handle top-level arrays (e.g. session lists, title lists)
-  if (Array.isArray(result)) {
-    return result.filter((item) => isOwnedSessionRecord(item, ownershipStore, user))
-  }
-
-  const rec = result as Record<string, unknown>
-
-  // Session tab snapshots / lists / streams
+  // 2. Session tabs (`list`, `listAll`, `subscribe`, `subscribeAll`, `unsubscribe*`) (P0-4)
   if (method.startsWith('session.tabs.')) {
-    return filterSessionTabFrame(rec, ownershipStore, user)
+    return filterSessionTabsResult(method, result, ownershipStore, user)
   }
 
-  // Title resolution maps (`aiVault.resolveSessionTitles`)
+  // 3. `aiVault.resolveSessionTitles` -> `{ titles: Array<{ agent, sessionId, title, kind? }> }` (P0-4)
   if (method === 'aiVault.resolveSessionTitles') {
-    if (rec.titles && typeof rec.titles === 'object' && !Array.isArray(rec.titles)) {
-      const filteredTitles: Record<string, unknown> = {}
-      for (const [sid, title] of Object.entries(rec.titles as Record<string, unknown>)) {
-        if (ownershipStore.ownerOfSession(sid) === user.userId) {
-          filteredTitles[sid] = title
-        }
-      }
-      return { ...rec, titles: filteredTitles }
+    if (!isPlainObject(result) || !Array.isArray(result.titles)) {
+      return { titles: [] }
     }
-    const filteredDirect: Record<string, unknown> = {}
-    for (const [sid, title] of Object.entries(rec)) {
-      if (ownershipStore.ownerOfSession(sid) === user.userId) {
-        filteredDirect[sid] = title
-      }
-    }
-    return filteredDirect
+    const kept = (result.titles as unknown[]).filter(
+      (entry) =>
+        isPlainObject(entry) &&
+        typeof entry.sessionId === 'string' &&
+        ownershipStore.ownerOfSession(entry.sessionId) === user.userId
+    )
+    return { titles: kept }
   }
 
-  // Streaming status / turn completion / currentRequests events
-  if (
-    method === 'agentSession.subscribeStatus' ||
-    method === 'agentSession.subscribeTurnCompletions' ||
-    method === 'agentSession.currentRequests'
-  ) {
-    if (typeof rec.sessionId === 'string' && rec.sessionId.trim().length > 0) {
-      return ownershipStore.ownerOfSession(rec.sessionId.trim()) === user.userId
-        ? rec
-        : DROP_FILTERED_FRAME
+  // 4. `aiVault.listSessions` & `aiVault.searchSessions` (P0-4)
+  if (method === 'aiVault.listSessions' || method === 'aiVault.searchSessions') {
+    if (!isPlainObject(result)) {
+      return { sessions: [], total: 0 }
     }
-    const next: Record<string, unknown> = { ...rec }
-    for (const arrayKey of ['sessions', 'items', 'requests', 'statuses', 'events']) {
-      if (Array.isArray(next[arrayKey])) {
-        next[arrayKey] = (next[arrayKey] as unknown[]).filter((item) =>
-          isOwnedSessionRecord(item, ownershipStore, user)
+    if (result.unchanged === true && !('sessions' in result) && !('hits' in result)) {
+      return { unchanged: true }
+    }
+    const next: Record<string, unknown> = {}
+    let matchedKnownArray = false
+    for (const key of ['sessions', 'hits', 'results']) {
+      if (Array.isArray(result[key])) {
+        matchedKnownArray = true
+        const kept = (result[key] as unknown[]).filter((item) =>
+          filterAiVaultSessionRow(item, ownershipStore, user)
         )
-      }
-    }
-    if (next.bySessionId && typeof next.bySessionId === 'object' && !Array.isArray(next.bySessionId)) {
-      const filteredMap: Record<string, unknown> = {}
-      for (const [sid, val] of Object.entries(next.bySessionId as Record<string, unknown>)) {
-        if (ownershipStore.ownerOfSession(sid) === user.userId) {
-          filteredMap[sid] = val
+        next[key] = kept
+        if (typeof result.total === 'number') {
+          next.total = kept.length
+        }
+        if (typeof result.count === 'number') {
+          next.count = kept.length
         }
       }
-      next.bySessionId = filteredMap
+    }
+    if (!matchedKnownArray) {
+      return { sessions: [], total: 0 }
+    }
+    if (typeof result.fingerprint === 'string') {
+      next.fingerprint = result.fingerprint
+    }
+    if (typeof result.hasMore === 'boolean') {
+      next.hasMore = false
     }
     return next
   }
 
-  // Standard session list/search containers (`aiVault.listSessions`, `aiVault.searchSessions`, `agent.list`)
-  const next: Record<string, unknown> = { ...rec }
-  let filteredCount: number | null = null
-  for (const listKey of ['sessions', 'agents', 'items', 'hits', 'results', 'conversations']) {
-    if (Array.isArray(next[listKey])) {
-      const kept = (next[listKey] as unknown[]).filter((item) =>
-        isOwnedSessionRecord(item, ownershipStore, user)
+  // 5. `agentSession.subscribeStatus` (P0-4): exact official stream event schema
+  if (method === 'agentSession.subscribeStatus') {
+    if (!isPlainObject(result)) {
+      return DROP_FILTERED_FRAME
+    }
+    if (result.type === 'end') {
+      return result
+    }
+    if (result.type === 'snapshot' && Array.isArray(result.sessions)) {
+      const sessions = (result.sessions as unknown[]).filter(
+        (s) =>
+          isPlainObject(s) &&
+          typeof s.sessionId === 'string' &&
+          ownershipStore.ownerOfSession(s.sessionId) === user.userId
       )
-      next[listKey] = kept
-      filteredCount = kept.length
+      const next: Record<string, unknown> = { type: 'snapshot', sessions }
+      if (Array.isArray(result.conversationNames)) {
+        next.conversationNames = (result.conversationNames as unknown[]).filter(
+          (note) =>
+            isPlainObject(note) &&
+            typeof note.sessionId === 'string' &&
+            ownershipStore.ownerOfSession(note.sessionId) === user.userId
+        )
+      }
+      if (Array.isArray(result.namingActiveSessionIds)) {
+        next.namingActiveSessionIds = (result.namingActiveSessionIds as unknown[]).filter(
+          (sid) => typeof sid === 'string' && ownershipStore.ownerOfSession(sid) === user.userId
+        )
+      }
+      return next
     }
+    if (result.type === 'status' && isPlainObject(result.session)) {
+      const sid = result.session.sessionId
+      if (typeof sid === 'string' && ownershipStore.ownerOfSession(sid) === user.userId) {
+        return result
+      }
+      return DROP_FILTERED_FRAME
+    }
+    if (result.type === 'removed' && Array.isArray(result.sessionIds)) {
+      const sessionIds = (result.sessionIds as unknown[]).filter(
+        (sid) => typeof sid === 'string' && ownershipStore.ownerOfSession(sid) === user.userId
+      )
+      return sessionIds.length > 0 ? { type: 'removed', sessionIds } : DROP_FILTERED_FRAME
+    }
+    return DROP_FILTERED_FRAME
   }
-  if (filteredCount !== null) {
-    if (typeof next.total === 'number') {
-      next.total = filteredCount
+
+  // 6. `agentSession.subscribeTurnCompletions` (P0-4): exact official stream event schema
+  if (method === 'agentSession.subscribeTurnCompletions') {
+    if (!isPlainObject(result)) {
+      return DROP_FILTERED_FRAME
     }
-    if (typeof next.count === 'number') {
-      next.count = filteredCount
+    if (result.type === 'end') {
+      return result
     }
+    if (result.type === 'completion' && isPlainObject(result.completion)) {
+      const sid = result.completion.sessionId
+      if (typeof sid === 'string' && ownershipStore.ownerOfSession(sid) === user.userId) {
+        return result
+      }
+      return DROP_FILTERED_FRAME
+    }
+    if (result.type === 'prompt' && isPlainObject(result.prompt)) {
+      const sid = result.prompt.sessionId
+      if (typeof sid === 'string' && ownershipStore.ownerOfSession(sid) === user.userId) {
+        return result
+      }
+      return DROP_FILTERED_FRAME
+    }
+    return DROP_FILTERED_FRAME
   }
-  return next
+
+  // 7. `runtime.clientEvents.subscribe` (P0-7): drop all cross-user/global host broadcasts
+  if (method === 'runtime.clientEvents.subscribe') {
+    if (!isPlainObject(result)) {
+      return DROP_FILTERED_FRAME
+    }
+    if (result.type === 'end') {
+      return result
+    }
+    if (result.type === 'ready') {
+      const snap = isPlainObject(result.snapshot) ? result.snapshot : {}
+      return {
+        type: 'ready',
+        subscriptionId: typeof result.subscriptionId === 'string' ? result.subscriptionId : '',
+        snapshot: {
+          sshStates: [],
+          botQueueFollowUps: false,
+          nativeChatQueueFollowUps: Boolean(snap.nativeChatQueueFollowUps),
+          nativeChatCiResultLines:
+            typeof snap.nativeChatCiResultLines === 'number' ? snap.nativeChatCiResultLines : 0
+        }
+      }
+    }
+    if (
+      (result.type === 'structuredChatPromptAccepted' ||
+        result.type === 'structuredChatStartObserved') &&
+      typeof result.sessionId === 'string' &&
+      ownershipStore.ownerOfSession(result.sessionId) === user.userId
+    ) {
+      return result
+    }
+    // Fail-closed: drop orchestrationSessionWorkersChanged, pullRequestChanged, activateWorktree,
+    // workspaceMetadataSet, sshStateChanged, botsChanged, activityMarksChanged, and any unknown event.
+    return DROP_FILTERED_FRAME
+  }
+
+  // Fail-closed default: NEVER pass through unknown methods or structures!
+  return DROP_FILTERED_FRAME
 }
