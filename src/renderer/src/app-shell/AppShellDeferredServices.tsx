@@ -1,4 +1,5 @@
 import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { useReadOnScreenAttention } from '../attention/useReadOnScreenAttention'
 import { useOsc52ClipboardDefaultOnNotice } from '../components/terminal-pane/clipboard/osc52-clipboard-default-on-notice'
 import { useWindowsTerminalFontWeightNotice } from '../components/terminal-pane/appearance/windows-terminal-font-weight-notice'
@@ -19,7 +20,7 @@ export default function AppShellDeferredServices(): null {
 
   useLegacyChatRenameMigration()
   useProfileStateSaveDelayNotice()
-  useVisibleHostedReviewRefresh({ enabled: workspaceSessionReady })
+  useVisibleHostedReviewRefresh({ enabled: workspaceSessionReady && !isManagedWebClient() })
   useReadOnScreenAttention()
   useOsc52ClipboardDefaultOnNotice(persistedUIReady)
   useWindowsTerminalFontWeightNotice(persistedUIReady)

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { getExplorerTreeView } from '@/store/slices/right-sidebar/right-sidebar-route'
 import { useShallow } from '@/store/shallow'
 import { SYNC_FIT_PANES_EVENT } from '@/constants/terminal'
@@ -39,9 +40,11 @@ export function useAppChromeLayout() {
   const savedSidebarOpen = useAppStoreKey('sidebarOpen')
   const sidebarWidth = useAppStoreKey('sidebarWidth')
   // With the rail on, a rail page fills the width: the list collapses for layout only and the saved state is kept.
+  const managedWeb = isManagedWebClient()
   const listHiddenByRailPage = useAppStore(selectRailPageHidesWorkspaceList)
-  const sidebarOpen = savedSidebarOpen && !listHiddenByRailPage
-  const rightSidebarOpen = useAppStoreKey('rightSidebarOpen')
+  const sidebarOpen = managedWeb ? true : savedSidebarOpen && !listHiddenByRailPage
+  const rawRightSidebarOpen = useAppStoreKey('rightSidebarOpen')
+  const rightSidebarOpen = managedWeb ? false : rawRightSidebarOpen
   const rightSidebarTab = useAppStoreKey('rightSidebarTab')
   const rightSidebarExplorerView = useAppStore(getExplorerTreeView)
   const isFullScreen = useAppStoreKey('isFullScreen')
@@ -170,7 +173,7 @@ export function useAppChromeLayout() {
     0,
     collapsedSidebarHeaderWidth - appRailWidth
   )
-  const showRightSidebarControls = canShowRightSidebarForView(activeView)
+  const showRightSidebarControls = managedWeb ? false : canShowRightSidebarForView(activeView)
   const showTitlebarExpandButton = workspaceChromeActive && !hasTabBar && effectiveActiveTabExpanded
   const statusBarShown = statusBarVisible && supportsStatusBar
 

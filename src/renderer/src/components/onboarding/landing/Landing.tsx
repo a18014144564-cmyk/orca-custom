@@ -27,6 +27,7 @@ import {
 } from './landing-layout'
 import { appStoreActions } from '@/store/actions'
 import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { startNewManagedAdvisorChat } from '@/components/fengshen-modules/managed-chat-store'
 
 // Do not deep-link to /stargazers: GitHub 404s that page for users without repo write access.
 const ORCA_GITHUB_URL = 'https://github.com/stablyai/orca'
@@ -276,9 +277,7 @@ export default function Landing(): React.JSX.Element {
 
           <p className="text-sm text-muted-foreground text-center">
             {managedWeb
-              ? hasProjects
-                ? '请在左侧选择工作区开始对话。'
-                : '正在准备专属经营参谋工作区，请从左侧选择工作区开始。'
+              ? '欢迎使用风神经营参谋，点击下方按钮立即发起专属私密对话或秒刷经营模块。'
               : hasProjects
                 ? t(
                     'auto.components.Landing.9c00bd4adf',
@@ -286,6 +285,25 @@ export default function Landing(): React.JSX.Element {
                   )
                 : t('auto.components.Landing.cd21242762', 'Add a project to get started.')}
           </p>
+
+          {managedWeb && (
+            <div className="flex max-w-full flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                className={LANDING_ACTION_BUTTON_CLASS}
+                onClick={() => void startNewManagedAdvisorChat()}
+              >
+                开始新对话
+              </button>
+              <button
+                type="button"
+                className={LANDING_ACTION_BUTTON_CLASS}
+                onClick={() => appStoreActions.openSkillsPage()}
+              >
+                进入模块部
+              </button>
+            </div>
+          )}
 
           {!managedWeb && (
             <div className="flex max-w-full flex-wrap items-center justify-center gap-2.5 @max-xs:w-full @max-xs:flex-col">
