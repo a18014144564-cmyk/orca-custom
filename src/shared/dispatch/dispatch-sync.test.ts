@@ -20,6 +20,7 @@ import {
   type DispatchTask
 } from './dispatch-model'
 import { mergeScannedNotebooks } from './dispatch-notebooks'
+import { sanitizeGeminiHubPartition, validateGeminiHubUrl } from './dispatch-gemini-hub'
 import {
   migrateLegacyWindowHostRuntimeId,
   resolveDesktopDispatchHost,
@@ -330,5 +331,20 @@ describe('notebook dedupe, real-URL protection, and branch cleanup', () => {
     expect(isGeminiSpecificUrl('https://gemini.google.com/u/1/gem/xyz')).toBe(true)
     expect(isGeminiSpecificUrl('https://gemini.google.com/app/c12345678')).toBe(true)
     expect(isGeminiSpecificUrl('https://example.com/notebook/abc')).toBe(false)
+  })
+
+  it('enforces strict HTTPS gemini.google.com SSRF guard and persist partition guard on Hub', () => {
+    expect(validateGeminiHubUrl('https://gemini.google.com/notebook/abc')).toBe(
+      'https://gemini.google.com/notebook/abc'
+    )
+    expect(validateGeminiHubUrl('http://gemini.google.com/app')).toBeNull()
+    expect(validateGeminiHubUrl('https://evil.com/?https://gemini.google.com')).toBeNull()
+    expect(validateGeminiHubUrl('https://gemini.google.com.evil.com/app')).toBeNull()
+    expect(validateGeminiHubUrl('javascript:alert(1)')).toBeNull()
+    expect(validateGeminiHubUrl('file:///etc/passwd')).toBeNull()
+
+    expect(sanitizeGeminiHubPartition('persist:orca-browser')).toBe('persist:orca-browser')
+    expect(sanitizeGeminiHubPartition('orca-browser')).toBeNull()
+    expect(sanitizeGeminiHubPartition('persist:bad\nvalue')).toBeNull()
   })
 })

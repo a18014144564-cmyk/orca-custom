@@ -2,7 +2,9 @@ import type { WebContents } from 'electron'
 import { access } from 'node:fs/promises'
 import type * as BrowserHubModule from './browser-hub'
 import type { BrowserSessionProfile } from '../../../shared/browser/workspaces/browser-workspace-types'
+import { ORCA_BROWSER_PARTITION } from '../../../shared/browser/browser-session-partition'
 import { getOrcaProfileBrowserDefaultPartition } from '../../../shared/orca-profiles/orca-profiles'
+import { setGeminiHubPartition } from '../../dispatch/gemini-hub-window'
 import { hasPersistedBrowserExtensionFiles } from '../extensions/browser-extension-support'
 import type { SavedBrowserTabsSource } from '../extensions/tabs-and-windows/browser-extension-discarded-tabs'
 
@@ -31,6 +33,7 @@ const onLoaded = new Set<(hub: BrowserHub) => void>()
 
 export function configureBrowserHubStartup(config: BrowserHubStartup): void {
   orcaProfileId = config.orcaProfileId
+  setGeminiHubPartition(getOrcaProfileBrowserDefaultPartition(config.orcaProfileId))
   startup.resolve(config)
 }
 
@@ -129,6 +132,12 @@ export function closeBrowserHubLoader(): Promise<BrowserHub> | null {
 }
 
 /** What the session registry lists before it loads: startup loads it whenever saved profile metadata exists. */
+export function getConfiguredBrowserDefaultPartition(): string {
+  return orcaProfileId
+    ? getOrcaProfileBrowserDefaultPartition(orcaProfileId)
+    : ORCA_BROWSER_PARTITION
+}
+
 export function browserSessionProfilesBeforeHubLoad(): BrowserSessionProfile[] {
   if (!orcaProfileId) {
     return []

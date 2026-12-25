@@ -1,0 +1,132 @@
+import { buildNotebookScannerJsSnippet } from '../../shared/dispatch/dispatch-gemini-notebook-scripts'
+
+const HUB_INPUT_SELECTOR =
+  'rich-textarea [contenteditable="true"], div[contenteditable="true"][role="textbox"], textarea'
+const HUB_STOP_SELECTOR = 'button[aria-label*="停止"], button[aria-label*="Stop" i]'
+const HUB_SEND_SELECTOR =
+  'button[aria-label*="发送"], button[aria-label*="Send" i], .send-button-container button'
+const HUB_ICON_STRIP =
+  'mat-icon, svg, [role="img"], .google-symbols, .material-icons, .material-symbols-outlined, [data-orca-dispatch-bar]'
+
+export function buildHubCheckLoginScript(): string {
+  return `(() => {
+    const url = location.href || '';
+    const onAccounts = url.includes('accounts.google.com') || url.includes('consent.google.com');
+    const hasInput = Boolean(document.querySelector(${JSON.stringify(HUB_INPUT_SELECTOR)}));
+    const loggedIn = !onAccounts && url.includes('gemini.google.com') && hasInput;
+    return { loggedIn, currentUrl: url, title: document.title || 'Google Gemini' };
+  })();`
+}
+
+export function buildHubScanNotebooksScript(forceOpenMenu: boolean): string {
+  return `new Promise((resolve) => {
+    let captured = null;
+    function send(obj) {
+      captured = obj;
+    }
+    ${buildNotebookScannerJsSnippet()}
+    scanNotebooks(${forceOpenMenu ? 'true' : 'false'});
+    const waitMs = ${forceOpenMenu ? '650' : '120'};
+    setTimeout(() => {
+      if (captured && typeof captured === 'object') {
+        resolve({
+          notebooks: Array.isArray(captured.notebooks) ? captured.notebooks : [],
+          activeNotebook: captured.activeNotebook || undefined
+        });
+      } else {
+        const direct = collectNotebookItems();
+        resolve({
+          notebooks: direct.notebooks,
+          activeNotebook: direct.activeNotebook || undefined
+        });
+      }
+    }, waitMs);
+  });`
+}
+
+export function buildHubReadConversationScript(): string {
+  return `(() => {
+    const strip = ${JSON.stringify(HUB_ICON_STRIP)};
+    function clean(el) {
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll(strip).forEach((n) => n.remove());
+      return (clone.innerText || clone.textContent || '').trim().slice(0, 12000);
+    }
+    const rawNodes = Array.from(
+      document.querySelectorAll(
+        'user-query, [data-message-author-role="user"], model-response, [data-message-author-role="model"]'
+      )
+    );
+    const filtered = rawNodes.filter((el) => {
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'user-query' || tag === 'model-response') return true;
+      return !el.closest('user-query, model-response');
+    });
+    const messages = [];
+    filtered.forEach((el, idx) => {
+      const tag = el.tagName.toLowerCase();
+      const role = tag === 'user-query' || el.getAttribute('data-message-author-role') === 'user' ? 'user' : 'model';
+      const text = clean(el);
+      if (!text) return;
+      messages.push({ id: role + '_' + idx, role, text });
+    });
+    const generating = Boolean(document.querySelector(${JSON.stringify(HUB_STOP_SELECTOR)}));
+    const url = location.href || '';
+    const onAccounts = url.includes('accounts.google.com') || url.includes('consent.google.com');
+    const hasInput = Boolean(document.querySelector(${JSON.stringify(HUB_INPUT_SELECTOR)}));
+    return {
+      loggedIn: !onAccounts && url.includes('gemini.google.com') && hasInput,
+      conversationUrl: url,
+      title: document.title || 'Google Gemini',
+      generating,
+      messages: messages.slice(-30)
+    };
+  })();`
+}
+
+export function buildHubSendMessageScript(text: string): string {
+  return `new Promise((resolve) => {
+    const modelNodes = Array.from(document.querySelectorAll('model-response, [data-message-author-role="model"]'))
+      .filter((el) => el.tagName.toLowerCase() === 'model-response' || !el.closest('model-response'));
+    const prevCount = modelNodes.length;
+    const prevLast = modelNodes.length > 0 ? (modelNodes[modelNodes.length - 1].innerText || '').trim() : '';
+
+    const el = document.querySelector(${JSON.stringify(HUB_INPUT_SELECTOR)});
+    if (!el) {
+      resolve({ sent: false, reason: 'no_input', prevCount, prevLast });
+      return;
+    }
+    el.focus();
+    const value = ${JSON.stringify(text)};
+    if (el.tagName === 'TEXTAREA') {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+      if (setter) {
+        setter.call(el, value);
+      } else {
+        el.value = value;
+      }
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      try {
+        document.execCommand('selectAll', false, null);
+        document.execCommand('insertText', false, value);
+      } catch {
+        el.textContent = value;
+        el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value, inputType: 'insertText' }));
+      }
+    }
+
+    setTimeout(() => {
+      const sendBtn = Array.from(document.querySelectorAll(${JSON.stringify(HUB_SEND_SELECTOR)}))
+        .find((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+      if (sendBtn) {
+        sendBtn.click();
+        resolve({ sent: true, prevCount, prevLast });
+        return;
+      }
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+      resolve({ sent: true, prevCount, prevLast });
+    }, 180);
+  });`
+}

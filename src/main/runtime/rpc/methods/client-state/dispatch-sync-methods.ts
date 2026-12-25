@@ -1,9 +1,23 @@
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
+import {
+  DispatchGeminiReadParams,
+  DispatchGeminiScanParams,
+  DispatchGeminiSendParams,
+  DispatchGeminiSetPartitionParams,
+  DispatchGeminiStatusParams
+} from '../../../../../shared/dispatch/dispatch-gemini-hub'
 import { DispatchMergeParams } from '../../../../../shared/dispatch/dispatch-sync'
 import {
   mergeDispatchSyncStore,
   readDispatchSyncStore
 } from '../../../../dispatch/dispatch-sync-store'
+import {
+  getGeminiHubStatus,
+  readGeminiHubConversation,
+  scanGeminiHubNotebooks,
+  sendGeminiHubMessage,
+  setGeminiHubPartition
+} from '../../../../dispatch/gemini-hub-driver'
 import { defineMethod } from '../../core'
 
 export const DISPATCH_SYNC_METHODS = [
@@ -21,5 +35,40 @@ export const DISPATCH_SYNC_METHODS = [
     params: DispatchMergeParams,
     handler: (params) =>
       mergeDispatchSyncStore(getAppEnvironment().getPath('userData'), params.state)
+  }),
+  defineMethod({
+    name: 'dispatch.geminiStatus',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: DispatchGeminiStatusParams,
+    handler: () => getGeminiHubStatus()
+  }),
+  defineMethod({
+    name: 'dispatch.geminiScanNotebooks',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: DispatchGeminiScanParams,
+    handler: (params) => scanGeminiHubNotebooks(params.forceOpenMenu ?? true)
+  }),
+  defineMethod({
+    name: 'dispatch.geminiReadConversation',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: DispatchGeminiReadParams,
+    handler: (params) => readGeminiHubConversation(params)
+  }),
+  defineMethod({
+    name: 'dispatch.geminiSendMessage',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: DispatchGeminiSendParams,
+    handler: (params) => sendGeminiHubMessage(params)
+  }),
+  defineMethod({
+    name: 'dispatch.geminiSetPartition',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: DispatchGeminiSetPartitionParams,
+    handler: (params) => setGeminiHubPartition(params.partition)
   })
 ]

@@ -1,0 +1,176 @@
+import type { BrowserWindow as ElectronBrowserWindow } from 'electron'
+import { ORCA_BROWSER_PARTITION } from '../../shared/browser/browser-session-partition'
+import { DEFAULT_GEMINI_URL } from '../../shared/dispatch/dispatch-model'
+import {
+  sanitizeGeminiHubPartition,
+  validateGeminiHubUrl,
+  type GeminiHubPartitionResult
+} from '../../shared/dispatch/dispatch-gemini-hub'
+import {
+  buildActivateGeminiNotebookScript,
+  isAllowedGoogleUrl
+} from '../../shared/dispatch/dispatch-gemini-scripts'
+import { buildHubCheckLoginScript } from './gemini-hub-dom-scripts'
+
+const IDLE_DESTROY_MS = 15 * 60 * 1000
+const LOAD_READY_TIMEOUT_MS = 12_000
+
+let hubWindow: ElectronBrowserWindow | null = null
+let hubPartition: string | null = null
+let configuredPartition: string | null = null
+let idleTimer: ReturnType<typeof setTimeout> | null = null
+let taskQueue: Promise<void> = Promise.resolve()
+
+export function isElectronAvailable(): boolean {
+  return Boolean(process.versions.electron)
+}
+
+export function hubSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function effectivePartition(): string {
+  return configuredPartition || ORCA_BROWSER_PARTITION
+}
+
+export function destroyHubWindow(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer)
+    idleTimer = null
+  }
+  const win = hubWindow
+  hubWindow = null
+  hubPartition = null
+  if (win && !win.isDestroyed()) {
+    win.destroy()
+  }
+}
+
+function touchIdleTimer(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer)
+  }
+  idleTimer = setTimeout(() => {
+    destroyHubWindow()
+  }, IDLE_DESTROY_MS)
+  idleTimer.unref?.()
+}
+
+export function enqueueHubTask<T>(fn: () => Promise<T>): Promise<T> {
+  const run = taskQueue.then(() => {
+    touchIdleTimer()
+    return fn()
+  })
+  taskQueue = run.then(
+    () => undefined,
+    () => undefined
+  )
+  return run
+}
+
+export function setGeminiHubPartition(partition: string): GeminiHubPartitionResult {
+  const clean = sanitizeGeminiHubPartition(partition)
+  if (!clean) {
+    return { ok: false, partition: effectivePartition() }
+  }
+  if (configuredPartition !== clean) {
+    configuredPartition = clean
+    if (hubPartition && hubPartition !== clean) {
+      destroyHubWindow()
+    }
+  }
+  return { ok: true, partition: clean }
+}
+
+export async function ensureHubWindow(): Promise<ElectronBrowserWindow> {
+  const desired = effectivePartition()
+  if (hubWindow && !hubWindow.isDestroyed() && hubPartition === desired) {
+    return hubWindow
+  }
+  destroyHubWindow()
+  const { BrowserWindow } = await import('electron')
+  const win = new BrowserWindow({
+    show: false,
+    width: 1280,
+    height: 900,
+    webPreferences: {
+      partition: desired,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  })
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isAllowedGoogleUrl(url)) {
+      event.preventDefault()
+    }
+  })
+  win.on('closed', () => {
+    if (hubWindow === win) {
+      hubWindow = null
+      hubPartition = null
+    }
+  })
+  hubWindow = win
+  hubPartition = desired
+  return win
+}
+
+async function waitForGeminiReady(win: ElectronBrowserWindow): Promise<{
+  loggedIn: boolean
+  currentUrl: string
+  title: string
+}> {
+  const deadline = Date.now() + LOAD_READY_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const raw: unknown = await win.webContents
+      .executeJavaScript(buildHubCheckLoginScript())
+      .catch(() => null)
+    if (raw && typeof raw === 'object') {
+      const loggedIn = 'loggedIn' in raw && raw.loggedIn === true
+      const currentUrl =
+        'currentUrl' in raw && typeof raw.currentUrl === 'string' ? raw.currentUrl : ''
+      const title = 'title' in raw && typeof raw.title === 'string' ? raw.title : 'Google Gemini'
+      if (loggedIn || currentUrl.includes('accounts.google.com')) {
+        return { loggedIn, currentUrl, title }
+      }
+    }
+    await hubSleep(400)
+  }
+  return { loggedIn: false, currentUrl: win.webContents.getURL(), title: 'Google Gemini' }
+}
+
+export async function navigateHubToTarget(
+  win: ElectronBrowserWindow,
+  conversationUrl?: string,
+  notebookName?: string
+): Promise<{ ok: boolean; loggedIn: boolean; currentUrl: string; title: string; reason?: string }> {
+  let targetUrl = DEFAULT_GEMINI_URL
+  if (conversationUrl) {
+    const valid = validateGeminiHubUrl(conversationUrl)
+    if (!valid) {
+      return { ok: false, loggedIn: false, currentUrl: '', title: '', reason: 'invalid_url' }
+    }
+    targetUrl = valid
+  }
+  const current = win.webContents.getURL()
+  if (
+    !current ||
+    (conversationUrl && current !== targetUrl) ||
+    !current.includes('gemini.google.com')
+  ) {
+    await win.loadURL(targetUrl).catch(() => undefined)
+  }
+  const ready = await waitForGeminiReady(win)
+  if (!ready.loggedIn) {
+    return { ok: true, ...ready }
+  }
+  if (!conversationUrl && notebookName) {
+    await win.webContents
+      .executeJavaScript(buildActivateGeminiNotebookScript(notebookName))
+      .catch(() => undefined)
+    await hubSleep(900)
+  }
+  return { ok: true, ...ready }
+}

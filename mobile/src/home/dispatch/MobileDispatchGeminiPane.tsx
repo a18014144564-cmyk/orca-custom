@@ -1,5 +1,5 @@
 import * as Clipboard from 'expo-clipboard'
-import { ArrowLeft, BookmarkPlus, ExternalLink, RotateCw } from 'lucide-react-native'
+import { ArrowLeft, BookmarkPlus, ExternalLink, RotateCw, Server } from 'lucide-react-native'
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
@@ -40,6 +40,7 @@ type Props = {
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
   onConversationUrlChange: (url: string, title: string) => void
   onBookmarkCurrent: (url: string, title: string) => void
+  onSwitchToRemote?: () => void
 }
 
 const EXTERNAL_PROMPT_COOLDOWN_MS = 3000
@@ -69,7 +70,8 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
       visible,
       onActionFromGemini,
       onConversationUrlChange,
-      onBookmarkCurrent
+      onBookmarkCurrent,
+      onSwitchToRemote
     },
     ref
   ) {
@@ -259,6 +261,11 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
           >
             <BookmarkPlus size={16} color={colors.textPrimary} />
           </Pressable>
+          {onSwitchToRemote ? (
+            <Pressable style={styles.iconBtn} onPress={onSwitchToRemote}>
+              <Server size={15} color={colors.textMuted} />
+            </Pressable>
+          ) : null}
           <Pressable
             style={styles.iconBtn}
             onPress={() => void Linking.openURL(currentUrlRef.current).catch(() => undefined)}

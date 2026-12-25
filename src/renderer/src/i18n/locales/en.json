@@ -36775,6 +36775,23 @@
     "noNotebooksHint": "No notebooks detected yet. Open Gemini and click Scan notebooks.",
     "geminiModeNotebook": "Notebook",
     "geminiModeCurrent": "Current page",
-    "geminiModeBlank": "Blank chat"
+    "geminiModeBlank": "Blank chat",
+    "hubUnavailable": "Remote Gemini hub is unavailable.",
+    "hubLoadFailed": "Failed to load remote Gemini.",
+    "hubSendFailed": "Failed to send to remote Gemini.",
+    "hubNotebooksSynced": "Synced {{count}} notebook(s) from {{host}}",
+    "hubSharingLabel": "Using {{host}} Gemini",
+    "hubWaitingHost": "Waiting for Windows host…",
+    "hubRefresh": "Refresh",
+    "hubSwitchLocal": "Local web",
+    "hubSwitchRemote": "Remote hub",
+    "hubLocalSharedBadge": "Shared to all devices",
+    "hubNotLoggedInHint": "Remote {{host}} is not signed into Gemini yet. Sign in once on that Windows Orca Dispatch page and all devices can share it.",
+    "hubRetry": "Retry",
+    "hubLoading": "Loading conversation from Windows…",
+    "hubEmptyChat": "Send a message below to chat via remote Gemini.",
+    "hubThinking": "Gemini on Windows is thinking…",
+    "hubInputPlaceholder": "Chat with remote Gemini…",
+    "hubSend": "Send"
   }
 }

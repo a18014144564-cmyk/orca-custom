@@ -36,6 +36,7 @@ import {
   MobileDispatchGeminiPane,
   type MobileDispatchGeminiHandle
 } from './MobileDispatchGeminiPane'
+import { MobileRemoteGeminiPane } from './MobileRemoteGeminiPane'
 import { MobileDispatchTaskDrawer } from './MobileDispatchTaskDrawer'
 import { MobileDispatchPanel } from './MobileDispatchPanel'
 
@@ -59,6 +60,7 @@ export function MobileHomeDispatchTab(props: {
   const geminiRef = useRef<MobileDispatchGeminiHandle | null>(null)
 
   const [paneTab, setPaneTab] = useState<PaneTab>('dispatch')
+  const [hubMode, setHubMode] = useState<'remote' | 'local'>('remote')
   const [taskDrawerOpen, setTaskDrawerOpen] = useState(false)
   const [filter, setFilter] = useState<DispatchTaskFilter>('all')
   const [creating, setCreating] = useState(false)
@@ -66,6 +68,18 @@ export function MobileHomeDispatchTab(props: {
   const [suggestedAction, setSuggestedAction] = useState<'send-bound' | 'new-tab' | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
+
+  const remoteHubHost = useMemo(() => {
+    const winOnline = targets.winHosts.find((h) => h.connected)
+    const fallbackOnline =
+      targets.macHosts.find((h) => h.connected) ?? targets.otherHosts.find((h) => h.connected)
+    const picked = winOnline ?? fallbackOnline
+    if (!picked) {
+      return null
+    }
+    const client = props.data.allClients.find((c) => c.hostId === picked.id)?.client
+    return client ? { hostId: picked.id, label: picked.label, client } : null
+  }, [props.data.allClients, targets.macHosts, targets.otherHosts, targets.winHosts])
 
   const activeTask: DispatchTask | null = useMemo(
     () => state.tasks.find((item) => item.id === state.activeTaskId) ?? state.tasks[0] ?? null,
@@ -226,51 +240,72 @@ export function MobileHomeDispatchTab(props: {
     />
   )
 
-  const geminiNode = (
-    <MobileDispatchGeminiPane
-      ref={geminiRef}
-      visible={dualPane || paneTab === 'gemini'}
-      targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
-      notebookLabel={activeTask?.notebookName ?? null}
-      onActionFromGemini={(action, text) => {
-        setPrompt(text)
-        setSuggestedAction(action)
-        setCreating(false)
-        setNotice({
-          tone: 'ok',
-          text: action === 'new-tab' ? '已填入，确认后新开派发' : '已填入，确认后发送'
-        })
-        setPaneTab('dispatch')
-      }}
-      onConversationUrlChange={(url, title) => {
-        if (!activeTask || !url.includes('gemini.google.com')) {
-          return
-        }
-        if (!isGeminiConversationUrl(url) && activeTask.geminiUrl !== DEFAULT_GEMINI_URL) {
-          return
-        }
-        updateMobileDispatchTask(activeTask.id, (prev) => ({
-          ...prev,
-          geminiUrl: url,
-          geminiTitle: title || prev.geminiTitle
-        }))
-      }}
-      onBookmarkCurrent={(url, title) => {
-        const entry = upsertMobileDispatchNotebook(
-          title.replace(/\s*[-|·]\s*Google Gemini$/i, '').trim() || 'Notebook',
-          url
-        )
-        if (activeTask) {
-          updateMobileDispatchTask(activeTask.id, (prev) => ({
-            ...prev,
-            notebookId: entry.id,
-            notebookName: entry.name
-          }))
-        }
-        setNotice({ tone: 'ok', text: `已收藏笔记本「${entry.name}」` })
-      }}
-    />
+  const handleActionFromGemini = useCallback((action: 'send-bound' | 'new-tab', text: string) => {
+    setPrompt(text)
+    setSuggestedAction(action)
+    setCreating(false)
+    setNotice({
+      tone: 'ok',
+      text: action === 'new-tab' ? '已填入，确认后新开派发' : '已填入，确认后发送'
+    })
+    setPaneTab('dispatch')
+  }, [])
+
+  const handleConversationUrlChange = useCallback(
+    (url: string, title: string) => {
+      if (!activeTask || !url.includes('gemini.google.com')) {
+        return
+      }
+      if (!isGeminiConversationUrl(url) && activeTask.geminiUrl !== DEFAULT_GEMINI_URL) {
+        return
+      }
+      updateMobileDispatchTask(activeTask.id, (prev) => ({
+        ...prev,
+        geminiUrl: url,
+        geminiTitle: title || prev.geminiTitle
+      }))
+    },
+    [activeTask]
   )
+
+  const geminiNode =
+    hubMode === 'remote' ? (
+      <MobileRemoteGeminiPane
+        ref={geminiRef}
+        visible={dualPane || paneTab === 'gemini'}
+        hubHost={remoteHubHost}
+        targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+        notebookLabel={activeTask?.notebookName ?? null}
+        onActionFromGemini={handleActionFromGemini}
+        onConversationUrlChange={handleConversationUrlChange}
+        onSwitchToLocal={() => setHubMode('local')}
+        onNotice={setNotice}
+      />
+    ) : (
+      <MobileDispatchGeminiPane
+        ref={geminiRef}
+        visible={dualPane || paneTab === 'gemini'}
+        targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+        notebookLabel={activeTask?.notebookName ?? null}
+        onActionFromGemini={handleActionFromGemini}
+        onConversationUrlChange={handleConversationUrlChange}
+        onBookmarkCurrent={(url, title) => {
+          const entry = upsertMobileDispatchNotebook(
+            title.replace(/\s*[-|·]\s*Google Gemini$/i, '').trim() || 'Notebook',
+            url
+          )
+          if (activeTask) {
+            updateMobileDispatchTask(activeTask.id, (prev) => ({
+              ...prev,
+              notebookId: entry.id,
+              notebookName: entry.name
+            }))
+          }
+          setNotice({ tone: 'ok', text: `已收藏笔记本「${entry.name}」` })
+        }}
+        onSwitchToRemote={() => setHubMode('remote')}
+      />
+    )
 
   return (
     <View style={styles.root}>

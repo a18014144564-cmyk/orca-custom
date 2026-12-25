@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
-import { ArrowLeft, ArrowRight, BookmarkPlus, ExternalLink, RotateCw } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BookmarkPlus, ExternalLink, RotateCw, Server } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
+import { getRendererAppPlatform } from '@/app-shell/platform/renderer-app-platform'
 import { useBrowserPageWebviewPartition } from '@/components/browser-pane/host-guest/lifecycle/use-browser-page-webview-partition'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
@@ -36,13 +38,21 @@ type Props = {
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
   onConversationUrlChange: (url: string, title: string) => void
   onBookmarkCurrent: (url: string, title: string) => void
+  onSwitchToRemote?: () => void
 }
 
 const DISPATCH_BROWSER_PAGE_ID = 'dispatch-gemini-pane'
 
 export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Props>(
   function DispatchGeminiPane(
-    { targetUrl, notebookLabel, onActionFromGemini, onConversationUrlChange, onBookmarkCurrent },
+    {
+      targetUrl,
+      notebookLabel,
+      onActionFromGemini,
+      onConversationUrlChange,
+      onBookmarkCurrent,
+      onSwitchToRemote
+    },
     ref
   ): React.JSX.Element {
     const t = useTranslate()
@@ -50,6 +60,14 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       sessionProfileId: 'default',
       sessionPartition: null
     })
+    useEffect(() => {
+      void callRuntimeRpc(
+        { kind: 'local' },
+        'dispatch.geminiSetPartition',
+        { partition },
+        { background: true }
+      ).catch(() => undefined)
+    }, [partition])
     const containerRef = useRef<HTMLDivElement | null>(null)
     const webviewRef = useRef<Electron.WebviewTag | null>(null)
     const tokenRef = useRef('')
@@ -329,6 +347,12 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
             </Button>
           </div>
           <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-[11px] text-muted-foreground">
+            {getRendererAppPlatform() === 'win32' ? (
+              <span className="flex shrink-0 items-center gap-1 rounded bg-status-success/10 px-1.5 py-0.5 text-[10px] font-medium text-status-success">
+                <span className="size-1.5 rounded-full bg-status-success" />
+                {t('dispatch.hubLocalSharedBadge', 'Shared to all devices')}
+              </span>
+            ) : null}
             {notebookLabel ? (
               <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
                 {notebookLabel}
@@ -337,6 +361,12 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
             <span className="truncate font-mono">{shortHost}</span>
           </div>
           <div className="flex items-center gap-1">
+            {onSwitchToRemote ? (
+              <Button variant="ghost" size="xs" onClick={onSwitchToRemote}>
+                <Server className="size-3.5" />
+                <span>{t('dispatch.hubSwitchRemote', 'Remote hub')}</span>
+              </Button>
+            ) : null}
             <Button
               variant="ghost"
               size="xs"

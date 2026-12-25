@@ -54,6 +54,13 @@ import {
   DesktopBrowserBridgeResultParams,
   DesktopBrowserBridgeSetUnroutedStatusParams
 } from '../browser/client-hosting/desktop-browser-bridge-protocol'
+import {
+  DispatchGeminiReadParams,
+  DispatchGeminiScanParams,
+  DispatchGeminiSendParams,
+  DispatchGeminiSetPartitionParams,
+  DispatchGeminiStatusParams
+} from '../dispatch/dispatch-gemini-hub'
 import { DispatchMergeParams } from '../dispatch/dispatch-sync'
 import { MobileWebBundleChunkParamsSchema } from '../mobile-web-bundle/bundle-rpc-contract'
 import { MobileWebBundleLocaleCatalogParamsSchema } from '../mobile-web-bundle/locale-catalog-contract'
@@ -1884,6 +1891,11 @@ export const RPC_PARAMS_BY_METHOD = {
   'desktopBrowserBridge.resultChunk': DesktopBrowserBridgeResultChunkParams,
   'desktopBrowserBridge.setUnroutedStatus': DesktopBrowserBridgeSetUnroutedStatusParams,
   'diagnostics.memory': DiagnosticsMemoryParams,
+  'dispatch.geminiReadConversation': DispatchGeminiReadParams,
+  'dispatch.geminiScanNotebooks': DispatchGeminiScanParams,
+  'dispatch.geminiSendMessage': DispatchGeminiSendParams,
+  'dispatch.geminiSetPartition': DispatchGeminiSetPartitionParams,
+  'dispatch.geminiStatus': DispatchGeminiStatusParams,
   'dispatch.get': null,
   'dispatch.merge': DispatchMergeParams,
   'emulator.addFile': AddFileParams,

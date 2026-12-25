@@ -10843,6 +10843,23 @@
     "noNotebooksHint": "暂未扫到笔记本。打开 Gemini 登录后点右上角「扫描笔记本」。",
     "geminiModeNotebook": "常用笔记本",
     "geminiModeCurrent": "当前页面",
-    "geminiModeBlank": "普通对话"
+    "geminiModeBlank": "普通对话",
+    "hubUnavailable": "远程 Gemini 中枢当前不可用。",
+    "hubLoadFailed": "读取远程 Gemini 失败。",
+    "hubSendFailed": "发送到远程 Gemini 失败。",
+    "hubNotebooksSynced": "已从 {{host}} 同步 {{count}} 本笔记本",
+    "hubSharingLabel": "共用 {{host}} 的 Gemini",
+    "hubWaitingHost": "正在等待连接 Windows 主机…",
+    "hubRefresh": "刷新",
+    "hubSwitchLocal": "本机网页",
+    "hubSwitchRemote": "远程托管",
+    "hubLocalSharedBadge": "本机 Gemini 已对全端共享",
+    "hubNotLoggedInHint": "远程 {{host}} 尚未登录 Gemini，请在那台 Win 的 Orca「派活」页登录一次，所有设备即可免登共用。",
+    "hubRetry": "重试",
+    "hubLoading": "正在从 Windows 读取对话…",
+    "hubEmptyChat": "在下方输入消息，即可通过远程 Gemini 对话。",
+    "hubThinking": "Win 上的 Gemini 正在思考…",
+    "hubInputPlaceholder": "和远程 Gemini 聊方案…",
+    "hubSend": "发送"
   }
 }

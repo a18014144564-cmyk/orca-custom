@@ -22,7 +22,13 @@ import { resolveDesktopDispatchHost } from '../../../../shared/dispatch/dispatch
 import { useDispatchTargets } from './use-dispatch-targets'
 import { focusDispatchWindow } from './dispatch-actions'
 import { useDispatchHandlers } from './use-dispatch-handlers'
+import { getRendererAppPlatform } from '@/app-shell/platform/renderer-app-platform'
+import {
+  GEMINI_HUB_LOCAL_MODE_KEY,
+  type GeminiHubViewMode
+} from '../../../../shared/dispatch/dispatch-gemini-hub'
 import { DispatchGeminiPane, type DispatchGeminiPaneHandle } from './DispatchGeminiPane'
+import { DispatchRemoteGeminiPane } from './DispatchRemoteGeminiPane'
 import { DispatchTaskList, type DispatchTaskFilter } from './DispatchTaskList'
 import { DispatchCreateTaskForm, type CreateTaskPayload } from './DispatchCreateTaskForm'
 import { DispatchExecutePane } from './DispatchExecutePane'
@@ -35,6 +41,36 @@ export default function DispatchPage(): React.JSX.Element {
   const localRuntimeId = useLocalDispatchHostId()
   const { hosts } = useDispatchTargets()
   const geminiRef = useRef<DispatchGeminiPaneHandle | null>(null)
+  const isWinDesktop = getRendererAppPlatform() === 'win32'
+  const [hubMode, setHubMode] = useState<GeminiHubViewMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(GEMINI_HUB_LOCAL_MODE_KEY)
+      if (saved === 'local' || saved === 'remote') {
+        return saved
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+    return isWinDesktop ? 'local' : 'remote'
+  })
+  const updateHubMode = useCallback((next: GeminiHubViewMode) => {
+    setHubMode(next)
+    try {
+      window.localStorage.setItem(GEMINI_HUB_LOCAL_MODE_KEY, next)
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [])
+  const remoteHubHost = useMemo(() => {
+    const onlineRuntimes = hosts.filter(
+      (h) => h.kind === 'runtime' && (h.health === 'ready' || h.health === 'connected')
+    )
+    const picked = onlineRuntimes.find((h) => h.platform === 'win') ?? onlineRuntimes[0] ?? null
+    if (!picked) {
+      return null
+    }
+    return { environmentId: picked.id.slice('runtime:'.length), label: picked.label }
+  }, [hosts])
 
   const peers = useMemo(
     () =>
@@ -200,6 +236,21 @@ export default function DispatchPage(): React.JSX.Element {
     )
   }
 
+  const handleActionFromGemini = useCallback(
+    (action: 'send-bound' | 'new-tab', text: string) => {
+      // Never auto-send from embedded web content; require an explicit click in Orca UI.
+      setPrompt(text)
+      setSuggestedAction(action)
+      setDispatchLayout({ rightCollapsed: false })
+      showNotice(
+        action === 'new-tab'
+          ? '已填入，确认后点「新开标签页派发」'
+          : '已填入，确认后点「发给绑定窗口」'
+      )
+    },
+    [showNotice]
+  )
+
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden bg-background text-foreground">
       <DispatchTaskList
@@ -234,24 +285,28 @@ export default function DispatchPage(): React.JSX.Element {
       ) : null}
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <DispatchGeminiPane
-          ref={geminiRef}
-          targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
-          notebookLabel={activeTask?.notebookName ?? null}
-          onActionFromGemini={(action, text) => {
-            // Never auto-send from embedded web content; require an explicit click in Orca UI.
-            setPrompt(text)
-            setSuggestedAction(action)
-            setDispatchLayout({ rightCollapsed: false })
-            showNotice(
-              action === 'new-tab'
-                ? '已填入，确认后点「新开标签页派发」'
-                : '已填入，确认后点「发给绑定窗口」'
-            )
-          }}
-          onConversationUrlChange={handleConversationUrlChange}
-          onBookmarkCurrent={handleBookmarkCurrent}
-        />
+        {hubMode === 'remote' ? (
+          <DispatchRemoteGeminiPane
+            ref={geminiRef}
+            hubHost={remoteHubHost}
+            targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+            notebookLabel={activeTask?.notebookName ?? null}
+            onActionFromGemini={handleActionFromGemini}
+            onConversationUrlChange={handleConversationUrlChange}
+            onSwitchToLocal={() => updateHubMode('local')}
+            onNotice={showNotice}
+          />
+        ) : (
+          <DispatchGeminiPane
+            ref={geminiRef}
+            targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+            notebookLabel={activeTask?.notebookName ?? null}
+            onActionFromGemini={handleActionFromGemini}
+            onConversationUrlChange={handleConversationUrlChange}
+            onBookmarkCurrent={handleBookmarkCurrent}
+            onSwitchToRemote={isWinDesktop ? undefined : () => updateHubMode('remote')}
+          />
+        )}
       </main>
 
       {!state.rightCollapsed ? (
