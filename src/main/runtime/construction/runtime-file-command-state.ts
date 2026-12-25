@@ -8,6 +8,7 @@ import type { LocalProjectGhExecOptions } from '../../workspaces/execution-host/
 import { OrcaRuntimeWithPreservedBranchCleanup } from './runtime-host-services'
 import { createRuntimeFileWatcherRemoval } from '../workspaces/removal/runtime-file-watcher-removal'
 import { resolveChatScratchSelectorFolder } from '../files/chat-scratch-file-root'
+import { resolveManagedMultiUserAuthorizedRoot } from '../../../fengshen-multiuser/hooks'
 import type { RuntimeStore } from './runtime-store-contract'
 import type { ResolvedWorktree } from '../workspaces/catalog/runtime-worktree-path-identity'
 import type { Repo } from '../../../shared/repository/repo-types'
@@ -101,6 +102,13 @@ export abstract class OrcaRuntimeWithFileCommands extends OrcaRuntimeWithPreserv
     beforeEditorSave: (path) => this.beforeEditorSave(path),
     requireStore: () => this.requireStore(),
     resolveRuntimeFileTarget: async (selector) => {
+      const managedRoot = resolveManagedMultiUserAuthorizedRoot(selector)
+      if (managedRoot) {
+        return {
+          worktree: { ...this.floatingWorkspaceToResolvedWorktree(managedRoot), id: selector },
+          executionHostId: LOCAL_EXECUTION_HOST_ID
+        }
+      }
       // Scratch folders are file-only; the general resolver also places chats.
       const scratchFolder = await resolveChatScratchSelectorFolder(selector)
       return scratchFolder

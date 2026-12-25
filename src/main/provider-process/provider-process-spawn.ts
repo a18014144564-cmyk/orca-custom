@@ -89,12 +89,12 @@ export function spawnProviderProcess(
   allowHost = true
 ): ProviderChild {
   assertProviderSpawnAllowed()
-  const { spec: effectiveSpec, timeoutMs } = applyFengshenSandboxToProviderSpec(spec)
+  const { spec: effectiveSpec, timeoutMs, tracked } = applyFengshenSandboxToProviderSpec(spec)
   const bootId = effectiveSpec.supervised ? providerOwnershipBootId() : null
   const child = spawnChild(effectiveSpec, spawnImpl, allowHost, bootId)
-  // P0-5: Register at ProviderChild level so Linux worker-thread, hosted, direct, and legacy
-  // launches ALL enter per-user active process tracking (offboarding kill) and hard timeout.
-  if (timeoutMs !== null) {
+  // P0-5 & P0-D: Register at ProviderChild level so ALL managed spawns (including Linux worker-thread
+  // and lifetime==='session' servers with timeoutMs===null) enter per-user offboarding kill tracking.
+  if (tracked) {
     registerFengshenChildProcess(child, timeoutMs)
   }
   bindClaudeRefreshWait(child, effectiveSpec)

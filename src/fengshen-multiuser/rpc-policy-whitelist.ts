@@ -1,6 +1,8 @@
 import { realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { computeAgentSessionPayloadFingerprint } from '../shared/agent-session/lifecycle/operations/agent-session-mutation-envelope'
+import { isFloatingWorkspaceSelector } from '../shared/workspace/identity/floating-workspace-worktree'
 import type { FengshenUserContext } from './types'
 import {
   MultiUserAccessError,
@@ -634,9 +636,15 @@ export function validateCreateSessionRpcParams(args: {
   const layout = ensureUserDirectories(args.tenantRoot, args.user.userId)
   const canonicalWorkspace = canonicalDir(layout.workspaceDir)
 
+  // P0-B: Accept official `'floating'` / `'id:floating'` without mutating `p.worktree` so
+  // `envelope.payloadFingerprint` never conflicts (`resolveRuntimeFileTarget` resolves floating
+  // to this employee's canonical workspaceDir via `resolveManagedMultiUserAuthorizedRoot`).
+  let keepWorktreeUnchanged = false
   if (typeof p.worktree === 'string' && p.worktree.trim().length > 0) {
     const wt = p.worktree.trim()
-    if (wt.startsWith('path:')) {
+    if (isFloatingWorkspaceSelector(wt) || wt === 'floating' || wt === 'id:floating') {
+      keepWorktreeUnchanged = true
+    } else if (wt.startsWith('path:')) {
       const candidate = wt.slice('path:'.length)
       if (candidate !== '/workspace' && candidate !== 'workspace') {
         assertPathInsideRoot(canonicalWorkspace, candidate)
@@ -646,7 +654,38 @@ export function validateCreateSessionRpcParams(args: {
       throw new MultiUserAccessError('forbidden', '托管模式下仅允许在本人专属工作区创建会话。')
     }
   }
-  p.worktree = `path:${canonicalWorkspace}`
+  if (!keepWorktreeUnchanged) {
+    const targetWorktree = `path:${canonicalWorkspace}`
+    const worktreeChanged = p.worktree !== targetWorktree
+    p.worktree = targetWorktree
+    // Recompute payloadFingerprint if worktree was normalized so official handler never throws payload_conflict.
+    if (
+      worktreeChanged &&
+      p.envelope &&
+      typeof p.envelope === 'object' &&
+      !Array.isArray(p.envelope) &&
+      typeof (p.envelope as Record<string, unknown>).sessionId === 'string' &&
+      typeof (p.envelope as Record<string, unknown>).payloadFingerprint === 'string' &&
+      typeof p.agent === 'string'
+    ) {
+      const envObj = p.envelope as Record<string, unknown>
+      envObj.payloadFingerprint = computeAgentSessionPayloadFingerprint({
+        method: 'agentSession.create',
+        sessionId: String(envObj.sessionId),
+        fields: {
+          worktree: p.worktree,
+          agent: p.agent,
+          resumeFrom: p.resumeFrom,
+          forkFrom: p.forkFrom,
+          tabId: p.tabId,
+          firstMessage: p.firstMessage,
+          optionsMode: p.optionsMode,
+          options: p.options,
+          userConversationName: p.userConversationName
+        }
+      })
+    }
+  }
 
   if (p.firstMessage && typeof p.firstMessage === 'object' && !Array.isArray(p.firstMessage)) {
     const body = (p.firstMessage as Record<string, unknown>).body
@@ -861,6 +900,17 @@ function filterAiVaultSessionRow(
 ): boolean {
   if (!isPlainObject(item)) {
     return false
+  }
+  // P1-A: Official `AiVaultSession` stores the Orca structured session ID under `structuredSession.sessionId`
+  // (while top-level `sessionId` is the raw CLI transcript UUID). Check `structuredSession.sessionId` FIRST!
+  const structuredSid =
+    isPlainObject(item.structuredSession) &&
+    typeof item.structuredSession.sessionId === 'string' &&
+    item.structuredSession.sessionId.trim().length > 0
+      ? item.structuredSession.sessionId.trim()
+      : null
+  if (structuredSid && ownershipStore.ownerOfSession(structuredSid) === user.userId) {
+    return true
   }
   const sid =
     typeof item.sessionId === 'string' && item.sessionId.trim().length > 0

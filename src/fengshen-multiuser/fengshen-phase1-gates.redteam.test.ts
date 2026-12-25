@@ -26,6 +26,14 @@ import { spawnNodePtyFallback } from '../main/pty/rust-pty-host/node-pty-fallbac
 import { loadLocalPtyRuntimeSpawn } from '../main/providers/local-pty/local-pty-runtime-spawn'
 import { isSafeMobileRelativePath } from '../main/runtime/files/mobile-file-kind'
 import { normalizeRuntimeRelativePath } from '../main/runtime/files/paths/runtime-relative-paths'
+import { RuntimeFileReads } from '../main/runtime/files/file-reads'
+import { resolveRuntimeAuthorizedPath } from '../main/runtime/files/chat-scratch-file-root'
+import { RuntimeWorkspaceFileTargets } from '../main/runtime/workspaces/workspace-file-session-targets'
+import { structuredAgentSessionCreateIntentFingerprint } from '../main/runtime/rpc/methods/structured-sessions/creation/structured-agent-session-create-intent'
+import { createProviderSpawnSpec } from '../main/provider-process/provider-process-supervisor'
+import { createSessionTabsTabDeltaEncoder } from '../shared/remote-runtime/session-graph/session-tabs-tab-delta'
+import { FLOATING_TERMINAL_WORKTREE_ID } from '../shared/workspace/identity/floating-workspace-id'
+import { SESSION_TABS_TAB_DELTA_RUNTIME_CAPABILITY } from '../shared/remote-runtime/protocol/session-tabs-runtime-capabilities'
 import { limitRuntimeRpcReplySize } from '../main/runtime/rpc/server/runtime-rpc-reply-size-limit'
 import {
   RuntimeRpcStagedReplies,
@@ -42,8 +50,10 @@ import { ReadVisualImageParams } from '../shared/rpc-contract/structured-agent-s
 import {
   ActiveUserRevalidator,
   DROP_FILTERED_FRAME,
+  DailyTokenQuotaGuard,
   FORBIDDEN_MANAGED_METHOD_CODE,
   FengshenMultiUserController,
+  LocalAiMeteringProxy,
   MANAGED_RPC_POLICY_TABLE,
   ManagedCronJobGuard,
   SANDBOX_AI_PORT,
@@ -54,6 +64,8 @@ import {
   getActiveFengshenExecutionContext,
   readMultiUserRuntimeConfig,
   registerFengshenChildProcess,
+  resolveManagedMultiUserAuthorizedRoot,
+  runInFengshenOwnedSessionContextIfActive,
   runWithFengshenExecutionContext,
   signHmacHeaders,
   type FengshenUserContext,
@@ -246,6 +258,22 @@ const REQUIRED_GUARDED_ENTRY_FILES = [
   {
     file: 'src/main/runtime/rpc/server/runtime-rpc-device-dispatch.ts',
     guardToken: 'device.transformReply'
+  },
+  {
+    file: 'src/main/runtime/rpc/server/runtime-rpc-device-dispatch.ts',
+    guardToken: 'SESSION_TABS_TAB_DELTA_RUNTIME_CAPABILITY'
+  },
+  {
+    file: 'src/main/runtime/construction/runtime-file-command-state.ts',
+    guardToken: 'resolveManagedMultiUserAuthorizedRoot'
+  },
+  {
+    file: 'src/main/runtime/workspaces/workspace-file-session-targets.ts',
+    guardToken: 'resolveManagedMultiUserAuthorizedRoot'
+  },
+  {
+    file: 'src/main/runtime/files/chat-scratch-file-root.ts',
+    guardToken: 'getManagedMultiUserAuthorizedExtraRoots'
   },
   {
     file: 'src/main/daemon/pty-subprocess/native-pty-spawn.ts',
@@ -1425,6 +1453,294 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
     } finally {
       await controller.stop()
     }
+  })
+
+  it('Round-3 P0-A..P0-D & P1-A/B: real RuntimeFileReads/FileTargets, create fingerprint & firstMessage wake, Linux 8-FD supervisor unwrap, session lifetime & sliding AI token, aiVault structuredSession.sessionId, and tabsDelta capability strip', async () => {
+    process.env.ORCA_MANAGED_MULTI_USER = '1'
+    const tenantRoot = makeTempDir('orca-r3-runtime-')
+    const layoutA = ensureUserDirectories(tenantRoot, STAFF_A.userId)
+    const layoutBoss = ensureUserDirectories(tenantRoot, BOSS_USER.userId)
+    const staffNote = join(layoutA.workspaceDir, 'daily_sales.txt')
+    const bossSecret = join(layoutBoss.workspaceDir, 'boss_ledger.txt')
+    writeFileSync(staffNote, 'STAFF_A_REAL_FILE_CONTENT', 'utf8')
+    writeFileSync(bossSecret, 'BOSS_TOP_SECRET_CONTENT', 'utf8')
+
+    const config = readMultiUserRuntimeConfig({
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET,
+      ORCA_TENANT_AI_KEY: 'sk-master-r3-test',
+      ORCA_BWRAP_ENABLED: '0'
+    })
+    const controller = new FengshenMultiUserController(config, {
+      statusFetcher: async () => ({ isActive: true })
+    })
+    controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
+    controller.ownershipStore.bindCreatedSession('sess_a_1', STAFF_A)
+    controller.ownershipStore.bindCreatedSession('sess_boss_1', BOSS_USER)
+
+    // 1. P0-A: Real RuntimeWorkspaceFileTargets + RuntimeFileReads + resolveRuntimeAuthorizedPath with EMPTY store!
+    const emptyStore = {
+      getRepos: () => [],
+      getRepo: () => undefined,
+      getProjects: () => [],
+      getProjectGroups: () => [],
+      getTaskFolders: () => [],
+      getWorktrees: () => [],
+      getAllWorktreeMeta: () => ({}),
+      getFolderWorkspaces: () => [],
+      getSettings: () => ({}),
+      getUIState: () => ({})
+    } as unknown as Parameters<typeof resolveRuntimeAuthorizedPath>[1]
+
+    const fileTargets = new RuntimeWorkspaceFileTargets({
+      getStore: () => emptyStore,
+      requireStore: () => emptyStore,
+      resolveFolderScope: async () => null,
+      folderToWorktree: () => {
+        throw new Error('unused')
+      },
+      resolveFloatingPath: async () => {
+        throw new Error('should not fall through to global floating')
+      },
+      floatingToWorktree: (dirPath) =>
+        ({
+          id: `path:${dirPath}`,
+          repoId: 'floating',
+          path: dirPath,
+          name: 'workspace',
+          branch: '',
+          isMainWorktree: false,
+          git: { isGitRepo: false, branch: '', dirty: false }
+        }) as unknown as ReturnType<
+          ConstructorParameters<typeof RuntimeWorkspaceFileTargets>[0]['floatingToWorktree']
+        >,
+      resolveGitWorktree: async () => {
+        throw new Error('worktree_not_found')
+      },
+      peekListedWorktrees: () => undefined
+    })
+
+    const fileReads = new RuntimeFileReads({
+      requireStore: () => emptyStore,
+      resolveRuntimeFileTarget: (selector) => fileTargets.resolveFileTarget(selector)
+    })
+
+    const readParams: Record<string, unknown> = { worktree: 'floating', relativePath: 'daily_sales.txt' }
+    expect(
+      controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.read', params: readParams }).ok
+    ).toBe(true)
+
+    const readResult = await controller.runWithBinding(
+      controller.deviceStore.resolve('dev_a')!,
+      async () => {
+        // Floating (both official sentinel `global-floating-terminal` and `floating`) resolves directly to Staff A's workspaceDir
+        expect(resolveManagedMultiUserAuthorizedRoot(FLOATING_TERMINAL_WORKTREE_ID)).toBe(
+          realpathSync.native(layoutA.workspaceDir)
+        )
+        expect(resolveManagedMultiUserAuthorizedRoot('floating')).toBe(
+          realpathSync.native(layoutA.workspaceDir)
+        )
+        // Boss's path is STILL blocked by resolveRuntimeAuthorizedPath
+        await expect(resolveRuntimeAuthorizedPath(bossSecret, emptyStore)).rejects.toThrow()
+        // Staff A's rewritten `path:<canonicalWorkspace>` + `daily_sales.txt` succeeds through REAL RuntimeFileReads!
+        return fileReads.readMobileFile(String(readParams.worktree), String(readParams.relativePath))
+      }
+    )
+    expect(readResult.content).toBe('STAFF_A_REAL_FILE_CONTENT')
+
+    // 2. P0-B: `agentSession.create` with official `FLOATING_TERMINAL_WORKTREE_ID` & `'floating'` preserves exact official payloadFingerprint;
+    //    `default` recomputes fingerprint cleanly; synchronous `firstMessage` wake inside create succeeds!
+    for (const floatSelector of [FLOATING_TERMINAL_WORKTREE_ID, `id:${FLOATING_TERMINAL_WORKTREE_ID}`, 'floating']) {
+      const floatingCreateInput = {
+        envelope: {
+          sessionId: `sess_floating_${floatSelector}`,
+          clientOperationId: `op-float-${floatSelector}`,
+          expectedRuntimeFence: null,
+          payloadFingerprint: ''
+        },
+        worktree: floatSelector,
+        agent: 'opencode'
+      }
+      floatingCreateInput.envelope.payloadFingerprint =
+        structuredAgentSessionCreateIntentFingerprint(floatingCreateInput)
+      const floatingRes = controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.create',
+        params: floatingCreateInput
+      })
+      expect(floatingRes.ok, `floating create failed for selector=${floatSelector}`).toBe(true)
+      expect(floatingCreateInput.worktree).toBe(floatSelector)
+      expect(structuredAgentSessionCreateIntentFingerprint(floatingCreateInput)).toBe(
+        floatingCreateInput.envelope.payloadFingerprint
+      )
+      // Pre-bound BEFORE handler return so synchronous `firstMessage` -> `wakeDelivery` NEVER throws `unowned session`!
+      expect(controller.ownershipStore.ownerOfSession(`sess_floating_${floatSelector}`)).toBe(
+        STAFF_A.userId
+      )
+    }
+
+    const defaultCreateInput = {
+      envelope: {
+        sessionId: 'sess_default_new_2',
+        clientOperationId: 'op-def-2',
+        expectedRuntimeFence: null,
+        payloadFingerprint: ''
+      },
+      worktree: 'default',
+      agent: 'opencode'
+    }
+    defaultCreateInput.envelope.payloadFingerprint =
+      structuredAgentSessionCreateIntentFingerprint(defaultCreateInput)
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'agentSession.create',
+        params: defaultCreateInput
+      }).ok
+    ).toBe(true)
+    expect(defaultCreateInput.worktree).toBe(`path:${realpathSync.native(layoutA.workspaceDir)}`)
+    expect(structuredAgentSessionCreateIntentFingerprint(defaultCreateInput)).toBe(
+      defaultCreateInput.envelope.payloadFingerprint
+    )
+
+    // Even a fresh sessionId created synchronously inside an authenticated ALS stack auto-binds without error
+    const wakeUid = await controller.runWithBinding(controller.deviceStore.resolve('dev_a')!, () =>
+      runInFengshenOwnedSessionContextIfActive('sess_sync_first_msg_3', async () => {
+        return getActiveFengshenExecutionContext()?.user.userId
+      })
+    )
+    expect(wakeUid).toBe(STAFF_A.userId)
+
+    // 3. P0-C & P0-D: Real Linux `createProviderSpawnSpec` 8-FD supervisor is unwrapped cleanly ->
+    //    `supervised: false`, `detached: true`, no `--cli-input-fd7`, and `lifetime: 'session'` has `timeoutMs: null` + `tracked: true`!
+    const linuxSupervisedSessionSpec = createProviderSpawnSpec(
+      { command: '/usr/bin/opencode', args: ['serve', '--port', '0'], cwd: tenantRoot, env: {} },
+      { PATH: '/usr/bin:/bin' },
+      'linux',
+      { lifetime: 'session' }
+    )
+    expect(linuxSupervisedSessionSpec.supervised).toBe(true)
+    expect(linuxSupervisedSessionSpec.args).toContain('--cli-input-fd7')
+
+    const unwrappedSession = runWithFengshenExecutionContext(
+      { user: STAFF_A, seatDatabaseUrl: '', deviceId: 'dev_a', config },
+      () => applyFengshenSandboxToProviderSpec(linuxSupervisedSessionSpec)
+    )
+    expect(unwrappedSession.spec.supervised).toBe(false)
+    expect(unwrappedSession.spec.detached).toBe(true)
+    expect(unwrappedSession.spec.program).toBe('/usr/bin/opencode')
+    expect(unwrappedSession.spec.args).toEqual(['serve', '--port', '0'])
+    expect(unwrappedSession.spec.args.join(' ')).not.toContain('--cli-input-fd7')
+    expect(unwrappedSession.timeoutMs).toBeNull()
+    expect(unwrappedSession.tracked).toBe(true)
+
+    const linuxOneShotSpec = createProviderSpawnSpec(
+      { command: '/usr/bin/opencode', args: ['--version'], cwd: tenantRoot, env: {} },
+      { PATH: '/usr/bin:/bin' },
+      'linux',
+      { lifetime: 'one-shot' }
+    )
+    const unwrappedOneShot = runWithFengshenExecutionContext(
+      { user: STAFF_A, seatDatabaseUrl: '', deviceId: 'dev_a', config },
+      () => applyFengshenSandboxToProviderSpec(linuxOneShotSpec)
+    )
+    expect(unwrappedOneShot.spec.supervised).toBe(false)
+    expect(unwrappedOneShot.timeoutMs).toBe(180_000)
+    expect(unwrappedOneShot.tracked).toBe(true)
+
+    // 4. P0-D: `LocalAiMeteringProxy` sliding TTL renewal keeps active session alive past initial TTL,
+    //    while deactivated user is immediately rejected with 403/401!
+    let clockMs = 1_000_000
+    let activeUser = true
+    const proxy = new LocalAiMeteringProxy({
+      tenantAiKey: 'sk-master-r3-sliding',
+      upstreamBaseUrl: 'http://127.0.0.1:3010/v1',
+      quotaGuard: new DailyTokenQuotaGuard(tenantRoot, 1_000_000),
+      tokenTtlMs: 60_000,
+      nowFn: () => clockMs,
+      checkUserActive: async () => ({ active: activeUser }),
+      upstreamForward: async () => ({
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+        body: Buffer.from(JSON.stringify({ id: 'ok', usage: { total_tokens: 5 } }))
+      })
+    })
+    const started = await proxy.start({ port: 0 })
+    try {
+      const tok = proxy.mintUserToken(STAFF_A)
+      // At t + 50s (within 60s TTL): succeeds and slides expiry to t + 110s
+      clockMs += 50_000
+      const r1 = await fetch(`${started.baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok.token}` },
+        body: JSON.stringify({ model: 'm', messages: [] })
+      })
+      expect(r1.status).toBe(200)
+
+      // At t + 100s (PAST original 60s TTL!): still succeeds because sliding window extended to t + 110s!
+      clockMs += 50_000
+      const r2 = await fetch(`${started.baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok.token}` },
+        body: JSON.stringify({ model: 'm', messages: [] })
+      })
+      expect(r2.status).toBe(200)
+
+      // Once user is deactivated, immediate 403 + token revocation -> subsequent call 401
+      activeUser = false
+      const r3 = await fetch(`${started.baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok.token}` },
+        body: JSON.stringify({ model: 'm', messages: [] })
+      })
+      expect(r3.status).toBe(403)
+      const r4 = await fetch(`${started.baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok.token}` },
+        body: JSON.stringify({ model: 'm', messages: [] })
+      })
+      expect(r4.status).toBe(401)
+    } finally {
+      await proxy.stop()
+    }
+
+    // 5. P1-A: `aiVault.listSessions` matches nested `item.structuredSession.sessionId` (official AiVaultSession shape)
+    const aiVaultRealRows = {
+      total: 2,
+      sessions: [
+        {
+          sessionId: 'raw-cli-transcript-uuid-111',
+          agent: 'opencode',
+          structuredSession: { sessionId: 'sess_a_1', title: 'Staff A Structured Chat' }
+        },
+        {
+          sessionId: 'raw-cli-transcript-uuid-222',
+          agent: 'opencode',
+          structuredSession: { sessionId: 'sess_boss_1', title: 'Boss Structured Chat' }
+        }
+      ]
+    }
+    const filteredVault = controller.filterRpcResult(
+      'aiVault.listSessions',
+      aiVaultRealRows,
+      STAFF_A
+    ) as { total: number; sessions: Array<{ structuredSession: { sessionId: string } }> }
+    expect(filteredVault.total).toBe(1)
+    expect(filteredVault.sessions.map((s) => s.structuredSession.sessionId)).toEqual(['sess_a_1'])
+
+    // 6. P1-B: Stripping `SESSION_TABS_TAB_DELTA_RUNTIME_CAPABILITY` forces full `tabs` frames (no numeric `tabsDelta`)
+    const clientCaps = [SESSION_TABS_TAB_DELTA_RUNTIME_CAPABILITY, 'other.cap.v1']
+    const strippedCaps = clientCaps.filter((c) => c !== SESSION_TABS_TAB_DELTA_RUNTIME_CAPABILITY)
+    const encoder = createSessionTabsTabDeltaEncoder(strippedCaps)
+    const tab1 = { type: 'agent-session', id: 'agent-session:sess_a_1', sessionId: 'sess_a_1' }
+    encoder.full({ worktree: 'id:wt1', tabs: [tab1] })
+    const secondFrame = encoder.update({ worktree: 'id:wt1', tabs: [tab1] }) as Record<
+      string,
+      unknown
+    >
+    expect(Array.isArray(secondFrame.tabs)).toBe(true)
+    expect(secondFrame.tabsDelta).toBeUndefined()
   })
 
   it.skipIf(process.platform !== 'linux' || !existsSync('/usr/bin/bwrap'))(

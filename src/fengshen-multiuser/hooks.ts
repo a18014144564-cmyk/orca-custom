@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { encodePairingOffer } from '../shared/remote-runtime/pairing/pairing'
 import { PAIRING_OFFER_VERSION } from '../shared/remote-runtime/pairing/mobile-relay-pairing-offer'
+import { isFloatingWorkspaceSelector } from '../shared/workspace/identity/floating-workspace-worktree'
 import type { DeviceRegistry } from '../main/runtime/rpc/server/pairing/device-registry'
 import {
   ManagedCronJobGuard,
@@ -55,7 +57,9 @@ import {
 } from './module-engine'
 import {
   MultiUserAccessError,
-  PrivateResourceOwnershipStore
+  PrivateResourceOwnershipStore,
+  assertPathInsideRoot,
+  ensureUserDirectories
 } from './tenant-directory-router'
 import {
   isFengshenMultiUserEnabled,
@@ -448,6 +452,14 @@ export class FengshenMultiUserController {
           params,
           ownershipStore: this.ownershipStore
         })
+        // P0-B: Pre-bind the client-supplied new sessionId BEFORE handler execution so synchronous
+        // `firstMessage` -> `foundConversation` -> `wakeDelivery(sessionId)` sees the owner immediately!
+        const preBindSid =
+          readNestedStringField(params, 'envelope.sessionId') ??
+          readNestedStringField(params, 'sessionId')
+        if (preBindSid) {
+          this.ownershipStore.bindCreatedSession(preBindSid, user)
+        }
       } else if (policy.kind === 'session_scoped') {
         let sessionId: string | null = null
         for (const field of policy.sessionIdFields) {
@@ -848,6 +860,75 @@ export function getManagedMultiUserPoolPartitionKey(site?: string): string | nul
 }
 
 /**
+ * P0-A: Returns the canonical authorized directory roots (`[workspaceDir, companySharedDir]`)
+ * for the currently authenticated managed user in AsyncLocalStorage (empty array outside managed mode).
+ */
+export function getManagedMultiUserAuthorizedExtraRoots(): string[] {
+  if (!isManagedMultiUserActive()) {
+    return []
+  }
+  const ctx = executionContextStorage.getStore()
+  if (!ctx || !ctx.user || !Number.isInteger(ctx.user.userId) || ctx.user.userId <= 0) {
+    return []
+  }
+  const layout = ensureUserDirectories(ctx.config.tenantRoot, ctx.user.userId)
+  const canon = (dir: string): string => {
+    try {
+      return realpathSync.native(resolve(dir))
+    } catch {
+      return resolve(dir)
+    }
+  }
+  return [canon(layout.workspaceDir), canon(layout.companySharedDir)]
+}
+
+/**
+ * P0-A & P0-B: Resolves a managed user's authorized file/workspace root from either:
+ *  - a `path:<dir>` selector (matching canonical `workspaceDir` or `companySharedDir`),
+ *  - a floating workspace selector (`floating` / `id:floating` -> employee's own `workspaceDir`),
+ *  - or a raw filesystem path inside `workspaceDir` / `companySharedDir`.
+ * Returns `null` when managed mode is inactive, no ALS user is bound, or the selector is unauthorized.
+ */
+export function resolveManagedMultiUserAuthorizedRoot(
+  candidatePathOrSelector: string
+): string | null {
+  if (!isManagedMultiUserActive()) {
+    return null
+  }
+  const ctx = executionContextStorage.getStore()
+  if (!ctx || !ctx.user || !Number.isInteger(ctx.user.userId) || ctx.user.userId <= 0) {
+    return null
+  }
+  const roots = getManagedMultiUserAuthorizedExtraRoots()
+  if (roots.length === 0) {
+    return null
+  }
+  const [canonicalWorkspace, canonicalShared] = roots
+  const trimmed = candidatePathOrSelector.trim()
+  if (!trimmed) {
+    return null
+  }
+  if (isFloatingWorkspaceSelector(trimmed) || trimmed === 'floating' || trimmed === 'id:floating') {
+    return canonicalWorkspace!
+  }
+  const rawPath = trimmed.startsWith('path:') ? trimmed.slice('path:'.length) : trimmed
+  for (const root of [canonicalWorkspace, canonicalShared]) {
+    if (!root) {
+      continue
+    }
+    try {
+      const resolved = assertPathInsideRoot(root, rawPath)
+      if (trimmed.startsWith('path:') ? resolved === root : true) {
+        return root
+      }
+    } catch {
+      // Not inside this root.
+    }
+  }
+  return null
+}
+
+/**
  * Thin lifecycle hook called by OrcaRuntimeRpcServer constructor.
  * No-ops completely when ORCA_MANAGED_MULTI_USER !== '1'.
  */
@@ -860,27 +941,75 @@ export function createFengshenMultiUserBridgeIfEnabled(): FengshenMultiUserContr
 }
 
 /**
+ * Unwraps an official Linux `createProviderSpawnSpec` 8-FD supervisor wrapper
+ * (`program = orca-supervisor`, `args = ['--cli-input-fd7', ..., '--', realCmd, ...realArgs]`)
+ * back into its real provider executable and arguments so `bwrap --unshare-pid` +
+ * `sandbox-uds-bridge.mjs` runs cleanly over standard 3-FD stdio without broken FDs 3-7 (P0-C).
+ */
+function unwrapSupervisedProviderCommand(spec: {
+  program: string
+  args: string[]
+  command?: string
+  supervised?: boolean
+}): { program: string; args: string[] } {
+  if (!spec.supervised) {
+    return { program: spec.program, args: spec.args }
+  }
+  const sepIdx = spec.args.indexOf('--')
+  if (sepIdx !== -1 && sepIdx + 1 < spec.args.length) {
+    return {
+      program: spec.args[sepIdx + 1]!,
+      args: spec.args.slice(sepIdx + 2)
+    }
+  }
+  if (typeof spec.command === 'string' && spec.command.trim().length > 0) {
+    return { program: spec.command, args: [] }
+  }
+  return { program: spec.program, args: spec.args }
+}
+
+/**
  * Thin spawn hook called inside official provider-process-spawn.ts.
  * - No-ops completely when managed multi-user mode is NOT active.
  * - Phase 1 (P0-3) FAIL-CLOSED: when managed multi-user mode IS active and no authenticated user
  *   context exists in AsyncLocalStorage, throws immediately instead of spawning unsandboxed.
+ * - Phase 1 R3 (P0-C): unwraps official 8-FD supervisor specs and sets `supervised: false, detached: true`
+ *   so `bwrap --unshare-pid` + `sandbox-uds-bridge.mjs` runs cleanly on 3-FD stdio.
+ * - Phase 1 R3 (P0-D): returns `timeoutMs: null` (while `tracked: true`) for `lifetime === 'session'`
+ *   long-lived pooled/session servers so they are tracked for offboarding kill without a 180s suicide timer.
  */
 export function applyFengshenSandboxToProviderSpec<
-  T extends { program: string; args: string[]; cwd?: string; env: Record<string, string | undefined> }
->(spec: T): { spec: T & { env: Record<string, string | undefined> }; timeoutMs: number | null } {
+  T extends {
+    program: string
+    args: string[]
+    cwd?: string
+    env: Record<string, string | undefined>
+    command?: string
+    supervised?: boolean
+    detached?: boolean
+    lifetime?: string
+  }
+>(
+  spec: T
+): {
+  spec: T & { env: Record<string, string | undefined> }
+  timeoutMs: number | null
+  tracked: boolean
+} {
   const ctx = executionContextStorage.getStore()
   const managedActive = isManagedMultiUserActive() || Boolean(ctx?.config.enabled)
   if (!managedActive) {
-    return { spec, timeoutMs: null }
+    return { spec, timeoutMs: null, tracked: false }
   }
   if (!ctx || !ctx.user || !Number.isInteger(ctx.user.userId) || ctx.user.userId <= 0) {
     throw new Error(
       'Refusing to spawn provider subprocess without authenticated user context in managed multi-user mode'
     )
   }
+  const unwrapped = unwrapSupervisedProviderCommand(spec)
   const wrapped = buildBwrapSpawnSpec({
-    program: spec.program,
-    programArgs: spec.args,
+    program: unwrapped.program,
+    programArgs: unwrapped.args,
     baseEnv: spec.env,
     user: ctx.user,
     config: ctx.config,
@@ -890,22 +1019,28 @@ export function applyFengshenSandboxToProviderSpec<
     egressProxyUrl: ctx.egressProxyUrl,
     proxySocketDir: ctx.proxySocketDir
   })
+  const isSessionLifetime = spec.lifetime === 'session'
   return {
     spec: {
       ...spec,
       program: wrapped.file,
       args: wrapped.args,
       cwd: wrapped.cwd,
-      env: wrapped.env
+      env: wrapped.env,
+      // P0-C: Always spawn bwrap directly via 3-FD stdio in its own process group (never wrap 8-FD supervisor).
+      ...(spec.supervised !== undefined ? { supervised: false } : {}),
+      ...(spec.detached !== undefined ? { detached: true } : {})
     },
-    timeoutMs: wrapped.timeoutMs
+    timeoutMs: isSessionLifetime ? null : wrapped.timeoutMs,
+    tracked: true
   }
 }
 
 /**
- * P0-5: Thin hook for background async delivery loops (`StructuredAgentSessionDeliveryLoop`).
+ * P0-5 & P0-B: Thin hook for background async delivery loops (`StructuredAgentSessionDeliveryLoop`).
  * No-ops when managed multi-user mode is inactive; when active, runs `fn` inside the verified
- * owner's AsyncLocalStorage context (fail-closed if unowned or owner is deactivated).
+ * owner's AsyncLocalStorage context (auto-binding if invoked synchronously inside an active
+ * authenticated `agentSession.create` call stack; fail-closed if unowned or owner is deactivated).
  */
 export function runInFengshenOwnedSessionContextIfActive<T>(
   sessionId: string,
@@ -914,10 +1049,18 @@ export function runInFengshenOwnedSessionContextIfActive<T>(
   if (!isManagedMultiUserActive()) {
     return fn()
   }
+  const existingCtx = executionContextStorage.getStore()
   if (activeController) {
+    if (
+      activeController.ownershipStore.ownerOfSession(sessionId) === undefined &&
+      existingCtx?.user &&
+      Number.isInteger(existingCtx.user.userId) &&
+      existingCtx.user.userId > 0
+    ) {
+      activeController.ownershipStore.bindCreatedSession(sessionId, existingCtx.user)
+    }
     return activeController.runForOwnedSession(sessionId, fn)
   }
-  const existingCtx = executionContextStorage.getStore()
   if (existingCtx && existingCtx.user && existingCtx.user.userId > 0) {
     return fn()
   }

@@ -33,6 +33,7 @@ import {
 } from './catalog/store-workspace-directory-resolution'
 import { folderCatalogOf, type FolderCatalog } from './catalog/workspace-selector-candidates'
 import { isFloatingWorkspaceSelector } from '../../../shared/workspace/identity/floating-workspace-worktree'
+import { resolveManagedMultiUserAuthorizedRoot } from '../../../fengshen-multiuser/hooks'
 
 type RuntimeFileTargetBatch = {
   readonly scopedReads: ScopedWorktreeReads
@@ -206,6 +207,13 @@ export class RuntimeWorkspaceFileTargets {
     worktree: ResolvedWorktree
     executionHostId: ExecutionHostId
   }> {
+    const managedRoot = resolveManagedMultiUserAuthorizedRoot(worktreeSelector)
+    if (managedRoot) {
+      return {
+        worktree: this.host.floatingToWorktree(managedRoot),
+        executionHostId: LOCAL_EXECUTION_HOST_ID
+      }
+    }
     // Floating workspaces have no row; resolve their authority centrally.
     if (isFloatingWorkspaceSelector(worktreeSelector)) {
       return {
