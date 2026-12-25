@@ -139,7 +139,7 @@ export function readMultiUserRuntimeConfig(
     ),
     userWorkspaceQuotaMb: parseIntEnv(env.ORCA_USER_WORKSPACE_QUOTA_MB, 512, 16, 10_240),
     tenantAiKey: (env.ORCA_TENANT_AI_KEY || '').trim(),
-    upstreamAiBaseUrl: (env.ORCA_UPSTREAM_AI_BASE_URL || 'http://192.168.31.125:3010').trim(),
+    upstreamAiBaseUrl: (env.ORCA_UPSTREAM_AI_BASE_URL || 'http://127.0.0.1:3010/v1').trim(),
     egressAllowlist,
     activeRevalidateTtlMs: parseIntEnv(env.ORCA_ACTIVE_REVALIDATE_TTL_MS, 30_000, 100, 30_000),
     authGateUrl: (env.ORCA_AUTH_GATE_URL || 'http://127.0.0.1:6790').trim()

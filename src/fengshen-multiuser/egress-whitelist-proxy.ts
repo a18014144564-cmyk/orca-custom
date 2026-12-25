@@ -37,7 +37,7 @@ function normalizeHost(raw: string): string {
  *   2. Exact hostname match in the official DingTalk Open Platform allowlist (ports 80/443 only)
  *
  * Explicitly BLOCKED:
- *   - All raw IPv4/IPv6 addresses (blocks LAN/metadata SSRF like 169.254.169.254, 192.168.31.125)
+ *   - All raw IPv4/IPv6 addresses (blocks LAN/metadata SSRF like 169.254.169.254, 10.0.0.5)
  *   - Any non-whitelisted domain or spoofed domain (`evil-api.dingtalk.com`, `api.dingtalk.com.evil.com`)
  */
 export function evaluateEgressTarget(

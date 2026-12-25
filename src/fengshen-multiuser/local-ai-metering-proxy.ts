@@ -82,7 +82,7 @@ async function defaultUpstreamForward(args: {
  *   proxy's local BaseURL / Unix socket path.
  * - This proxy validates the token, checks active status (<=30s revalidation), enforces per-user
  *   daily token soft limits, injects the real master key ONLY on the upstream New API request
- *   (default `http://192.168.31.125:3010`), and meters returned token usage.
+ *   (default `http://127.0.0.1:3010/v1`), and meters returned token usage.
  */
 export class LocalAiMeteringProxy {
   private tcpServer: Server | null = null

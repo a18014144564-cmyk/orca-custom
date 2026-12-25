@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { createServer as createNetServer, connect as netConnect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -131,9 +131,9 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       ORCA_TENANT_ROOT: tenantRoot,
       ORCA_INTERNAL_HMAC_SECRET: 'hmac-secret-r2',
       ORCA_TENANT_AI_KEY: MASTER_KEY,
-      ORCA_UPSTREAM_AI_BASE_URL: 'http://192.168.31.125:3010',
       ORCA_DAILY_TOKEN_SOFT_CAP: '500'
     })
+    expect(config.upstreamAiBaseUrl).toBe('http://127.0.0.1:3010/v1')
 
     const quotaGuard = new DailyTokenQuotaGuard(tenantRoot, 500)
     const upstreamSeen: Array<{ url: string; auth: string }> = []
@@ -202,7 +202,7 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       expect(parsedChildEnv.ORCA_LOCAL_AI_PROXY_TOKEN).toBe(localToken)
       expect(parsedChildEnv.ORCA_LOCAL_AI_PROXY_URL).toBe(baseUrl)
 
-      // First call through local proxy succeeds: proxy injects real master key ONLY to upstream 192.168.31.125:3010
+      // First call through local proxy succeeds: proxy injects real master key ONLY to upstream loopback New API
       const resp1 = await fetch(`${baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: {
@@ -212,7 +212,7 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
         body: JSON.stringify({ model: 'tenant/Deepseek-V4.1-Flash-1214', messages: [] })
       })
       expect(resp1.status).toBe(200)
-      expect(upstreamSeen[0].url).toBe('http://192.168.31.125:3010/v1/chat/completions')
+      expect(upstreamSeen[0].url).toBe('http://127.0.0.1:3010/v1/chat/completions')
       expect(upstreamSeen[0].auth).toBe(`Bearer ${MASTER_KEY}`)
 
       // 550 tokens consumed > 500 soft cap -> second request from normal employee is blocked (429)!
@@ -324,8 +324,8 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       const spoofHttp = await sendProxyHttpRequest(port, 'https://api.dingtalk.com.evil.com/v1')
       expect(spoofHttp.status).toBe(403)
 
-      // Raw LAN / New API / cloud metadata IP SSRF -> 403 Forbidden
-      const lanIp = await sendProxyHttpRequest(port, 'http://192.168.31.125:3010/v1/models')
+      // Raw LAN / cloud metadata IP SSRF -> 403 Forbidden
+      const lanIp = await sendProxyHttpRequest(port, 'http://10.0.0.5:3010/v1/models')
       expect(lanIp.status).toBe(403)
       const metaIp = await sendProxyHttpRequest(port, 'http://169.254.169.254/latest/meta-data/')
       expect(metaIp.status).toBe(403)
@@ -683,6 +683,23 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     } finally {
       await new Promise<void>((r) => udsHttp.close(() => r()))
     }
+  })
+
+  it('R2 Fix #3: defaults upstreamAiBaseUrl to 127.0.0.1:3010/v1 and forbids dev LAN IP literals in src/fengshen-multiuser', () => {
+    const cfg = readMultiUserRuntimeConfig({})
+    expect(cfg.upstreamAiBaseUrl).toBe('http://127.0.0.1:3010/v1')
+    const forbiddenPrefix = '192.' + '168.'
+    const hits: string[] = []
+    for (const name of readdirSync(__dirname)) {
+      if (!name.endsWith('.ts') && !name.endsWith('.mjs')) {
+        continue
+      }
+      const text = readFileSync(join(__dirname, name), 'utf8')
+      if (text.includes(forbiddenPrefix)) {
+        hits.push(name)
+      }
+    }
+    expect(hits).toEqual([])
   })
 
   it.skipIf(process.platform !== 'linux' || !existsSync('/usr/bin/bwrap'))(
