@@ -18,6 +18,7 @@ import {
   SANDBOX_EGRESS_PORT,
   SandboxEgressWhitelistProxy,
   ThreeTierModuleEngine,
+  assertSandboxBridgeReady,
   buildBwrapSpawnSpec,
   readMultiUserRuntimeConfig,
   validateCostLedgerCommitInput,
@@ -711,6 +712,124 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     } finally {
       await new Promise<void>((r) => udsHttp.close(() => r()))
     }
+  })
+
+  it('R2 Fix #1 (Round 2): buildBwrapSpawnSpec throws if sandboxBridgeDir missing under unshare-net; assertSandboxBridgeReady fails fast on missing script, missing node, or unmounted node', () => {
+    const tenantRoot = makeTmp('orca-bridge-ready-')
+    const baseCfg = readMultiUserRuntimeConfig({
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_BWRAP_ENABLED: '1',
+      ORCA_BWRAP_UNSHARE_NET: '1',
+      ORCA_RUNTIMES_DIR: '/opt/orca-runtime/runtimes',
+      ORCA_SANDBOX_BRIDGE_DIR: '/opt/orca-runtime/sandbox',
+      ORCA_SANDBOX_BRIDGE_SCRIPT: '/opt/orca-runtime/sandbox/sandbox-uds-bridge.mjs',
+      ORCA_SANDBOX_NODE_BIN: '/opt/orca-runtime/runtimes/node-v22/bin/node'
+    })
+
+    // 1. buildBwrapSpawnSpec refuses to silently skip missing sandboxBridgeDir when bwrapUnshareNet=true
+    expect(() =>
+      buildBwrapSpawnSpec({
+        program: '/usr/bin/opencode',
+        programArgs: ['run'],
+        baseEnv: { PATH: '/usr/bin:/bin' },
+        user: STAFF,
+        config: baseCfg,
+        seatDatabaseUrl: '',
+        platform: 'linux',
+        pathExists: (p) => p !== baseCfg.sandboxBridgeDir
+      })
+    ).toThrow(/sandboxBridgeDir|沙箱转发器目录/)
+
+    // When bwrapUnshareNet=false, missing sandboxBridgeDir does NOT throw
+    expect(() =>
+      buildBwrapSpawnSpec({
+        program: '/usr/bin/opencode',
+        programArgs: ['run'],
+        baseEnv: { PATH: '/usr/bin:/bin' },
+        user: STAFF,
+        config: { ...baseCfg, bwrapUnshareNet: false },
+        seatDatabaseUrl: '',
+        platform: 'linux',
+        pathExists: (p) => p !== baseCfg.sandboxBridgeDir
+      })
+    ).not.toThrow()
+
+    // 2. assertSandboxBridgeReady: missing script -> throws clear CN+EN error
+    expect(() =>
+      assertSandboxBridgeReady(baseCfg, {
+        platform: 'linux',
+        pathExists: (p) => p !== baseCfg.sandboxBridgeScript,
+        isReadable: () => true,
+        isExecutable: () => true
+      })
+    ).toThrow(/沙箱转发器未部署|sandbox bridge script missing/)
+
+    // 3. assertSandboxBridgeReady: missing node binary -> throws
+    expect(() =>
+      assertSandboxBridgeReady(baseCfg, {
+        platform: 'linux',
+        pathExists: (p) => p !== baseCfg.sandboxNodeBinary,
+        isReadable: () => true,
+        isExecutable: () => true
+      })
+    ).toThrow(/沙箱 Node 运行时不可用|sandbox node binary missing/)
+
+    // 4. assertSandboxBridgeReady: node binary exists & executable, but outside any --ro-bind mount -> throws
+    const unmountedCfg = {
+      ...baseCfg,
+      sandboxNodeBinary: '/opt/electron-app/node'
+    }
+    expect(() =>
+      assertSandboxBridgeReady(unmountedCfg, {
+        platform: 'linux',
+        pathExists: () => true,
+        isReadable: () => true,
+        isExecutable: () => true
+      })
+    ).toThrow(/未挂载目录|outside bwrap --ro-bind/)
+
+    // 5. assertSandboxBridgeReady: all present & node inside runtimesDir (or sandboxBridgeDir) -> passes
+    expect(() =>
+      assertSandboxBridgeReady(baseCfg, {
+        platform: 'linux',
+        pathExists: () => true,
+        isReadable: () => true,
+        isExecutable: () => true
+      })
+    ).not.toThrow()
+    expect(() =>
+      assertSandboxBridgeReady(
+        { ...baseCfg, sandboxNodeBinary: '/opt/orca-runtime/sandbox/node' },
+        {
+          platform: 'linux',
+          pathExists: () => true,
+          isReadable: () => true,
+          isExecutable: () => true
+        }
+      )
+    ).not.toThrow()
+
+    // 6. Non-Linux or bwrapUnshareNet=false -> passes directly (no-op)
+    expect(() =>
+      assertSandboxBridgeReady(baseCfg, {
+        platform: 'win32',
+        pathExists: () => false,
+        isReadable: () => false,
+        isExecutable: () => false
+      })
+    ).not.toThrow()
+    expect(() =>
+      assertSandboxBridgeReady(
+        { ...baseCfg, bwrapUnshareNet: false },
+        {
+          platform: 'linux',
+          pathExists: () => false,
+          isReadable: () => false,
+          isExecutable: () => false
+        }
+      )
+    ).not.toThrow()
   })
 
   it('R2 Fix #3: defaults upstreamAiBaseUrl to 127.0.0.1:3010/v1 and forbids dev LAN IP literals in src/fengshen-multiuser', () => {

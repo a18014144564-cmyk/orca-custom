@@ -11,7 +11,7 @@ import {
   type LiveStatusFetcher
 } from './active-user-revalidator'
 import { AuthDeviceStore } from './auth-device-store'
-import { attachHardTimeout, buildBwrapSpawnSpec } from './bwrap-sandbox'
+import { assertSandboxBridgeReady, attachHardTimeout, buildBwrapSpawnSpec } from './bwrap-sandbox'
 import {
   DailyTokenQuotaGuard,
   HeavyProcessQueue,
@@ -177,6 +177,9 @@ export class FengshenMultiUserController {
     if (this.internalServer) {
       return this.internalServer.port
     }
+
+    // R2 fail-fast startup check: refuse to boot half-broken if bwrap --unshare-net bridge/node is missing.
+    assertSandboxBridgeReady(this.config)
 
     // Start local AI metering proxy & DingTalk egress whitelist proxy (UDS + loopback)
     const proxyDir = join(resolve(this.config.tenantRoot), '.proxy')

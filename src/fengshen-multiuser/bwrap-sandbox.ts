@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { accessSync, constants as fsConstants, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { ChildProcess } from 'node:child_process'
 import { ensureUserDirectories, userDirectoryLayout } from './tenant-directory-router'
@@ -207,14 +207,26 @@ export function buildSandboxedChildEnv(args: {
   return env
 }
 
-function resolveSandboxNodeBinary(
+function isPathInsideDir(filePath: string, dirPath: string): boolean {
+  if (!filePath || !dirPath) {
+    return false
+  }
+  const normFile = filePath.replace(/\\/g, '/').replace(/\/+$/, '')
+  const normDir = dirPath.replace(/\\/g, '/').replace(/\/+$/, '')
+  if (!normDir) {
+    return false
+  }
+  return normFile === normDir || normFile.startsWith(`${normDir}/`)
+}
+
+export function resolveSandboxNodeBinary(
   config: MultiUserRuntimeConfig,
-  checkExists: (p: string) => boolean
+  checkExists: (p: string) => boolean = existsSync
 ): string {
   if (config.sandboxNodeBinary) {
     return config.sandboxNodeBinary
   }
-  if (process.execPath && process.execPath.startsWith(config.runtimesDir)) {
+  if (process.execPath && isPathInsideDir(process.execPath, config.runtimesDir)) {
     return process.execPath
   }
   try {
@@ -233,6 +245,83 @@ function resolveSandboxNodeBinary(
     // Fall back to /usr/bin/node when runtimes dir cannot be scanned (e.g. non-Linux tests).
   }
   return '/usr/bin/node'
+}
+
+export type SandboxBridgeCheckOptions = {
+  platform?: NodeJS.Platform
+  pathExists?: (p: string) => boolean
+  isReadable?: (p: string) => boolean
+  isExecutable?: (p: string) => boolean
+}
+
+/**
+ * R2 fail-fast startup self-check for `bwrap --unshare-net`.
+ * Verifies the TCP->UDS bridge script, its mount directory, and the resolved sandbox Node binary
+ * are deployed, accessible, and located inside a directory that `bwrap` will `--ro-bind` into the sandbox.
+ */
+export function assertSandboxBridgeReady(
+  config: MultiUserRuntimeConfig,
+  options?: SandboxBridgeCheckOptions
+): void {
+  const platform = options?.platform ?? process.platform
+  if (platform !== 'linux' || !config.bwrapEnabled || !config.bwrapUnshareNet) {
+    return
+  }
+
+  const checkExists = options?.pathExists ?? existsSync
+  const checkReadable =
+    options?.isReadable ??
+    ((p: string) => {
+      try {
+        accessSync(p, fsConstants.R_OK)
+        return true
+      } catch {
+        return false
+      }
+    })
+  const checkExecutable =
+    options?.isExecutable ??
+    ((p: string) => {
+      try {
+        accessSync(p, fsConstants.X_OK)
+        return true
+      } catch {
+        return false
+      }
+    })
+
+  if (!config.sandboxBridgeDir || !checkExists(config.sandboxBridgeDir)) {
+    throw new Error(
+      `沙箱转发器目录未部署（sandbox bridge directory missing）：${config.sandboxBridgeDir || '(empty)'} 不存在，请先执行运行时安装脚本（deploy/publish_orca_cloud.sh）。`
+    )
+  }
+
+  if (
+    !config.sandboxBridgeScript ||
+    !checkExists(config.sandboxBridgeScript) ||
+    !checkReadable(config.sandboxBridgeScript)
+  ) {
+    throw new Error(
+      `沙箱转发器未部署或不可读（sandbox bridge script missing/unreadable）：${config.sandboxBridgeScript || '(empty)'} 不存在或不可读，请先执行运行时安装脚本（deploy/publish_orca_cloud.sh）。`
+    )
+  }
+
+  const nodeBin = resolveSandboxNodeBinary(config, checkExists)
+  if (!nodeBin || !checkExists(nodeBin) || !checkExecutable(nodeBin)) {
+    throw new Error(
+      `沙箱 Node 运行时不可用（sandbox node binary missing or not executable）：${nodeBin || '(empty)'} 不存在或无执行权限，请部署运行时 Node 或配置 ORCA_SANDBOX_NODE_BIN。`
+    )
+  }
+
+  const mountableNodeDirs = [config.runtimesDir, config.sandboxBridgeDir, '/usr', '/bin'].filter(
+    (dir) => Boolean(dir) && checkExists(dir)
+  )
+  const insideMountedDir = mountableNodeDirs.some((dir) => isPathInsideDir(nodeBin, dir))
+  if (!insideMountedDir) {
+    throw new Error(
+      `沙箱 Node 运行时位于未挂载目录（sandbox node binary outside bwrap --ro-bind mounts）：${nodeBin} 不在可挂载目录（${config.runtimesDir} / ${config.sandboxBridgeDir} / /usr / /bin）下，沙箱内将无法执行转发器。`
+    )
+  }
 }
 
 /**
@@ -327,13 +416,24 @@ export function buildBwrapSpawnSpec(args: {
     args.config.sharedSkillsDir,
     args.config.pyRendererDir,
     args.config.playwrightBrowsersDir,
-    args.config.runtimesDir,
-    args.config.sandboxBridgeDir
+    args.config.runtimesDir
   ]
   for (const mountPath of roSystemMounts) {
     if (mountPath && checkExists(mountPath)) {
       bwrapArgs.push('--ro-bind', mountPath, mountPath)
     }
+  }
+
+  // R2 double-guard: under --unshare-net, sandboxBridgeDir MUST exist (never silently skip mount).
+  if (args.config.bwrapUnshareNet) {
+    if (!args.config.sandboxBridgeDir || !checkExists(args.config.sandboxBridgeDir)) {
+      throw new Error(
+        `沙箱转发器目录未部署（sandboxBridgeDir missing under bwrap --unshare-net）：${args.config.sandboxBridgeDir || '(empty)'} 不存在，无法挂载 sandbox-uds-bridge.mjs。`
+      )
+    }
+    bwrapArgs.push('--ro-bind', args.config.sandboxBridgeDir, args.config.sandboxBridgeDir)
+  } else if (args.config.sandboxBridgeDir && checkExists(args.config.sandboxBridgeDir)) {
+    bwrapArgs.push('--ro-bind', args.config.sandboxBridgeDir, args.config.sandboxBridgeDir)
   }
 
   // Mount ONLY the host controlled proxy Unix Socket directory into /run/orca-proxy

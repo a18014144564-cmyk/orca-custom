@@ -249,6 +249,16 @@ for (const artifact of ORCAD_COMPUTER_USE_RUNTIME_ARTIFACTS) {
   mkdirSync(dirname(join(OUT_DIR, artifact)), { recursive: true })
   copyFileSync(join(ROOT, 'native', ...artifact.split('/')), join(OUT_DIR, ...artifact.split('/')))
 }
+// Ship the pure-Node sandbox TCP->UDS bridge alongside orcad so deploy/publish scripts can stage it.
+const sandboxBridgeSource = join(ROOT, 'src', 'fengshen-multiuser', 'sandbox-uds-bridge.mjs')
+if (existsSync(sandboxBridgeSource)) {
+  const sandboxBridgeOut = join(OUT_DIR, 'sandbox', 'sandbox-uds-bridge.mjs')
+  mkdirSync(dirname(sandboxBridgeOut), { recursive: true })
+  copyFileSync(sandboxBridgeSource, sandboxBridgeOut)
+  if (!targetIsWindows) {
+    chmodSync(sandboxBridgeOut, 0o755)
+  }
+}
 stageOrcadMobileWebBundle(OUT_DIR)
 
 const sharedJavaScript = process.env.ORCAD_TEMPLATE_JAVASCRIPT
