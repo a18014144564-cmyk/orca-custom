@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="gl-stone" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#141416" />
+      <stop offset="100%" stop-color="#242220" />
+    </linearGradient>
+    <linearGradient id="gl-vermilion" x1="12" y1="12" x2="48" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB923C" />
+      <stop offset="55%" stop-color="#EA580C" />
+      <stop offset="100%" stop-color="#C2410C" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#gl-stone)" />
+  <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="14.25" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5" />
+  <rect x="6" y="6" width="52" height="52" rx="11" stroke="url(#gl-vermilion)" stroke-opacity="0.4" stroke-width="1.75" />
+  <path d="M14 18.5H26.5L15.2 36.2" stroke="url(#gl-vermilion)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M14.8 24.8L26.8 36.2" stroke="url(#gl-vermilion)" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M13.6 46L18 42.8L22.4 46L26.8 42.8" stroke="url(#gl-vermilion)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="34" y="17.5" width="14.5" height="16.8" rx="2.6" stroke="#FAF8F5" stroke-width="3.8" />
+  <path d="M38 25.9H44.5" stroke="url(#gl-vermilion)" stroke-width="2.6" stroke-linecap="round" />
+  <path d="M38 34.3L33 46.3" stroke="#FAF8F5" stroke-width="3.8" stroke-linecap="round" />
+  <path d="M44.5 34.3V43.8C44.5 45.4 45.5 46.3 47.2 46.3H50.2V42.3" stroke="#FAF8F5" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

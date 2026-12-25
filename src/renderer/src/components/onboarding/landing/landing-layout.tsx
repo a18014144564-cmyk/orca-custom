@@ -2,6 +2,11 @@ import { ShortcutKeyCombo } from '../../ui/ShortcutKeyCombo'
 import type { ShortcutKeyComboDetails } from '@/lib/keyboard/useShortcutLabel'
 import logo from '../../../../../../resources/logo.svg'
 import { useTranslate } from '@/i18n/use-translate'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import {
+  GUANLAN_PRODUCT_TITLE,
+  GuanlanSealLogo
+} from '@/components/fengshen-modules/GuanlanBrand'
 
 export type LandingShortcutItem = {
   id: string
@@ -14,6 +19,19 @@ export const LANDING_ACTION_BUTTON_CLASS =
 
 export function LandingBrand(): React.JSX.Element {
   const t = useTranslate()
+  if (isManagedWebClient()) {
+    return (
+      <>
+        <GuanlanSealLogo
+          size={76}
+          className="rounded-2xl shadow-lg shadow-black/30 ring-1 ring-black/10"
+        />
+        <h1 className="text-3xl @max-xs:text-xl font-bold text-foreground tracking-tight">
+          {GUANLAN_PRODUCT_TITLE}
+        </h1>
+      </>
+    )
+  }
   return (
     <>
       <div

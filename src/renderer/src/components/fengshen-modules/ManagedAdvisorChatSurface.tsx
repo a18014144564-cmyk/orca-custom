@@ -1,5 +1,13 @@
 import React, { Suspense, useEffect, useMemo } from 'react'
-import { Layers, MessageSquarePlus, Sparkles } from 'lucide-react'
+import {
+  ArrowUpRight,
+  BarChart3,
+  Building2,
+  CalendarClock,
+  FileSpreadsheet,
+  Layers,
+  MessageSquarePlus
+} from 'lucide-react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { Button } from '@/components/ui/button'
 import { appStoreActions } from '@/store/actions'
@@ -8,6 +16,11 @@ import { NativeChatComposerEditorOwner } from '../native-chat/composer/editor/na
 import { NativeChatHostOutageOwner } from '../native-chat/host-access/native-chat-host-outage-owner'
 import { NativeChatPaneLifetime } from '../native-chat/pane/ownership/native-chat-pane-lifetime'
 import { NativeChatViewTabContext } from '../native-chat/pane/ownership/native-chat-view-memory'
+import {
+  GUANLAN_ENGLISH_SUB,
+  GuanlanSealLogo,
+  resolveGuanlanCoBranding
+} from './GuanlanBrand'
 import { getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
 import {
   refreshManagedChatHistory,
@@ -20,6 +33,7 @@ const NativeChatView = lazy(() => import('../native-chat/NativeChatView'))
 
 export default function ManagedAdvisorChatSurface(): React.JSX.Element {
   const user = useMemo(() => readStoredManagedUserSummary(), [])
+  const branding = useMemo(() => resolveGuanlanCoBranding(user.tenantName), [user.tenantName])
   const binding = useMemo(() => getActiveManagedRuntimeBinding(), [])
   const chatStore = useManagedChatStore()
 
@@ -47,11 +61,14 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col bg-background text-foreground">
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/70 px-4 py-2.5">
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold tracking-tight">{activeEntry.title}</h1>
-            <p className="truncate text-[11px] text-muted-foreground">
-              {user.tenantName || '风神经营参谋'} · 数据自动按当前岗位只读视图缩圈
-            </p>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <GuanlanSealLogo size={26} className="rounded-md shadow-2xs" />
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-semibold tracking-tight">{activeEntry.title}</h1>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {branding.documentTitle} · 数据已按当前岗位只读视图安全缩圈
+              </p>
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button
@@ -67,12 +84,12 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
             <Button
               type="button"
               size="sm"
-              className="h-7 gap-1.5 text-xs"
+              className="h-7 gap-1.5 bg-[#18181b] text-xs text-[#faf8f5] hover:bg-[#272523] dark:bg-[#ea580c] dark:text-white dark:hover:bg-[#c2410c]"
               disabled={chatStore.creating}
               onClick={() => void startNewManagedAdvisorChat()}
             >
               <MessageSquarePlus className="size-3.5" />
-              <span>新建对话</span>
+              <span>新建问询</span>
             </Button>
           </div>
         </header>
@@ -113,41 +130,136 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-background px-6 py-10 text-foreground">
-      <div className="w-full max-w-lg rounded-2xl border border-border bg-card p-7 shadow-xs">
-        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-border bg-muted/50 px-3 py-1 text-xs font-medium text-muted-foreground">
-          <Sparkles className="size-3.5 text-foreground" />
-          <span>{user.tenantName || '风神经营参谋'}</span>
-          {user.username ? <span>· {user.username}</span> : null}
+    <div className="relative flex h-full min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto bg-background px-6 py-10 text-foreground">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(234,88,12,0.07),transparent_52%)]"
+      />
+      <div className="relative flex w-full max-w-2xl flex-col items-center gap-7">
+        {/* 观澜篆章徽标与组合冠名主标题 */}
+        <div className="flex flex-col items-center text-center">
+          <GuanlanSealLogo
+            size={64}
+            className="mb-4 rounded-2xl shadow-lg shadow-black/20 ring-1 ring-black/10 dark:ring-white/10"
+          />
+          <div className="mb-1.5 inline-flex items-center gap-2 rounded-full border border-[#ea580c]/25 bg-[#ea580c]/8 px-3 py-0.5 text-[11px] font-semibold tracking-wider text-[#c2410c] dark:border-[#ea580c]/30 dark:bg-[#ea580c]/15 dark:text-[#fb923c]">
+            <span>{GUANLAN_ENGLISH_SUB}</span>
+            {user.username ? <span>· {user.username}</span> : null}
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-[26px]">
+            {branding.heroHeadline}
+          </h1>
+          <p className="mt-2 max-w-lg text-xs leading-6 text-muted-foreground sm:text-[13px]">
+            观全局经营之波澜，掌站点盈亏之脉络。已连接当前席位授权只读数据视图，您可立即发起私密参谋问询或 0-Token 秒刷经营报表。
+          </p>
         </div>
 
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          欢迎使用风神经营参谋
-        </h1>
-        <p className="mt-2 text-xs leading-6 text-muted-foreground">
-          您可以直接开启专属私密对话，让经营参谋实时分析您权限范围内的站点完单、出勤率与经营明细；也可以进入「模块部」一键 0-Token 秒刷常用经营报表。
-        </p>
-
         {chatStore.error ? (
-          <div className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <div className="w-full rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-2.5 text-center text-xs text-destructive">
             {chatStore.error}
           </div>
         ) : null}
 
-        <div className="mt-6 flex flex-wrap items-center gap-2.5">
+        {/* 高管高频参谋快捷卡片 */}
+        <div className="grid w-full gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => appStoreActions.openSkillsPage()}
+            className="group flex flex-col gap-1.5 rounded-xl border border-border bg-card/85 p-4 text-left transition-all hover:border-[#ea580c]/45 hover:bg-accent/40 hover:shadow-xs"
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-foreground">
+                <BarChart3 className="size-4 text-[#ea580c] dark:text-[#fb923c]" />
+                <span>商圈片与站点日经营速览</span>
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#c2410c] dark:text-[#fb923c]">
+                0消耗秒刷
+                <ArrowUpRight className="size-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              直跑官方与本公司精选模块，按岗位权限一键汇总完单、出勤与站点明细
+            </p>
+          </button>
+
+          <button
+            type="button"
+            disabled={chatStore.creating}
+            onClick={() => void startNewManagedAdvisorChat()}
+            className="group flex flex-col gap-1.5 rounded-xl border border-border bg-card/85 p-4 text-left transition-all hover:border-[#ea580c]/45 hover:bg-accent/40 hover:shadow-xs disabled:opacity-60"
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-foreground">
+                <Building2 className="size-4 text-[#ea580c] dark:text-[#fb923c]" />
+                <span>三档分片盈亏穿透诊断</span>
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#c2410c] dark:text-[#fb923c]">
+                参谋问询
+                <ArrowUpRight className="size-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              从总盘 → 商圈片 → 异常站点逐层拆解波动原因，定位核心改进抓手
+            </p>
+          </button>
+
+          <button
+            type="button"
+            disabled={chatStore.creating}
+            onClick={() => void startNewManagedAdvisorChat()}
+            className="group flex flex-col gap-1.5 rounded-xl border border-border bg-card/85 p-4 text-left transition-all hover:border-[#ea580c]/45 hover:bg-accent/40 hover:shadow-xs disabled:opacity-60"
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-foreground">
+                <FileSpreadsheet className="size-4 text-[#ea580c] dark:text-[#fb923c]" />
+                <span>费用台账与成本偏差核验</span>
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#c2410c] dark:text-[#fb923c]">
+                台账复盘
+                <ArrowUpRight className="size-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              围绕账单、线下成本与报销条目交叉核对，辅助精细化经营核算
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => appStoreActions.openAutomationsPage()}
+            className="group flex flex-col gap-1.5 rounded-xl border border-border bg-card/85 p-4 text-left transition-all hover:border-[#ea580c]/45 hover:bg-accent/40 hover:shadow-xs"
+          >
+            <div className="flex w-full items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2 text-[13px] font-semibold text-foreground">
+                <CalendarClock className="size-4 text-[#ea580c] dark:text-[#fb923c]" />
+                <span>每日早报与定时巡检推送</span>
+              </span>
+              <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#c2410c] dark:text-[#fb923c]">
+                定时任务
+                <ArrowUpRight className="size-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
+            </div>
+            <p className="text-xs leading-5 text-muted-foreground">
+              绑定 0-Token 直跑模块与钉钉协同轮询，错峰自动送达每日经营摘要
+            </p>
+          </button>
+        </div>
+
+        {/* 主操作栏 */}
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <Button
             type="button"
-            className="gap-2 text-xs font-medium"
+            className="h-9 gap-2 bg-[#18181b] px-5 text-xs font-semibold text-[#faf8f5] shadow-xs hover:bg-[#272523] dark:bg-[#ea580c] dark:text-white dark:hover:bg-[#c2410c]"
             disabled={chatStore.creating}
             onClick={() => void startNewManagedAdvisorChat()}
           >
-            <MessageSquarePlus className="size-4" />
-            <span>{chatStore.creating ? '正在打开对话…' : '开始新对话'}</span>
+            <MessageSquarePlus className="size-4 text-[#fb923c] dark:text-white" />
+            <span>{chatStore.creating ? '正在打开参谋室…' : '开启专属参谋问询'}</span>
           </Button>
           <Button
             type="button"
             variant="outline"
-            className="gap-2 text-xs font-medium"
+            className="h-9 gap-2 px-4 text-xs font-medium"
             onClick={() => appStoreActions.openSkillsPage()}
           >
             <Layers className="size-4" />

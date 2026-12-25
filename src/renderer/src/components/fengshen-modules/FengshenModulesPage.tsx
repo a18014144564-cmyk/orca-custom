@@ -3,6 +3,7 @@ import { ArrowUpRight, Eye, Play, RefreshCw, Share2, Sparkles, Zap } from 'lucid
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import { callFengshenRpc } from './fengshen-rpc-client'
+import { GuanlanSealLogo, resolveGuanlanCoBranding } from './GuanlanBrand'
 import { UbCompactDataTable } from './UbCompactDataTable'
 import {
   buildBossPromoteConfirmPayload,
@@ -44,6 +45,7 @@ export default function FengshenModulesPage({
   onBossPromote
 }: FengshenModulesPageProps = {}): React.JSX.Element {
   const user = useMemo(() => readStoredManagedUserSummary(), [])
+  const branding = useMemo(() => resolveGuanlanCoBranding(user.tenantName), [user.tenantName])
   const isBoss = Boolean(user.is_boss) || user.role === 'owner'
   const isSuperAdmin = Boolean(user.is_superadmin)
 
@@ -179,11 +181,19 @@ export default function FengshenModulesPage({
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-          <div className="flex flex-col gap-1">
-            <h1 className="text-lg font-semibold tracking-tight">模块部</h1>
-            <p className="text-xs leading-5 text-muted-foreground">
-              0-Token 秒刷模块直连您当前岗位的安全屏障只读视图，不消耗公司 AI 算力包；所有共享模块强制纯空壳脱敏且禁裸脚本。
-            </p>
+          <div className="flex items-start gap-3">
+            <GuanlanSealLogo size={36} className="mt-0.5 rounded-lg shadow-2xs" />
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-bold tracking-tight">模块部</h1>
+                <span className="rounded bg-[#ea580c]/12 px-2 py-0.5 text-[11px] font-semibold text-[#c2410c] dark:bg-[#ea580c]/20 dark:text-[#fb923c]">
+                  {branding.documentTitle}
+                </span>
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">
+                0-Token 秒刷模块直连您当前岗位的安全屏障只读视图，不消耗公司 AI 算力包；所有共享模块强制纯空壳脱敏且禁裸脚本。
+              </p>
+            </div>
           </div>
           <Button
             type="button"
@@ -209,7 +219,7 @@ export default function FengshenModulesPage({
                 className={cn(
                   'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
                   tab === t.id
-                    ? 'bg-foreground text-background'
+                    ? 'bg-[#18181b] text-[#faf8f5] dark:bg-[#ea580c] dark:text-white'
                     : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'
                 )}
               >

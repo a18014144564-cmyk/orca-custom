@@ -115,15 +115,24 @@ function WebRoot({ keylessPairingRevision }: WebRootProps): React.JSX.Element {
 
 function WebRootBoundary(props: WebRootProps): React.JSX.Element {
   const t = useTranslate()
+  const managed = isManagedWebClient()
   return (
     <RecoverableRenderErrorBoundary
       boundaryId="web.root"
       surface="web-root"
-      title={t('app.recoverableError.webTitle', 'Orca web hit a renderer error.')}
-      description={t(
-        'app.recoverableError.webDescription',
-        'Retry the web client or reconnect to the paired runtime.'
-      )}
+      title={
+        managed
+          ? '观澜 · 经营参谋界面遇到临时异常'
+          : t('app.recoverableError.webTitle', 'Orca web hit a renderer error.')
+      }
+      description={
+        managed
+          ? '请点击重试恢复当前参谋会话，或刷新页面重新进入。'
+          : t(
+              'app.recoverableError.webDescription',
+              'Retry the web client or reconnect to the paired runtime.'
+            )
+      }
     >
       <WebRoot {...props} />
     </RecoverableRenderErrorBoundary>

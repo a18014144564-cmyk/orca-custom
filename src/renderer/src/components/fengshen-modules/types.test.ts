@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { resolveGuanlanCoBranding } from './GuanlanBrand'
 import { buildBossPromoteConfirmPayload, sanitizeUiErrorMessage } from './types'
 
 describe('sanitizeUiErrorMessage', () => {
@@ -47,5 +48,35 @@ describe('sanitizeUiErrorMessage', () => {
         previewDigest: ''
       })
     ).toThrow(/预览摘要/)
+  })
+})
+
+describe('resolveGuanlanCoBranding', () => {
+  it('formats default product branding when tenantName is absent or generic', () => {
+    expect(resolveGuanlanCoBranding(undefined)).toEqual({
+      brandTitle: '观澜 · 经营参谋',
+      companyShort: null,
+      tenantSubtitle: '企业专属 AI 决策参谋室',
+      documentTitle: '观澜 · 经营参谋',
+      heroHeadline: '观澜 · 经营参谋'
+    })
+    expect(resolveGuanlanCoBranding('风神经营参谋').companyShort).toBeNull()
+  })
+
+  it('combines Guanlan product brand with tenant enterprise name without duplicating suffix', () => {
+    expect(resolveGuanlanCoBranding('九腾经营参谋')).toEqual({
+      brandTitle: '观澜 · 经营参谋',
+      companyShort: '九腾',
+      tenantSubtitle: '九腾 · 专属参谋室',
+      documentTitle: '观澜 · 九腾经营参谋',
+      heroHeadline: '九腾 · 观澜 · 经营参谋'
+    })
+    expect(resolveGuanlanCoBranding('九腾集团')).toEqual({
+      brandTitle: '观澜 · 经营参谋',
+      companyShort: '九腾集团',
+      tenantSubtitle: '九腾集团 · 专属参谋室',
+      documentTitle: '观澜 · 九腾集团经营参谋',
+      heroHeadline: '九腾集团 · 观澜 · 经营参谋'
+    })
   })
 })

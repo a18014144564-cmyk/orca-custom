@@ -175,7 +175,7 @@ export function useAppChromeLayout() {
   )
   const showRightSidebarControls = managedWeb ? false : canShowRightSidebarForView(activeView)
   const showTitlebarExpandButton = workspaceChromeActive && !hasTabBar && effectiveActiveTabExpanded
-  const statusBarShown = statusBarVisible && supportsStatusBar
+  const statusBarShown = !managedWeb && statusBarVisible && supportsStatusBar
 
   return useMemo(
     () => ({

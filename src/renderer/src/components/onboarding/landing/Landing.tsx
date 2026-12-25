@@ -277,7 +277,7 @@ export default function Landing(): React.JSX.Element {
 
           <p className="text-sm text-muted-foreground text-center">
             {managedWeb
-              ? '欢迎使用风神经营参谋，点击下方按钮立即发起专属私密对话或秒刷经营模块。'
+              ? '欢迎进入观澜 · 经营参谋，点击下方按钮立即发起专属私密问询或 0-Token 秒刷经营模块。'
               : hasProjects
                 ? t(
                     'auto.components.Landing.9c00bd4adf',

@@ -1,8 +1,13 @@
-import icon192 from '@/assets/pwa/icon-192.png?url'
-import icon512 from '@/assets/pwa/icon-512.png?url'
+import guanlanSealSvg from '@/assets/guanlan/guanlan-seal.svg?url'
+import icon192 from '@/assets/guanlan/icon-192.png?url'
+import icon512 from '@/assets/guanlan/icon-512.png?url'
 import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
-
-const MANAGED_WEB_TITLE = '经营参谋'
+import {
+  GUANLAN_NAME,
+  GUANLAN_PRODUCT_TITLE,
+  resolveGuanlanCoBranding
+} from '@/components/fengshen-modules/GuanlanBrand'
+import { readStoredManagedUserSummary } from '@/components/fengshen-modules/types'
 
 function appendMeta(name: string, content: string): void {
   const meta = document.createElement('meta')
@@ -11,16 +16,34 @@ function appendMeta(name: string, content: string): void {
   document.head.append(meta)
 }
 
-function appendLink(rel: string, href: string): void {
+function appendLink(rel: string, href: string, type?: string): void {
   const link = document.createElement('link')
   link.rel = rel
   link.href = href
+  if (type) {
+    link.type = type
+  }
   document.head.append(link)
+}
+
+function replaceManagedFavicon(): void {
+  for (const existing of document.head.querySelectorAll('link[rel~="icon"]')) {
+    existing.remove()
+  }
+  appendLink('icon', guanlanSealSvg, 'image/svg+xml')
+  appendLink('alternate icon', icon192, 'image/png')
+}
+
+export function syncManagedWebDocumentTitle(tenantName?: string | null): void {
+  if (!isManagedWebClient()) {
+    return
+  }
+  document.title = resolveGuanlanCoBranding(tenantName).documentTitle
 }
 
 function themeColor(): string {
   return (
-    getComputedStyle(document.documentElement).getPropertyValue('--background').trim() || '#0a0a0a'
+    getComputedStyle(document.documentElement).getPropertyValue('--background').trim() || '#141416'
   )
 }
 
@@ -30,8 +53,11 @@ export function installManagedWebPwa(): void {
     return
   }
   const color = themeColor()
-  document.title = MANAGED_WEB_TITLE
-  appendMeta('apple-mobile-web-app-title', MANAGED_WEB_TITLE)
+  const storedUser = readStoredManagedUserSummary()
+  const branding = resolveGuanlanCoBranding(storedUser.tenantName)
+  document.title = branding.documentTitle
+  replaceManagedFavicon()
+  appendMeta('apple-mobile-web-app-title', GUANLAN_NAME)
   appendMeta('apple-mobile-web-app-capable', 'yes')
   appendMeta('mobile-web-app-capable', 'yes')
   appendMeta('apple-mobile-web-app-status-bar-style', 'black-translucent')
@@ -39,8 +65,8 @@ export function installManagedWebPwa(): void {
   appendLink('apple-touch-icon', icon512)
   // Hashed asset names rule out a static manifest file; a blob keeps every icon URL correct under any proxy prefix.
   const manifest = {
-    name: MANAGED_WEB_TITLE,
-    short_name: MANAGED_WEB_TITLE,
+    name: branding.documentTitle || GUANLAN_PRODUCT_TITLE,
+    short_name: GUANLAN_NAME,
     start_url: window.location.pathname,
     scope: window.location.pathname.replace(/[^/]*$/, ''),
     display: 'standalone',
