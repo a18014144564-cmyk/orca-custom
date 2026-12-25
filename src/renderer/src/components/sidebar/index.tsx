@@ -168,7 +168,6 @@ function Sidebar({
           id={WORKSPACE_LIST_REGION_ID}
           data-sidebar-content-shell=""
           className="relative flex min-h-0 w-full flex-shrink-0 grow flex-col overflow-hidden border-r border-worktree-sidebar-border/60 bg-worktree-sidebar"
-          style={leftSidebarStyle}
         >
           <ManagedSidebarNav />
         </div>

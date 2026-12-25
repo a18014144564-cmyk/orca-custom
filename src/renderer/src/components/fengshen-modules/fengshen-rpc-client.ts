@@ -12,6 +12,7 @@ import {
   removeActiveRuntimeEnvironment,
   webRuntimeState
 } from '@/web/runtime/client/web-runtime-session'
+import { syncManagedWebDocumentTitle } from '@/web/pwa/managed-web-pwa'
 import { sanitizeUiErrorMessage } from './types'
 
 export type ManagedRuntimeBinding = {
@@ -62,6 +63,11 @@ export function logoutManagedWebSession(): void {
     window.sessionStorage.removeItem('orca.managedChatSessions')
   } catch {
     // Ignore storage restrictions.
+  }
+  try {
+    syncManagedWebDocumentTitle(null)
+  } catch {
+    // Ignore title reset errors during teardown.
   }
   if (typeof window !== 'undefined') {
     window.location.replace('/orca/web-index.html')
