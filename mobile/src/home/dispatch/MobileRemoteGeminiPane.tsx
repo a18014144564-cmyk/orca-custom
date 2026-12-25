@@ -24,6 +24,7 @@ import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { applyScannedMobileDispatchNotebooks } from './mobile-dispatch-store'
 import { mobileRemoteGeminiStyles as stylesSheet } from './mobile-remote-gemini-styles'
+import { MobileRemoteGeminiLoginModal } from './MobileRemoteGeminiLoginModal'
 import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
 
 type Props = {
@@ -62,6 +63,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
     const [loading, setLoading] = useState(false)
     const [sending, setSending] = useState(false)
     const [errorText, setErrorText] = useState<string | null>(null)
+    const [loginModalOpen, setLoginModalOpen] = useState(false)
 
     const loadConversation = useCallback(
       async (urlOverride?: string, nbOverride?: string) => {
@@ -260,9 +262,20 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
                   { host: hubHost.label }
                 )}
               </Text>
-              <Pressable style={styles.retryBtn} onPress={() => void loadConversation()}>
-                <Text style={styles.retryText}>{t('dispatch.hubRetry', 'Retry')}</Text>
-              </Pressable>
+              <View style={styles.actionRow}>
+                <Pressable style={styles.primaryPill} onPress={() => setLoginModalOpen(true)}>
+                  <Text style={styles.primaryPillText}>
+                    {t('dispatch.remoteLoginBtn', 'Remote sign in to {{host}}', {
+                      host: hubHost.label
+                    })}
+                  </Text>
+                </Pressable>
+                <Pressable style={styles.outlinePill} onPress={onSwitchToLocal}>
+                  <Text style={styles.outlinePillText}>
+                    {t('dispatch.useLocalLoggedInWeb', 'Use local web')}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           ) : messages.length === 0 ? (
             <Text style={styles.centerNote}>
@@ -337,6 +350,18 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
             <Send size={16} color={colors.bgBase} />
           </Pressable>
         </View>
+        <MobileRemoteGeminiLoginModal
+          visible={loginModalOpen}
+          hostLabel={hubHost?.label ?? 'Win'}
+          client={hubHost?.client ?? null}
+          onLoggedIn={() => {
+            setLoginModalOpen(false)
+            setLoggedIn(true)
+            rescanNotebooks()
+            void loadConversation()
+          }}
+          onClose={() => setLoginModalOpen(false)}
+        />
       </View>
     )
   }

@@ -1,5 +1,7 @@
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
 import {
+  DispatchGeminiLoginInteractParams,
+  DispatchGeminiLoginSnapshotParams,
   DispatchGeminiReadParams,
   DispatchGeminiScanParams,
   DispatchGeminiSendParams,
@@ -18,6 +20,10 @@ import {
   sendGeminiHubMessage,
   setGeminiHubPartition
 } from '../../../../dispatch/gemini-hub-driver'
+import {
+  getGeminiLoginSnapshot,
+  interactGeminiLogin
+} from '../../../../dispatch/gemini-hub-remote-login'
 import { defineMethod } from '../../core'
 
 export const DISPATCH_SYNC_METHODS = [
@@ -70,5 +76,19 @@ export const DISPATCH_SYNC_METHODS = [
     share: 'not-shared',
     params: DispatchGeminiSetPartitionParams,
     handler: (params) => setGeminiHubPartition(params.partition)
+  }),
+  defineMethod({
+    name: 'dispatch.geminiLoginSnapshot',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: DispatchGeminiLoginSnapshotParams,
+    handler: (params) => getGeminiLoginSnapshot(params.openSignIn ?? false)
+  }),
+  defineMethod({
+    name: 'dispatch.geminiLoginInteract',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: DispatchGeminiLoginInteractParams,
+    handler: (params) => interactGeminiLogin(params)
   })
 ]

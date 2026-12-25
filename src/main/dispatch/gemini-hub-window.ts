@@ -117,7 +117,7 @@ export async function ensureHubWindow(): Promise<ElectronBrowserWindow> {
   return win
 }
 
-async function waitForGeminiReady(win: ElectronBrowserWindow): Promise<{
+export async function waitForGeminiReady(win: ElectronBrowserWindow): Promise<{
   loggedIn: boolean
   currentUrl: string
   title: string

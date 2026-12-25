@@ -36681,6 +36681,17 @@
     "hubEmptyChat": "在下方输入消息，即可通过远程 Gemini 对话。",
     "hubThinking": "Win 上的 Gemini 正在思考…",
     "hubInputPlaceholder": "和远程 Gemini 聊方案…",
-    "hubSend": "发送"
+    "hubSend": "发送",
+    "remoteLoginBtn": "远程登录 {{host}} 的 Gemini",
+    "useLocalLoggedInWeb": "改用本机已登网页",
+    "remoteLoginTitle": "远程登录 {{host}} 的 Gemini",
+    "remoteLoginBack": "后退",
+    "remoteLoginRefresh": "刷新画面",
+    "remoteLoginSuccess": "✅ 远程 Win 已登录成功！",
+    "remoteLoginLoading": "正在读取 {{host}} 的登录画面…",
+    "remoteLoginEmailPlaceholder": "输入 Google 邮箱/手机号",
+    "remoteLoginPasswordPlaceholder": "输入密码（加密直传 Win 浏览器）",
+    "remoteLoginFillNext": "填入并下一步",
+    "remoteLoginTapHint": "轻点上方画面即可点击 {{host}} 窗口。收到手机 2FA 通知点完返回会自动检测登录成功。"
   }
 }

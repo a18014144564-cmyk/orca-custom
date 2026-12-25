@@ -55,6 +55,8 @@ import {
   DesktopBrowserBridgeSetUnroutedStatusParams
 } from '../browser/client-hosting/desktop-browser-bridge-protocol'
 import {
+  DispatchGeminiLoginInteractParams,
+  DispatchGeminiLoginSnapshotParams,
   DispatchGeminiReadParams,
   DispatchGeminiScanParams,
   DispatchGeminiSendParams,
@@ -1891,6 +1893,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'desktopBrowserBridge.resultChunk': DesktopBrowserBridgeResultChunkParams,
   'desktopBrowserBridge.setUnroutedStatus': DesktopBrowserBridgeSetUnroutedStatusParams,
   'diagnostics.memory': DiagnosticsMemoryParams,
+  'dispatch.geminiLoginInteract': DispatchGeminiLoginInteractParams,
+  'dispatch.geminiLoginSnapshot': DispatchGeminiLoginSnapshotParams,
   'dispatch.geminiReadConversation': DispatchGeminiReadParams,
   'dispatch.geminiScanNotebooks': DispatchGeminiScanParams,
   'dispatch.geminiSendMessage': DispatchGeminiSendParams,

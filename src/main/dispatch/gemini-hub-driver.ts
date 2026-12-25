@@ -62,7 +62,7 @@ async function persistScannedNotebooks(
   }).notebooks
 }
 
-async function scanNotebooksOnWindow(
+export async function scanNotebooksOnWindow(
   win: ElectronBrowserWindow,
   forceOpenMenu: boolean
 ): Promise<DispatchNotebook[]> {

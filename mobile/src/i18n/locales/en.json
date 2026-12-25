@@ -10984,6 +10984,17 @@
     "hubEmptyChat": "Send a message below to chat via remote Gemini.",
     "hubThinking": "Gemini on Windows is thinking…",
     "hubInputPlaceholder": "Chat with remote Gemini…",
-    "hubSend": "Send"
+    "hubSend": "Send",
+    "remoteLoginBtn": "Remote sign in to {{host}}",
+    "useLocalLoggedInWeb": "Use local web",
+    "remoteLoginTitle": "Sign in to {{host}} Gemini",
+    "remoteLoginBack": "Back",
+    "remoteLoginRefresh": "Refresh",
+    "remoteLoginSuccess": "Remote Windows signed in successfully!",
+    "remoteLoginLoading": "Loading sign-in screen from {{host}}…",
+    "remoteLoginEmailPlaceholder": "Enter Google email or phone",
+    "remoteLoginPasswordPlaceholder": "Enter password (sent directly to Win)",
+    "remoteLoginFillNext": "Fill & next",
+    "remoteLoginTapHint": "Tap the screen above to click directly on {{host}}. 2FA notification prompts auto-detect when you return."
   }
 }

@@ -109,5 +109,46 @@ export const DispatchGeminiSetPartitionParams = lazyZodSchema(() =>
   })
 )
 
+export type GeminiLoginSnapshotResult = {
+  available: boolean
+  loggedIn: boolean
+  reason?: string
+  currentUrl: string
+  width: number
+  height: number
+  focusedIsPassword: boolean
+  imageDataUrl: string
+}
+
+export const DispatchGeminiLoginSnapshotParams = lazyZodSchema(() =>
+  z.object({
+    openSignIn: z.boolean().optional()
+  })
+)
+
+export const DispatchGeminiLoginInteractParams = lazyZodSchema(() =>
+  z.discriminatedUnion('action', [
+    z.object({
+      action: z.literal('tap'),
+      xRatio: z.number().min(0).max(1),
+      yRatio: z.number().min(0).max(1)
+    }),
+    z.object({
+      action: z.literal('text'),
+      text: z.string().min(1).max(512),
+      submit: z.boolean().optional()
+    }),
+    z.object({
+      action: z.literal('key'),
+      key: z.enum(['Enter', 'Backspace', 'Tab'])
+    }),
+    z.object({
+      action: z.literal('back')
+    })
+  ])
+)
+
+export type DispatchGeminiLoginInteractInput = z.infer<typeof DispatchGeminiLoginInteractParams>
+
 export const GEMINI_HUB_LOCAL_MODE_KEY = 'orca.custom.dispatch.geminiHubMode.v1'
 export type GeminiHubViewMode = 'remote' | 'local'

@@ -24,6 +24,7 @@ import {
   isGeminiSpecificUrl
 } from './dispatch-model'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
+import { DispatchRemoteGeminiLoginModal } from './DispatchRemoteGeminiLoginModal'
 
 type Props = {
   hubHost: { environmentId: string; label: string } | null
@@ -59,6 +60,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
     const [loading, setLoading] = useState(false)
     const [sending, setSending] = useState(false)
     const [errorText, setErrorText] = useState<string | null>(null)
+    const [loginModalOpen, setLoginModalOpen] = useState(false)
 
     const hubEnvId = hubHost?.environmentId ?? null
     const hubLabel = hubHost?.label ?? 'Win'
@@ -257,9 +259,16 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
                   { host: hubHost.label }
                 )}
               </p>
-              <Button variant="outline" size="sm" onClick={() => void loadConversation()}>
-                {t('dispatch.hubRetry', 'Retry')}
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <Button variant="default" size="sm" onClick={() => setLoginModalOpen(true)}>
+                  {t('dispatch.remoteLoginBtn', 'Remote sign in to {{host}}', {
+                    host: hubHost.label
+                  })}
+                </Button>
+                <Button variant="outline" size="sm" onClick={onSwitchToLocal}>
+                  {t('dispatch.useLocalLoggedInWeb', 'Use local web')}
+                </Button>
+              </div>
             </div>
           ) : messages.length === 0 ? (
             <div className="m-auto max-w-sm text-center text-xs text-muted-foreground">
@@ -340,6 +349,18 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
             <span>{t('dispatch.hubSend', 'Send')}</span>
           </Button>
         </div>
+        <DispatchRemoteGeminiLoginModal
+          open={loginModalOpen}
+          hostLabel={hubHost?.label ?? 'Win'}
+          target={target}
+          onLoggedIn={() => {
+            setLoginModalOpen(false)
+            setLoggedIn(true)
+            rescanNotebooks()
+            void loadConversation()
+          }}
+          onClose={() => setLoginModalOpen(false)}
+        />
       </div>
     )
   }
