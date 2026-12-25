@@ -8,15 +8,18 @@ const HUB_SEND_SELECTOR =
 const HUB_ICON_STRIP =
   'mat-icon, svg, [role="img"], .google-symbols, .material-icons, .material-symbols-outlined, [data-orca-dispatch-bar]'
 
-const HUB_SIGN_IN_CTA_SELECTOR =
-  'a[href*="ServiceLogin"], a[href*="accounts.google.com/v3/signin"], a[aria-label*="登录"], a[aria-label*="Sign in" i], button[aria-label*="登录"], button[aria-label*="Sign in" i]'
+const HUB_SIGNED_IN_AVATAR_SELECTOR =
+  'a[href*="SignOutOptions"], a[aria-label*="Google 账号"], a[aria-label*="Google Account" i], button[aria-label*="Google 账号"], button[aria-label*="Google Account" i]'
+const HUB_SIGN_IN_CTA_SELECTOR = 'a[href*="ServiceLogin"], a[href*="accounts.google.com/v3/signin"]'
 
 export function buildHubCheckLoginScript(): string {
   return `(() => {
     const url = location.href || '';
     const onAccounts = url.includes('accounts.google.com') || url.includes('consent.google.com');
     const hasInput = Boolean(document.querySelector(${JSON.stringify(HUB_INPUT_SELECTOR)}));
-    const hasSignInCta = Boolean(document.querySelector(${JSON.stringify(HUB_SIGN_IN_CTA_SELECTOR)}));
+    const hasSignedInAvatar = Boolean(document.querySelector(${JSON.stringify(HUB_SIGNED_IN_AVATAR_SELECTOR)}));
+    const rawSignInCta = Boolean(document.querySelector(${JSON.stringify(HUB_SIGN_IN_CTA_SELECTOR)}));
+    const hasSignInCta = !hasSignedInAvatar && rawSignInCta;
     const loggedIn = !onAccounts && !hasSignInCta && url.includes('gemini.google.com') && hasInput;
     return { loggedIn, hasSignInCta, currentUrl: url, title: document.title || 'Google Gemini' };
   })();`
@@ -77,7 +80,9 @@ export function buildHubReadConversationScript(): string {
     const url = location.href || '';
     const onAccounts = url.includes('accounts.google.com') || url.includes('consent.google.com');
     const hasInput = Boolean(document.querySelector(${JSON.stringify(HUB_INPUT_SELECTOR)}));
-    const hasSignInCta = Boolean(document.querySelector(${JSON.stringify(HUB_SIGN_IN_CTA_SELECTOR)}));
+    const hasSignedInAvatar = Boolean(document.querySelector(${JSON.stringify(HUB_SIGNED_IN_AVATAR_SELECTOR)}));
+    const rawSignInCta = Boolean(document.querySelector(${JSON.stringify(HUB_SIGN_IN_CTA_SELECTOR)}));
+    const hasSignInCta = !hasSignedInAvatar && rawSignInCta;
     return {
       loggedIn: !onAccounts && !hasSignInCta && url.includes('gemini.google.com') && hasInput,
       conversationUrl: url,

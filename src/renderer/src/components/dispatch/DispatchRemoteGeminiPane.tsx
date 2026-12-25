@@ -56,6 +56,12 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
     const scrollRef = useRef<HTMLDivElement | null>(null)
     const currentUrlRef = useRef(targetUrl || DEFAULT_GEMINI_URL)
     const currentTitleRef = useRef(notebookLabel || 'Google Gemini')
+    const onHubLoginStateRef = useRef(onHubLoginState)
+    const onNoticeRef = useRef(onNotice)
+    useEffect(() => {
+      onHubLoginStateRef.current = onHubLoginState
+      onNoticeRef.current = onNotice
+    }, [onHubLoginState, onNotice])
     const [messages, setMessages] = useState<GeminiHubMessage[]>([])
     const [draft, setDraft] = useState('')
     const [loggedIn, setLoggedIn] = useState<boolean | null>(null)
@@ -88,7 +94,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
             { conversationUrl: convUrl, notebookName: nbName }
           )
           setLoggedIn(res.loggedIn)
-          onHubLoginState?.(res.loggedIn)
+          onHubLoginStateRef.current?.(res.loggedIn)
           setMessages(res.messages)
           if (res.conversationUrl && isGeminiSpecificUrl(res.conversationUrl)) {
             currentUrlRef.current = res.conversationUrl
@@ -106,7 +112,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
         }
         setLoading(false)
       },
-      [notebookLabel, onHubLoginState, t, target]
+      [notebookLabel, t, target]
     )
 
     useEffect(() => {
@@ -140,7 +146,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           { text, conversationUrl: convUrl, notebookName: nbName }
         )
         setLoggedIn(res.loggedIn)
-        onHubLoginState?.(res.loggedIn)
+        onHubLoginStateRef.current?.(res.loggedIn)
         setMessages(res.messages)
         if (res.conversationUrl && isGeminiSpecificUrl(res.conversationUrl)) {
           currentUrlRef.current = res.conversationUrl
@@ -162,7 +168,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
         )
       }
       setSending(false)
-    }, [draft, notebookLabel, onConversationUrlChange, onHubLoginState, sending, t, target])
+    }, [draft, notebookLabel, onConversationUrlChange, sending, t, target])
 
     const rescanNotebooks = useCallback(async (): Promise<{ count: number }> => {
       if (!target) {
@@ -176,7 +182,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
         )
         if (res.notebooks.length > 0) {
           applyScannedDispatchNotebooks(res.notebooks)
-          onNotice?.(
+          onNoticeRef.current?.(
             t('dispatch.hubNotebooksSynced', 'Synced {{count}} notebook(s) from {{host}}', {
               count: res.notebooks.length,
               host: hubLabel
@@ -184,13 +190,13 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           )
         } else if (!res.loggedIn) {
           setLoggedIn(false)
-          onHubLoginState?.(false)
+          onHubLoginStateRef.current?.(false)
         }
         return { count: res.notebooks.length }
       } catch {
         return { count: 0 }
       }
-    }, [hubLabel, onHubLoginState, onNotice, t, target])
+    }, [hubLabel, t, target])
 
     useImperativeHandle(
       ref,
@@ -332,7 +338,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           onLoggedIn={() => {
             setLoginModalOpen(false)
             setLoggedIn(true)
-            onHubLoginState?.(true)
+            onHubLoginStateRef.current?.(true)
             void rescanNotebooks()
             void loadConversation()
           }}

@@ -307,7 +307,11 @@ export default function DispatchPage(): React.JSX.Element {
             onConversationUrlChange={handleConversationUrlChange}
             onSwitchToLocal={() => hub.setManualHubSelection('local')}
             onNotice={showNotice}
-            onHubLoginState={() => void hub.refreshHubStatus()}
+            onHubLoginState={(isLogged) => {
+              if (hub.remoteHubHost) {
+                hub.noteHostLoginState(hub.remoteHubHost.hostId, isLogged)
+              }
+            }}
           />
         ) : (
           <DispatchGeminiPane

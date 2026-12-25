@@ -80,18 +80,24 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
             {},
             { background: true }
           )
-          setProbeByHostId((prev) => ({
-            ...prev,
-            [hostId]: { available: res.available, loggedIn: res.loggedIn }
-          }))
+          setProbeByHostId((prev) => {
+            const cur = prev[hostId]
+            if (cur && cur.available === res.available && cur.loggedIn === res.loggedIn) {
+              return prev
+            }
+            return { ...prev, [hostId]: { available: res.available, loggedIn: res.loggedIn } }
+          })
           if (res.loggedIn && res.notebooks.length > 0) {
             applyScannedDispatchNotebooks(res.notebooks)
           }
         } catch {
-          setProbeByHostId((prev) => ({
-            ...prev,
-            [hostId]: { available: false, loggedIn: false }
-          }))
+          setProbeByHostId((prev) => {
+            const cur = prev[hostId]
+            if (cur && cur.available === false && cur.loggedIn === false) {
+              return prev
+            }
+            return { ...prev, [hostId]: { available: false, loggedIn: false } }
+          })
         }
       })
     )
@@ -171,6 +177,16 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
     }
   }, [])
 
+  const noteHostLoginState = useCallback((hostId: string, loggedIn: boolean) => {
+    setProbeByHostId((prev) => {
+      const cur = prev[hostId]
+      if (cur && cur.available === true && cur.loggedIn === loggedIn) {
+        return prev
+      }
+      return { ...prev, [hostId]: { available: true, loggedIn } }
+    })
+  }, [])
+
   return {
     isWinDesktop,
     hubMode: effectiveMode,
@@ -178,6 +194,7 @@ export function useGeminiHubTarget(hosts: readonly DispatchTargetHost[]) {
     localHubLoggedIn: probeByHostId.local?.loggedIn ?? null,
     probeByHostId,
     setManualHubSelection,
+    noteHostLoginState,
     refreshHubStatus: probeAll
   }
 }

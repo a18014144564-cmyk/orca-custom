@@ -276,7 +276,11 @@ export function MobileHomeDispatchTab(props: {
             onConversationUrlChange={handleConversationUrlChange}
             onSwitchToLocal={() => hub.setManualHubSelection('local')}
             onNotice={setNotice}
-            onHubLoginState={() => void hub.refreshHubStatus()}
+            onHubLoginState={(isLogged) => {
+              if (hub.remoteHubHost) {
+                hub.noteHostLoginState(hub.remoteHubHost.hostId, isLogged)
+              }
+            }}
           />
         ) : (
           <MobileDispatchGeminiPane

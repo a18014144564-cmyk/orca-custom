@@ -36,7 +36,7 @@ type Props = {
   onConversationUrlChange: (url: string, title: string) => void
   onSwitchToLocal: () => void
   onNotice?: (notice: { tone: 'ok' | 'warn'; text: string }) => void
-  onHubLoginState?: () => void
+  onHubLoginState?: (loggedIn: boolean) => void
 }
 
 export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandle, Props>(
@@ -59,6 +59,15 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
     const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null)
     const currentUrlRef = useRef(targetUrl || DEFAULT_GEMINI_URL)
     const currentTitleRef = useRef(notebookLabel || 'Google Gemini')
+    const hubHostRef = useRef(hubHost)
+    const onHubLoginStateRef = useRef(onHubLoginState)
+    const onNoticeRef = useRef(onNotice)
+    useEffect(() => {
+      hubHostRef.current = hubHost
+      onHubLoginStateRef.current = onHubLoginState
+      onNoticeRef.current = onNotice
+    }, [hubHost, onHubLoginState, onNotice])
+    const hubHostId = hubHost?.hostId ?? null
     const [messages, setMessages] = useState<GeminiHubMessage[]>([])
     const [draft, setDraft] = useState('')
     const [loggedIn, setLoggedIn] = useState<boolean | null>(null)
@@ -69,7 +78,8 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
 
     const loadConversation = useCallback(
       async (urlOverride?: string, nbOverride?: string) => {
-        if (!hubHost) {
+        const activeHub = hubHostRef.current
+        if (!activeHub) {
           return
         }
         setLoading(true)
@@ -78,13 +88,14 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
         const convUrl = isGeminiSpecificUrl(nextUrl) ? nextUrl : undefined
         const nbName = !convUrl ? (nbOverride ?? notebookLabel ?? undefined) : undefined
         try {
-          const res = await hubHost.client.sendRequest('dispatch.geminiReadConversation', {
+          const res = await activeHub.client.sendRequest('dispatch.geminiReadConversation', {
             conversationUrl: convUrl,
             notebookName: nbName
           })
           if (res.ok && res.result) {
             const payload = res.result as GeminiHubConversationResult
             setLoggedIn(payload.loggedIn)
+            onHubLoginStateRef.current?.(payload.loggedIn)
             setMessages(Array.isArray(payload.messages) ? payload.messages : [])
             if (payload.conversationUrl && isGeminiSpecificUrl(payload.conversationUrl)) {
               currentUrlRef.current = payload.conversationUrl
@@ -104,15 +115,15 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
         }
         setLoading(false)
       },
-      [hubHost, notebookLabel, t]
+      [notebookLabel, t]
     )
 
     useEffect(() => {
-      if (hubHost) {
+      if (hubHostId) {
         currentUrlRef.current = targetUrl || DEFAULT_GEMINI_URL
         void loadConversation(targetUrl, notebookLabel ?? undefined)
       }
-    }, [hubHost?.hostId, targetUrl, notebookLabel, loadConversation])
+    }, [hubHostId, targetUrl, notebookLabel, loadConversation])
 
     const handleSend = useCallback(async () => {
       const text = draft.trim()
@@ -134,6 +145,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
         if (res.ok && res.result) {
           const payload = res.result as GeminiHubSendResult
           setLoggedIn(payload.loggedIn)
+          onHubLoginStateRef.current?.(payload.loggedIn)
           setMessages(Array.isArray(payload.messages) ? payload.messages : [])
           if (payload.conversationUrl && isGeminiSpecificUrl(payload.conversationUrl)) {
             currentUrlRef.current = payload.conversationUrl
@@ -175,7 +187,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
           const payload = res.result as GeminiHubScanResult
           if (Array.isArray(payload.notebooks) && payload.notebooks.length > 0) {
             applyScannedMobileDispatchNotebooks(payload.notebooks)
-            onNotice?.({
+            onNoticeRef.current?.({
               tone: 'ok',
               text: t('dispatch.hubNotebooksSynced', 'Synced {{count}} notebook(s) from {{host}}', {
                 count: payload.notebooks.length,
@@ -192,7 +204,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
         // Settle cleanly.
       }
       return { count: 0 }
-    }, [hubHost, onNotice, t])
+    }, [hubHost, t])
 
     useImperativeHandle(
       ref,
@@ -331,7 +343,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
           onLoggedIn={() => {
             setLoginModalOpen(false)
             setLoggedIn(true)
-            onHubLoginState?.()
+            onHubLoginStateRef.current?.(true)
             void rescanNotebooks()
             void loadConversation()
           }}

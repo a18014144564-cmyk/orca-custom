@@ -1,8 +1,12 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain } from 'electron'
+import { loadBrowserHub } from './browser/hub/browser-hub-loader'
 import { registerGeminiHubBrowserWindow } from './dispatch/gemini-hub-window'
 import { registerDesktopOtaHost, scheduleDesktopOtaStartup } from './ota/desktop-ota-service'
 
-registerGeminiHubBrowserWindow(BrowserWindow)
+registerGeminiHubBrowserWindow(BrowserWindow, async (partition) => {
+  const hub = await loadBrowserHub()
+  await hub.browserSessionRegistry.ensureSessionInitialized(partition)
+})
 registerDesktopOtaHost({
   getUserDataPath: () => app.getPath('userData'),
   isPackaged: () => app.isPackaged,

@@ -44,10 +44,16 @@ export function useMobileGeminiHubTarget(
           const res = await client.sendRequest('dispatch.geminiStatus', {})
           if (res.ok && res.result) {
             const payload = res.result as GeminiHubStatusResult
-            setProbeByHostId((prev) => ({
-              ...prev,
-              [hostId]: { available: payload.available, loggedIn: payload.loggedIn }
-            }))
+            setProbeByHostId((prev) => {
+              const cur = prev[hostId]
+              if (cur && cur.available === payload.available && cur.loggedIn === payload.loggedIn) {
+                return prev
+              }
+              return {
+                ...prev,
+                [hostId]: { available: payload.available, loggedIn: payload.loggedIn }
+              }
+            })
             if (
               payload.loggedIn &&
               Array.isArray(payload.notebooks) &&
@@ -56,16 +62,22 @@ export function useMobileGeminiHubTarget(
               applyScannedMobileDispatchNotebooks(payload.notebooks)
             }
           } else {
-            setProbeByHostId((prev) => ({
-              ...prev,
-              [hostId]: { available: false, loggedIn: false }
-            }))
+            setProbeByHostId((prev) => {
+              const cur = prev[hostId]
+              if (cur && cur.available === false && cur.loggedIn === false) {
+                return prev
+              }
+              return { ...prev, [hostId]: { available: false, loggedIn: false } }
+            })
           }
         } catch {
-          setProbeByHostId((prev) => ({
-            ...prev,
-            [hostId]: { available: false, loggedIn: false }
-          }))
+          setProbeByHostId((prev) => {
+            const cur = prev[hostId]
+            if (cur && cur.available === false && cur.loggedIn === false) {
+              return prev
+            }
+            return { ...prev, [hostId]: { available: false, loggedIn: false } }
+          })
         }
       })
     )
@@ -117,11 +129,22 @@ export function useMobileGeminiHubTarget(
     setManualPref(hostId ? { mode, hostId } : { mode })
   }, [])
 
+  const noteHostLoginState = useCallback((hostId: string, loggedIn: boolean) => {
+    setProbeByHostId((prev) => {
+      const cur = prev[hostId]
+      if (cur && cur.available === true && cur.loggedIn === loggedIn) {
+        return prev
+      }
+      return { ...prev, [hostId]: { available: true, loggedIn } }
+    })
+  }, [])
+
   return {
     hubMode,
     remoteHubHost,
     probeByHostId,
     setManualHubSelection,
+    noteHostLoginState,
     refreshHubStatus
   }
 }

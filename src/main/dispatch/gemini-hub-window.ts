@@ -25,9 +25,17 @@ let configuredPartition: string | null = null
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 let taskQueue: Promise<void> = Promise.resolve()
 let registeredBrowserWindow: typeof ElectronBrowserWindow | null = null
+let registeredPreparePartition: ((partition: string) => Promise<void>) | null = null
+let preparedPartition: string | null = null
 
-export function registerGeminiHubBrowserWindow(ctor: typeof ElectronBrowserWindow): void {
+export function registerGeminiHubBrowserWindow(
+  ctor: typeof ElectronBrowserWindow,
+  preparePartition?: (partition: string) => Promise<void>
+): void {
   registeredBrowserWindow = ctor
+  if (preparePartition) {
+    registeredPreparePartition = preparePartition
+  }
 }
 
 export function isElectronAvailable(): boolean {
@@ -166,7 +174,16 @@ export function setGeminiHubPartition(partition: string): GeminiHubPartitionResu
 }
 
 export async function ensureHubWindow(): Promise<ElectronBrowserWindow> {
-  const desired = effectivePartition()
+  let desired = effectivePartition()
+  if (registeredPreparePartition && preparedPartition !== desired) {
+    const initial = desired
+    await registeredPreparePartition(initial).catch(() => undefined)
+    desired = effectivePartition()
+    if (desired !== initial) {
+      await registeredPreparePartition(desired).catch(() => undefined)
+    }
+    preparedPartition = desired
+  }
   if (hubWindow && !hubWindow.isDestroyed() && hubPartition === desired) {
     return hubWindow
   }
