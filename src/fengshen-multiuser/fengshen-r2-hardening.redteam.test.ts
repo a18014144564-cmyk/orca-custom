@@ -702,6 +702,146 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
     expect(hits).toEqual([])
   })
 
+  it('R2 Fix #4: streams SSE chunks immediately, injects stream_options.include_usage=true, meters exact usage (123), handles 402, and meters on early disconnect', async () => {
+    const tenantRoot = makeTmp('orca-sse-stream-')
+    const quotaGuard = new DailyTokenQuotaGuard(tenantRoot, 10_000)
+    const forwardedBodies: Array<Record<string, unknown>> = []
+    let releaseChunk2!: () => void
+    const waitChunk2 = new Promise<void>((r) => {
+      releaseChunk2 = r
+    })
+    let disconnectAborted = false
+    let mode: 'sse' | '402' | 'disconnect' = 'sse'
+
+    const proxy = new LocalAiMeteringProxy({
+      tenantAiKey: 'sk-master-sse-test',
+      upstreamBaseUrl: 'http://127.0.0.1:3010/v1',
+      quotaGuard,
+      upstreamForward: async ({ body, signal }) => {
+        forwardedBodies.push(JSON.parse(body.toString('utf8')) as Record<string, unknown>)
+        if (mode === '402') {
+          return {
+            status: 402,
+            headers: { 'content-type': 'application/json' },
+            body: Buffer.from('{"error":"quota_exceeded"}')
+          }
+        }
+        if (mode === 'disconnect') {
+          return {
+            status: 200,
+            headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+            body: (async function* () {
+              yield Buffer.from('data: {"choices":[{"delta":{"content":"partial-answer-1234567890"}}]}\n\n')
+              await new Promise<void>((resolveWait) => {
+                signal?.addEventListener('abort', () => {
+                  disconnectAborted = true
+                  resolveWait()
+                })
+                setTimeout(resolveWait, 2_000)
+              })
+            })()
+          }
+        }
+        return {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+          body: (async function* () {
+            yield Buffer.from('data: {"choices":[{"delta":{"content":"你好"}}]}\n\n')
+            await waitChunk2
+            yield Buffer.from('data: {"choices":[{"delta":{"content":"，风神"}}]}\n\n')
+            yield Buffer.from('data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":23,"total_tokens":123}}\n\ndata: [DONE]\n\n')
+          })()
+        }
+      }
+    })
+
+    const { port, baseUrl } = await proxy.start({ port: 0 })
+    try {
+      const token = proxy.mintUserToken(STAFF).token
+
+      // 1. Streaming SSE: client MUST receive chunk #1 BEFORE chunk #2 is released!
+      const resp = await fetch(`${baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ model: 'tenant/Deepseek-V4.1-Flash-1214', stream: true, messages: [] })
+      })
+      expect(resp.status).toBe(200)
+      expect(resp.headers.get('content-type')).toContain('text/event-stream')
+      // Upstream received stream_options.include_usage = true
+      expect(forwardedBodies[0].stream_options).toEqual({ include_usage: true })
+
+      const reader = resp.body!.getReader()
+      const decoder = new TextDecoder()
+      const first = await reader.read()
+      expect(first.done).toBe(false)
+      expect(decoder.decode(first.value)).toContain('你好')
+
+      // Only NOW release chunks 2 & 3 -> proves chunk 1 was NOT buffered!
+      releaseChunk2()
+      let restText = ''
+      while (true) {
+        const next = await reader.read()
+        if (next.done) {
+          break
+        }
+        restText += decoder.decode(next.value)
+      }
+      expect(restText).toContain('风神')
+      expect(restText).toContain('[DONE]')
+
+      // Exact usage = 123 recorded (NOT rough byte estimate!)
+      await new Promise((r) => setTimeout(r, 20))
+      const afterSse = quotaGuard.checkCanConsume(STAFF)
+      expect(afterSse.usedToday).toBe(123)
+
+      // 2. Upstream 402 -> returns friendly Chinese JSON
+      mode = '402'
+      const resp402 = await fetch(`${baseUrl}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: 'tenant/Qwen4-Max', stream: true, messages: [] })
+      })
+      expect(resp402.status).toBe(402)
+      const body402 = (await resp402.json()) as { code: string; error: string }
+      expect(body402.code).toBe('company_quota_exhausted')
+      expect(body402.error).toBe(COMPANY_QUOTA_EXHAUSTED_MESSAGE)
+
+      // 3. Client disconnect mid-stream -> aborts upstream & still records estimated partial usage
+      mode = 'disconnect'
+      await new Promise<void>((resolveDisc) => {
+        const req = httpRequest(
+          {
+            host: '127.0.0.1',
+            port,
+            path: '/v1/chat/completions',
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            }
+          },
+          (res) => {
+            res.once('data', () => {
+              req.destroy()
+              resolveDisc()
+            })
+          }
+        )
+        req.on('error', () => resolveDisc())
+        req.write(JSON.stringify({ model: 'tenant/Qwen4-Max', stream: true, messages: [] }))
+        req.end()
+      })
+      await new Promise((r) => setTimeout(r, 50))
+      expect(disconnectAborted).toBe(true)
+      expect(quotaGuard.checkCanConsume(STAFF).usedToday).toBeGreaterThan(123)
+    } finally {
+      await proxy.stop()
+    }
+  })
+
   it.skipIf(process.platform !== 'linux' || !existsSync('/usr/bin/bwrap'))(
     'R2 Fix #1 (Linux integration): real bwrap --unshare-net reaches local AI UDS via bridge and blocks direct example.com',
     async () => {

@@ -19,12 +19,19 @@ export type ActiveStatusChecker = (
   user: FengshenUserContext
 ) => Promise<{ active: boolean; reason?: string }> | { active: boolean; reason?: string }
 
+export type UpstreamForwardResponse = {
+  status: number
+  headers: Record<string, string>
+  body: AsyncIterable<Uint8Array> | Buffer
+}
+
 export type UpstreamForwardFn = (args: {
   upstreamUrl: string
   method: string
   headers: Record<string, string>
   body: Buffer
-}) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>
+  signal?: AbortSignal
+}) => Promise<UpstreamForwardResponse>
 
 const DEFAULT_TOKEN_TTL_MS = 15 * 60_000
 const MAX_PROXY_BODY_BYTES = 10 * 1024 * 1024
@@ -53,36 +60,129 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
+function toAsyncIterable(body: AsyncIterable<Uint8Array> | Buffer): AsyncIterable<Uint8Array> {
+  if (Buffer.isBuffer(body)) {
+    return (async function* () {
+      if (body.length > 0) {
+        yield body
+      }
+    })()
+  }
+  return body
+}
+
+async function collectBody(body: AsyncIterable<Uint8Array> | Buffer): Promise<Buffer> {
+  if (Buffer.isBuffer(body)) {
+    return body
+  }
+  const chunks: Buffer[] = []
+  for await (const chunk of body) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+  }
+  return Buffer.concat(chunks)
+}
+
+function injectStreamUsageOption(body: Buffer, contentType: string | undefined): Buffer {
+  if (body.length === 0) {
+    return body
+  }
+  if (contentType && !contentType.toLowerCase().includes('json')) {
+    return body
+  }
+  try {
+    const parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.stream === true) {
+      const existing =
+        parsed.stream_options &&
+        typeof parsed.stream_options === 'object' &&
+        !Array.isArray(parsed.stream_options)
+          ? (parsed.stream_options as Record<string, unknown>)
+          : {}
+      parsed.stream_options = { ...existing, include_usage: true }
+      return Buffer.from(JSON.stringify(parsed), 'utf8')
+    }
+  } catch {
+    // Non-JSON body: pass through untouched.
+  }
+  return body
+}
+
+function extractUsageTokensFromObject(obj: unknown): number {
+  if (!obj || typeof obj !== 'object') {
+    return 0
+  }
+  const usage = (obj as { usage?: unknown }).usage
+  if (!usage || typeof usage !== 'object') {
+    return 0
+  }
+  const u = usage as { total_tokens?: unknown; prompt_tokens?: unknown; completion_tokens?: unknown }
+  const total = Number(u.total_tokens)
+  if (Number.isFinite(total) && total > 0) {
+    return Math.round(total)
+  }
+  const sum = Number(u.prompt_tokens || 0) + Number(u.completion_tokens || 0)
+  return Number.isFinite(sum) && sum > 0 ? Math.round(sum) : 0
+}
+
+function extractUsageFromSseFrame(frame: string): number {
+  let found = 0
+  for (const rawLine of frame.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    if (!line.startsWith('data:')) {
+      continue
+    }
+    const payload = line.slice(5).trim()
+    if (!payload || payload === '[DONE]') {
+      continue
+    }
+    try {
+      const parsed = JSON.parse(payload) as unknown
+      const tokens = extractUsageTokensFromObject(parsed)
+      if (tokens > 0) {
+        found = tokens
+      }
+    } catch {
+      // Ignore partial/non-JSON SSE lines.
+    }
+  }
+  return found
+}
+
 async function defaultUpstreamForward(args: {
   upstreamUrl: string
   method: string
   headers: Record<string, string>
   body: Buffer
-}): Promise<{ status: number; headers: Record<string, string>; body: Buffer }> {
+  signal?: AbortSignal
+}): Promise<UpstreamForwardResponse> {
   const resp = await fetch(args.upstreamUrl, {
     method: args.method,
     headers: args.headers,
-    body: args.method === 'GET' || args.method === 'HEAD' ? undefined : new Uint8Array(args.body)
+    body: args.method === 'GET' || args.method === 'HEAD' ? undefined : new Uint8Array(args.body),
+    signal: args.signal
   })
-  const arr = await resp.arrayBuffer()
   const outHeaders: Record<string, string> = {}
   const ct = resp.headers.get('content-type')
   if (ct) {
     outHeaders['content-type'] = ct
   }
-  return { status: resp.status, headers: outHeaders, body: Buffer.from(arr) }
+  const streamBody: AsyncIterable<Uint8Array> = resp.body
+    ? (resp.body as unknown as AsyncIterable<Uint8Array>)
+    : (async function* () {})()
+  return { status: resp.status, headers: outHeaders, body: streamBody }
 }
 
 /**
  * R2 Per-User Local AI Metering Proxy inside `orcad`.
  *
- * Security invariant:
+ * Security & streaming invariants:
  * - The real company master key (`ORCA_TENANT_AI_KEY`) NEVER enters any Agent child process env.
  * - Child processes only receive a short-lived opaque local token (`fs_local_...`) and this
  *   proxy's local BaseURL / Unix socket path.
- * - This proxy validates the token, checks active status (<=30s revalidation), enforces per-user
- *   daily token soft limits, injects the real master key ONLY on the upstream New API request
- *   (default `http://127.0.0.1:3010/v1`), and meters returned token usage.
+ * - Validates token, revalidates active status (<=30s cache), enforces per-user daily token
+ *   soft limits, injects the real master key ONLY on the upstream New API request
+ *   (default `http://127.0.0.1:3010/v1`), streams SSE chunks token-by-token with
+ *   `stream_options.include_usage: true`, and meters usage even on mid-stream client disconnect.
  */
 export class LocalAiMeteringProxy {
   private tcpServer: Server | null = null
@@ -281,17 +381,19 @@ export class LocalAiMeteringProxy {
       return
     }
 
-    let body: Buffer
+    let rawBody: Buffer
     try {
-      body = await readBody(req)
+      rawBody = await readBody(req)
     } catch {
       sendJson(res, 413, { ok: false, error: 'payload_too_large' })
       return
     }
 
+    const contentType = typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined
+    const forwardBody = injectStreamUsageOption(rawBody, contentType)
+
     const base = this.options.upstreamBaseUrl.replace(/\/+$/, '')
     const reqPath = req.url && req.url.startsWith('/') ? req.url : `/${req.url || ''}`
-    // Avoid duplicating /v1 if upstreamBaseUrl already ends with /v1 and reqPath starts with /v1/
     const upstreamUrl =
       base.endsWith('/v1') && reqPath.startsWith('/v1/')
         ? `${base}${reqPath.slice(3)}`
@@ -302,9 +404,40 @@ export class LocalAiMeteringProxy {
       'X-Orca-Tenant-Slug': rec.user.tenantSlug,
       'X-Orca-User-Id': String(rec.user.userId)
     }
-    if (typeof req.headers['content-type'] === 'string') {
-      forwardHeaders['Content-Type'] = req.headers['content-type']
+    if (contentType) {
+      forwardHeaders['Content-Type'] = contentType
     }
+
+    const abortController = new AbortController()
+    let usageRecorded = false
+    let latestUsageTokens = 0
+    let receivedBytes = 0
+
+    const recordUsageOnce = (forceEstimate = false): void => {
+      if (usageRecorded) {
+        return
+      }
+      usageRecorded = true
+      const tokens =
+        latestUsageTokens > 0
+          ? latestUsageTokens
+          : forceEstimate
+            ? Math.max(1, Math.ceil((forwardBody.length + receivedBytes) / 4))
+            : 0
+      if (tokens > 0) {
+        this.options.quotaGuard.recordUsage(rec.user, tokens)
+      }
+    }
+
+    const onClientClose = (): void => {
+      if (!res.writableEnded) {
+        abortController.abort()
+        if (receivedBytes > 0 || latestUsageTokens > 0) {
+          recordUsageOnce(true)
+        }
+      }
+    }
+    res.once('close', onClientClose)
 
     const forwardFn = this.options.upstreamForward ?? defaultUpstreamForward
     try {
@@ -312,10 +445,13 @@ export class LocalAiMeteringProxy {
         upstreamUrl,
         method: (req.method || 'POST').toUpperCase(),
         headers: forwardHeaders,
-        body
+        body: forwardBody,
+        signal: abortController.signal
       })
 
+      // 402 -> always return friendly Chinese JSON (never stream)
       if (upstreamResp.status === 402) {
+        abortController.abort()
         sendJson(res, 402, {
           ok: false,
           code: 'company_quota_exhausted',
@@ -324,35 +460,85 @@ export class LocalAiMeteringProxy {
         return
       }
 
-      // Meter token usage from upstream JSON response (`usage.total_tokens`) or byte estimate
-      let usedTokens = 0
-      try {
-        const parsed = JSON.parse(upstreamResp.body.toString('utf8')) as {
-          usage?: { total_tokens?: number; prompt_tokens?: number; completion_tokens?: number }
+      const upstreamContentType =
+        upstreamResp.headers['content-type'] ||
+        upstreamResp.headers['Content-Type'] ||
+        'application/json; charset=utf-8'
+
+      // 2xx SSE streaming path: forward chunk-by-chunk immediately & parse usage frames
+      if (
+        upstreamResp.status >= 200 &&
+        upstreamResp.status < 300 &&
+        upstreamContentType.toLowerCase().includes('text/event-stream')
+      ) {
+        res.writeHead(upstreamResp.status, {
+          'Content-Type': upstreamContentType,
+          'Cache-Control': 'no-store',
+          'X-Accel-Buffering': 'no'
+        })
+        const decoder = new TextDecoder('utf-8')
+        let sseBuffer = ''
+        for await (const rawChunk of toAsyncIterable(upstreamResp.body)) {
+          if (abortController.signal.aborted || res.destroyed) {
+            break
+          }
+          const chunk = Buffer.isBuffer(rawChunk) ? rawChunk : Buffer.from(rawChunk)
+          receivedBytes += chunk.byteLength
+          res.write(chunk)
+          sseBuffer += decoder.decode(chunk, { stream: true })
+          const parts = sseBuffer.split(/\r?\n\r?\n/)
+          sseBuffer = parts.pop() ?? ''
+          for (const frame of parts) {
+            const parsedTokens = extractUsageFromSseFrame(frame)
+            if (parsedTokens > 0) {
+              latestUsageTokens = parsedTokens
+            }
+          }
         }
-        if (parsed?.usage) {
-          usedTokens =
-            Number(parsed.usage.total_tokens) ||
-            Number(parsed.usage.prompt_tokens || 0) + Number(parsed.usage.completion_tokens || 0)
+        sseBuffer += decoder.decode()
+        if (sseBuffer.trim()) {
+          const tailTokens = extractUsageFromSseFrame(sseBuffer)
+          if (tailTokens > 0) {
+            latestUsageTokens = tailTokens
+          }
         }
-      } catch {
-        // Streaming or non-JSON body: conservative fallback estimate
-        if (upstreamResp.status >= 200 && upstreamResp.status < 300) {
-          usedTokens = Math.max(1, Math.ceil((body.length + upstreamResp.body.length) / 4))
+        if (!res.writableEnded) {
+          res.end()
         }
+        recordUsageOnce(true)
+        return
       }
-      if (usedTokens > 0) {
-        this.options.quotaGuard.recordUsage(rec.user, usedTokens)
+
+      // Non-streaming (JSON or non-2xx) path
+      const bodyBuf = await collectBody(upstreamResp.body)
+      receivedBytes = bodyBuf.byteLength
+      if (upstreamResp.status >= 200 && upstreamResp.status < 300) {
+        try {
+          const parsed = JSON.parse(bodyBuf.toString('utf8')) as unknown
+          latestUsageTokens = extractUsageTokensFromObject(parsed)
+        } catch {
+          // Non-JSON 2xx fallback
+        }
+        recordUsageOnce(true)
       }
 
       res.writeHead(upstreamResp.status, {
-        'Content-Type': upstreamResp.headers['content-type'] || 'application/json; charset=utf-8',
-        'Content-Length': String(upstreamResp.body.length),
+        'Content-Type': upstreamContentType,
+        'Content-Length': String(bodyBuf.length),
         'Cache-Control': 'no-store'
       })
-      res.end(upstreamResp.body)
+      res.end(bodyBuf)
     } catch {
-      sendJson(res, 502, { ok: false, code: 'upstream_unreachable', error: '模型网关暂时繁忙，请稍后再试。' })
+      if (receivedBytes > 0 || latestUsageTokens > 0) {
+        recordUsageOnce(true)
+      }
+      if (!res.headersSent) {
+        sendJson(res, 502, { ok: false, code: 'upstream_unreachable', error: '模型网关暂时繁忙，请稍后再试。' })
+      } else if (!res.writableEnded) {
+        res.end()
+      }
+    } finally {
+      res.off('close', onClientClose)
     }
   }
 }
