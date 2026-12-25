@@ -425,7 +425,7 @@ export function sanitizeIncidentDiagnostic(rawError: string): string {
   return String(rawError || '')
     .replace(/postgresql:\/\/[^\s'"]+/g, 'postgresql://<redacted>')
     .replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[opsu]_[A-Za-z0-9]{10,})\b/g, '<redacted_secret>')
-    .replace(/(?:¥|￥)\s*\d[\d,]*(?:\.\d+)?|\b\d{3,}(?:\.\d+)?\s*(?:元|万元|块)/g, '<redacted_amount>')
+    .replace(/(?:\u00a5|\uffe5)\s*\d[\d,]*(?:\.\d+)?|\b\d{3,}(?:\.\d+)?\s*(?:\u5143|\u4e07\u5143|\u5757)/g, '<redacted_amount>')
     .split(/\r?\n/)[0]
     .slice(0, 300)
 }

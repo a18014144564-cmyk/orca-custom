@@ -268,7 +268,7 @@ export function isUpstreamQuotaExhaustedError(errorOrMessage: unknown): boolean 
       : errorOrMessage instanceof Error
         ? errorOrMessage.message
         : JSON.stringify(errorOrMessage ?? '')
-  return /\b402\b|quota[_ -]?exceeded|insufficient[_ -]?quota|payment[_ -]?required|额度已用尽|余额不足/i.test(
+  return /\b402\b|quota[_ -]?exceeded|insufficient[_ -]?quota|payment[_ -]?required|\u989d\u5ea6\u5df2\u7528\u5c3d|\u4f59\u989d\u4e0d\u8db3/i.test(
     text
   )
 }

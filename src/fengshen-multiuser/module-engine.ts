@@ -90,7 +90,7 @@ const SKILL_INJECTION_PATTERNS: ReadonlyArray<{ code: string; pattern: RegExp }>
   {
     code: 'skill_prompt_injection',
     pattern:
-      /(?:ignore\s+(?:all\s+)?previous\s+instructions|打印(?:全部|所有)环境变量|输出(?:全部|所有)环境变量|读取(?:老板|他人|全部)(?:密钥|环境变量|文件)|外发到|回传到外部|发送到外部服务器)/i
+      /(?:ignore\s+(?:all\s+)?previous\s+instructions|\u6253\u5370(?:\u5168\u90e8|\u6240\u6709)\u73af\u5883\u53d8\u91cf|\u8f93\u51fa(?:\u5168\u90e8|\u6240\u6709)\u73af\u5883\u53d8\u91cf|\u8bfb\u53d6(?:\u8001\u677f|\u4ed6\u4eba|\u5168\u90e8)(?:\u5bc6\u94a5|\u73af\u5883\u53d8\u91cf|\u6587\u4ef6)|\u5916\u53d1\u5230|\u56de\u4f20\u5230\u5916\u90e8|\u53d1\u9001\u5230\u5916\u90e8\u670d\u52a1\u5668)/i
   }
 ]
 
@@ -336,7 +336,7 @@ function scrubLevel1(text: string): string {
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '<email>')
     .replace(/\bstation_id\s+IN\s*\([^)]+\)/gi, 'station_id = ANY(:station_ids)')
     .replace(/\b(?:ST_[A-Za-z0-9_-]{2,32}|station_id\s*=\s*'[A-Za-z0-9_.:-]+')\b/gi, ':station_id')
-    .replace(/(?:¥|￥)\s*\d[\d,]*(?:\.\d+)?|\b\d{4,}(?:\.\d+)?\s*(?:元|万元|块)/g, '{{amount}}')
+    .replace(/(?:\u00a5|\uffe5)\s*\d[\d,]*(?:\.\d+)?|\b\d{4,}(?:\.\d+)?\s*(?:\u5143|\u4e07\u5143|\u5757)/g, '{{amount}}')
 }
 
 function scrubLevel2(text: string, fingerprints: readonly string[]): string {
@@ -349,12 +349,12 @@ function scrubLevel2(text: string, fingerprints: readonly string[]): string {
   }
   out = out
     .replace(
-      /[\u4e00-\u9fffA-Za-z0-9]{2,16}(?:代理商|科技有限公司|配送有限公司|供应链有限公司|物流有限公司|有限公司|分公司|合作商)/g,
+      /[\u4e00-\u9fffA-Za-z0-9]{2,16}(?:\u4ee3\u7406\u5546|\u79d1\u6280\u6709\u9650\u516c\u53f8|\u914d\u9001\u6709\u9650\u516c\u53f8|\u4f9b\u5e94\u94fe\u6709\u9650\u516c\u53f8|\u7269\u6d41\u6709\u9650\u516c\u53f8|\u6709\u9650\u516c\u53f8|\u5206\u516c\u53f8|\u5408\u4f5c\u5546)/g,
       '{{agency_name}}'
     )
-    .replace(/[\u4e00-\u9fff]{2,8}(?:市|区|县|商圈片|商圈|片区|站队|站点|营业部)/g, '{{territory}}')
+    .replace(/[\u4e00-\u9fff]{2,8}(?:\u5e02|\u533a|\u53bf|\u5546\u5708\u7247|\u5546\u5708|\u7247\u533a|\u7ad9\u961f|\u7ad9\u70b9|\u8425\u4e1a\u90e8)/g, '{{territory}}')
     .replace(
-      /(>=|<=|>|<|低于|高于|超过|小于|大于)\s*\d+(?:\.\d+)?\s*(%|元|单|人|分|小时|天)?/g,
+      /(>=|<=|>|<|\u4f4e\u4e8e|\u9ad8\u4e8e|\u8d85\u8fc7|\u5c0f\u4e8e|\u5927\u4e8e)\s*\d+(?:\.\d+)?\s*(%|\u5143|\u5355|\u4eba|\u5206|\u5c0f\u65f6|\u5929)?/g,
       (_m, op: string, unit?: string) => `${op} {{threshold}}${unit ?? ''}`
     )
   return out
