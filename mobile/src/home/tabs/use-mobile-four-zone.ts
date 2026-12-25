@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAllHostDescriptors } from '../../host-descriptors/host-descriptor-store'
-import { newWorkspaceOverlayHref } from '../../new-workspace/new-workspace-overlay-route'
 import type { MobileHomeData } from '../use-mobile-home-data'
+import { resolveMobileHomeFab } from './mobile-home-fab'
 import {
   buildMobileHomeTabs,
   CLASSIC_HOME_TABS,
@@ -27,6 +27,7 @@ import { syncAndroidLiveStatusCapsule } from '../../notifications/android-live-s
 import { selectProjectAttentionRows } from './mobile-project-attention'
 import { summarizeActiveMobileRunningWindows } from './mobile-running-windows'
 import { useMobileDispatchAttentionCount } from '../dispatch/mobile-dispatch-store'
+import { useMobileDispatchSync } from '../dispatch/use-mobile-dispatch-sync'
 import {
   loadMobileFourZoneTabOrder,
   normalizeMobileFourZoneTabOrder,
@@ -34,6 +35,7 @@ import {
 } from './mobile-tab-order'
 
 export function useMobileFourZoneHome(data: MobileHomeData) {
+  useMobileDispatchSync(data)
   const [layoutMode, setLayoutMode] = useState<MobileHomeLayoutMode>(DEFAULT_MOBILE_HOME_LAYOUT)
   const [fourZoneTabOrder, setFourZoneTabOrder] = useState<FourZoneHomeTabId[]>([
     ...FOUR_ZONE_HOME_TABS
@@ -248,45 +250,24 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     connectFirstHint: string
     newAutomationLabel: string
     onOpenAutomations: (hostId: string) => void
-  }) => {
-    if (tab === 'feed' && paired) {
-      return {
-        label: args.newWorkspaceLabel,
-        disabled: data.connectedHosts.length === 0,
-        hint: data.hostsConnecting ? undefined : args.connectFirstHint,
-        onPress: () =>
-          router.push(newWorkspaceOverlayHref(data.connectedHosts.map((host) => host.id)))
-      }
-    }
-    if (tab === 'projects') {
-      const targetCatalog =
-        projectsPlatform === 'win' ? partitionedCatalog.winHosts : partitionedCatalog.macHosts
-      const targetConnected = projectsPlatform === 'win' ? connectedWinHosts : connectedMacHosts
-      if (targetCatalog.length > 0) {
-        return {
-          label: args.newWorkspaceLabel,
-          disabled: targetConnected.length === 0,
-          hint: data.hostsConnecting
-            ? undefined
-            : projectsPlatform === 'win'
-              ? '先连接 Windows 主机再新建工作区。'
-              : '先连接 Mac 主机再新建工作区。',
-          onPress: () =>
-            router.push(newWorkspaceOverlayHref(targetConnected.map((host) => host.id)))
-        }
-      }
-    }
-    if (tab === 'automations' && args.automationsHostId && args.automationsHostConnected) {
-      const hostId = args.automationsHostId
-      return {
-        label: args.newAutomationLabel,
-        disabled: false,
-        hint: undefined,
-        onPress: () => args.onOpenAutomations(hostId)
-      }
-    }
-    return null
-  }
+  }) =>
+    resolveMobileHomeFab({
+      ...args,
+      tab,
+      paired,
+      connectedHostIds: data.connectedHosts.map((host) => host.id),
+      hostsConnecting: data.hostsConnecting,
+      projectsPlatform,
+      targetCatalogCount: (projectsPlatform === 'win'
+        ? partitionedCatalog.winHosts
+        : partitionedCatalog.macHosts
+      ).length,
+      targetConnectedHostIds: (projectsPlatform === 'win'
+        ? connectedWinHosts
+        : connectedMacHosts
+      ).map((host) => host.id),
+      pushRoute: (href) => router.push(href)
+    })
 
   return {
     layoutMode,

@@ -7,7 +7,6 @@ import {
   DEFAULT_GEMINI_URL,
   getDispatchAttentionCount,
   isGeminiConversationUrl,
-  summarizePromptTitle,
   type DispatchTask,
   type DispatchTaskFilter,
   type DispatchWindowRef
@@ -19,12 +18,8 @@ import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { mobileDispatchTabStyles as stylesSheet } from './mobile-dispatch-tab-styles'
 import type { MobileHomeData } from '../use-mobile-home-data'
-import {
-  openNewMobileTabAndDispatch,
-  readMobileDispatchPeers,
-  readMobileDispatchWindowResult,
-  sendToMobileDispatchWindow
-} from './mobile-dispatch-actions'
+import { readMobileDispatchPeers, readMobileDispatchWindowResult } from './mobile-dispatch-actions'
+import { useMobileDispatchHandler } from './use-mobile-dispatch-handler'
 import {
   addMobileDispatchTask,
   getCachedMobileHostRuntimeId,
@@ -32,11 +27,11 @@ import {
   selectMobileDispatchTask,
   updateMobileDispatchTask,
   upsertMobileDispatchNotebook,
+  useMobileDispatchHydrated,
   useMobileDispatchState,
   useMobileDispatchSyncError
 } from './mobile-dispatch-store'
 import { useMobileDispatchTargets } from './use-mobile-dispatch-targets'
-import { useMobileDispatchSync } from './use-mobile-dispatch-sync'
 import {
   MobileDispatchGeminiPane,
   type MobileDispatchGeminiHandle
@@ -58,15 +53,15 @@ export function MobileHomeDispatchTab(props: {
   const { isWideLayout } = useResponsiveLayout()
   const dualPane = props.wideLayout === true || isWideLayout
   const state = useMobileDispatchState()
+  const hydrated = useMobileDispatchHydrated()
   const syncError = useMobileDispatchSyncError()
-  const hosts = useMobileDispatchTargets(props.data, getCachedMobileHostRuntimeId)
-  useMobileDispatchSync(props.data)
+  const targets = useMobileDispatchTargets(props.data, getCachedMobileHostRuntimeId)
   const geminiRef = useRef<MobileDispatchGeminiHandle | null>(null)
 
   const [paneTab, setPaneTab] = useState<PaneTab>('dispatch')
   const [taskDrawerOpen, setTaskDrawerOpen] = useState(false)
   const [filter, setFilter] = useState<DispatchTaskFilter>('all')
-  const [creating, setCreating] = useState(state.tasks.length === 0)
+  const [creating, setCreating] = useState(false)
   const [prompt, setPrompt] = useState('')
   const [suggestedAction, setSuggestedAction] = useState<'send-bound' | 'new-tab' | null>(null)
   const [busy, setBusy] = useState(false)
@@ -102,100 +97,17 @@ export function MobileHomeDispatchTab(props: {
     [props.data, t]
   )
 
-  const handleDispatch = useCallback(
-    async (mode: 'send-bound' | 'new-tab') => {
-      const content = prompt.trim()
-      if (!content || !activeTask || !activeWindow) {
-        setCreating(!activeTask || !activeWindow)
-        setNotice({ tone: 'warn', text: !content ? '请先输入内容' : '请先新建任务并绑定窗口' })
-        return
-      }
-      setBusy(true)
-      try {
-        const isPendingNew =
-          mode === 'send-bound' &&
-          activeWindow.kind === 'project' &&
-          !activeWindow.tabId &&
-          !activeWindow.paneKey &&
-          !activeWindow.terminalHandle &&
-          !activeWindow.orcaSessionId &&
-          Boolean(activeWindow.worktreeId)
-        if (mode === 'new-tab' || isPendingNew) {
-          if (activeWindow.kind !== 'project' || !activeWindow.worktreeId) {
-            setNotice({ tone: 'warn', text: '请先绑定一个项目窗口' })
-            return
-          }
-          const launched = await openNewMobileTabAndDispatch({
-            data: props.data,
-            hostRuntimeId: activeWindow.hostRuntimeId,
-            hostLabel: activeWindow.hostLabel,
-            worktreeId: activeWindow.worktreeId,
-            worktreeName: activeWindow.worktreeName || activeWindow.repoName || 'Project',
-            repoName: activeWindow.repoName,
-            agent:
-              activeWindow.agent &&
-              activeWindow.agent !== 'terminal' &&
-              activeWindow.agent !== 'agent'
-                ? activeWindow.agent
-                : 'antigravity',
-            prompt: content,
-            label:
-              mode === 'new-tab'
-                ? t('dispatch.subTabLabel', '{{host}} · {{project}} · Tab {{index}}', {
-                    host: activeWindow.hostLabel,
-                    project: activeWindow.repoName || activeWindow.worktreeName || '',
-                    index: activeTask.windows.length + 1
-                  })
-                : t('dispatch.mainWindowLabel', '{{host}} · {{project}} · Main', {
-                    host: activeWindow.hostLabel,
-                    project: activeWindow.repoName || activeWindow.worktreeName || ''
-                  })
-          })
-          updateMobileDispatchTask(activeTask.id, (prev) => ({
-            ...prev,
-            title: prev.title === '新任务' ? summarizePromptTitle(content) : prev.title,
-            windows:
-              mode === 'new-tab'
-                ? [...prev.windows, launched.window]
-                : prev.windows.map((w, idx) =>
-                    idx === prev.activeWindowIndex ? launched.window : w
-                  ),
-            activeWindowIndex: mode === 'new-tab' ? prev.windows.length : prev.activeWindowIndex,
-            updatedAt: Date.now()
-          }))
-          if (launched.promptOutcome !== 'not-delivered') {
-            setPrompt('')
-            setSuggestedAction(null)
-          }
-          setNotice({ tone: launched.warning ? 'warn' : 'ok', text: launched.warning || '已派发' })
-          return
-        }
-        const res = await sendToMobileDispatchWindow(props.data, activeWindow, content)
-        updateMobileDispatchTask(activeTask.id, (prev) => ({
-          ...prev,
-          windows: prev.windows.map((w, idx) =>
-            idx === prev.activeWindowIndex
-              ? {
-                  ...w,
-                  ...(res.resolvedSessionId ? { orcaSessionId: res.resolvedSessionId } : {}),
-                  ...(res.ok ? { status: 'working' as const } : {})
-                }
-              : w
-          ),
-          updatedAt: Date.now()
-        }))
-        if (res.ok) {
-          setPrompt('')
-          setSuggestedAction(null)
-        }
-        setNotice({ tone: res.ok ? 'ok' : 'warn', text: res.note })
-      } catch (error) {
-        setNotice({ tone: 'warn', text: error instanceof Error ? error.message : '派发失败' })
-      }
-      setBusy(false)
-    },
-    [activeTask, activeWindow, prompt, props.data, t]
-  )
+  const handleDispatch = useMobileDispatchHandler({
+    data: props.data,
+    activeTask,
+    activeWindow,
+    prompt,
+    setPrompt,
+    setSuggestedAction,
+    setCreating,
+    setBusy,
+    setNotice
+  })
 
   const topBar = (
     <View style={styles.topBar}>
@@ -224,17 +136,25 @@ export function MobileHomeDispatchTab(props: {
 
   const panelNode = (
     <MobileDispatchPanel
-      hosts={hosts}
+      targets={targets}
       notebooks={state.notebooks}
       activeTask={activeTask}
       activeWindowLabel={activeTask ? resolveWindowLabel(activeTask) : undefined}
-      creating={creating}
+      creating={creating || (hydrated && state.tasks.length === 0)}
       prompt={prompt}
       suggestedAction={suggestedAction}
       busy={busy}
       notice={notice}
       bottomInset={props.bottomInset}
       getCurrentGemini={() => geminiRef.current?.getCurrent()}
+      onRescanNotebooks={() => {
+        geminiRef.current?.rescanNotebooks()
+        setNotice({
+          tone: 'ok',
+          text: t('dispatch.scanningNotebooks', 'Scanning Gemini notebooks…')
+        })
+        setPaneTab('gemini')
+      }}
       onPromptChange={setPrompt}
       onCancelCreate={() => setCreating(false)}
       onCreateTask={(payload) => {
@@ -253,6 +173,10 @@ export function MobileHomeDispatchTab(props: {
           updatedAt: now
         })
         setCreating(false)
+        if (payload.activateNotebookName) {
+          geminiRef.current?.activateNotebook(payload.activateNotebookName)
+          setPaneTab('gemini')
+        }
         setNotice({ tone: 'ok', text: '已创建并绑定任务' })
       }}
       onSelectWindowIndex={(idx) => {

@@ -11,10 +11,15 @@ import {
 } from './dispatch-sync'
 import {
   DEFAULT_DISPATCH_STATE,
+  DEFAULT_GEMINI_URL,
   DISPATCH_LIMITS,
+  formatCleanBranchName,
+  isGeminiSpecificUrl,
+  notebookIdFromName,
   type DispatchState,
   type DispatchTask
 } from './dispatch-model'
+import { mergeScannedNotebooks } from './dispatch-notebooks'
 import {
   migrateLegacyWindowHostRuntimeId,
   resolveDesktopDispatchHost,
@@ -238,5 +243,92 @@ describe('resolveDispatchHost by hostRuntimeId', () => {
     expect(flagged.changed).toBe(true)
     expect(flagged.window.hostRuntimeId).toBe('legacy:runtime:missing-env')
     expect(flagged.window.crossDeviceUnavailable).toBe(true)
+  })
+})
+
+describe('notebook dedupe, real-URL protection, and branch cleanup', () => {
+  it('deduplicates same-name notebooks scanned independently on desktop and mobile', () => {
+    const winPayload: DispatchSyncPayload = {
+      ...EMPTY_DISPATCH_SYNC_PAYLOAD,
+      notebooks: [
+        {
+          id: 'nb_win_random',
+          name: '风神 AI 经营助手',
+          url: 'https://gemini.google.com/notebook/abc123',
+          updatedAt: 1000
+        }
+      ]
+    }
+    const phonePayload: DispatchSyncPayload = {
+      ...EMPTY_DISPATCH_SYNC_PAYLOAD,
+      notebooks: [
+        {
+          id: notebookIdFromName('风神 AI 经营助手'),
+          name: '  风神 AI 经营助手 ',
+          url: '',
+          updatedAt: 5000
+        }
+      ]
+    }
+
+    const merged = mergeDispatchSyncPayloads(winPayload, phonePayload, 6000)
+    expect(merged.notebooks).toHaveLength(1)
+    expect(merged.notebooks[0].id).toBe(notebookIdFromName('风神 AI 经营助手'))
+    expect(merged.notebooks[0].url).toBe('https://gemini.google.com/notebook/abc123')
+  })
+
+  it('never lets a newer blank or home URL overwrite an older specific notebook URL', () => {
+    const base: DispatchSyncPayload = {
+      ...EMPTY_DISPATCH_SYNC_PAYLOAD,
+      notebooks: [
+        {
+          id: notebookIdFromName('产品讨论'),
+          name: '产品讨论',
+          url: 'https://gemini.google.com/gem/my-gem-1',
+          updatedAt: 1000
+        }
+      ]
+    }
+    const incoming: DispatchSyncPayload = {
+      ...EMPTY_DISPATCH_SYNC_PAYLOAD,
+      notebooks: [
+        {
+          id: notebookIdFromName('产品讨论'),
+          name: '产品讨论',
+          url: DEFAULT_GEMINI_URL,
+          updatedAt: 9999
+        }
+      ]
+    }
+
+    const merged = mergeDispatchSyncPayloads(base, incoming, 10000)
+    expect(merged.notebooks).toHaveLength(1)
+    expect(merged.notebooks[0].url).toBe('https://gemini.google.com/gem/my-gem-1')
+  })
+
+  it('upgrades placeholder home URLs once a real notebook URL is scanned', () => {
+    const next = mergeScannedNotebooks({
+      existing: [{ id: 'nb_old', name: '风神', url: DEFAULT_GEMINI_URL, updatedAt: 100 }],
+      scanned: [{ name: '风神', url: 'https://gemini.google.com/notebook/real99' }],
+      deletedNotebookIds: {},
+      now: 200
+    })
+    expect(next).not.toBeNull()
+    expect(next).toHaveLength(1)
+    expect(next![0].url).toBe('https://gemini.google.com/notebook/real99')
+  })
+
+  it('strips refs/heads/ and refs/remotes/origin/ and recognizes specific Gemini URLs', () => {
+    expect(formatCleanBranchName('refs/heads/feat/dispatch-zone')).toBe('feat/dispatch-zone')
+    expect(formatCleanBranchName('refs/remotes/origin/main')).toBe('main')
+    expect(formatCleanBranchName('  develop  ')).toBe('develop')
+    expect(formatCleanBranchName(null)).toBe('')
+
+    expect(isGeminiSpecificUrl('https://gemini.google.com/app')).toBe(false)
+    expect(isGeminiSpecificUrl('https://gemini.google.com/u/0/app/')).toBe(false)
+    expect(isGeminiSpecificUrl('https://gemini.google.com/notebook/abc')).toBe(true)
+    expect(isGeminiSpecificUrl('https://gemini.google.com/u/1/gem/xyz')).toBe(true)
+    expect(isGeminiSpecificUrl('https://gemini.google.com/app/c12345678')).toBe(true)
+    expect(isGeminiSpecificUrl('https://example.com/notebook/abc')).toBe(false)
   })
 })

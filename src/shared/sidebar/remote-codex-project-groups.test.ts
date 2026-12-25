@@ -33,4 +33,31 @@ it('imports only the connected host local assignments without overwriting client
   expect(importRemoteCodexProjectGroups(imported, 'runtime:win', { byHost: {} })).toBe(imported)
   expect(importRemoteCodexProjectGroups(imported, 'local', remote)).toBe(imported)
   expect(importRemoteCodexProjectGroups(imported, 'runtime:offline', undefined)).toBe(imported)
+
+  const updatedRemote = {
+    byHost: {
+      local: {
+        groups: [
+          { id: 'operations', name: 'Operations' },
+          { id: 'ai-tools', name: 'AI Tools' }
+        ],
+        projectGroupMap: {
+          'repo:project:local': 'operations',
+          'repo:orca:local': 'ai-tools'
+        }
+      }
+    }
+  }
+  const refreshed = importRemoteCodexProjectGroups(imported, 'runtime:win', updatedRemote)
+  expect(refreshed.byHost['runtime:win']).toEqual({
+    groups: [
+      { id: 'operations', name: 'Operations' },
+      { id: 'ai-tools', name: 'AI Tools' }
+    ],
+    projectGroupMap: {
+      'repo:project:runtime:win': 'operations',
+      'repo:orca:runtime:win': 'ai-tools'
+    }
+  })
+  expect(importRemoteCodexProjectGroups(refreshed, 'runtime:win', updatedRemote)).toBe(refreshed)
 })

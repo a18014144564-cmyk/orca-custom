@@ -20,7 +20,6 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useLocalDispatchHostId } from './dispatch-host-identity'
 import { resolveDesktopDispatchHost } from '../../../../shared/dispatch/dispatch-host-route'
 import { useDispatchTargets } from './use-dispatch-targets'
-import { useDispatchSync } from './use-dispatch-sync'
 import { focusDispatchWindow } from './dispatch-actions'
 import { useDispatchHandlers } from './use-dispatch-handlers'
 import { DispatchGeminiPane, type DispatchGeminiPaneHandle } from './DispatchGeminiPane'
@@ -35,7 +34,6 @@ export default function DispatchPage(): React.JSX.Element {
   const runtimeEnvironments = useAppStoreKey('runtimeEnvironments')
   const localRuntimeId = useLocalDispatchHostId()
   const { hosts } = useDispatchTargets()
-  useDispatchSync()
   const geminiRef = useRef<DispatchGeminiPaneHandle | null>(null)
 
   const peers = useMemo(
@@ -166,6 +164,9 @@ export default function DispatchPage(): React.JSX.Element {
     setCreating(false)
     setSwitchOpen(false)
     setDispatchLayout({ rightCollapsed: false })
+    if (payload.activateNotebookName) {
+      geminiRef.current?.activateNotebook(payload.activateNotebookName)
+    }
     showNotice(`已创建任务并绑定「${formatGeminiShortLabel(task)}」`)
   }
 
@@ -308,6 +309,10 @@ export default function DispatchPage(): React.JSX.Element {
                 notebooks={state.notebooks}
                 canCancel={state.tasks.length > 0}
                 getCurrentGemini={() => geminiRef.current?.getCurrent()}
+                onRescanNotebooks={() => {
+                  geminiRef.current?.rescanNotebooks()
+                  showNotice(t('dispatch.scanningNotebooks', 'Scanning Gemini notebooks…'))
+                }}
                 onCancel={() => setCreating(false)}
                 onCreate={handleCreateTask}
               />

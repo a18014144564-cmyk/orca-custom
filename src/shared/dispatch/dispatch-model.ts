@@ -97,13 +97,7 @@ export const DISPATCH_AGENTS = [
   { id: 'codex', label: 'Codex' }
 ] as const
 
-export const DEFAULT_DISPATCH_NOTEBOOKS: DispatchNotebook[] = [
-  {
-    id: 'nb_fengshen',
-    name: '风神 AI 经营助手',
-    url: DEFAULT_GEMINI_URL
-  }
-]
+export const DEFAULT_DISPATCH_NOTEBOOKS: DispatchNotebook[] = []
 
 export const DEFAULT_DISPATCH_STATE: DispatchState = {
   tasks: [],
@@ -191,16 +185,56 @@ export function filterDispatchTasks(
   })
 }
 
-export function isGeminiConversationUrl(url: string): boolean {
+export function formatCleanBranchName(raw?: string | null): string {
+  if (!raw) {
+    return ''
+  }
+  return raw
+    .trim()
+    .replace(/^refs\/heads\//, '')
+    .replace(/^refs\/remotes\/origin\//, '')
+    .trim()
+}
+
+export function normalizeNotebookKey(name: string): string {
+  return name.trim().toLowerCase()
+}
+
+export function notebookIdFromName(name: string): string {
+  const key = normalizeNotebookKey(name)
+  let hash = 0x811c9dc5
+  for (let i = 0; i < key.length; i += 1) {
+    hash ^= key.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return `nb_auto_${(hash >>> 0).toString(36)}`
+}
+
+export function isGeminiSpecificUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) {
+    return false
+  }
   try {
-    const parsed = new URL(url)
-    return (
-      parsed.hostname.endsWith('gemini.google.com') &&
-      /\/app\/[A-Za-z0-9_-]{6,}/.test(parsed.pathname)
-    )
+    const parsed = new URL(trimmed)
+    const host = parsed.hostname.toLowerCase()
+    if (host !== 'gemini.google.com' && !host.endsWith('.gemini.google.com')) {
+      return false
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '') || '/'
+    const isBlankRoot =
+      cleanPath === '/' || cleanPath === '/app' || /^\/u\/\d+(\/app)?$/.test(cleanPath)
+    if (isBlankRoot && parsed.search.length <= 1) {
+      return false
+    }
+    return true
   } catch {
     return false
   }
+}
+
+export function isGeminiConversationUrl(url: string): boolean {
+  return isGeminiSpecificUrl(url)
 }
 
 export function formatGeminiShortLabel(

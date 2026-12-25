@@ -7,13 +7,20 @@ import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTyp
 import { ConfirmModal } from '../../components/sheets/ConfirmModal'
 import { DEFAULT_GEMINI_URL } from '../../../../src/shared/dispatch/dispatch-model'
 import {
+  buildActivateGeminiNotebookScript,
   buildDispatchInjectScript,
   buildFillGeminiInputScript,
+  buildRescanGeminiNotebooksScript,
   isAllowedGoogleUrl,
   isGeminiOriginUrl,
   parseDispatchBridgePayload,
-  parseDispatchFillResult
+  parseDispatchFillResult,
+  parseDispatchNotebookSyncPayload
 } from '../../../../src/shared/dispatch/dispatch-gemini-scripts'
+import {
+  applyScannedMobileDispatchNotebooks,
+  getMobileDispatchState
+} from './mobile-dispatch-store'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
@@ -21,6 +28,8 @@ import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 
 export type MobileDispatchGeminiHandle = {
   fillInput: (text: string) => Promise<{ ok: boolean; usedClipboard: boolean }>
+  rescanNotebooks: () => void
+  activateNotebook: (name: string) => void
   getCurrent: () => { url: string; title: string }
 }
 
@@ -100,6 +109,11 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
       webviewRef.current?.injectJavaScript(
         `${buildDispatchInjectScript(tokenRef.current, 'rn-webview')}; true;`
       )
+      if (getMobileDispatchState().notebooks.length === 0) {
+        setTimeout(() => {
+          webviewRef.current?.injectJavaScript(`${buildRescanGeminiNotebooksScript(true)}; true;`)
+        }, 1500)
+      }
     }, [])
 
     useImperativeHandle(
@@ -131,6 +145,12 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
           } catch {
             return { ok: false, usedClipboard: false }
           }
+        },
+        rescanNotebooks: () => {
+          webviewRef.current?.injectJavaScript(`${buildRescanGeminiNotebooksScript(true)}; true;`)
+        },
+        activateNotebook: (name: string) => {
+          webviewRef.current?.injectJavaScript(`${buildActivateGeminiNotebookScript(name)}; true;`)
         },
         getCurrent: () => ({ url: currentUrlRef.current, title: currentTitleRef.current })
       }),
@@ -183,6 +203,15 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
             pendingFillsRef.current.delete(fillResult.replyId)
             resolve(fillResult.ok)
           }
+          return
+        }
+        const nbSync = parseDispatchNotebookSyncPayload(
+          event.nativeEvent.data,
+          tokenRef.current,
+          currentUrlRef.current
+        )
+        if (nbSync) {
+          applyScannedMobileDispatchNotebooks(nbSync.notebooks, nbSync.activeNotebook)
           return
         }
         const parsed = parseDispatchBridgePayload(

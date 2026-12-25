@@ -4,6 +4,7 @@ import {
   ExternalLink,
   MessageSquare,
   Plus,
+  RefreshCw,
   Send
 } from 'lucide-react-native'
 import { useMemo, useState } from 'react'
@@ -13,21 +14,25 @@ import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import {
-  DEFAULT_GEMINI_URL,
-  DISPATCH_AGENTS,
   dispatchStatusLabel,
   type DispatchNotebook,
   type DispatchTask,
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
-import type { MobileDispatchTargetHost } from './use-mobile-dispatch-targets'
+import type { MobileDispatchTargetsResult } from './use-mobile-dispatch-targets'
 import { MobileDispatchTargetSheet, type MobilePickedTarget } from './MobileDispatchTargetSheet'
 import { mobileDispatchPanelStyles as baseStyles } from './mobile-dispatch-styles'
 import { mobileDispatchPanelExtraStyles as extraStyles } from './mobile-dispatch-tab-styles'
 import { buildMobileWindowFromPicked } from './mobile-dispatch-window-builder'
+import {
+  buildMobileGeminiOptions,
+  buildMobileWindowOptions,
+  MOBILE_DISPATCH_RESCAN_OPTION,
+  resolveMobileGeminiBinding
+} from './mobile-dispatch-options'
 
 type Props = {
-  hosts: MobileDispatchTargetHost[]
+  targets: MobileDispatchTargetsResult
   notebooks: DispatchNotebook[]
   activeTask: DispatchTask | null
   activeWindowLabel?: string
@@ -38,6 +43,7 @@ type Props = {
   notice: { tone: 'ok' | 'warn'; text: string } | null
   bottomInset: number
   getCurrentGemini: () => { url: string; title: string } | undefined
+  onRescanNotebooks: () => void
   onPromptChange: (value: string) => void
   onCancelCreate: () => void
   onCreateTask: (payload: {
@@ -46,6 +52,7 @@ type Props = {
     geminiTitle: string
     notebookId?: string
     notebookName?: string
+    activateNotebookName?: string
     initialWindow: DispatchWindowRef | null
   }) => void
   onSelectWindowIndex: (index: number) => void
@@ -62,7 +69,7 @@ export function MobileDispatchPanel(props: Props) {
   const rowStyles = useThemedStyles(extraStyles)
 
   const [geminiChoice, setGeminiChoice] = useState<string>(
-    props.notebooks[0] ? `nb:${props.notebooks[0].id}` : 'blank'
+    props.notebooks[0] ? `nb:${props.notebooks[0].id}` : 'current'
   )
   const [pickedOverride, setPickedOverride] = useState<MobilePickedTarget | null>(null)
   const [windowChoice, setWindowChoice] = useState<string>('new:antigravity')
@@ -72,47 +79,44 @@ export function MobileDispatchPanel(props: Props) {
   const [switchSheetOpen, setSwitchSheetOpen] = useState(false)
 
   const defaultPicked = useMemo<MobilePickedTarget | null>(() => {
-    const firstHost = props.hosts.find((h) => h.worktrees.length > 0) ?? props.hosts[0]
-    if (!firstHost) {
-      return null
+    const firstHost =
+      props.targets.hosts.find((h) => h.projects.length > 0) ?? props.targets.hosts[0]
+    const firstProj = firstHost?.projects[0]
+    if (firstHost && firstProj) {
+      return {
+        kind: 'project',
+        host: firstHost,
+        project: firstProj,
+        worktree: firstProj.primaryWorktree
+      }
     }
-    if (firstHost.worktrees[0]) {
-      return { kind: 'project', host: firstHost, worktree: firstHost.worktrees[0] }
-    }
-    if (firstHost.bots[0]) {
-      return { kind: 'bot', host: firstHost, bot: firstHost.bots[0] }
-    }
-    return null
-  }, [props.hosts])
+    return firstHost?.bots[0] ? { kind: 'bot', host: firstHost, bot: firstHost.bots[0] } : null
+  }, [props.targets])
 
   const picked = pickedOverride ?? defaultPicked
 
   const geminiOptions = useMemo<PickerOption<string>[]>(
-    () => [
-      ...props.notebooks.map((nb) => ({ value: `nb:${nb.id}`, label: nb.name, subtitle: nb.url })),
-      { value: 'current', label: t('dispatch.geminiCurrentPage', 'Current Gemini page') },
-      { value: 'blank', label: t('dispatch.geminiBlankChat', 'New blank chat') }
-    ],
+    () =>
+      buildMobileGeminiOptions({
+        notebooks: props.notebooks,
+        scanLabel: t('dispatch.scanNotebooksAction', '↻ Scan notebooks from Gemini'),
+        autoOpenLabel: t('dispatch.notebookAutoOpen', 'Auto open'),
+        currentPageLabel: t('dispatch.geminiCurrentPage', 'Current Gemini page'),
+        blankChatLabel: t('dispatch.geminiBlankChat', 'New blank chat')
+      }),
     [props.notebooks, t]
   )
 
-  const windowOptions = useMemo<PickerOption<string>[]>(() => {
-    const newItems: PickerOption<string>[] = DISPATCH_AGENTS.map((a) => ({
-      value: `new:${a.id}`,
-      label: t('dispatch.newAgentWindow', 'New {{agent}}', { agent: a.label }),
-      section: t('dispatch.windowModeNew', 'New window')
-    }))
-    if (picked?.kind !== 'project' || picked.worktree.windows.length === 0) {
-      return newItems
-    }
-    const existingItems: PickerOption<string>[] = picked.worktree.windows.map((w) => ({
-      value: `win:${w.id}`,
-      label: w.title,
-      subtitle: dispatchStatusLabel(w.status),
-      section: t('dispatch.windowModeExisting', 'Existing window')
-    }))
-    return [...newItems, ...existingItems]
-  }, [picked, t])
+  const windowOptions = useMemo<PickerOption<string>[]>(
+    () =>
+      buildMobileWindowOptions({
+        picked,
+        newWindowSection: t('dispatch.windowModeNew', 'New window'),
+        existingWindowSection: t('dispatch.windowModeExisting', 'Existing window'),
+        newAgentLabel: (agent) => t('dispatch.newAgentWindow', 'New {{agent}}', { agent })
+      }),
+    [picked, t]
+  )
 
   const activeTask = props.activeTask
   const activeWindow = activeTask
@@ -120,14 +124,14 @@ export function MobileDispatchPanel(props: Props) {
     : null
 
   const selectedGeminiLabel =
-    geminiOptions.find((o) => o.value === geminiChoice)?.label ??
-    t('dispatch.geminiBlankChat', 'New blank chat')
+    geminiOptions.find((o) => o.value === geminiChoice && o.value !== MOBILE_DISPATCH_RESCAN_OPTION)
+      ?.label ?? t('dispatch.geminiCurrentPage', 'Current Gemini page')
 
   const selectedTargetLabel = !picked
     ? t('dispatch.noProjects', 'No projects mounted')
     : picked.kind === 'bot'
       ? `${picked.host.label} · Bot ${picked.bot.name}`
-      : `${picked.host.label} · ${picked.worktree.branch ? `${picked.worktree.repoName} (${picked.worktree.branch})` : picked.worktree.repoName}`
+      : `${picked.host.label} · ${picked.project.repoName}`
 
   const selectedWindowLabel =
     picked?.kind === 'bot'
@@ -140,34 +144,23 @@ export function MobileDispatchPanel(props: Props) {
     )
 
   const submitCreate = () => {
-    const current = props.getCurrentGemini()
-    let geminiUrl = DEFAULT_GEMINI_URL
-    let geminiTitle = 'Google Gemini'
-    let boundNbId: string | undefined
-    let boundNbName: string | undefined
-    if (geminiChoice.startsWith('nb:')) {
-      const nb = props.notebooks.find((n) => `nb:${n.id}` === geminiChoice) ?? props.notebooks[0]
-      if (nb) {
-        geminiUrl = nb.url
-        geminiTitle = nb.name
-        boundNbId = nb.id
-        boundNbName = nb.name
-      }
-    } else if (geminiChoice === 'current' && current) {
-      geminiUrl = current.url
-      geminiTitle = current.title
-    }
+    const binding = resolveMobileGeminiBinding({
+      geminiChoice,
+      notebooks: props.notebooks,
+      current: props.getCurrentGemini()
+    })
     const initialWindow = picked ? buildWin(picked, windowChoice) : null
     props.onCreateTask({
       title:
-        boundNbName ||
+        binding.notebookName ||
         initialWindow?.repoName ||
         initialWindow?.botName ||
         t('dispatch.title', 'Dispatch'),
-      geminiUrl,
-      geminiTitle,
-      notebookId: boundNbId,
-      notebookName: boundNbName,
+      geminiUrl: binding.geminiUrl,
+      geminiTitle: binding.geminiTitle,
+      notebookId: binding.notebookId,
+      notebookName: binding.notebookName,
+      activateNotebookName: binding.activateNotebookName,
       initialWindow
     })
   }
@@ -186,7 +179,15 @@ export function MobileDispatchPanel(props: Props) {
 
       {props.creating || !activeTask ? (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('dispatch.createAndBind', 'New & bind')}</Text>
+          <View style={rowStyles.cardHeader}>
+            <Text style={styles.sectionTitle}>{t('dispatch.createAndBind', 'New & bind')}</Text>
+            <Pressable style={rowStyles.switchBtn} onPress={props.onRescanNotebooks}>
+              <RefreshCw size={12} color={colors.textPrimary} />
+              <Text style={rowStyles.switchBtnText}>
+                {t('dispatch.scanNotebooks', 'Scan notebooks')}
+              </Text>
+            </Pressable>
+          </View>
           <View style={rowStyles.formCard}>
             <Pressable style={rowStyles.formRow} onPress={() => setGeminiPickerOpen(true)}>
               <Text style={rowStyles.rowKey}>{t('dispatch.rowGemini', 'Gemini')}</Text>
@@ -365,7 +366,14 @@ export function MobileDispatchPanel(props: Props) {
         title={t('dispatch.stepBindGemini', '① Bind Gemini')}
         options={geminiOptions}
         selected={geminiChoice}
-        onSelect={setGeminiChoice}
+        onSelect={(val) => {
+          if (val === MOBILE_DISPATCH_RESCAN_OPTION) {
+            setGeminiPickerOpen(false)
+            props.onRescanNotebooks()
+            return
+          }
+          setGeminiChoice(val)
+        }}
         onClose={() => setGeminiPickerOpen(false)}
       />
       <PickerModal
@@ -378,7 +386,8 @@ export function MobileDispatchPanel(props: Props) {
       />
       <MobileDispatchTargetSheet
         visible={targetSheetOpen}
-        hosts={props.hosts}
+        targets={props.targets}
+        initialHostId={picked?.host.id}
         onPick={(next) => {
           setPickedOverride(next)
           setWindowChoice('new:antigravity')
@@ -388,7 +397,8 @@ export function MobileDispatchPanel(props: Props) {
       />
       <MobileDispatchTargetSheet
         visible={switchSheetOpen}
-        hosts={props.hosts}
+        targets={props.targets}
+        initialHostId={activeWindow?.hostId}
         title={t('dispatch.switchWindowTitle', 'Switch binding or attach another window')}
         showApplyMode
         onPick={(next, applyMode) => {

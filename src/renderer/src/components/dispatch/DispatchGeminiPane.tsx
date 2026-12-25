@@ -5,19 +5,28 @@ import { Button } from '@/components/ui/button'
 import { useBrowserPageWebviewPartition } from '@/components/browser-pane/host-guest/lifecycle/use-browser-page-webview-partition'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
-import { DEFAULT_GEMINI_URL } from './dispatch-model'
 import {
+  applyScannedDispatchNotebooks,
+  DEFAULT_GEMINI_URL,
+  getDispatchState
+} from './dispatch-model'
+import {
+  buildActivateGeminiNotebookScript,
   buildDispatchInjectScript,
   buildFillGeminiInputScript,
+  buildRescanGeminiNotebooksScript,
   DISPATCH_CONSOLE_PREFIX,
   isAllowedGoogleUrl,
   isGeminiOriginUrl,
-  parseDispatchBridgePayload
+  parseDispatchBridgePayload,
+  parseDispatchNotebookSyncPayload
 } from './dispatch-gemini-scripts'
 
 export type DispatchGeminiPaneHandle = {
   fillInput: (text: string) => Promise<{ ok: boolean; usedClipboard: boolean }>
   navigate: (url: string) => void
+  rescanNotebooks: () => void
+  activateNotebook: (name: string) => void
   getCurrent: () => { url: string; title: string }
 }
 
@@ -94,6 +103,15 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       const onDomReady = () => {
         setLoading(false)
         injectButtons()
+        if (getDispatchState().notebooks.length === 0) {
+          setTimeout(() => {
+            if (!disposed) {
+              void webview
+                .executeJavaScript(buildRescanGeminiNotebooksScript(true))
+                .catch(() => undefined)
+            }
+          }, 1500)
+        }
       }
       const onDidNavigate = (event: Electron.DidNavigateEvent) => {
         if (!isAllowedGoogleUrl(event.url)) {
@@ -131,6 +149,15 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         try {
           currentHostUrl = webview.getURL()
         } catch {
+          return
+        }
+        const nbSync = parseDispatchNotebookSyncPayload(
+          event.message,
+          tokenRef.current,
+          currentHostUrl
+        )
+        if (nbSync) {
+          applyScannedDispatchNotebooks(nbSync.notebooks, nbSync.activeNotebook)
           return
         }
         const parsed = parseDispatchBridgePayload(event.message, tokenRef.current, currentHostUrl)
@@ -235,6 +262,24 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
             void webviewRef.current?.loadURL(next)
           } catch {
             // Ignore navigation while initializing.
+          }
+        },
+        rescanNotebooks: () => {
+          try {
+            void webviewRef.current
+              ?.executeJavaScript(buildRescanGeminiNotebooksScript(true))
+              .catch(() => undefined)
+          } catch {
+            // Ignore while guest is initializing.
+          }
+        },
+        activateNotebook: (name: string) => {
+          try {
+            void webviewRef.current
+              ?.executeJavaScript(buildActivateGeminiNotebookScript(name))
+              .catch(() => undefined)
+          } catch {
+            // Ignore while guest is initializing.
           }
         },
         getCurrent: () => ({ url: currentUrlRef.current, title: currentTitleRef.current })

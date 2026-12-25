@@ -11,11 +11,15 @@ import {
   DISPATCH_LIMITS,
   DISPATCH_STORAGE_KEY,
   filterDispatchTasks,
+  formatCleanBranchName,
   formatGeminiShortLabel,
   getDispatchAttentionCount,
   isGeminiConversationUrl,
+  isGeminiSpecificUrl,
   mapRawAgentStatus,
+  notebookIdFromName,
   normalizeDispatchState,
+  normalizeNotebookKey,
   summarizePromptTitle,
   type DispatchNotebook,
   type DispatchState,
@@ -24,6 +28,11 @@ import {
   type DispatchWindowRef,
   type DispatchWindowStatus
 } from '../../../../shared/dispatch/dispatch-model'
+import {
+  mergeNotebookRecord,
+  mergeScannedNotebooks,
+  type ScannedGeminiNotebook
+} from '../../../../shared/dispatch/dispatch-notebooks'
 import {
   migrateLegacyWindowHostRuntimeId,
   type DispatchPeerIdentity
@@ -43,10 +52,14 @@ export {
   DISPATCH_AGENTS,
   DISPATCH_STORAGE_KEY,
   filterDispatchTasks,
+  formatCleanBranchName,
   formatGeminiShortLabel,
   getDispatchAttentionCount,
   isGeminiConversationUrl,
+  isGeminiSpecificUrl,
   mapRawAgentStatus,
+  notebookIdFromName,
+  normalizeNotebookKey,
   summarizePromptTitle,
   type DispatchNotebook,
   type DispatchState,
@@ -237,16 +250,21 @@ export function updateDispatchTask(
 
 export function upsertDispatchNotebook(name: string, url: string): DispatchNotebook {
   const trimmedName = name.trim() || '未命名笔记本'
-  const trimmedUrl = url.trim() || DEFAULT_GEMINI_URL
+  const rawUrl = url.trim()
+  const cleanUrl = isGeminiSpecificUrl(rawUrl) ? rawUrl : ''
   const now = Date.now()
+  const nameKey = normalizeNotebookKey(trimmedName)
   const existing = currentState.notebooks.find(
-    (item) => item.name === trimmedName || item.url === trimmedUrl
+    (item) =>
+      normalizeNotebookKey(item.name) === nameKey || (cleanUrl !== '' && item.url === cleanUrl)
   )
-  const entry = clampDispatchNotebook(
-    existing
-      ? { ...existing, name: trimmedName, url: trimmedUrl, updatedAt: now }
-      : { id: createDispatchId('nb'), name: trimmedName, url: trimmedUrl, updatedAt: now }
-  )
+  const nextCandidate = clampDispatchNotebook({
+    id: existing?.id ?? notebookIdFromName(trimmedName),
+    name: trimmedName,
+    url: cleanUrl,
+    updatedAt: now
+  })
+  const entry = existing ? mergeNotebookRecord(existing, nextCandidate) : nextCandidate
   updateDispatchState((prev) => ({
     ...prev,
     notebooks: (existing
@@ -256,6 +274,30 @@ export function upsertDispatchNotebook(name: string, url: string): DispatchNoteb
   }))
   notifyLocalMutation()
   return entry
+}
+
+export function applyScannedDispatchNotebooks(
+  scanned: readonly ScannedGeminiNotebook[],
+  activeNotebook?: ScannedGeminiNotebook
+): boolean {
+  let changed = false
+  updateDispatchState((prev) => {
+    const next = mergeScannedNotebooks({
+      existing: prev.notebooks,
+      scanned,
+      activeNotebook,
+      deletedNotebookIds: prev.deletedNotebookIds
+    })
+    if (!next) {
+      return prev
+    }
+    changed = true
+    return { ...prev, notebooks: next }
+  })
+  if (changed) {
+    notifyLocalMutation()
+  }
+  return changed
 }
 
 export function removeDispatchNotebook(notebookId: string): void {

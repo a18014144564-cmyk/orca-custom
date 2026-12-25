@@ -1,3 +1,18 @@
+import {
+  buildActivateGeminiNotebookScript,
+  buildNotebookScannerJsSnippet,
+  buildRescanGeminiNotebooksScript,
+  type ParsedNotebookSyncPayload,
+  type ScannedGeminiNotebook
+} from './dispatch-gemini-notebook-scripts'
+
+export {
+  buildActivateGeminiNotebookScript,
+  buildRescanGeminiNotebooksScript,
+  type ParsedNotebookSyncPayload,
+  type ScannedGeminiNotebook
+}
+
 export const DISPATCH_CONSOLE_PREFIX = '__ORCA_DISPATCH__:'
 
 export type DispatchBridgeKind = 'console' | 'rn-webview'
@@ -29,11 +44,11 @@ export function isGeminiOriginUrl(rawUrl: string): boolean {
   }
 }
 
-export function parseDispatchBridgePayload(
+function unwrapBridgeJson(
   rawMessage: string,
   expectedToken: string,
   currentUrl: string
-): { action: 'send-bound' | 'new-tab'; text: string } | null {
+): Record<string, unknown> | null {
   if (!isGeminiOriginUrl(currentUrl) || !expectedToken) {
     return null
   }
@@ -42,26 +57,71 @@ export function parseDispatchBridgePayload(
     : rawMessage
   try {
     const parsed: unknown = JSON.parse(jsonText)
-    if (!parsed || typeof parsed !== 'object') {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return null
     }
     const token = 'token' in parsed ? parsed.token : undefined
-    const action = 'action' in parsed ? parsed.action : undefined
-    const text = 'text' in parsed ? parsed.text : undefined
     if (token !== expectedToken) {
       return null
     }
-    if (
-      (action === 'send-bound' || action === 'new-tab') &&
-      typeof text === 'string' &&
-      text.trim()
-    ) {
-      return { action, text: text.trim() }
-    }
+    return parsed as Record<string, unknown>
   } catch {
-    // Ignore malformed bridge payloads.
+    return null
+  }
+}
+
+export function parseDispatchBridgePayload(
+  rawMessage: string,
+  expectedToken: string,
+  currentUrl: string
+): { action: 'send-bound' | 'new-tab'; text: string } | null {
+  const parsed = unwrapBridgeJson(rawMessage, expectedToken, currentUrl)
+  if (!parsed) {
+    return null
+  }
+  const action = parsed.action
+  const text = parsed.text
+  if (
+    (action === 'send-bound' || action === 'new-tab') &&
+    typeof text === 'string' &&
+    text.trim()
+  ) {
+    return { action, text: text.trim() }
   }
   return null
+}
+
+function toNotebookEntry(raw: unknown): ScannedGeminiNotebook | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null
+  }
+  const name = 'name' in raw && typeof raw.name === 'string' ? raw.name.trim() : ''
+  const url = 'url' in raw && typeof raw.url === 'string' ? raw.url.trim() : ''
+  if (!name) {
+    return null
+  }
+  return { name, url }
+}
+
+export function parseDispatchNotebookSyncPayload(
+  rawMessage: string,
+  expectedToken: string,
+  currentUrl: string
+): ParsedNotebookSyncPayload | null {
+  const parsed = unwrapBridgeJson(rawMessage, expectedToken, currentUrl)
+  if (!parsed || parsed.action !== 'sync-notebooks') {
+    return null
+  }
+  const rawList = Array.isArray(parsed.notebooks) ? parsed.notebooks : []
+  const notebooks = rawList
+    .map(toNotebookEntry)
+    .filter((item): item is ScannedGeminiNotebook => item !== null)
+    .slice(0, 64)
+  const activeNotebook = toNotebookEntry(parsed.activeNotebook) ?? undefined
+  if (notebooks.length === 0 && !activeNotebook) {
+    return null
+  }
+  return { notebooks, activeNotebook }
 }
 
 export function buildDispatchInjectScript(
@@ -83,11 +143,17 @@ export function buildDispatchInjectScript(
   const PREFIX = ${JSON.stringify(DISPATCH_CONSOLE_PREFIX)};
   const TOKEN = ${JSON.stringify(token)};
 
+  function send(obj) {
+    const payload = JSON.stringify(obj);
+    ${sendExpr}
+  }
+
   function extractText(container) {
     const clone = container.cloneNode(true);
     clone.querySelectorAll('[' + MARK + ']').forEach((el) => el.remove());
     return (clone.innerText || clone.textContent || '').trim();
   }
+${buildNotebookScannerJsSnippet()}
 
   function makeBtn(label, action, primary) {
     const btn = document.createElement('button');
@@ -111,8 +177,7 @@ export function buildDispatchInjectScript(
       e.stopPropagation();
       const root = btn.closest('model-response, message-content, [data-message-author-role="model"]') || btn.parentElement.parentElement;
       const text = extractText(root);
-      const payload = JSON.stringify({ token: TOKEN, action, text });
-      ${sendExpr}
+      send({ token: TOKEN, action, text });
     });
     return btn;
   }
@@ -138,6 +203,7 @@ export function buildDispatchInjectScript(
       const host = node.querySelector('message-content') || node;
       host.appendChild(bar);
     });
+    scanNotebooks(false);
   }
 
   let timer = null;

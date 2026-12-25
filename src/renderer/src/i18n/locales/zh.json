@@ -36650,6 +36650,20 @@
     "tabExecute": "派活执行",
     "deleteNotebook": "删除收藏笔记本",
     "filterProjectsPlaceholder": "搜索项目…",
-    "rowGemini": "Gemini"
+    "rowGemini": "Gemini",
+    "platformWin": "Win",
+    "platformMac": "Mac",
+    "platformOther": "其他",
+    "targetProjectDirsCount": "项目目录 ({{count}})",
+    "targetBotsCount": "Orca Bot ({{count}})",
+    "branchesCount": "{{count}} 个分支",
+    "scanNotebooks": "扫描笔记本",
+    "scanNotebooksAction": "↻ 从 Gemini 扫描笔记本",
+    "scanningNotebooks": "正在从 Gemini 扫描笔记本…",
+    "notebookAutoOpen": "点开自动定位",
+    "noNotebooksHint": "暂未扫到笔记本。打开 Gemini 登录后点右上角「扫描笔记本」。",
+    "geminiModeNotebook": "常用笔记本",
+    "geminiModeCurrent": "当前页面",
+    "geminiModeBlank": "普通对话"
   }
 }

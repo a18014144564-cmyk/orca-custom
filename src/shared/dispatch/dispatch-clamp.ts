@@ -105,7 +105,7 @@ export function clampDispatchNotebook(raw: DispatchNotebook): DispatchNotebook {
   return {
     id: clampString(raw.id, DISPATCH_LIMITS.id, createDispatchId('nb')),
     name: clampString(raw.name, DISPATCH_LIMITS.notebookName, '未命名笔记本'),
-    url: clampString(raw.url, DISPATCH_LIMITS.geminiUrl, DEFAULT_GEMINI_URL),
+    url: clampString(raw.url, DISPATCH_LIMITS.geminiUrl, ''),
     ...(typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt)
       ? { updatedAt: raw.updatedAt }
       : {})

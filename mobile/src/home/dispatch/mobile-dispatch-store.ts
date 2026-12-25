@@ -4,17 +4,23 @@ import {
   clampDispatchNotebook,
   clampDispatchTask,
   clampTombstones,
-  createDispatchId,
   DEFAULT_DISPATCH_STATE,
-  DEFAULT_GEMINI_URL,
   DISPATCH_LIMITS,
   DISPATCH_STORAGE_KEY,
   getDispatchAttentionCount,
+  isGeminiSpecificUrl,
   normalizeDispatchState,
+  notebookIdFromName,
+  normalizeNotebookKey,
   type DispatchNotebook,
   type DispatchState,
   type DispatchTask
 } from '../../../../src/shared/dispatch/dispatch-model'
+import {
+  mergeNotebookRecord,
+  mergeScannedNotebooks,
+  type ScannedGeminiNotebook
+} from '../../../../src/shared/dispatch/dispatch-notebooks'
 import {
   migrateLegacyWindowHostRuntimeId,
   type DispatchPeerIdentity
@@ -29,8 +35,11 @@ import {
 
 let currentState: DispatchState = { ...DEFAULT_DISPATCH_STATE }
 let hydrationPromise: Promise<void> | null = null
+let hydrated = false
+let mutatedBeforeHydration = false
 let syncError: string | null = null
 const listeners = new Set<() => void>()
+const hydrationListeners = new Set<() => void>()
 const syncStatusListeners = new Set<() => void>()
 const mutationListeners = new Set<() => void>()
 const hostRuntimeIdCache = new Map<string, string>()
@@ -39,6 +48,30 @@ function emit(): void {
   for (const listener of listeners) {
     listener()
   }
+}
+
+function emitHydrated(): void {
+  for (const listener of hydrationListeners) {
+    listener()
+  }
+}
+
+export function isMobileDispatchHydrated(): boolean {
+  return hydrated
+}
+
+export function useMobileDispatchHydrated(): boolean {
+  return useSyncExternalStore(
+    (listener) => {
+      void hydrateMobileDispatchStore()
+      hydrationListeners.add(listener)
+      return () => {
+        hydrationListeners.delete(listener)
+      }
+    },
+    isMobileDispatchHydrated,
+    isMobileDispatchHydrated
+  )
 }
 
 export function getCachedMobileHostRuntimeId(hostId: string): string | undefined {
@@ -55,17 +88,35 @@ export function hydrateMobileDispatchStore(): Promise<void> {
   hydrationPromise ??= AsyncStorage.getItem(DISPATCH_STORAGE_KEY)
     .then((raw) => {
       if (raw) {
-        currentState = normalizeDispatchState(JSON.parse(raw))
+        const diskState = normalizeDispatchState(JSON.parse(raw))
+        if (mutatedBeforeHydration) {
+          const diskPayload = extractDispatchSyncPayload(diskState)
+          const localPayload = extractDispatchSyncPayload(currentState)
+          const merged = mergeDispatchSyncPayloads(diskPayload, localPayload)
+          currentState = applyDispatchSyncPayload(currentState, merged)
+          void AsyncStorage.setItem(DISPATCH_STORAGE_KEY, JSON.stringify(currentState)).catch(
+            () => undefined
+          )
+        } else {
+          currentState = diskState
+        }
         emit()
       }
     })
     .catch(() => {
       // Ignore storage read errors and keep default state.
     })
+    .finally(() => {
+      hydrated = true
+      emitHydrated()
+    })
   return hydrationPromise
 }
 
 function persist(next: DispatchState): void {
+  if (!hydrated) {
+    mutatedBeforeHydration = true
+  }
   currentState = next
   emit()
   void AsyncStorage.setItem(DISPATCH_STORAGE_KEY, JSON.stringify(next)).catch(() => {
@@ -222,16 +273,21 @@ export function updateMobileDispatchTask(
 
 export function upsertMobileDispatchNotebook(name: string, url: string): DispatchNotebook {
   const trimmedName = name.trim() || '未命名笔记本'
-  const trimmedUrl = url.trim() || DEFAULT_GEMINI_URL
+  const rawUrl = url.trim()
+  const cleanUrl = isGeminiSpecificUrl(rawUrl) ? rawUrl : ''
   const now = Date.now()
+  const nameKey = normalizeNotebookKey(trimmedName)
   const existing = currentState.notebooks.find(
-    (item) => item.name === trimmedName || item.url === trimmedUrl
+    (item) =>
+      normalizeNotebookKey(item.name) === nameKey || (cleanUrl !== '' && item.url === cleanUrl)
   )
-  const entry = clampDispatchNotebook(
-    existing
-      ? { ...existing, name: trimmedName, url: trimmedUrl, updatedAt: now }
-      : { id: createDispatchId('nb'), name: trimmedName, url: trimmedUrl, updatedAt: now }
-  )
+  const candidate = clampDispatchNotebook({
+    id: existing?.id ?? notebookIdFromName(trimmedName),
+    name: trimmedName,
+    url: cleanUrl,
+    updatedAt: now
+  })
+  const entry = existing ? mergeNotebookRecord(existing, candidate) : candidate
   updateMobileDispatchState((prev) => ({
     ...prev,
     notebooks: (existing
@@ -241,4 +297,28 @@ export function upsertMobileDispatchNotebook(name: string, url: string): Dispatc
   }))
   notifyLocalMutation()
   return entry
+}
+
+export function applyScannedMobileDispatchNotebooks(
+  scanned: readonly ScannedGeminiNotebook[],
+  activeNotebook?: ScannedGeminiNotebook
+): boolean {
+  let changed = false
+  updateMobileDispatchState((prev) => {
+    const next = mergeScannedNotebooks({
+      existing: prev.notebooks,
+      scanned,
+      activeNotebook,
+      deletedNotebookIds: prev.deletedNotebookIds
+    })
+    if (!next) {
+      return prev
+    }
+    changed = true
+    return { ...prev, notebooks: next }
+  })
+  if (changed) {
+    notifyLocalMutation()
+  }
+  return changed
 }

@@ -1,6 +1,26 @@
 import { chatPaneKey } from '../../../../shared/agent-session/view/chat-pane-address'
-import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
+import { getWorktreeHostIdentity } from '../../../../shared/worktree/host-qualified-identity'
+import {
+  LOCAL_EXECUTION_HOST_ID,
+  normalizeExecutionHostId,
+  type ExecutionHostId
+} from '../../../../shared/execution-host/execution-host'
+import type { HostPlatformBucket } from '@/components/sidebar/four-zone/sidebar-four-zone-model'
 import type { DispatchWindowStatus } from './dispatch-model'
+
+export function collectBotOwnedWorktreeIdentities(
+  bots: readonly { folderWorkspaceId?: string; hostId?: string | null }[],
+  botGroups: readonly { folderWorkspaceId?: string; hostId?: string | null }[]
+): Set<string> {
+  const ids = new Set<string>()
+  for (const item of [...bots, ...botGroups]) {
+    if (item.folderWorkspaceId) {
+      const hostId = normalizeExecutionHostId(item.hostId) ?? LOCAL_EXECUTION_HOST_ID
+      ids.add(getWorktreeHostIdentity({ id: item.folderWorkspaceId, hostId }))
+    }
+  }
+  return ids
+}
 
 export type DispatchTargetWindow = {
   id: string
@@ -24,6 +44,7 @@ export type DispatchTargetWorktree = {
 
 export type DispatchTargetProject = {
   id: string
+  projectKey: string
   name: string
   hostId: ExecutionHostId
   worktrees: DispatchTargetWorktree[]
@@ -42,6 +63,7 @@ export type DispatchTargetHost = {
   hostRuntimeId: string
   label: string
   kind: 'local' | 'ssh' | 'runtime'
+  platform: HostPlatformBucket
   health: string
   projects: DispatchTargetProject[]
   bots: DispatchTargetBot[]

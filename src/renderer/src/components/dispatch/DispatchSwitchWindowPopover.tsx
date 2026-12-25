@@ -12,7 +12,7 @@ import {
   type TargetKind,
   type WindowMode
 } from './dispatch-target-selection'
-import { DispatchHostPicker } from './DispatchHostPicker'
+import { DesktopDispatchTargetPicker } from './DesktopDispatchTargetPicker'
 
 type Props = {
   hosts: DispatchTargetHost[]
@@ -55,87 +55,39 @@ export function DispatchSwitchWindowPopover({
       <div className="text-[11px] font-semibold">
         {t('dispatch.switchWindowTitle', 'Switch binding or attach another window')}
       </div>
-      <DispatchHostPicker
+      <DesktopDispatchTargetPicker
         hosts={hosts}
-        selectedId={sel.host?.id}
-        onSelect={(nextId) => {
+        selectedHost={sel.host}
+        kind={kind}
+        selectedProjectId={sel.project?.id}
+        selectedWorktreeId={sel.worktree?.id}
+        selectedBotId={sel.bot?.id}
+        onSelectHost={(nextId) => {
           setHostId(nextId)
           setTargetId('')
           setWorktreeId('')
           setWindowId('')
         }}
+        onSelectKind={(nextKind) => {
+          setKind(nextKind)
+          setTargetId('')
+          setWorktreeId('')
+          setWindowId('')
+        }}
+        onSelectProject={(nextId) => {
+          setTargetId(nextId)
+          setWorktreeId('')
+          setWindowId('')
+        }}
+        onSelectWorktree={(nextId) => {
+          setWorktreeId(nextId)
+          setWindowId('')
+        }}
+        onSelectBot={(nextId) => setTargetId(nextId)}
       />
 
-      <div className="grid grid-cols-2 gap-1">
-        <button
-          type="button"
-          onClick={() => {
-            setKind('project')
-            setTargetId('')
-          }}
-          className={cn(
-            'rounded-md border py-1 text-[11px]',
-            kind === 'project'
-              ? 'border-primary bg-primary/10 font-medium'
-              : 'border-border text-muted-foreground'
-          )}
-        >
-          {t('dispatch.targetProjectShort', 'Project')}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setKind('bot')
-            setTargetId('')
-          }}
-          className={cn(
-            'rounded-md border py-1 text-[11px]',
-            kind === 'bot'
-              ? 'border-primary bg-primary/10 font-medium'
-              : 'border-border text-muted-foreground'
-          )}
-        >
-          {t('dispatch.targetBot', 'Orca Bot')}
-        </button>
-      </div>
-
-      {kind === 'project' ? (
+      {kind === 'project' && sel.project ? (
         <>
-          <select
-            value={sel.project?.id ?? ''}
-            onChange={(e) => {
-              setTargetId(e.target.value)
-              setWorktreeId('')
-              setWindowId('')
-            }}
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs outline-none"
-          >
-            {(sel.host?.projects.length ?? 0) === 0 ? (
-              <option value="">{t('dispatch.noProjects', 'No projects mounted')}</option>
-            ) : (
-              (sel.host?.projects ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))
-            )}
-          </select>
-          {(sel.project?.worktrees.length ?? 0) > 1 ? (
-            <select
-              value={sel.worktree?.id ?? ''}
-              onChange={(e) => {
-                setWorktreeId(e.target.value)
-                setWindowId('')
-              }}
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs outline-none"
-            >
-              {(sel.project?.worktrees ?? []).map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.branch ? `${w.name} (${w.branch})` : w.name}
-                </option>
-              ))}
-            </select>
-          ) : null}
           <div className="grid grid-cols-2 gap-1">
             <button
               type="button"
@@ -188,19 +140,7 @@ export function DispatchSwitchWindowPopover({
             </select>
           )}
         </>
-      ) : (
-        <select
-          value={sel.bot?.id ?? ''}
-          onChange={(e) => setTargetId(e.target.value)}
-          className="h-8 rounded-md border border-input bg-background px-2 text-xs outline-none"
-        >
-          {(sel.host?.bots ?? []).map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
-      )}
+      ) : null}
 
       <div className="grid grid-cols-2 gap-1.5">
         <Button variant="default" size="xs" onClick={() => handleApply('replace')}>

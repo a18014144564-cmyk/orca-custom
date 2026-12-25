@@ -1,25 +1,48 @@
 import { useMemo, useState } from 'react'
+import { Bot } from 'lucide-react-native'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { Bot, FolderGit2 } from 'lucide-react-native'
 import { BottomDrawer } from '../../components/bottom-drawer/BottomDrawer'
 import { MobileSearchField } from '../../components/controls/MobileSearchField'
 import { SheetHeader } from '../../components/nav-bar/SheetHeader'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
+import { MobileDispatchProjectTree } from './MobileDispatchProjectTree'
 import type {
+  MobileDispatchPlatform,
   MobileDispatchTargetBot,
   MobileDispatchTargetHost,
+  MobileDispatchTargetProject,
+  MobileDispatchTargetsResult,
   MobileDispatchTargetWorktree
 } from './use-mobile-dispatch-targets'
 
 export type MobilePickedTarget =
-  | { kind: 'project'; host: MobileDispatchTargetHost; worktree: MobileDispatchTargetWorktree }
+  | {
+      kind: 'project'
+      host: MobileDispatchTargetHost
+      project: MobileDispatchTargetProject
+      worktree: MobileDispatchTargetWorktree
+    }
   | { kind: 'bot'; host: MobileDispatchTargetHost; bot: MobileDispatchTargetBot }
+
+function platformBucketHosts(
+  targets: MobileDispatchTargetsResult,
+  platform: MobileDispatchPlatform
+): MobileDispatchTargetHost[] {
+  if (platform === 'win') {
+    return targets.winHosts
+  }
+  if (platform === 'mac') {
+    return targets.macHosts
+  }
+  return targets.otherHosts
+}
 
 export function MobileDispatchTargetSheet(props: {
   visible: boolean
-  hosts: readonly MobileDispatchTargetHost[]
+  targets: MobileDispatchTargetsResult
+  initialHostId?: string
   title?: string
   showApplyMode?: boolean
   onPick: (target: MobilePickedTarget, applyMode: 'replace' | 'add') => void
@@ -28,65 +51,141 @@ export function MobileDispatchTargetSheet(props: {
   const t = useMobileTranslation()
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
+  const defaultHost =
+    props.targets.hosts.find((h) => h.id === props.initialHostId) ??
+    props.targets.winHosts[0] ??
+    props.targets.macHosts[0] ??
+    props.targets.hosts[0]
+  const [platform, setPlatform] = useState<MobileDispatchPlatform>(defaultHost?.platform ?? 'win')
+  const [hostId, setHostId] = useState<string>(defaultHost?.id ?? '')
   const [kind, setKind] = useState<'project' | 'bot'>('project')
   const [query, setQuery] = useState('')
   const [applyMode, setApplyMode] = useState<'replace' | 'add'>('replace')
 
+  const bucketHosts = platformBucketHosts(props.targets, platform)
+  const selectedHost =
+    bucketHosts.find((h) => h.id === hostId) ?? bucketHosts[0] ?? props.targets.hosts[0] ?? null
+
+  const winCount = useMemo(
+    () => props.targets.winHosts.reduce((sum, h) => sum + h.projects.length, 0),
+    [props.targets.winHosts]
+  )
+  const macCount = useMemo(
+    () => props.targets.macHosts.reduce((sum, h) => sum + h.projects.length, 0),
+    [props.targets.macHosts]
+  )
+  const otherCount = useMemo(
+    () => props.targets.otherHosts.reduce((sum, h) => sum + h.projects.length, 0),
+    [props.targets.otherHosts]
+  )
+
   const needle = query.trim().toLowerCase()
-
-  const groupedProjects = useMemo(() => {
-    const out: { host: MobileDispatchTargetHost; worktrees: MobileDispatchTargetWorktree[] }[] = []
-    for (const host of props.hosts) {
-      const worktrees = host.worktrees.filter((wt) => {
-        if (!needle) {
-          return true
-        }
-        return (
-          host.label.toLowerCase().includes(needle) ||
-          wt.repoName.toLowerCase().includes(needle) ||
-          wt.name.toLowerCase().includes(needle) ||
-          (wt.branch ?? '').toLowerCase().includes(needle)
-        )
-      })
-      if (worktrees.length > 0) {
-        out.push({ host, worktrees })
-      }
-    }
-    return out
-  }, [needle, props.hosts])
-
-  const groupedBots = useMemo(() => {
-    const out: { host: MobileDispatchTargetHost; bots: MobileDispatchTargetBot[] }[] = []
-    for (const host of props.hosts) {
-      const bots = host.bots.filter(
-        (b) =>
-          !needle ||
-          host.label.toLowerCase().includes(needle) ||
-          b.name.toLowerCase().includes(needle)
-      )
-      if (bots.length > 0) {
-        out.push({ host, bots })
-      }
-    }
-    return out
-  }, [needle, props.hosts])
+  const filteredBots = useMemo(() => {
+    const bots = selectedHost?.bots ?? []
+    return needle ? bots.filter((b) => b.name.toLowerCase().includes(needle)) : bots
+  }, [needle, selectedHost])
 
   const handleClose = () => {
     setQuery('')
     props.onClose()
   }
 
+  const pickPlatform = (next: MobileDispatchPlatform) => {
+    setPlatform(next)
+    const first = platformBucketHosts(props.targets, next)[0]
+    setHostId(first?.id ?? '')
+  }
+
+  const dotColor = (online: boolean) => (online ? colors.statusGreen : colors.textMuted)
+
   return (
     <BottomDrawer visible={props.visible} onClose={handleClose}>
       <SheetHeader title={props.title ?? t('dispatch.pickTargetTitle', 'Choose target')} />
       <View style={styles.body}>
+        <View style={styles.segRow}>
+          {props.targets.winHosts.length > 0 ? (
+            <Pressable
+              style={[styles.segBtn, platform === 'win' && styles.segOn]}
+              onPress={() => pickPlatform('win')}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: dotColor(props.targets.winHealth === 'healthy') }
+                ]}
+              />
+              <Text style={[styles.segText, platform === 'win' && styles.segTextOn]}>
+                {t('dispatch.platformWin', 'Win')} {winCount}
+              </Text>
+            </Pressable>
+          ) : null}
+          {props.targets.macHosts.length > 0 ? (
+            <Pressable
+              style={[styles.segBtn, platform === 'mac' && styles.segOn]}
+              onPress={() => pickPlatform('mac')}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: dotColor(props.targets.macHealth === 'healthy') }
+                ]}
+              />
+              <Text style={[styles.segText, platform === 'mac' && styles.segTextOn]}>
+                {t('dispatch.platformMac', 'Mac')} {macCount}
+              </Text>
+            </Pressable>
+          ) : null}
+          {props.targets.otherHosts.length > 0 ? (
+            <Pressable
+              style={[styles.segBtn, platform === 'other' && styles.segOn]}
+              onPress={() => pickPlatform('other')}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  {
+                    backgroundColor: dotColor(props.targets.otherHosts.some((h) => h.connected))
+                  }
+                ]}
+              />
+              <Text style={[styles.segText, platform === 'other' && styles.segTextOn]}>
+                {t('dispatch.platformOther', 'Other')} {otherCount}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
+        {bucketHosts.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={styles.subHostRow}>
+              {bucketHosts.map((host) => (
+                <Pressable
+                  key={host.id}
+                  style={[styles.subHostPill, selectedHost?.id === host.id && styles.segOn]}
+                  onPress={() => setHostId(host.id)}
+                >
+                  <View style={[styles.dot, { backgroundColor: dotColor(host.connected) }]} />
+                  <Text
+                    style={[styles.modeText, selectedHost?.id === host.id && styles.segTextOn]}
+                    numberOfLines={1}
+                  >
+                    {host.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+        ) : null}
+
         <View style={styles.segRow}>
           <Pressable
             style={[styles.segBtn, kind === 'project' && styles.segOn]}
             onPress={() => setKind('project')}
           >
             <Text style={[styles.segText, kind === 'project' && styles.segTextOn]}>
-              {t('dispatch.targetProject', 'Project window')}
+              {t('dispatch.targetProjectDirsCount', 'Projects ({{count}})', {
+                count: selectedHost?.projects.length ?? 0
+              })}
             </Text>
           </Pressable>
           <Pressable
@@ -94,7 +193,9 @@ export function MobileDispatchTargetSheet(props: {
             onPress={() => setKind('bot')}
           >
             <Text style={[styles.segText, kind === 'bot' && styles.segTextOn]}>
-              {t('dispatch.targetBot', 'Orca Bot')}
+              {t('dispatch.targetBotsCount', 'Orca Bot ({{count}})', {
+                count: selectedHost?.bots.length ?? 0
+              })}
             </Text>
           </Pressable>
         </View>
@@ -127,65 +228,47 @@ export function MobileDispatchTargetSheet(props: {
         />
 
         <ScrollView style={styles.list} keyboardShouldPersistTaps="handled">
-          {kind === 'project' ? (
-            groupedProjects.length === 0 ? (
-              <Text style={styles.empty}>{t('dispatch.noProjects', 'No projects mounted')}</Text>
-            ) : (
-              groupedProjects.map(({ host, worktrees }) => (
-                <View key={host.id} style={styles.group}>
-                  <Text style={styles.groupTitle}>{host.label}</Text>
-                  {worktrees.map((wt) => (
-                    <Pressable
-                      key={`${host.id}:${wt.id}`}
-                      style={styles.row}
-                      onPress={() => {
-                        setQuery('')
-                        props.onPick({ kind: 'project', host, worktree: wt }, applyMode)
-                      }}
-                    >
-                      <FolderGit2 size={16} color={colors.textMuted} />
-                      <View style={styles.rowText}>
-                        <Text style={styles.rowTitle} numberOfLines={1}>
-                          {wt.branch ? `${wt.repoName} (${wt.branch})` : wt.repoName}
-                        </Text>
-                        <Text style={styles.rowSub} numberOfLines={1}>
-                          {wt.windows.length > 0
-                            ? t('dispatch.openWindowsCount', '{{count}} open window(s)', {
-                                count: wt.windows.length
-                              })
-                            : wt.name}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  ))}
-                </View>
-              ))
-            )
-          ) : groupedBots.length === 0 ? (
+          {!selectedHost ? (
+            <Text style={styles.empty}>{t('dispatch.noProjects', 'No projects mounted')}</Text>
+          ) : kind === 'project' ? (
+            <MobileDispatchProjectTree
+              host={selectedHost}
+              query={query}
+              onSelectProject={(project) => {
+                setQuery('')
+                props.onPick(
+                  {
+                    kind: 'project',
+                    host: selectedHost,
+                    project,
+                    worktree: project.primaryWorktree
+                  },
+                  applyMode
+                )
+              }}
+            />
+          ) : filteredBots.length === 0 ? (
             <Text style={styles.empty}>
               {t('dispatch.noBotsOnHost', 'No bots available on this host yet.')}
             </Text>
           ) : (
-            groupedBots.map(({ host, bots }) => (
-              <View key={host.id} style={styles.group}>
-                <Text style={styles.groupTitle}>{host.label}</Text>
-                {bots.map((bot) => (
-                  <Pressable
-                    key={`${host.id}:${bot.id}`}
-                    style={styles.row}
-                    onPress={() => {
-                      setQuery('')
-                      props.onPick({ kind: 'bot', host, bot }, applyMode)
-                    }}
-                  >
-                    <Bot size={16} color={colors.textMuted} />
-                    <Text style={styles.rowTitle} numberOfLines={1}>
-                      {bot.name}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            ))
+            <View style={styles.botList}>
+              {filteredBots.map((bot) => (
+                <Pressable
+                  key={`${selectedHost.id}:${bot.id}`}
+                  style={styles.botRow}
+                  onPress={() => {
+                    setQuery('')
+                    props.onPick({ kind: 'bot', host: selectedHost, bot }, applyMode)
+                  }}
+                >
+                  <Bot size={16} color={colors.textMuted} />
+                  <Text style={styles.rowTitle} numberOfLines={1}>
+                    {bot.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
           )}
         </ScrollView>
       </View>
@@ -198,9 +281,23 @@ const stylesSheet = themedStyleSheet((colors) => ({
   segRow: { flexDirection: 'row', gap: 6 },
   segBtn: {
     flex: 1,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
     paddingVertical: 7,
     borderRadius: 8,
+    backgroundColor: colors.translucentFill
+  },
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  subHostRow: { flexDirection: 'row', gap: 6 },
+  subHostPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
     backgroundColor: colors.translucentFill
   },
   modeBtn: {
@@ -218,15 +315,8 @@ const stylesSheet = themedStyleSheet((colors) => ({
   modeText: { fontSize: 12, fontWeight: '500', color: colors.textMuted },
   segTextOn: { color: colors.bgBase },
   list: { maxHeight: 360 },
-  group: { marginTop: 6, gap: 4 },
-  groupTitle: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.textMuted,
-    paddingHorizontal: 4,
-    paddingVertical: 2
-  },
-  row: {
+  botList: { gap: 4 },
+  botRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -237,8 +327,6 @@ const stylesSheet = themedStyleSheet((colors) => ({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderSubtle
   },
-  rowText: { flex: 1, gap: 1 },
-  rowTitle: { fontSize: 13, fontWeight: '600', color: colors.textPrimary },
-  rowSub: { fontSize: 11, color: colors.textMuted },
+  rowTitle: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.textPrimary },
   empty: { paddingVertical: 24, textAlign: 'center', fontSize: 12, color: colors.textMuted }
 }))

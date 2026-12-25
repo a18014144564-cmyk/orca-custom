@@ -5,7 +5,6 @@ import {
   clampTombstones
 } from './dispatch-clamp'
 import {
-  DEFAULT_DISPATCH_NOTEBOOKS,
   DISPATCH_LIMITS,
   LEGACY_UNRESOLVED_PREFIX,
   type DispatchNotebook,
@@ -173,7 +172,7 @@ export function sanitizeDispatchSyncPayload(raw: unknown, now = Date.now()): Dis
         .filter(isNotebookRecord)
         .map(clampDispatchNotebook)
         .slice(0, DISPATCH_LIMITS.maxNotebooks)
-    : DEFAULT_DISPATCH_NOTEBOOKS
+    : []
   return mergeDispatchSyncPayloads(
     EMPTY_DISPATCH_SYNC_PAYLOAD,
     {

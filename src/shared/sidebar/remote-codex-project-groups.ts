@@ -1,4 +1,5 @@
 import {
+  areCodexProjectGroupsStatesEqual,
   sanitizeCodexProjectGroupsState,
   type CodexProjectGroupsState
 } from './codex-project-groups'
@@ -8,11 +9,11 @@ export function importRemoteCodexProjectGroups(
   hostId: string,
   remoteState: unknown
 ): CodexProjectGroupsState {
-  if (hostId === 'local' || state.byHost[hostId]) {
+  if (hostId === 'local') {
     return state
   }
   const config = sanitizeCodexProjectGroupsState(remoteState).byHost.local
-  if (!config) {
+  if (!config || config.groups.length === 0) {
     return state
   }
   const projectGroupMap: Record<string, string> = {}
@@ -23,10 +24,11 @@ export function importRemoteCodexProjectGroups(
       projectGroupMap[key] = groupId
     }
   }
-  return {
+  const next: CodexProjectGroupsState = {
     byHost: {
       ...state.byHost,
       [hostId]: { groups: config.groups, projectGroupMap }
     }
   }
+  return areCodexProjectGroupsStatesEqual(state, next) ? state : next
 }

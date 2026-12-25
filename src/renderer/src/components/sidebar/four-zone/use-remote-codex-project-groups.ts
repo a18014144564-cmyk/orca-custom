@@ -1,10 +1,7 @@
 import { useEffect, useEffectEvent } from 'react'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type { ExecutionHostId } from '../../../../../shared/execution-host/execution-host'
-import {
-  getCodexProjectGroupsSnapshot,
-  restoreRemoteCodexProjectGroups
-} from './sidebar-codex-project-groups'
+import { restoreRemoteCodexProjectGroups } from './sidebar-codex-project-groups'
 
 export function useRemoteCodexProjectGroups(hostIds: readonly ExecutionHostId[]): void {
   const readHostIds = useEffectEvent(() => hostIds)
@@ -15,11 +12,7 @@ export function useRemoteCodexProjectGroups(hostIds: readonly ExecutionHostId[])
     const pending = new Set<string>()
     const refresh = (): void => {
       for (const hostId of targets) {
-        if (
-          !hostId.startsWith('runtime:') ||
-          pending.has(hostId) ||
-          getCodexProjectGroupsSnapshot().byHost[hostId]
-        ) {
+        if (!hostId.startsWith('runtime:') || pending.has(hostId)) {
           continue
         }
         pending.add(hostId)

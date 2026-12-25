@@ -7,13 +7,13 @@ import {
   clampTombstones
 } from './dispatch-clamp'
 import {
-  DEFAULT_DISPATCH_NOTEBOOKS,
   DISPATCH_LIMITS,
   type DispatchNotebook,
   type DispatchState,
   type DispatchTask,
   type DispatchWindowRef
 } from './dispatch-model'
+import { mergeDispatchNotebooks } from './dispatch-notebooks'
 import { sanitizeDispatchSyncPayload, toSyncedTask } from './dispatch-sync-sanitize'
 
 export { sanitizeDispatchSyncPayload }
@@ -45,7 +45,7 @@ export type DispatchSyncPayload = {
 export const EMPTY_DISPATCH_SYNC_PAYLOAD: DispatchSyncPayload = {
   version: 1,
   tasks: [],
-  notebooks: DEFAULT_DISPATCH_NOTEBOOKS,
+  notebooks: [],
   deletedTaskIds: {},
   deletedNotebookIds: {}
 }
@@ -165,26 +165,15 @@ export function mergeDispatchSyncPayloads(
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_TASKS)
 
-  const notebookMap = new Map<string, DispatchNotebook>()
-  for (const nb of [...base.notebooks, ...incoming.notebooks]) {
-    const existing = notebookMap.get(nb.id)
-    const nextTs = nb.updatedAt ?? 0
-    const prevTs = existing?.updatedAt ?? 0
-    if (!existing || nextTs >= prevTs) {
-      notebookMap.set(nb.id, nb)
-    }
-  }
-  const notebooks = Array.from(notebookMap.values())
-    .filter((nb) => {
-      const deletedAt = deletedNotebookIds[nb.id]
-      return deletedAt === undefined || (nb.updatedAt ?? 0) > deletedAt
-    })
-    .slice(0, MAX_NOTEBOOKS)
+  const notebooks = mergeDispatchNotebooks(
+    [...base.notebooks, ...incoming.notebooks],
+    deletedNotebookIds
+  )
 
   return {
     version: 1,
     tasks,
-    notebooks: notebooks.length > 0 ? notebooks : DEFAULT_DISPATCH_NOTEBOOKS,
+    notebooks,
     deletedTaskIds,
     deletedNotebookIds
   }

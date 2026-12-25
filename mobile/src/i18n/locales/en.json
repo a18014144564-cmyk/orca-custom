@@ -10953,6 +10953,20 @@
     "tabExecute": "Dispatch",
     "deleteNotebook": "Delete notebook",
     "filterProjectsPlaceholder": "Filter projects…",
-    "rowGemini": "Gemini"
+    "rowGemini": "Gemini",
+    "platformWin": "Win",
+    "platformMac": "Mac",
+    "platformOther": "Other",
+    "targetProjectDirsCount": "Projects ({{count}})",
+    "targetBotsCount": "Orca Bot ({{count}})",
+    "branchesCount": "{{count}} branches",
+    "scanNotebooks": "Scan notebooks",
+    "scanNotebooksAction": "↻ Scan notebooks from Gemini",
+    "scanningNotebooks": "Scanning Gemini notebooks…",
+    "notebookAutoOpen": "Auto open",
+    "noNotebooksHint": "No notebooks detected yet. Open Gemini and click Scan notebooks.",
+    "geminiModeNotebook": "Notebook",
+    "geminiModeCurrent": "Current page",
+    "geminiModeBlank": "Blank chat"
   }
 }

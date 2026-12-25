@@ -1,6 +1,5 @@
 import { clampDispatchNotebook, clampDispatchTask, clampTombstones } from './dispatch-clamp'
 import {
-  DEFAULT_DISPATCH_NOTEBOOKS,
   DEFAULT_DISPATCH_STATE,
   DISPATCH_LIMITS,
   type DispatchNotebook,
@@ -83,7 +82,7 @@ export function normalizeDispatchState(raw: unknown): DispatchState {
         .filter(isNotebookLike)
         .slice(0, DISPATCH_LIMITS.maxNotebooks)
         .map(clampDispatchNotebook)
-    : DEFAULT_DISPATCH_NOTEBOOKS
+    : []
   const activeTaskId =
     typeof activeRaw === 'string' && tasks.some((t) => t.id === activeRaw)
       ? activeRaw
@@ -91,7 +90,7 @@ export function normalizeDispatchState(raw: unknown): DispatchState {
 
   return {
     tasks,
-    notebooks: notebooks.length > 0 ? notebooks : DEFAULT_DISPATCH_NOTEBOOKS,
+    notebooks,
     activeTaskId,
     deletedTaskIds: toNumberRecord(deletedTasksRaw),
     deletedNotebookIds: toNumberRecord(deletedNotebooksRaw),
