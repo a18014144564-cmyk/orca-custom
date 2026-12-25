@@ -273,6 +273,7 @@ export class RuntimeRpcWebSocketDispatch extends RuntimeRpcShareDispatch {
     if (multiUser) {
       const guard = await multiUser.guardRpcRequestAsync({
         deviceId: device.deviceId,
+        parentDeviceId: device.parentDeviceId,
         deviceToken: token ?? authenticatedSocket?.device.deviceToken ?? null,
         method: request.method,
         params: request.params

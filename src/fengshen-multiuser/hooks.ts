@@ -263,8 +263,27 @@ export class FengshenMultiUserController {
     await this.aiMeteringProxy.stop()
   }
 
-  resolveBinding(deviceId: string, deviceToken?: string | null): PersistedDeviceBinding | null {
-    return this.deviceStore.resolve(deviceId, deviceToken)
+  resolveBinding(
+    deviceId: string,
+    deviceToken?: string | null,
+    parentDeviceId?: string | null
+  ): PersistedDeviceBinding | null {
+    const direct = this.deviceStore.resolve(deviceId, deviceToken)
+    if (direct) {
+      return direct
+    }
+    if (parentDeviceId && parentDeviceId !== deviceId) {
+      const parentBinding = this.deviceStore.resolve(parentDeviceId)
+      if (parentBinding) {
+        return this.deviceStore.bindDevice({
+          deviceId,
+          deviceToken: deviceToken ?? undefined,
+          userContext: parentBinding.userContext,
+          seatDatabaseUrl: parentBinding.seatDatabaseUrl
+        })
+      }
+    }
+    return null
   }
 
   /**
@@ -273,11 +292,12 @@ export class FengshenMultiUserController {
    */
   async guardRpcRequestAsync(args: {
     deviceId: string
+    parentDeviceId?: string | null
     deviceToken?: string | null
     method: string
     params: unknown
   }): Promise<{ ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string }> {
-    const binding = this.resolveBinding(args.deviceId, args.deviceToken)
+    const binding = this.resolveBinding(args.deviceId, args.deviceToken, args.parentDeviceId)
     if (!binding) {
       return {
         ok: false,
@@ -301,11 +321,12 @@ export class FengshenMultiUserController {
    */
   guardRpcRequest(args: {
     deviceId: string
+    parentDeviceId?: string | null
     deviceToken?: string | null
     method: string
     params: unknown
   }): { ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string } {
-    const binding = this.resolveBinding(args.deviceId, args.deviceToken)
+    const binding = this.resolveBinding(args.deviceId, args.deviceToken, args.parentDeviceId)
     if (!binding) {
       return {
         ok: false,
