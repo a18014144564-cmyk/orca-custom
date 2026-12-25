@@ -11027,5 +11027,15 @@
     "hubLocalWebOption": "Local Gemini web",
     "manualComposeMenu": "Compose dispatch…",
     "returnToGeminiShort": "Fill result"
+  },
+  "ota": {
+    "readyTapApply": "OTA {{tag}} · Tap to apply",
+    "baseUpgrade": "New base {{tag}}",
+    "checking": "Checking…",
+    "restartNeededTitle": "Update ready",
+    "restartNeededBody": "Close and reopen Orca to load {{tag}}.",
+    "upToDateTitle": "Up to date",
+    "upToDateBody": "Running latest {{tag}}.",
+    "checkFailedBody": "OTA check failed: {{error}}"
   }
 }

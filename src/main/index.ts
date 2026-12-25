@@ -1,7 +1,17 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain } from 'electron'
 import { registerGeminiHubBrowserWindow } from './dispatch/gemini-hub-window'
+import { registerDesktopOtaHost, scheduleDesktopOtaStartup } from './ota/desktop-ota-service'
 
 registerGeminiHubBrowserWindow(BrowserWindow)
+registerDesktopOtaHost({
+  getUserDataPath: () => app.getPath('userData'),
+  isPackaged: () => app.isPackaged,
+  getAppVersion: () => app.getVersion(),
+  relaunchApp: () => {
+    app.relaunch()
+    app.exit(0)
+  }
+})
 import { isRoutedOrcaDeepLink } from './startup/open-routing/orca-deep-link-url'
 import { createMacAppActivationHandler } from './window/activation/macos-app-activation'
 import {
@@ -239,6 +249,7 @@ if (preflightReady) {
         openMainWindow,
         handleMacAppActivation
       })
+      scheduleDesktopOtaStartup()
     } catch (error) {
       const detail = errorMessage(error)
       const message =

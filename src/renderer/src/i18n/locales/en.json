@@ -36840,5 +36840,12 @@
     "taskNamePlaceholderShort": "Task name (optional)",
     "existingWindowsCount": "Existing ({{count}})",
     "worktreeLabel": "Workspace:"
+  },
+  "ota": {
+    "readyRestart": "OTA {{tag}} · Restart",
+    "readyTooltip": "Update {{tag}} downloaded. Click to restart and apply.",
+    "baseUpgrade": "New base {{tag}}",
+    "baseUpgradeTooltip": "New base installer {{tag}} available. Click to download.",
+    "checking": "Checking…"
   }
 }

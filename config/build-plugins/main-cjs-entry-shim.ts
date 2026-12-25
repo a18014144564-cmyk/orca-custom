@@ -1,4 +1,5 @@
 import type { Plugin } from 'vite'
+import { parseCustomBuildTag } from '../../src/shared/custom-build-info'
 import { createInheritedOrcaIdentityDropBanner } from './inherited-orca-identity-banner'
 
 const MAIN_RUNTIME_FILE_NAME = 'main-runtime.js'
@@ -93,6 +94,85 @@ export function createMainCompileCacheEnableBanner(): string {
  * loading the runtime bundle via `require('./main-runtime.js')` avoids retaining a second ~7.5 MiB
  * copy of the main bundle source in V8 heap.
  */
+/** Load a staged R2 OTA bundle inside userData/ota-bundles with 2-strike rollback guard. */
+export function createMainOtaLoaderBanner(baseBuildNumber: number, bakedTag: string): string {
+  const safeBase = Number.isInteger(baseBuildNumber) && baseBuildNumber > 0 ? baseBuildNumber : 0
+  return `;(() => {
+  try {
+    const installedBase = ${safeBase}
+    if (!process.env.ORCA_BASE_BUILD_TAG && ${JSON.stringify(bakedTag)}) {
+      process.env.ORCA_BASE_BUILD_TAG = ${JSON.stringify(bakedTag)}
+    }
+    if (installedBase <= 0 || process.env.ORCA_DISABLE_OTA === '1') return
+    const { app } = require('electron')
+    if (!app || !app.isPackaged) return
+    const fs = require('node:fs')
+    const path = require('node:path')
+    const mod = require('node:module')
+    const otaRoot = path.resolve(app.getPath('userData'), 'ota-bundles')
+    const activePath = path.join(otaRoot, 'active.json')
+    if (!fs.existsSync(activePath)) return
+    const clearActive = () => {
+      try { fs.unlinkSync(activePath) } catch {}
+    }
+    let active
+    try {
+      active = JSON.parse(fs.readFileSync(activePath, 'utf8'))
+    } catch {
+      clearActive()
+      return
+    }
+    const attempts = Number.isFinite(active?.bootAttempts) ? Math.max(0, active.bootAttempts) : 0
+    if (
+      !active ||
+      active.baseBuildNumber !== installedBase ||
+      typeof active.otaSeq !== 'number' ||
+      active.otaSeq <= 0 ||
+      typeof active.bundleDir !== 'string' ||
+      attempts >= 2
+    ) {
+      clearActive()
+      return
+    }
+    const resolvedBundle = path.resolve(active.bundleDir)
+    if (!resolvedBundle.startsWith(otaRoot + path.sep)) {
+      clearActive()
+      return
+    }
+    const otaOut = path.join(resolvedBundle, 'out')
+    const runtimeEntry = path.join(otaOut, 'main', 'main-runtime.js')
+    const preloadEntry = path.join(otaOut, 'preload', 'index.js')
+    const rendererEntry = path.join(otaOut, 'renderer', 'index.html')
+    if (!fs.existsSync(runtimeEntry) || !fs.existsSync(preloadEntry) || !fs.existsSync(rendererEntry)) {
+      clearActive()
+      return
+    }
+    const nextRecord = { ...active, bootAttempts: attempts + 1 }
+    fs.writeFileSync(activePath, JSON.stringify(nextRecord, null, 2), 'utf8')
+    const extraNodePaths = [
+      path.join(process.resourcesPath, 'app.asar', 'node_modules'),
+      path.join(process.resourcesPath, 'node_modules')
+    ]
+    const prevNodePath = (process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean)
+    process.env.NODE_PATH = extraNodePaths.concat(prevNodePath).join(path.delimiter)
+    if (typeof mod.Module?._initPaths === 'function') mod.Module._initPaths()
+    process.env.ORCA_OTA_OUT_DIR = otaOut
+    if (typeof active.buildTag === 'string' && active.buildTag) {
+      process.env.ORCA_ACTIVE_OTA_TAG = active.buildTag
+    }
+    try {
+      module.exports = require(runtimeEntry)
+      globalThis.__orcaOtaLoaded = true
+    } catch {
+      delete process.env.ORCA_OTA_OUT_DIR
+      delete process.env.ORCA_ACTIVE_OTA_TAG
+      clearActive()
+    }
+  } catch {}
+})();
+`
+}
+
 export function createMainCjsEntryShimPlugin(): Plugin {
   return {
     name: 'orca-main-cjs-entry-shim',
@@ -115,7 +195,13 @@ export function createMainCjsEntryShimPlugin(): Plugin {
         })
         delete bundle['index.js.map']
       }
-      entry.code = `${createInheritedOrcaIdentityDropBanner()}${createMainCompileCacheEnableBanner()}module.exports = require('./${MAIN_RUNTIME_FILE_NAME}')\n`
+      const bakedTag = (
+        process.env.ORCA_CUSTOM_BUILD_TAG ||
+        process.env.VITE_ORCA_CUSTOM_BUILD_TAG ||
+        ''
+      ).trim()
+      const baseBuildNumber = parseCustomBuildTag(bakedTag)?.baseBuildNumber ?? 0
+      entry.code = `${createInheritedOrcaIdentityDropBanner()}${createMainCompileCacheEnableBanner()}${createMainOtaLoaderBanner(baseBuildNumber, bakedTag)}if (!globalThis.__orcaOtaLoaded) { module.exports = require('./${MAIN_RUNTIME_FILE_NAME}') }\n`
     }
   }
 }

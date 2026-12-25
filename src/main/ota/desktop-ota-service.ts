@@ -1,0 +1,311 @@
+import { createHash } from 'node:crypto'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
+import { join, resolve, sep } from 'node:path'
+import { parseCustomBuildTag } from '../../shared/custom-build-info'
+import {
+  evaluateOtaManifest,
+  getOtaManifestUrl,
+  parseOtaManifest,
+  validateOtaBundleUrl,
+  type OtaBootRecord,
+  type OtaManifest
+} from '../../shared/ota/ota-manifest'
+import { extractTarGzToDirectory } from '../../shared/ota/ota-tar-archive'
+
+const AUTO_CHECK_DELAY_MS = 8_000
+const HEALTHY_MARK_DELAY_MS = 6_000
+const AUTO_CHECK_INTERVAL_MS = 5 * 60 * 1000
+const OTA_ROOT_DIRNAME = 'ota-bundles'
+
+export type DesktopOtaHost = {
+  getUserDataPath: () => string
+  isPackaged: () => boolean
+  getAppVersion: () => string
+  relaunchApp: () => void
+}
+
+export type DesktopOtaStatus = {
+  phase: 'idle' | 'checking' | 'downloading' | 'ready' | 'base-upgrade' | 'error'
+  enabled: boolean
+  activeTag: string
+  activeShortTag: string
+  baseBuildNumber: number
+  activeOtaSeq: number
+  readyShortTag: string | null
+  readyBuildTag: string | null
+  baseUpgradeShortTag: string | null
+  lastCheckedAt: number | null
+  lastError: string | null
+}
+
+let host: DesktopOtaHost | null = null
+let checkInFlight: Promise<DesktopOtaStatus> | null = null
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let startupDone = false
+
+function readBakedTag(): string {
+  const fromGlobal = typeof ORCA_CUSTOM_BUILD_TAG === 'string' ? ORCA_CUSTOM_BUILD_TAG.trim() : ''
+  return fromGlobal || process.env.ORCA_CUSTOM_BUILD_TAG?.trim() || ''
+}
+
+function readBaseBuildInfo() {
+  const baseRaw = process.env.ORCA_BASE_BUILD_TAG?.trim() || readBakedTag()
+  const activeRaw = process.env.ORCA_ACTIVE_OTA_TAG?.trim() || readBakedTag()
+  return {
+    base: parseCustomBuildTag(baseRaw),
+    active: parseCustomBuildTag(activeRaw)
+  }
+}
+
+let currentPhase: DesktopOtaStatus['phase'] = 'idle'
+let readyShortTag: string | null = null
+let readyBuildTag: string | null = null
+let baseUpgradeShortTag: string | null = null
+let lastCheckedAt: number | null = null
+let lastError: string | null = null
+
+export function registerDesktopOtaHost(nextHost: DesktopOtaHost): void {
+  host = nextHost
+}
+
+function otaRootDir(): string | null {
+  if (!host) {
+    return null
+  }
+  try {
+    return resolve(host.getUserDataPath(), OTA_ROOT_DIRNAME)
+  } catch {
+    return null
+  }
+}
+
+function activeJsonPath(): string | null {
+  const root = otaRootDir()
+  return root ? join(root, 'active.json') : null
+}
+
+function readActiveRecord(): OtaBootRecord | null {
+  const file = activeJsonPath()
+  if (!file || !existsSync(file)) {
+    return null
+  }
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf-8'))
+    if (parsed && typeof parsed === 'object') {
+      return parsed as OtaBootRecord
+    }
+  } catch {
+    // Ignore corrupt active.json.
+  }
+  return null
+}
+
+export function getDesktopOtaStatus(): DesktopOtaStatus {
+  const { base, active } = readBaseBuildInfo()
+  const activeRecord = readActiveRecord()
+  const enabled = Boolean(
+    host?.isPackaged() && process.env.ORCA_DISABLE_OTA !== '1' && (base?.baseBuildNumber ?? 0) > 0
+  )
+  const effectiveShortTag = active?.shortTag || base?.shortTag || ''
+  const effectiveTag = active?.raw || base?.raw || ''
+  const activeOtaSeq = Math.max(active?.otaSeq ?? 0, activeRecord?.otaSeq ?? 0)
+  return {
+    phase: currentPhase,
+    enabled,
+    activeTag: effectiveTag,
+    activeShortTag: effectiveShortTag,
+    baseBuildNumber: base?.baseBuildNumber ?? 0,
+    activeOtaSeq,
+    readyShortTag,
+    readyBuildTag,
+    baseUpgradeShortTag,
+    lastCheckedAt,
+    lastError
+  }
+}
+
+function markBootHealthyAndPrune(): void {
+  const root = otaRootDir()
+  const file = activeJsonPath()
+  if (!root || !file) {
+    return
+  }
+  const active = readActiveRecord()
+  if (active && active.bootAttempts !== 0) {
+    try {
+      writeFileSync(file, JSON.stringify({ ...active, bootAttempts: 0 }, null, 2), 'utf-8')
+    } catch {
+      // Ignore write failures.
+    }
+  }
+  const keepDirs = new Set<string>()
+  if (active?.bundleDir) {
+    keepDirs.add(resolve(active.bundleDir))
+  }
+  if (readyBuildTag) {
+    keepDirs.add(resolve(root, readyBuildTag))
+  }
+  try {
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!entry.isDirectory()) {
+        continue
+      }
+      const abs = resolve(root, entry.name)
+      if (!keepDirs.has(abs) && abs.startsWith(`${root}${sep}`)) {
+        rmSync(abs, { recursive: true, force: true })
+      }
+    }
+  } catch {
+    // Ignore cleanup errors.
+  }
+}
+
+async function downloadAndStageBundle(manifest: OtaManifest): Promise<void> {
+  const root = otaRootDir()
+  if (!root) {
+    throw new Error('ota_host_unavailable')
+  }
+  const safeUrl = validateOtaBundleUrl(manifest.bundleUrl)
+  if (!safeUrl) {
+    throw new Error('ota_invalid_bundle_url')
+  }
+  const response = await fetch(safeUrl, { cache: 'no-store' })
+  if (!response.ok) {
+    throw new Error(`ota_download_http_${response.status}`)
+  }
+  const buffer = Buffer.from(await response.arrayBuffer())
+  if (manifest.sizeBytes > 0 && buffer.length !== manifest.sizeBytes) {
+    throw new Error('ota_size_mismatch')
+  }
+  const digest = createHash('sha256').update(buffer).digest('hex').toLowerCase()
+  if (digest !== manifest.sha256.toLowerCase()) {
+    throw new Error('ota_sha256_mismatch')
+  }
+
+  mkdirSync(root, { recursive: true })
+  const stageDir = join(root, `.staging-${manifest.buildTag}-${Date.now()}`)
+  const finalDir = join(root, manifest.buildTag)
+  try {
+    extractTarGzToDirectory(buffer, stageDir)
+    const required = [
+      join(stageDir, 'out', 'main', 'main-runtime.js'),
+      join(stageDir, 'out', 'preload', 'index.js'),
+      join(stageDir, 'out', 'renderer', 'index.html')
+    ]
+    if (!required.every((filePath) => existsSync(filePath))) {
+      throw new Error('ota_bundle_incomplete')
+    }
+    if (existsSync(finalDir)) {
+      rmSync(finalDir, { recursive: true, force: true })
+    }
+    renameSync(stageDir, finalDir)
+  } catch (err) {
+    rmSync(stageDir, { recursive: true, force: true })
+    throw err
+  }
+
+  const record: OtaBootRecord = {
+    baseBuildNumber: manifest.baseBuildNumber,
+    otaSeq: manifest.otaSeq,
+    buildTag: manifest.buildTag,
+    shortTag: manifest.shortTag,
+    bootAttempts: 0,
+    bundleDir: finalDir
+  }
+  writeFileSync(join(root, 'active.json'), JSON.stringify(record, null, 2), 'utf-8')
+  readyShortTag = manifest.shortTag
+  readyBuildTag = manifest.buildTag
+  currentPhase = 'ready'
+  lastError = null
+}
+
+export async function checkDesktopOtaUpdate(): Promise<DesktopOtaStatus> {
+  if (checkInFlight) {
+    return checkInFlight
+  }
+  const status = getDesktopOtaStatus()
+  if (!status.enabled || !host) {
+    return status
+  }
+  checkInFlight = (async () => {
+    currentPhase = readyBuildTag ? 'ready' : 'checking'
+    lastError = null
+    try {
+      const response = await fetch(getOtaManifestUrl('desktop'), { cache: 'no-store' })
+      lastCheckedAt = Date.now()
+      if (!response.ok) {
+        currentPhase = readyBuildTag ? 'ready' : 'error'
+        lastError = `HTTP ${response.status}`
+        return getDesktopOtaStatus()
+      }
+      const manifest = parseOtaManifest(await response.json())
+      const { base, active } = readBaseBuildInfo()
+      const activeRecord = readActiveRecord()
+      const decision = evaluateOtaManifest(manifest, {
+        baseAppVersion: host.getAppVersion(),
+        baseBuildNumber: base?.baseBuildNumber ?? 0,
+        activeOtaSeq: Math.max(active?.otaSeq ?? 0, activeRecord?.otaSeq ?? 0)
+      })
+      if (decision.kind === 'base-upgrade-available') {
+        baseUpgradeShortTag = decision.shortTag
+        currentPhase = readyBuildTag ? 'ready' : 'base-upgrade'
+      } else if (decision.kind === 'ota-available') {
+        if (readyBuildTag === decision.manifest.buildTag) {
+          currentPhase = 'ready'
+        } else {
+          currentPhase = 'downloading'
+          await downloadAndStageBundle(decision.manifest)
+        }
+      } else if (!readyBuildTag) {
+        baseUpgradeShortTag = null
+        currentPhase = 'idle'
+      }
+    } catch (err) {
+      currentPhase = readyBuildTag ? 'ready' : 'error'
+      lastError = err instanceof Error ? err.message : 'ota_check_failed'
+    }
+    return getDesktopOtaStatus()
+  })().finally(() => {
+    checkInFlight = null
+  })
+  return checkInFlight
+}
+
+export function applyDesktopOtaUpdate(): { ok: boolean; reason?: string } {
+  if (!host) {
+    return { ok: false, reason: 'ota_host_unavailable' }
+  }
+  const active = readActiveRecord()
+  if (!active || active.otaSeq <= 0) {
+    return { ok: false, reason: 'no_staged_update' }
+  }
+  host.relaunchApp()
+  return { ok: true }
+}
+
+export function scheduleDesktopOtaStartup(): void {
+  if (startupDone || !host?.isPackaged() || process.env.ORCA_DISABLE_OTA === '1') {
+    return
+  }
+  startupDone = true
+  const healthyTimer = setTimeout(() => {
+    markBootHealthyAndPrune()
+  }, HEALTHY_MARK_DELAY_MS)
+  healthyTimer.unref?.()
+  const initialTimer = setTimeout(() => {
+    void checkDesktopOtaUpdate()
+  }, AUTO_CHECK_DELAY_MS)
+  initialTimer.unref?.()
+  pollTimer = setInterval(() => {
+    void checkDesktopOtaUpdate()
+  }, AUTO_CHECK_INTERVAL_MS)
+  pollTimer.unref?.()
+}

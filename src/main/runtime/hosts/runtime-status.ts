@@ -282,6 +282,7 @@ export abstract class OrcaRuntimeWithGetStatus extends RuntimeWorkspaceChangeEve
       resolveAvailableWindowsTerminalShell(configuredShell, gitBashAvailable) ?? null
     const peerFingerprint = this.agentProjections.readPeerFingerprint()
     const customBuildTag =
+      process.env.ORCA_ACTIVE_OTA_TAG?.trim() ||
       (typeof ORCA_CUSTOM_BUILD_TAG === 'string' && ORCA_CUSTOM_BUILD_TAG.trim()) ||
       process.env.ORCA_CUSTOM_BUILD_TAG?.trim() ||
       null

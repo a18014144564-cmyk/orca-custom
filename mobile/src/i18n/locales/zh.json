@@ -10903,5 +10903,15 @@
     "hubLocalWebOption": "本机网页版 Gemini",
     "manualComposeMenu": "手动派发…",
     "returnToGeminiShort": "填回结果"
+  },
+  "ota": {
+    "readyTapApply": "热更 {{tag}} · 点此生效",
+    "baseUpgrade": "有新底座 {{tag}}",
+    "checking": "检查热更…",
+    "restartNeededTitle": "热更新已就绪",
+    "restartNeededBody": "划掉并重开 Orca 即可生效（{{tag}}）。",
+    "upToDateTitle": "已是最新",
+    "upToDateBody": "当前已是最新 {{tag}}。",
+    "checkFailedBody": "检查热更失败：{{error}}"
   }
 }

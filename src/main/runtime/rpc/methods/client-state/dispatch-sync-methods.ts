@@ -24,6 +24,11 @@ import {
   getGeminiLoginSnapshot,
   interactGeminiLogin
 } from '../../../../dispatch/gemini-hub-remote-login'
+import {
+  applyDesktopOtaUpdate,
+  checkDesktopOtaUpdate,
+  getDesktopOtaStatus
+} from '../../../../ota/desktop-ota-service'
 import { defineMethod } from '../../core'
 
 export const DISPATCH_SYNC_METHODS = [
@@ -90,5 +95,26 @@ export const DISPATCH_SYNC_METHODS = [
     share: 'not-shared',
     params: DispatchGeminiLoginInteractParams,
     handler: (params) => interactGeminiLogin(params)
+  }),
+  defineMethod({
+    name: 'ota.status',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: null,
+    handler: () => getDesktopOtaStatus()
+  }),
+  defineMethod({
+    name: 'ota.check',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: null,
+    handler: () => checkDesktopOtaUpdate()
+  }),
+  defineMethod({
+    name: 'ota.apply',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: null,
+    handler: () => applyDesktopOtaUpdate()
   })
 ]

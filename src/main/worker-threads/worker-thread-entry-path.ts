@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, posix, win32 } from 'node:path'
 import { getAppEnvironment, hasAppEnvironment } from '../../shared/app-lifecycle/app-environment'
 import {
@@ -87,6 +88,13 @@ export function resolveWorkerThreadEntryPath(
   if (bundledAotPath) {
     return bundledAotPath
   }
+  const otaOutDir = process.env.ORCA_OTA_OUT_DIR?.trim()
+  if (otaOutDir) {
+    const otaCandidate = join(otaOutDir, 'main', entryFileName)
+    if (existsSync(otaCandidate)) {
+      return otaCandidate
+    }
+  }
   // Plain-Node orcad can be packaged without Electron resources; its workers live beside the module.
   if (layout.isPackaged && layout.resourcesPath) {
     return join(layout.resourcesPath, 'app.asar', 'out', 'main', entryFileName)
@@ -121,7 +129,11 @@ export function currentWorkerEntryLayout(moduleDir: string): WorkerEntryLayout {
  * installs and app-less children of a packaged app (isPackaged is false without an AppEnvironment) get none.
  */
 export function resolveDevCheckoutRoot(layout: WorkerEntryLayout): string | null {
-  if (layout.isPackaged || /[\\/]app\.asar(\.unpacked)?([\\/]|$)/.test(layout.moduleDir)) {
+  if (
+    layout.isPackaged ||
+    Boolean(process.env.ORCA_OTA_OUT_DIR?.trim()) ||
+    /[\\/](app\.asar(\.unpacked)?|ota-bundles)([\\/]|$)/.test(layout.moduleDir)
+  ) {
     return null
   }
   const outDir = dirname(layout.moduleDir)
