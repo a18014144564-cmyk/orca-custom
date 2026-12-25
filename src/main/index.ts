@@ -1,4 +1,7 @@
-import { app, clipboard, dialog, ipcMain } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain } from 'electron'
+import { registerGeminiHubBrowserWindow } from './dispatch/gemini-hub-window'
+
+registerGeminiHubBrowserWindow(BrowserWindow)
 import { isRoutedOrcaDeepLink } from './startup/open-routing/orca-deep-link-url'
 import { createMacAppActivationHandler } from './window/activation/macos-app-activation'
 import {

@@ -20,9 +20,14 @@ let hubPartition: string | null = null
 let configuredPartition: string | null = null
 let idleTimer: ReturnType<typeof setTimeout> | null = null
 let taskQueue: Promise<void> = Promise.resolve()
+let registeredBrowserWindow: typeof ElectronBrowserWindow | null = null
+
+export function registerGeminiHubBrowserWindow(ctor: typeof ElectronBrowserWindow): void {
+  registeredBrowserWindow = ctor
+}
 
 export function isElectronAvailable(): boolean {
-  return Boolean(process.versions.electron)
+  return Boolean(process.versions.electron && registeredBrowserWindow)
 }
 
 export function hubSleep(ms: number): Promise<void> {
@@ -88,8 +93,11 @@ export async function ensureHubWindow(): Promise<ElectronBrowserWindow> {
     return hubWindow
   }
   destroyHubWindow()
-  const { BrowserWindow } = await import('electron')
-  const win = new BrowserWindow({
+  const BrowserWindowCtor = registeredBrowserWindow
+  if (!BrowserWindowCtor) {
+    throw new Error('gemini_hub_unavailable')
+  }
+  const win = new BrowserWindowCtor({
     show: false,
     width: 1280,
     height: 900,
