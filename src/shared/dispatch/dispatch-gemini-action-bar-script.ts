@@ -22,7 +22,7 @@ export function buildDispatchActionBarJsSnippet(): string {
     const style = document.createElement('style');
     style.setAttribute(STYLE_ATTR, '1');
     style.textContent = [
-      '#' + OVERLAY_ID + '{position:fixed;inset:0;pointer-events:none;z-index:2147483000;overflow:hidden;}',
+      '#' + OVERLAY_ID + '{position:fixed;inset:0;pointer-events:none;z-index:40;overflow:hidden;}',
       '.orca-dispatch-bar{position:fixed;top:0;left:0;pointer-events:auto;display:inline-flex;align-items:center;gap:2px;will-change:transform;color:#3f3f46;}',
       'body.dark-theme ~ #' + OVERLAY_ID + ' .orca-dispatch-bar{color:#e4e4e7;}',
       '.orca-dispatch-bar[data-code-block="1"]{color:#f4f4f5;}',

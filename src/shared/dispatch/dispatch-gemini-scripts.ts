@@ -172,6 +172,11 @@ ${buildDispatchActionBarJsSnippet()}
     if (location.hostname !== 'gemini.google.com' || document.hidden) return;
     ensureStyle();
     const root = ensureOverlayRoot();
+    const drawerOpen = Boolean(document.querySelector('mat-sidenav.mat-drawer-opened, .mat-drawer-backdrop-shown'));
+    if (drawerOpen) {
+      Array.from(root.children).forEach((child) => { child.style.display = 'none'; });
+      return;
+    }
     const isGenerating = Boolean(document.querySelector(GENERATING_SELECTOR));
     const minTop = 52;
     const maxBottom = Math.max(minTop + 40, window.innerHeight - 86);

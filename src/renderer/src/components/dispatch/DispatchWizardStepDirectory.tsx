@@ -22,11 +22,13 @@ type Props = {
   kind: TargetKind
   selectedProjectId: string
   selectedBotId: string
+  botChatMode: 'new' | 'home'
   onSelectHost: (hostId: string) => void
   onSelectKind: (kind: TargetKind) => void
   onSelectProject: (projectId: string) => void
   onDoubleClickProject: (projectId: string) => void
   onSelectBot: (botId: string) => void
+  onBotChatModeChange: (mode: 'new' | 'home') => void
 }
 
 export function DispatchWizardStepDirectory({
@@ -35,11 +37,13 @@ export function DispatchWizardStepDirectory({
   kind,
   selectedProjectId,
   selectedBotId,
+  botChatMode,
   onSelectHost,
   onSelectKind,
   onSelectProject,
   onDoubleClickProject,
-  onSelectBot
+  onSelectBot,
+  onBotChatModeChange
 }: Props): React.JSX.Element {
   const t = useTranslate()
   const projectGroupsState = useCodexProjectGroups()
@@ -282,6 +286,37 @@ export function DispatchWizardStepDirectory({
           })
         )}
       </div>
+      {kind === 'bot' ? (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-2xs text-muted-foreground">对话方式</span>
+          <div className="inline-flex rounded-md bg-muted p-0.5">
+            <button
+              type="button"
+              onClick={() => onBotChatModeChange('new')}
+              className={cn(
+                'rounded px-2 py-1 text-2xs font-medium transition-colors',
+                botChatMode === 'new'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              新开独立子对话
+            </button>
+            <button
+              type="button"
+              onClick={() => onBotChatModeChange('home')}
+              className={cn(
+                'rounded px-2 py-1 text-2xs font-medium transition-colors',
+                botChatMode === 'home'
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              )}
+            >
+              绑定主窗口
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   )
 }

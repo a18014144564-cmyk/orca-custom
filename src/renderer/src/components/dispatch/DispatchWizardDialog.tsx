@@ -22,6 +22,7 @@ import {
   type TargetKind,
   type WindowMode
 } from './dispatch-target-selection'
+import { openNewBotTabAndDispatch } from './dispatch-actions'
 import { DispatchWizardStepDirectory } from './DispatchWizardStepDirectory'
 import { DispatchWizardStepGemini } from './DispatchWizardStepGemini'
 import { DispatchWizardStepWindow } from './DispatchWizardStepWindow'
@@ -93,6 +94,8 @@ export function DispatchWizardDialog({
   const [winMode, setWinMode] = useState<WindowMode>('new')
   const [windowId, setWindowId] = useState('')
   const [agent, setAgent] = useState('antigravity')
+  const [botChatMode, setBotChatMode] = useState<'new' | 'home'>('new')
+  const [finishing, setFinishing] = useState(false)
 
   const sel = resolveDispatchSelection(
     hosts,
@@ -136,14 +139,36 @@ export function DispatchWizardDialog({
     setScanning(false)
   }
 
-  const handleFinish = () => {
-    const initialWindow = buildWindowRefFromSelection({
+  const handleFinish = async () => {
+    if (finishing) {
+      return
+    }
+    let initialWindow = buildWindowRefFromSelection({
       sel,
       kind,
       winMode,
       agent,
       newLabelSuffix: mode === 'create' ? '待启动' : '新标签'
     })
+    if (kind === 'bot' && botChatMode === 'new' && sel.host && sel.bot) {
+      setFinishing(true)
+      try {
+        const launched = await openNewBotTabAndDispatch({
+          hostRuntimeId: sel.host.hostRuntimeId,
+          hostLabel: sel.host.label,
+          botId: sel.bot.id,
+          botName: sel.bot.name,
+          worktreeId: sel.bot.folderWorkspaceId,
+          prompt: '',
+          label: `${sel.host.label} · ${sel.bot.name} · ${name.trim() || '子对话'}`
+        })
+        initialWindow = launched.window
+      } catch {
+        // Fall back to existing Home chat if starting a side chat fails (e.g. host offline).
+      } finally {
+        setFinishing(false)
+      }
+    }
     if (mode !== 'create') {
       if (initialWindow) {
         onApplyWindow(mode, initialWindow)
@@ -257,6 +282,7 @@ export function DispatchWizardDialog({
               kind={kind}
               selectedProjectId={sel.project?.id ?? ''}
               selectedBotId={sel.bot?.id ?? ''}
+              botChatMode={botChatMode}
               onSelectHost={(nextId) => {
                 setHostId(nextId)
                 setTargetId('')
@@ -276,6 +302,7 @@ export function DispatchWizardDialog({
               }}
               onDoubleClickProject={enterStep3ForProject}
               onSelectBot={setTargetId}
+              onBotChatModeChange={setBotChatMode}
             />
           ) : (
             <DispatchWizardStepWindow
@@ -312,8 +339,13 @@ export function DispatchWizardDialog({
               {t('common.cancel', 'Cancel')}
             </Button>
             {isFinalStep ? (
-              <Button variant="default" size="xs" onClick={handleFinish}>
-                {t('dispatch.wizardFinish', 'Finish')}
+              <Button
+                variant="default"
+                size="xs"
+                disabled={finishing}
+                onClick={() => void handleFinish()}
+              >
+                {finishing ? '创建中…' : t('dispatch.wizardFinish', 'Finish')}
               </Button>
             ) : (
               <Button

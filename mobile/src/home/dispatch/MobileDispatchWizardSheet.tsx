@@ -88,6 +88,7 @@ export function MobileDispatchWizardSheet(props: {
   const [query, setQuery] = useState('')
   const [projectKey, setProjectKey] = useState('')
   const [botId, setBotId] = useState('')
+  const [botChatMode, setBotChatMode] = useState<'new' | 'home'>('new')
   const [worktreeId, setWorktreeId] = useState('')
   const [winMode, setWinMode] = useState<MobileWindowMode>('new')
   const [windowId, setWindowId] = useState('')
@@ -108,6 +109,7 @@ export function MobileDispatchWizardSheet(props: {
     setQuery('')
     setProjectKey('')
     setBotId('')
+    setBotChatMode('new')
     setWorktreeId('')
     setWinMode('new')
     setWindowId('')
@@ -157,6 +159,7 @@ export function MobileDispatchWizardSheet(props: {
       return null
     }
     if (kind === 'bot' && selectedBot) {
+      const useSideChat = botChatMode === 'new'
       return {
         id: createDispatchId('win'),
         kind: 'bot',
@@ -166,13 +169,12 @@ export function MobileDispatchWizardSheet(props: {
         worktreeId: selectedBot.folderWorkspaceId,
         botId: selectedBot.id,
         botName: selectedBot.name,
-        botSessionId: selectedBot.chatSessionId,
-        orcaSessionId: selectedBot.chatSessionId,
+        botSessionId: useSideChat ? undefined : selectedBot.chatSessionId,
+        orcaSessionId: useSideChat ? undefined : selectedBot.chatSessionId,
         agent: 'bot',
-        label: t('dispatch.botWindowLabel', '{{host}} · Bot {{name}}', {
-          host: selectedHost.label,
-          name: selectedBot.name
-        }),
+        label: useSideChat
+          ? `${selectedHost.label} · ${selectedBot.name} · ${name.trim() || '子对话'}`
+          : `${selectedHost.label} · Bot ${selectedBot.name}`,
         status: 'idle'
       }
     }
@@ -321,6 +323,7 @@ export function MobileDispatchWizardSheet(props: {
             kind={kind}
             query={query}
             selectedBotId={selectedBot?.id}
+            botChatMode={botChatMode}
             onSelectHost={(nextId) => {
               setHostId(nextId)
               setProjectKey('')
@@ -330,6 +333,7 @@ export function MobileDispatchWizardSheet(props: {
             onQueryChange={setQuery}
             onPickProject={enterStep3ForProject}
             onSelectBot={setBotId}
+            onBotChatModeChange={setBotChatMode}
           />
         ) : (
           <MobileWizardStepWindow
@@ -366,17 +370,15 @@ export function MobileDispatchWizardSheet(props: {
             </Pressable>
             <Pressable
               style={styles.primaryBtn}
-              onPress={() => {
-                if (isFinalStep) {
-                  handleFinish()
-                } else if (step === 1) {
-                  setStep(2)
-                } else if (selectedProject) {
-                  enterStep3ForProject(selectedProject)
-                } else {
-                  setStep(3)
-                }
-              }}
+              onPress={() =>
+                isFinalStep
+                  ? handleFinish()
+                  : step === 1
+                    ? setStep(2)
+                    : selectedProject
+                      ? enterStep3ForProject(selectedProject)
+                      : setStep(3)
+              }
             >
               <Text style={styles.primaryText}>
                 {isFinalStep

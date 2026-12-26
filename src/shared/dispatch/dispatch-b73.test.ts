@@ -434,5 +434,23 @@ describe('dispatch b73 helpers', () => {
     expect(msg).not.toContain('【执行反馈')
     expect(msg).toContain('仅做方案评审')
     expect(msg).toContain('GitHub 凭证')
+    expect(
+      formatDispatchWindowShortTitle({
+        kind: 'bot',
+        hostLabel: 'win',
+        botName: '大明白-观澜',
+        agent: 'bot',
+        label: 'win · 大明白-观澜 · UI 导航重构'
+      })
+    ).toBe('大明白-观澜 · UI 导航重构')
+    expect(
+      formatDispatchWindowShortTitle({
+        kind: 'bot',
+        hostLabel: 'win',
+        botName: '大明白-观澜',
+        agent: 'bot',
+        label: 'win · Bot 大明白-观澜'
+      })
+    ).toBe('大明白-观澜')
   })
 })

@@ -12,6 +12,7 @@ import {
   addDispatchTask,
   createDispatchId,
   formatGeminiShortLabel,
+  getDispatchState,
   removeDispatchTask,
   updateDispatchTask,
   type DispatchTask,
@@ -19,11 +20,45 @@ import {
 } from './dispatch-model'
 import { isDispatchTaskClosed } from '../../../../shared/dispatch/dispatch-model'
 import {
+  cleanGeminiPageTitle,
+  decideDispatchGeminiUrlAutoBind,
   isGeminiChatConversationUrl,
   isSameGeminiUrl
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
 import type { CreateTaskPayload } from './DispatchWizardDialog'
+
+export function applyDesktopConversationUrlChange(
+  taskId: string,
+  url: string,
+  title: string
+): void {
+  if (!taskId || !url.includes('gemini.google.com')) {
+    return
+  }
+  const allTasks = getDispatchState().tasks
+  const current = allTasks.find((t) => t.id === taskId)
+  if (!current) {
+    return
+  }
+  const decision = decideDispatchGeminiUrlAutoBind({ tasks: allTasks, task: current, url })
+  if (decision.kind !== 'auto-bind' && decision.kind !== 'update-title') {
+    return
+  }
+  const cleanTitle = cleanGeminiPageTitle(title)
+  updateDispatchTask(taskId, (prev) => {
+    const nextTitle = cleanTitle || prev.geminiTitle
+    if (decision.kind === 'update-title') {
+      return prev.geminiTitle === nextTitle ? prev : { ...prev, geminiTitle: nextTitle }
+    }
+    return {
+      ...prev,
+      geminiUrl: url,
+      geminiTitle: nextTitle,
+      updatedAt: Date.now()
+    }
+  })
+}
 
 export function createDesktopDispatchTask(
   payload: CreateTaskPayload,

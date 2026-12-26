@@ -7,6 +7,7 @@ import {
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { openNewMobileTabAndDispatch, sendToMobileDispatchWindow } from './mobile-dispatch-actions'
+import { openNewMobileBotTabAndDispatch } from './mobile-dispatch-bot-launch'
 import { updateMobileDispatchTask } from './mobile-dispatch-store'
 
 export function useMobileDispatchHandler(args: {
@@ -53,9 +54,37 @@ export function useMobileDispatchHandler(args: {
           !activeWindow.terminalHandle &&
           !activeWindow.orcaSessionId &&
           Boolean(activeWindow.worktreeId)
+        if (mode === 'new-tab' && activeWindow.kind === 'bot' && activeWindow.botId) {
+          const launched = await openNewMobileBotTabAndDispatch({
+            data,
+            hostRuntimeId: activeWindow.hostRuntimeId,
+            hostLabel: activeWindow.hostLabel,
+            botId: activeWindow.botId,
+            botName: activeWindow.botName || 'Bot',
+            worktreeId: activeWindow.worktreeId,
+            prompt: content
+          })
+          updateMobileDispatchTask(activeTask.id, (prev) => ({
+            ...prev,
+            title: prev.title === '新任务' ? summarizePromptTitle(content) : prev.title,
+            windows: [...prev.windows, launched.window],
+            activeWindowIndex: prev.windows.length,
+            updatedAt: Date.now()
+          }))
+          if (launched.promptOutcome !== 'not-delivered') {
+            setPrompt('')
+            setSuggestedAction(null)
+            onDispatchSuccess?.()
+          }
+          setNotice({
+            tone: launched.warning ? 'warn' : 'ok',
+            text: launched.warning || `已给 Bot「${activeWindow.botName || 'Bot'}」新开子对话并派发`
+          })
+          return
+        }
         if (mode === 'new-tab' || isPendingNew) {
           if (activeWindow.kind !== 'project' || !activeWindow.worktreeId) {
-            setNotice({ tone: 'warn', text: '请先绑定一个项目窗口' })
+            setNotice({ tone: 'warn', text: '请先绑定一个项目或 Bot 窗口' })
             return
           }
           const launched = await openNewMobileTabAndDispatch({

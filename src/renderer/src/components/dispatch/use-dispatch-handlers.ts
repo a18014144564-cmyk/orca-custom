@@ -2,21 +2,21 @@ import { useCallback } from 'react'
 import { translate } from '@/i18n/i18n'
 import {
   cleanGeminiPageTitle,
-  decideDispatchGeminiUrlAutoBind,
   isGeminiChatConversationUrl,
   isSameGeminiUrl
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import {
   buildReturnToGeminiMessage,
   formatGeminiShortLabel,
-  getDispatchState,
   summarizePromptTitle,
   updateDispatchTask,
   upsertDispatchNotebook,
   type DispatchTask,
   type DispatchWindowRef
 } from './dispatch-model'
+import { applyDesktopConversationUrlChange } from './dispatch-split-state'
 import {
+  openNewBotTabAndDispatch,
   openNewTabAndDispatch,
   readDispatchWindowResult,
   sendToDispatchWindow
@@ -64,11 +64,51 @@ export function useDispatchHandlers(args: {
       }
       setBusy(true)
       try {
+        const commitLaunch = (
+          launched: Awaited<ReturnType<typeof openNewTabAndDispatch>>,
+          okMessage: string,
+          append: boolean
+        ) => {
+          updateDispatchTask(activeTask.id, (prev) => ({
+            ...prev,
+            title: prev.title === '新任务' ? summarizePromptTitle(content) : prev.title,
+            windows: append
+              ? [...prev.windows, launched.window]
+              : prev.windows.map((w, idx) =>
+                  idx === prev.activeWindowIndex ? launched.window : w
+                ),
+            activeWindowIndex: append ? prev.windows.length : prev.activeWindowIndex,
+            updatedAt: Date.now()
+          }))
+          if (launched.promptOutcome !== 'not-delivered') {
+            setPrompt('')
+            setSuggestedAction(null)
+            onDispatchSuccess?.()
+          }
+          showNotice(launched.warning || okMessage, launched.warning ? 'warn' : 'ok')
+        }
+
         if (mode === 'new-tab') {
           const anchor = activeWindow
+          if (anchor?.kind === 'bot' && anchor.botId) {
+            const launched = await openNewBotTabAndDispatch({
+              hostRuntimeId: anchor.hostRuntimeId,
+              hostLabel: anchor.hostLabel,
+              botId: anchor.botId,
+              botName: anchor.botName || 'Bot',
+              worktreeId: anchor.worktreeId,
+              prompt: content
+            })
+            commitLaunch(
+              launched,
+              `已给 Bot「${anchor.botName || 'Bot'}」新开独立子对话并派发`,
+              true
+            )
+            return
+          }
           if (!anchor || anchor.kind !== 'project' || !anchor.worktreeId) {
             setSwitchOpen(true)
-            showNotice('先在右侧选一个项目，再新开标签页派发', 'warn')
+            showNotice('先在右侧选一个项目或 Bot，再新开标签页派发', 'warn')
             return
           }
           const launched = await openNewTabAndDispatch({
@@ -89,22 +129,10 @@ export function useDispatchHandlers(args: {
               index: activeTask.windows.length + 1
             })
           })
-          updateDispatchTask(activeTask.id, (prev) => ({
-            ...prev,
-            title: prev.title === '新任务' ? summarizePromptTitle(content) : prev.title,
-            windows: [...prev.windows, launched.window],
-            activeWindowIndex: prev.windows.length,
-            updatedAt: Date.now()
-          }))
-          if (launched.promptOutcome !== 'not-delivered') {
-            setPrompt('')
-            setSuggestedAction(null)
-            onDispatchSuccess?.()
-          }
-          showNotice(
-            launched.warning ||
-              `已新开子标签页并派发到「${anchor.hostLabel} · ${anchor.repoName || anchor.worktreeName}」`,
-            launched.warning ? 'warn' : 'ok'
+          commitLaunch(
+            launched,
+            `已新开子标签页并派发到「${anchor.hostLabel} · ${anchor.repoName || anchor.worktreeName}」`,
+            true
           )
           return
         }
@@ -133,23 +161,7 @@ export function useDispatchHandlers(args: {
               project: win.repoName || win.worktreeName || ''
             })
           })
-          updateDispatchTask(activeTask.id, (prev) => ({
-            ...prev,
-            title: prev.title === '新任务' ? summarizePromptTitle(content) : prev.title,
-            windows: prev.windows.map((w, idx) =>
-              idx === prev.activeWindowIndex ? launched.window : w
-            ),
-            updatedAt: Date.now()
-          }))
-          if (launched.promptOutcome !== 'not-delivered') {
-            setPrompt('')
-            setSuggestedAction(null)
-            onDispatchSuccess?.()
-          }
-          showNotice(
-            launched.warning || `${verb}并派发给「${launched.window.label}」`,
-            launched.warning ? 'warn' : 'ok'
-          )
+          commitLaunch(launched, `${verb}并派发给「${launched.window.label}」`, false)
         }
 
         const isPendingNew =
@@ -270,40 +282,12 @@ export function useDispatchHandlers(args: {
     [showNotice]
   )
 
-  const handleConversationUrlChange = useCallback((taskId: string, url: string, title: string) => {
-    if (!taskId || !url.includes('gemini.google.com')) {
-      return
-    }
-    const allTasks = getDispatchState().tasks
-    const current = allTasks.find((t) => t.id === taskId)
-    if (!current) {
-      return
-    }
-    const decision = decideDispatchGeminiUrlAutoBind({ tasks: allTasks, task: current, url })
-    if (decision.kind !== 'auto-bind' && decision.kind !== 'update-title') {
-      return
-    }
-    const cleanTitle = cleanGeminiPageTitle(title)
-    updateDispatchTask(taskId, (prev) => {
-      const nextTitle = cleanTitle || prev.geminiTitle
-      if (decision.kind === 'update-title') {
-        return prev.geminiTitle === nextTitle ? prev : { ...prev, geminiTitle: nextTitle }
-      }
-      return {
-        ...prev,
-        geminiUrl: url,
-        geminiTitle: nextTitle,
-        updatedAt: Date.now()
-      }
-    })
-  }, [])
-
   return {
     handleDispatchPrompt,
     handleReturnToGemini,
     handleBookmarkCurrent,
     handleBindCurrentToTask,
-    handleConversationUrlChange,
+    handleConversationUrlChange: applyDesktopConversationUrlChange,
     formatGeminiShortLabel
   }
 }

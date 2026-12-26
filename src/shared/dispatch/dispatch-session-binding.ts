@@ -135,15 +135,25 @@ export function formatDispatchWindowShortTitle(
     'kind' | 'hostLabel' | 'repoName' | 'worktreeName' | 'botName' | 'agent' | 'label'
   >
 ): string {
-  if (win.kind === 'bot') {
-    return win.botName || win.label
-  }
-  const project = win.repoName || win.worktreeName || ''
   const parts = win.label
     .split('·')
     .map((s) => s.trim())
     .filter(Boolean)
   const last = parts.at(-1) ?? ''
+  if (win.kind === 'bot') {
+    const botName = win.botName || ''
+    const isBotTail =
+      !last ||
+      last === win.hostLabel ||
+      last === botName ||
+      last === `Bot ${botName}` ||
+      isGenericDispatchWindowTitle(last)
+    if (!isBotTail && botName) {
+      return `${botName} · ${last}`
+    }
+    return botName || win.label
+  }
+  const project = win.repoName || win.worktreeName || ''
   const hasRealTail =
     Boolean(last) &&
     !isGenericDispatchWindowTitle(last) &&

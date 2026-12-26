@@ -19,7 +19,7 @@ import {
   chatPaneKeySessionId,
   structuredAgentSessionTabId
 } from '../../../../shared/agent-session/view/chat-pane-address'
-import { createDispatchId, type DispatchWindowRef } from './dispatch-model'
+import { createDispatchId, summarizePromptTitle, type DispatchWindowRef } from './dispatch-model'
 import {
   readDispatchWindowResult,
   resolveTargetForWindow,
@@ -171,6 +171,71 @@ export async function openNewTabAndDispatch(
     warning = '新窗口已打开，首条消息送达状态待确认，请先看窗口避免重复发送。'
   }
 
+  return { window: windowRef, promptOutcome, warning }
+}
+
+/** Opens a brand-new independent Bot side-chat via bots.session.start and optionally sends prompt. */
+export async function openNewBotTabAndDispatch(input: {
+  hostRuntimeId: string
+  hostLabel: string
+  botId: string
+  botName: string
+  worktreeId?: string
+  prompt: string
+  label?: string
+}): Promise<LaunchDispatchResult> {
+  const route = await resolveTargetForWindow(input.hostRuntimeId, input.hostLabel)
+  if (!route.ok) {
+    throw new Error(route.note)
+  }
+  const { sessionId } = await callRuntimeRpc<{ sessionId: string }>(
+    route.target,
+    'bots.session.start',
+    { botId: input.botId }
+  )
+  const prompt = input.prompt.trim()
+  let promptOutcome: LaunchDispatchResult['promptOutcome'] = 'none'
+  let warning: string | undefined
+  if (prompt) {
+    try {
+      const sendRes = await callRuntimeRpc<AgentSendResult>(
+        route.target,
+        'agent.send',
+        { id: sessionId, text: prompt },
+        { orchestrationRequestId: createNonSecureContextUuid() }
+      )
+      if (sendRes.status === 'refused') {
+        promptOutcome = 'not-delivered'
+        warning = sendRes.message || '新 Bot 子对话已创建，但首条消息被拒收，请手动重发。'
+      } else {
+        promptOutcome = 'journaled'
+      }
+    } catch (err) {
+      promptOutcome = 'not-delivered'
+      warning =
+        err instanceof Error
+          ? `新 Bot 子对话已创建，但首条消息未送达：${err.message}`
+          : '新 Bot 子对话已创建，但首条消息未送达。'
+    }
+  }
+  const suffix = prompt ? summarizePromptTitle(prompt, '子对话') : '子对话'
+  const windowRef: DispatchWindowRef = {
+    id: createDispatchId('win'),
+    kind: 'bot',
+    hostRuntimeId: input.hostRuntimeId,
+    hostId: route.resolved.hostId,
+    hostLabel: route.resolved.hostLabel,
+    worktreeId: input.worktreeId,
+    botId: input.botId,
+    botName: input.botName,
+    botSessionId: sessionId,
+    orcaSessionId: sessionId,
+    paneKey: chatPaneKey(sessionId),
+    tabId: structuredAgentSessionTabId(sessionId),
+    agent: 'bot',
+    label: input.label || `${route.resolved.hostLabel} · ${input.botName} · ${suffix}`,
+    status: promptOutcome === 'journaled' ? 'working' : 'idle'
+  }
   return { window: windowRef, promptOutcome, warning }
 }
 

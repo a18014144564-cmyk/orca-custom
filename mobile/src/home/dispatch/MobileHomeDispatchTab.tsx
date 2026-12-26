@@ -359,8 +359,12 @@ export function MobileHomeDispatchTab(props: {
             geminiRef.current?.rescanNotebooks() ?? Promise.resolve({ count: 0 })
           }
           onClose={() => setWizardState((prev) => ({ ...prev, open: false }))}
-          onCreate={(payload) => createMobileDispatchTask(payload, geminiRef, setNotice)}
-          onApplyWindow={(mode, win) => applyMobileDispatchWindow(activeTask, mode, win, setNotice)}
+          onCreate={(payload) =>
+            createMobileDispatchTask(props.data, payload, geminiRef, setNotice)
+          }
+          onApplyWindow={(mode, win) =>
+            applyMobileDispatchWindow(props.data, activeTask, mode, win, setNotice)
+          }
         />
 
         <PickerModal

@@ -17,11 +17,13 @@ export function MobileWizardStepDirectory(props: {
   kind: 'project' | 'bot'
   query: string
   selectedBotId: string | undefined
+  botChatMode: 'new' | 'home'
   onSelectHost: (hostId: string) => void
   onSelectKind: (kind: 'project' | 'bot') => void
   onQueryChange: (q: string) => void
   onPickProject: (project: MobileDispatchTargetProject) => void
   onSelectBot: (botId: string) => void
+  onBotChatModeChange: (mode: 'new' | 'home') => void
 }) {
   const t = useMobileTranslation()
   const colors = useMobileColors()
@@ -118,6 +120,29 @@ export function MobileWizardStepDirectory(props: {
           })
         )}
       </ScrollView>
+      {props.kind === 'bot' ? (
+        <View style={styles.toolbar}>
+          <Text style={styles.segText}>对话方式</Text>
+          <View style={styles.seg}>
+            <Pressable
+              style={[styles.segItem, props.botChatMode === 'new' && styles.segOn]}
+              onPress={() => props.onBotChatModeChange('new')}
+            >
+              <Text style={[styles.segText, props.botChatMode === 'new' && styles.segTextOn]}>
+                新开独立子对话
+              </Text>
+            </Pressable>
+            <Pressable
+              style={[styles.segItem, props.botChatMode === 'home' && styles.segOn]}
+              onPress={() => props.onBotChatModeChange('home')}
+            >
+              <Text style={[styles.segText, props.botChatMode === 'home' && styles.segTextOn]}>
+                绑定主窗口
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
     </View>
   )
 }

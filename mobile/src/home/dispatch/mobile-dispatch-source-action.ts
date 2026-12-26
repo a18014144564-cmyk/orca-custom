@@ -13,6 +13,7 @@ import {
 } from '../../../../src/shared/dispatch/dispatch-model'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { readMobileDispatchWindowResult } from './mobile-dispatch-actions'
+import { openNewMobileBotTabAndDispatch } from './mobile-dispatch-bot-launch'
 import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
 import type { MobileCreateTaskPayload } from './MobileDispatchWizardSheet'
 import {
@@ -74,14 +75,52 @@ export function applyMobileConversationUrlChange(taskId: string, url: string, ti
   })
 }
 
+function maybeStartMobileBotSideChat(
+  data: MobileHomeData,
+  taskId: string,
+  win: DispatchWindowRef | null,
+  setNotice: (notice: { tone: 'ok' | 'warn'; text: string } | null) => void
+): void {
+  if (!win || win.kind !== 'bot' || !win.botId || win.botSessionId || win.orcaSessionId) {
+    return
+  }
+  void openNewMobileBotTabAndDispatch({
+    data,
+    hostRuntimeId: win.hostRuntimeId,
+    hostLabel: win.hostLabel,
+    botId: win.botId,
+    botName: win.botName || 'Bot',
+    worktreeId: win.worktreeId,
+    prompt: '',
+    label: win.label
+  })
+    .then(({ window: started }) => {
+      updateMobileDispatchTask(taskId, (prev) => ({
+        ...prev,
+        windows: prev.windows.map((item) =>
+          item.id === win.id ? { ...started, id: win.id } : item
+        ),
+        updatedAt: Date.now()
+      }))
+    })
+    .catch((err) => {
+      setNotice({
+        tone: 'warn',
+        text: err instanceof Error ? `新开 Bot 子对话失败：${err.message}` : '新开 Bot 子对话失败'
+      })
+    })
+}
+
 export function createMobileDispatchTask(
+  data: MobileHomeData,
   payload: MobileCreateTaskPayload,
   geminiRef: React.RefObject<MobileDispatchGeminiHandle | null>,
   setNotice: (notice: { tone: 'ok' | 'warn'; text: string } | null) => void
 ): void {
   const now = Date.now()
+  const taskId = createDispatchId('task')
   addMobileDispatchTask({
-    id: createDispatchId('task'),
+    id: taskId,
     title: payload.title,
     geminiUrl: payload.geminiUrl,
     geminiTitle: payload.geminiTitle,
@@ -93,6 +132,7 @@ export function createMobileDispatchTask(
     createdAt: now,
     updatedAt: now
   })
+  maybeStartMobileBotSideChat(data, taskId, payload.initialWindow, setNotice)
   if (payload.activateNotebookName) {
     geminiRef.current?.activateNotebook(payload.activateNotebookName)
   }
@@ -157,6 +197,7 @@ export function returnMobileWindowToGemini(args: {
 }
 
 export function applyMobileDispatchWindow(
+  data: MobileHomeData,
   activeTask: DispatchTask | null,
   mode: 'replace' | 'add',
   win: DispatchWindowRef,
@@ -176,6 +217,7 @@ export function applyMobileDispatchWindow(
     activeWindowIndex: mode === 'add' ? prev.windows.length : prev.activeWindowIndex,
     updatedAt: Date.now()
   }))
+  maybeStartMobileBotSideChat(data, activeTask.id, win, setNotice)
   setNotice({ tone: 'ok', text: mode === 'add' ? '已新增子标签窗口' : '已切换绑定窗口' })
 }
 
