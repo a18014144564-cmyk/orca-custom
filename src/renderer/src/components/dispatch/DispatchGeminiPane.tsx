@@ -13,13 +13,15 @@ import {
   isGeminiSpecificUrl
 } from './dispatch-model'
 import {
+  fillDispatchWebviewInput,
+  getDispatchWebviewLiveUrl,
+  navigateDispatchWebview,
   rescanDispatchWebviewNotebooks,
   useDispatchGeminiSwitch
 } from './use-dispatch-gemini-switch'
 import {
   buildActivateGeminiNotebookScript,
   buildDispatchInjectScript,
-  buildFillGeminiInputScript,
   DISPATCH_CONSOLE_PREFIX,
   isAllowedGoogleUrl,
   isGeminiOriginUrl,
@@ -28,14 +30,17 @@ import {
 } from './dispatch-gemini-scripts'
 
 export type DispatchGeminiPaneHandle = {
-  fillInput: (text: string) => Promise<{ ok: boolean; usedClipboard: boolean }>
-  navigate: (url: string) => void
+  fillInput: (
+    text: string,
+    options?: { taskId?: string; skipClipboardFallback?: boolean }
+  ) => Promise<{ ok: boolean; usedClipboard: boolean }>
+  navigate: (url: string, options?: { force?: boolean; taskId?: string }) => boolean | void
   goBack: () => void
   reload: () => void
   rescanNotebooks: () => Promise<{ count: number }>
   activateNotebook: (name: string) => void
   openLoginModal: () => void
-  getCurrent: () => { url: string; title: string }
+  getCurrent: (taskId?: string) => { url: string; title: string }
 }
 
 type Props = {
@@ -331,37 +336,22 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
     useImperativeHandle(
       ref,
       () => ({
-        fillInput: async (text: string) => {
-          const webview = webviewRef.current
-          if (webview && isGeminiOriginUrl(currentUrlRef.current)) {
-            try {
-              const ok = await webview.executeJavaScript(buildFillGeminiInputScript(text))
-              if (ok) {
-                webview.focus()
-                return { ok: true, usedClipboard: false }
-              }
-            } catch {
-              // Fall back to clipboard below.
-            }
-          }
-          try {
-            await navigator.clipboard.writeText(text)
-            return { ok: false, usedClipboard: true }
-          } catch {
-            return { ok: false, usedClipboard: false }
-          }
-        },
-        navigate: (url: string) => {
-          const next = url || DEFAULT_GEMINI_URL
-          currentUrlRef.current = next
-          setDisplayUrl(next)
-          callbacksRef.current.onUrlStateChange?.(next)
-          try {
-            void webviewRef.current?.loadURL(next)
-          } catch {
-            // Ignore navigation while initializing.
-          }
-        },
+        fillInput: (text: string, options) =>
+          fillDispatchWebviewInput(
+            webviewRef.current,
+            currentUrlRef.current,
+            text,
+            options?.skipClipboardFallback
+          ),
+        navigate: (url: string, options) =>
+          navigateDispatchWebview({
+            webview: webviewRef.current,
+            currentUrlRef,
+            setDisplayUrl,
+            onUrlStateChange: callbacksRef.current.onUrlStateChange,
+            url,
+            force: options?.force
+          }),
         goBack: () => webviewRef.current?.goBack(),
         reload: () => {
           setAttachError(null)
@@ -371,7 +361,10 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         rescanNotebooks,
         activateNotebook: activateNotebookImpl,
         openLoginModal: () => undefined,
-        getCurrent: () => ({ url: currentUrlRef.current, title: currentTitleRef.current })
+        getCurrent: () => ({
+          url: getDispatchWebviewLiveUrl(webviewRef.current, currentUrlRef.current, true),
+          title: currentTitleRef.current
+        })
       }),
       [activateNotebookImpl, rescanNotebooks]
     )

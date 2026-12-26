@@ -266,7 +266,7 @@ export default function DispatchPage({
               onReload={() => geminiRef.current?.reload()}
               onNewChat={() => {
                 focusGeminiPane()
-                geminiRef.current?.navigate(DEFAULT_GEMINI_URL)
+                geminiRef.current?.navigate(DEFAULT_GEMINI_URL, { force: true })
               }}
               onBindCurrent={
                 activeTask

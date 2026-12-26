@@ -24,6 +24,7 @@ import {
   DEFAULT_GEMINI_URL,
   isGeminiSpecificUrl
 } from './dispatch-model'
+import { isSameGeminiUrl } from '../../../../shared/dispatch/dispatch-session-binding'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
 import { DispatchRemoteGeminiLoginModal } from './DispatchRemoteGeminiLoginModal'
 
@@ -246,9 +247,14 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           setTimeout(() => inputRef.current?.focus(), 0)
           return { ok: true, usedClipboard: false }
         },
-        navigate: (url: string) => {
-          currentUrlRef.current = url || DEFAULT_GEMINI_URL
-          void loadConversation(url)
+        navigate: (url: string, options) => {
+          const next = url || DEFAULT_GEMINI_URL
+          if (!options?.force && isSameGeminiUrl(currentUrlRef.current, next)) {
+            return false
+          }
+          currentUrlRef.current = next
+          void loadConversation(next)
+          return true
         },
         goBack: () => undefined,
         reload: () => void loadConversation(),

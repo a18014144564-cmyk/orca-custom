@@ -28,7 +28,10 @@ import {
   parseDispatchRescanResult
 } from '../../../../src/shared/dispatch/dispatch-gemini-scripts'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
-import { shouldActivateNotebookOnTaskSwitch } from '../../../../src/shared/dispatch/dispatch-session-binding'
+import {
+  isSameGeminiUrl,
+  shouldActivateNotebookOnTaskSwitch
+} from '../../../../src/shared/dispatch/dispatch-session-binding'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { mobileDispatchGeminiStyles as stylesSheet } from './mobile-dispatch-gemini-styles'
 import {
@@ -234,6 +237,9 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
         activateNotebook: activateNotebookImpl,
         navigate: (url: string) => {
           const next = url || DEFAULT_GEMINI_URL
+          if (isSameGeminiUrl(currentUrlRef.current, next)) {
+            return
+          }
           currentUrlRef.current = next
           setDisplayUrl(next)
           setSourceUrl(next)
@@ -282,49 +288,30 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
 
     const handleMessage = useCallback(
       (event: WebViewMessageEvent) => {
-        const scanRes = parseDispatchRescanResult(
-          event.nativeEvent.data,
-          tokenRef.current,
-          currentUrlRef.current
-        )
+        const data = event.nativeEvent.data
+        const token = tokenRef.current
+        const curUrl = currentUrlRef.current
+        const scanRes = parseDispatchRescanResult(data, token, curUrl)
         if (scanRes) {
           if (scanRes.notebooks.length > 0 || scanRes.activeNotebook) {
             applyScannedMobileDispatchNotebooks(scanRes.notebooks, scanRes.activeNotebook)
           }
-          const resolve = pendingScansRef.current.get(scanRes.replyId)
-          if (resolve) {
-            pendingScansRef.current.delete(scanRes.replyId)
-            resolve(scanRes.notebooks.length)
-          }
+          pendingScansRef.current.get(scanRes.replyId)?.(scanRes.notebooks.length)
+          pendingScansRef.current.delete(scanRes.replyId)
           return
         }
-        const fillResult = parseDispatchFillResult(
-          event.nativeEvent.data,
-          tokenRef.current,
-          currentUrlRef.current
-        )
+        const fillResult = parseDispatchFillResult(data, token, curUrl)
         if (fillResult) {
-          const resolve = pendingFillsRef.current.get(fillResult.replyId)
-          if (resolve) {
-            pendingFillsRef.current.delete(fillResult.replyId)
-            resolve(fillResult.ok)
-          }
+          pendingFillsRef.current.get(fillResult.replyId)?.(fillResult.ok)
+          pendingFillsRef.current.delete(fillResult.replyId)
           return
         }
-        const nbSync = parseDispatchNotebookSyncPayload(
-          event.nativeEvent.data,
-          tokenRef.current,
-          currentUrlRef.current
-        )
+        const nbSync = parseDispatchNotebookSyncPayload(data, token, curUrl)
         if (nbSync) {
           applyScannedMobileDispatchNotebooks(nbSync.notebooks, nbSync.activeNotebook)
           return
         }
-        const parsed = parseDispatchBridgePayload(
-          event.nativeEvent.data,
-          tokenRef.current,
-          currentUrlRef.current
-        )
+        const parsed = parseDispatchBridgePayload(data, token, curUrl)
         if (parsed) {
           onActionFromGemini(parsed.action, parsed.text)
         }
@@ -373,23 +360,24 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
           onMessage={handleMessage}
           onLoadEnd={injectScript}
           onNavigationStateChange={(nav) => {
-            if (nav.url && isAllowedGoogleUrl(nav.url)) {
-              currentUrlRef.current = nav.url
-              setDisplayUrl(nav.url)
-              onLiveUrlChange?.(nav.url)
-              if (nav.title) {
-                currentTitleRef.current = nav.title
-              }
-              const owner = ownerTaskIdRef.current
-              const isStale =
-                staleUrlRef.current !== null &&
-                nav.url === staleUrlRef.current &&
-                switchingUntilRef.current > Date.now()
-              if (!isStale && owner) {
-                staleUrlRef.current = null
-                switchingUntilRef.current = 0
-                onConversationUrlChange(owner, nav.url, nav.title || currentTitleRef.current)
-              }
+            if (!nav.url || !isAllowedGoogleUrl(nav.url)) {
+              return
+            }
+            currentUrlRef.current = nav.url
+            setDisplayUrl(nav.url)
+            onLiveUrlChange?.(nav.url)
+            if (nav.title) {
+              currentTitleRef.current = nav.title
+            }
+            const owner = ownerTaskIdRef.current
+            const isStale =
+              staleUrlRef.current !== null &&
+              nav.url === staleUrlRef.current &&
+              switchingUntilRef.current > Date.now()
+            if (!isStale && owner) {
+              staleUrlRef.current = null
+              switchingUntilRef.current = 0
+              onConversationUrlChange(owner, nav.url, nav.title || currentTitleRef.current)
             }
           }}
         />

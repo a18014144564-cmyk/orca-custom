@@ -182,6 +182,33 @@ export function isGeminiChatConversationUrl(rawUrl: string | null | undefined): 
   }
 }
 
+export function normalizeGeminiUrlPath(rawUrl: string | null | undefined): string | null {
+  const trimmed = rawUrl?.trim()
+  if (!trimmed) {
+    return null
+  }
+  try {
+    const parsed = new URL(trimmed)
+    const host = parsed.hostname.toLowerCase()
+    if (host !== 'gemini.google.com' && !host.endsWith('.gemini.google.com')) {
+      return null
+    }
+    const cleanPath = (parsed.pathname.replace(/\/+$/, '') || '/').replace(/^\/u\/\d+(?=\/)/i, '')
+    return `${host}${cleanPath}`
+  } catch {
+    return null
+  }
+}
+
+export function isSameGeminiUrl(
+  a: string | null | undefined,
+  b: string | null | undefined
+): boolean {
+  const normA = normalizeGeminiUrlPath(a)
+  const normB = normalizeGeminiUrlPath(b)
+  return Boolean(normA && normB && normA === normB)
+}
+
 export function cleanGeminiPageTitle(title: string | null | undefined): string {
   return (title ?? '').replace(/\s*[-|·]\s*Google Gemini$/i, '').trim()
 }
@@ -202,12 +229,14 @@ export function decideDispatchGeminiUrlAutoBind(args: {
   if (!isGeminiSpecificUrl(url)) {
     return { kind: 'ignore' }
   }
-  if (url === task.geminiUrl) {
+  if (isSameGeminiUrl(url, task.geminiUrl)) {
     return { kind: 'update-title' }
   }
   const urlIsChat = isGeminiChatConversationUrl(url)
   if (urlIsChat) {
-    const ownerTask = tasks.find((other) => other.id !== task.id && other.geminiUrl === url)
+    const ownerTask = tasks.find(
+      (other) => other.id !== task.id && isSameGeminiUrl(other.geminiUrl, url)
+    )
     if (ownerTask) {
       return { kind: 'owned-by-other', ownerTask }
     }

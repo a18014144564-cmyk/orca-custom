@@ -2,7 +2,9 @@ import { useCallback } from 'react'
 import { translate } from '@/i18n/i18n'
 import {
   cleanGeminiPageTitle,
-  decideDispatchGeminiUrlAutoBind
+  decideDispatchGeminiUrlAutoBind,
+  isGeminiChatConversationUrl,
+  isSameGeminiUrl
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import {
   buildReturnToGeminiMessage,
@@ -214,10 +216,16 @@ export function useDispatchHandlers(args: {
 
   const handleReturnToGemini = useCallback(
     async (task: DispatchTask, win: DispatchWindowRef) => {
-      geminiRef.current?.navigate(task.geminiUrl)
+      const cur = geminiRef.current?.getCurrent(task.id)
+      if (
+        isGeminiChatConversationUrl(task.geminiUrl) &&
+        !isSameGeminiUrl(cur?.url, task.geminiUrl)
+      ) {
+        geminiRef.current?.navigate(task.geminiUrl, { taskId: task.id })
+      }
       const summary = await readDispatchWindowResult(win)
       const message = buildReturnToGeminiMessage(win, summary)
-      const filled = await geminiRef.current?.fillInput(message)
+      const filled = await geminiRef.current?.fillInput(message, { taskId: task.id })
       if (filled?.ok) {
         showNotice('已直接填回此任务绑定的 Gemini 输入框，确认后按回车发送。')
       } else if (filled?.usedClipboard) {

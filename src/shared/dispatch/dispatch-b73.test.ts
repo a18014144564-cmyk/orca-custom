@@ -11,6 +11,7 @@ import {
   formatDispatchWindowShortTitle,
   hasDuplicateDispatchGeminiUrl,
   isGeminiChatConversationUrl,
+  isSameGeminiUrl,
   shouldActivateNotebookOnTaskSwitch,
   upgradeDispatchWindowLabel
 } from './dispatch-session-binding'
@@ -370,5 +371,37 @@ describe('dispatch b73 helpers', () => {
         ]
       })
     ).toEqual({ mode: 'local', hostId: 'local' })
+  })
+
+  it('matches same Gemini conversation URLs across account index and query noise', () => {
+    expect(
+      isSameGeminiUrl(
+        'https://gemini.google.com/app/02f24421c78c7eb9',
+        'https://gemini.google.com/u/0/app/02f24421c78c7eb9/?hl=zh-CN'
+      )
+    ).toBe(true)
+    expect(
+      isSameGeminiUrl(
+        'https://gemini.google.com/app/02f24421c78c7eb9',
+        'https://gemini.google.com/app/c7f87ceeb1961e4d'
+      )
+    ).toBe(false)
+    expect(
+      decideDispatchGeminiUrlAutoBind({
+        tasks: [
+          {
+            id: 't1',
+            title: '代码执行',
+            geminiUrl: 'https://gemini.google.com/app/02f24421c78c7eb9'
+          }
+        ],
+        task: {
+          id: 't1',
+          title: '代码执行',
+          geminiUrl: 'https://gemini.google.com/app/02f24421c78c7eb9'
+        },
+        url: 'https://gemini.google.com/u/0/app/02f24421c78c7eb9'
+      })
+    ).toEqual({ kind: 'update-title' })
   })
 })

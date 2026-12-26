@@ -1,4 +1,5 @@
 import { buildDispatchActionBarJsSnippet } from './dispatch-gemini-action-bar-script'
+import { buildFillGeminiInputScript } from './dispatch-gemini-fill-script'
 import {
   buildActivateGeminiNotebookScript,
   buildNotebookScannerJsSnippet,
@@ -10,6 +11,7 @@ import {
 
 export {
   buildActivateGeminiNotebookScript,
+  buildFillGeminiInputScript,
   buildRescanGeminiNotebooksBridgeScript,
   buildRescanGeminiNotebooksScript,
   type ParsedNotebookSyncPayload,
@@ -264,43 +266,4 @@ export function parseDispatchFillResult(
     // Ignore non-JSON or unrelated messages.
   }
   return null
-}
-
-export function buildFillGeminiInputScript(
-  text: string,
-  bridge?: { token: string; replyId: string }
-): string {
-  const report = bridge
-    ? `function report(ok) { if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) { window.ReactNativeWebView.postMessage(JSON.stringify({ token: ${JSON.stringify(bridge.token)}, type: 'fill-result', replyId: ${JSON.stringify(bridge.replyId)}, ok })); } }`
-    : 'function report(ok) { return ok; }'
-  return `(() => {
-    ${report}
-    const value = ${JSON.stringify(text)};
-    const el =
-      document.querySelector('rich-textarea [contenteditable="true"]') ||
-      document.querySelector('div[contenteditable="true"][role="textbox"]') ||
-      document.querySelector('textarea');
-    if (!el) {
-      return report(false);
-    }
-    el.focus();
-    if (el.tagName === 'TEXTAREA') {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
-      if (setter) {
-        setter.call(el, value);
-      } else {
-        el.value = value;
-      }
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      return report(true);
-    }
-    try {
-      document.execCommand('selectAll', false, null);
-      document.execCommand('insertText', false, value);
-    } catch {
-      el.textContent = value;
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, data: value, inputType: 'insertText' }));
-    }
-    return report(true);
-  })();`
 }

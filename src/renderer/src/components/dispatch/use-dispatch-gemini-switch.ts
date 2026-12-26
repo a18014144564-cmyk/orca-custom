@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { shouldActivateNotebookOnTaskSwitch } from '../../../../shared/dispatch/dispatch-session-binding'
+import {
+  isSameGeminiUrl,
+  shouldActivateNotebookOnTaskSwitch
+} from '../../../../shared/dispatch/dispatch-session-binding'
 import {
   buildActivateGeminiNotebookScript,
+  buildFillGeminiInputScript,
   buildRescanGeminiNotebooksScript,
   isGeminiOriginUrl,
   toScannedNotebookList
@@ -11,6 +15,77 @@ import {
   DEFAULT_GEMINI_URL,
   isGeminiSpecificUrl
 } from './dispatch-model'
+
+export function getDispatchWebviewLiveUrl(
+  webview: Electron.WebviewTag | null,
+  fallbackUrl: string,
+  requireGeminiOrigin = false
+): string {
+  try {
+    const actual = webview?.getURL()
+    if (actual && (!requireGeminiOrigin || isGeminiOriginUrl(actual))) {
+      return actual
+    }
+  } catch {
+    // Guest may not be ready yet.
+  }
+  return fallbackUrl
+}
+
+export async function fillDispatchWebviewInput(
+  webview: Electron.WebviewTag | null,
+  currentUrl: string,
+  text: string,
+  skipClipboardFallback?: boolean
+): Promise<{ ok: boolean; usedClipboard: boolean }> {
+  if (webview && isGeminiOriginUrl(currentUrl)) {
+    try {
+      if (webview.isLoading()) {
+        return { ok: false, usedClipboard: false }
+      }
+      webview.focus()
+      const ok = await webview.executeJavaScript(buildFillGeminiInputScript(text))
+      if (ok) {
+        return { ok: true, usedClipboard: false }
+      }
+    } catch {
+      // Fall back to clipboard below.
+    }
+  }
+  if (skipClipboardFallback) {
+    return { ok: false, usedClipboard: false }
+  }
+  try {
+    await navigator.clipboard.writeText(text)
+    return { ok: false, usedClipboard: true }
+  } catch {
+    return { ok: false, usedClipboard: false }
+  }
+}
+
+export function navigateDispatchWebview(args: {
+  webview: Electron.WebviewTag | null
+  currentUrlRef: React.MutableRefObject<string>
+  setDisplayUrl: (url: string) => void
+  onUrlStateChange?: (url: string) => void
+  url: string
+  force?: boolean
+}): boolean {
+  const next = args.url || DEFAULT_GEMINI_URL
+  const liveUrl = getDispatchWebviewLiveUrl(args.webview, args.currentUrlRef.current)
+  if (!args.force && isSameGeminiUrl(liveUrl, next)) {
+    return false
+  }
+  args.currentUrlRef.current = next
+  args.setDisplayUrl(next)
+  args.onUrlStateChange?.(next)
+  try {
+    void args.webview?.loadURL(next)
+    return true
+  } catch {
+    return false
+  }
+}
 
 export async function rescanDispatchWebviewNotebooks(
   webview: Electron.WebviewTag | null

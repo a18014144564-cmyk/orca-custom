@@ -18,6 +18,10 @@ import {
   type DispatchWindowRef
 } from './dispatch-model'
 import { isDispatchTaskClosed } from '../../../../shared/dispatch/dispatch-model'
+import {
+  isGeminiChatConversationUrl,
+  isSameGeminiUrl
+} from '../../../../shared/dispatch/dispatch-session-binding'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
 import type { CreateTaskPayload } from './DispatchWizardDialog'
 
@@ -189,21 +193,37 @@ export function useDispatchGeminiReturnBridge(
   const applyReturnPayload = useCallback(
     (payload: PendingDispatchReturn) => {
       onFocusGemini?.()
-      geminiRef.current?.navigate(payload.geminiUrl)
-      let attempt = 0
-      const tryFill = () => {
-        attempt += 1
-        void geminiRef.current?.fillInput(payload.message).then((res) => {
-          if (res?.ok) {
-            showNotice('已填入左侧 Gemini 输入框，确认后按回车发送')
-          } else if (attempt < 4) {
-            setTimeout(tryFill, 380)
-          } else if (res?.usedClipboard) {
-            showNotice('未能自动填入，已复制到剪贴板', 'warn')
-          }
-        })
-      }
-      setTimeout(tryFill, 80)
+      setTimeout(() => {
+        const handle = geminiRef.current
+        const cur = handle?.getCurrent(payload.taskId)
+        const shouldNavigate =
+          isGeminiChatConversationUrl(payload.geminiUrl) &&
+          !isSameGeminiUrl(cur?.url, payload.geminiUrl)
+        const didNavigate = shouldNavigate
+          ? Boolean(handle?.navigate(payload.geminiUrl, { taskId: payload.taskId }))
+          : false
+        const maxAttempts = didNavigate ? 8 : 3
+        const retryDelayMs = didNavigate ? 500 : 220
+        let attempt = 0
+        const tryFill = () => {
+          attempt += 1
+          void geminiRef.current
+            ?.fillInput(payload.message, {
+              taskId: payload.taskId,
+              skipClipboardFallback: attempt < maxAttempts
+            })
+            .then((res) => {
+              if (res?.ok) {
+                showNotice('已填入左侧 Gemini 输入框，确认后按回车发送')
+              } else if (attempt < maxAttempts) {
+                setTimeout(tryFill, retryDelayMs)
+              } else if (res?.usedClipboard) {
+                showNotice('未能自动填入，已复制到剪贴板', 'warn')
+              }
+            })
+        }
+        setTimeout(tryFill, didNavigate ? 700 : 20)
+      }, 30)
     },
     [geminiRef, onFocusGemini, showNotice]
   )

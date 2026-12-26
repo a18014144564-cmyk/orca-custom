@@ -4,7 +4,8 @@ import { Link2, RotateCcw } from 'lucide-react'
 import {
   decideDispatchGeminiUrlAutoBind,
   hasDuplicateDispatchGeminiUrl,
-  isGeminiChatConversationUrl
+  isGeminiChatConversationUrl,
+  isSameGeminiUrl
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import { DEFAULT_GEMINI_URL, type DispatchTask } from './dispatch-model'
 import { DispatchGeminiPane, type DispatchGeminiPaneHandle } from './DispatchGeminiPane'
@@ -54,23 +55,31 @@ export const DispatchRetainedGeminiPanes = React.forwardRef<DispatchGeminiPaneHa
     }, [activeId, tasks])
 
     useImperativeHandle(ref, () => {
-      const getActive = () => handlesRef.current.get(activeId) ?? null
+      const getTarget = (taskId?: string) =>
+        (taskId ? handlesRef.current.get(taskId) : null) ?? handlesRef.current.get(activeId) ?? null
       return {
-        fillInput: async (text) =>
-          (await getActive()?.fillInput(text)) ?? { ok: false, usedClipboard: false },
-        navigate: (url) => getActive()?.navigate(url),
-        goBack: () => getActive()?.goBack(),
-        reload: () => getActive()?.reload(),
-        rescanNotebooks: async () => (await getActive()?.rescanNotebooks()) ?? { count: 0 },
-        activateNotebook: (name) => getActive()?.activateNotebook(name),
-        openLoginModal: () => getActive()?.openLoginModal(),
-        getCurrent: () =>
-          getActive()?.getCurrent() ?? {
-            url: activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL,
-            title: activeTask?.geminiTitle ?? 'Google Gemini'
-          }
+        fillInput: async (text, options) =>
+          (await getTarget(options?.taskId)?.fillInput(text, options)) ?? {
+            ok: false,
+            usedClipboard: false
+          },
+        navigate: (url, options) => getTarget(options?.taskId)?.navigate(url, options) ?? false,
+        goBack: () => getTarget()?.goBack(),
+        reload: () => getTarget()?.reload(),
+        rescanNotebooks: async () => (await getTarget()?.rescanNotebooks()) ?? { count: 0 },
+        activateNotebook: (name) => getTarget()?.activateNotebook(name),
+        openLoginModal: () => getTarget()?.openLoginModal(),
+        getCurrent: (taskId) => {
+          const targetTask = taskId ? tasks.find((item) => item.id === taskId) : activeTask
+          return (
+            getTarget(taskId)?.getCurrent() ?? {
+              url: targetTask?.geminiUrl ?? DEFAULT_GEMINI_URL,
+              title: targetTask?.geminiTitle ?? 'Google Gemini'
+            }
+          )
+        }
       }
-    }, [activeId, activeTask])
+    }, [activeId, activeTask, tasks])
 
     const liveUrl = liveUrlByTaskId[activeId] ?? activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL
     const bindingMismatch = useMemo(() => {
@@ -85,14 +94,11 @@ export const DispatchRetainedGeminiPanes = React.forwardRef<DispatchGeminiPaneHa
       if (decision.kind === 'owned-by-other') {
         return { kind: 'owned-by-other' as const, ownerTask: decision.ownerTask }
       }
-      if (
-        decision.kind === 'diverged' &&
-        liveUrl !== activeTask.geminiUrl &&
-        isGeminiChatConversationUrl(liveUrl)
-      ) {
+      const sameUrl = isSameGeminiUrl(liveUrl, activeTask.geminiUrl)
+      if (decision.kind === 'diverged' && !sameUrl && isGeminiChatConversationUrl(liveUrl)) {
         return { kind: 'diverged' as const }
       }
-      if (isGeminiChatConversationUrl(activeTask.geminiUrl) && liveUrl !== activeTask.geminiUrl) {
+      if (isGeminiChatConversationUrl(activeTask.geminiUrl) && !sameUrl) {
         return { kind: 'off-bound' as const }
       }
       return null
