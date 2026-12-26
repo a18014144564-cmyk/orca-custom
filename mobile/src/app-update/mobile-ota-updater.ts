@@ -195,7 +195,15 @@ export function startMobileOtaLifecycle(): void {
   setTimeout(() => {
     try {
       OrcaOtaBundle?.markBootHealthy()
-      pruneOldMobileOtaBundles(identity.otaRootDir, identity.activeBuildTag)
+      if (!inFlight) {
+        const current = readIdentity()
+        pruneOldMobileOtaBundles(
+          current.otaRootDir || identity.otaRootDir,
+          [identity.activeBuildTag, current.activeBuildTag, state.readyBuildTag].filter(
+            (v): v is string => Boolean(v)
+          )
+        )
+      }
     } catch {}
   }, HEALTHY_MARK_DELAY_MS)
   setTimeout(() => void checkMobileOtaUpdate(true), STARTUP_CHECK_DELAY_MS)

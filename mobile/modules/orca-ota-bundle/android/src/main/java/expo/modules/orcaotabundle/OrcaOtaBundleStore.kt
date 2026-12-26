@@ -7,10 +7,13 @@ import org.json.JSONObject
 import java.io.File
 
 internal object OrcaOtaBundleStore {
-  private const val MAX_BOOT_ATTEMPTS = 2
+  private const val MAX_BOOT_ATTEMPTS = 3
   private const val ROOT_DIR_NAME = "orca-ota"
   private const val BUNDLES_DIR_NAME = "bundles"
   private const val ACTIVE_FILE_NAME = "active.json"
+  private val bootLock = Any()
+  @Volatile private var bootResolved = false
+  @Volatile private var cachedBootFile: String? = null
 
   fun rootDir(context: Context): File = File(context.filesDir, ROOT_DIR_NAME)
 
@@ -54,6 +57,10 @@ internal object OrcaOtaBundleStore {
     } catch (_: Throwable) {
       // Ignore cleanup errors.
     }
+    synchronized(bootLock) {
+      bootResolved = false
+      cachedBootFile = null
+    }
   }
 
   fun stageBundle(context: Context, activeJson: String) {
@@ -62,6 +69,10 @@ internal object OrcaOtaBundleStore {
       root.mkdirs()
     }
     activeFile(context).writeText(activeJson, Charsets.UTF_8)
+    synchronized(bootLock) {
+      bootResolved = false
+      cachedBootFile = null
+    }
   }
 
   fun markBootHealthy(context: Context) {
@@ -87,8 +98,19 @@ internal object OrcaOtaBundleStore {
     )
   }
 
-  /** Returns the staged JS bundle path if valid, incrementing bootAttempts for 2-strike rollback. */
+  /** Returns the staged JS bundle path if valid, incrementing bootAttempts once per process boot. */
   fun consumeBundleFileForBoot(context: Context): String? {
+    synchronized(bootLock) {
+      if (bootResolved) {
+        return cachedBootFile
+      }
+      bootResolved = true
+      cachedBootFile = resolveAndConsumeForBootLocked(context)
+      return cachedBootFile
+    }
+  }
+
+  private fun resolveAndConsumeForBootLocked(context: Context): String? {
     val json = readJson(context) ?: return null
     val baseVersionCode = json.optLong("baseVersionCode", -1L)
     val otaSeq = json.optInt("otaSeq", 0)
@@ -100,14 +122,20 @@ internal object OrcaOtaBundleStore {
       attempts >= MAX_BOOT_ATTEMPTS ||
       bundlePath.isEmpty()
     ) {
-      clearActive(context)
+      try {
+        activeFile(context).delete()
+      } catch (_: Throwable) {
+      }
       return null
     }
     val allowedRoot = bundlesDir(context).canonicalFile
     val candidate = File(bundlePath).canonicalFile
     val inside = candidate.path.startsWith(allowedRoot.path + File.separator)
     if (!inside || !candidate.isFile) {
-      clearActive(context)
+      try {
+        activeFile(context).delete()
+      } catch (_: Throwable) {
+      }
       return null
     }
     json.put("bootAttempts", attempts + 1)

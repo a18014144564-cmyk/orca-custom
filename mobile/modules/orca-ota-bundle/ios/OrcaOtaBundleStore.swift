@@ -1,10 +1,13 @@
 import Foundation
 
 public enum OrcaOtaBundleStore {
-  private static let maxBootAttempts = 2
+  private static let maxBootAttempts = 3
   private static let rootDirName = "orca-ota"
   private static let bundlesDirName = "bundles"
   private static let activeFileName = "active.json"
+  private static let bootLock = NSLock()
+  private static var bootResolved = false
+  private static var cachedBootURL: URL?
 
   static func rootDir() -> URL {
     let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -36,6 +39,10 @@ public enum OrcaOtaBundleStore {
 
   static func clearActive() {
     try? FileManager.default.removeItem(at: activeFile())
+    bootLock.lock()
+    bootResolved = false
+    cachedBootURL = nil
+    bootLock.unlock()
   }
 
   static func stageBundle(_ activeJson: String) throws {
@@ -45,6 +52,10 @@ public enum OrcaOtaBundleStore {
       throw NSError(domain: "OrcaOtaBundle", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid UTF-8"])
     }
     try data.write(to: activeFile(), options: .atomic)
+    bootLock.lock()
+    bootResolved = false
+    cachedBootURL = nil
+    bootLock.unlock()
   }
 
   static func markBootHealthy() {
@@ -71,7 +82,20 @@ public enum OrcaOtaBundleStore {
     ]
   }
 
+  // Expo / RN Bridgeless invokes delegate.bundleURL() multiple times during one cold launch.
+  // Memoize per process boot so a single launch counts as at most one boot attempt.
   public static func consumeBundleURLForBoot() -> URL? {
+    bootLock.lock()
+    defer { bootLock.unlock() }
+    if bootResolved {
+      return cachedBootURL
+    }
+    bootResolved = true
+    cachedBootURL = resolveAndConsumeForBootLocked()
+    return cachedBootURL
+  }
+
+  private static func resolveAndConsumeForBootLocked() -> URL? {
     guard var dict = readDict() else {
       return nil
     }
@@ -79,18 +103,18 @@ public enum OrcaOtaBundleStore {
     let otaSeq = dict["otaSeq"] as? Int ?? 0
     let attempts = max(0, dict["bootAttempts"] as? Int ?? 0)
     guard let rawPath = dict["bundlePath"] as? String, !rawPath.isEmpty else {
-      clearActive()
+      try? FileManager.default.removeItem(at: activeFile())
       return nil
     }
     if baseVersion != nativeBuildNumber() || otaSeq <= 0 || attempts >= maxBootAttempts {
-      clearActive()
+      try? FileManager.default.removeItem(at: activeFile())
       return nil
     }
-    let allowedRoot = bundlesDir().standardizedFileURL.path
-    let candidateURL = URL(fileURLWithPath: rawPath).standardizedFileURL
+    let allowedRoot = bundlesDir().resolvingSymlinksInPath().standardizedFileURL.path
+    let candidateURL = URL(fileURLWithPath: rawPath).resolvingSymlinksInPath().standardizedFileURL
     let inside = candidateURL.path.hasPrefix(allowedRoot + "/")
     guard inside, FileManager.default.fileExists(atPath: candidateURL.path) else {
-      clearActive()
+      try? FileManager.default.removeItem(at: activeFile())
       return nil
     }
     dict["bootAttempts"] = attempts + 1

@@ -13,14 +13,20 @@ import { OrcaOtaBundle } from '../../modules/orca-ota-bundle/src'
 
 export const toOtaFileUri = (p: string) => (p.startsWith('file://') ? p : `file://${p}`)
 
-export function pruneOldMobileOtaBundles(otaRootDir: string, keepBuildTag: string): void {
+export function pruneOldMobileOtaBundles(
+  otaRootDir: string,
+  keepBuildTags: string | readonly string[]
+): void {
   try {
     const dir = otaRootDir ? new Directory(toOtaFileUri(`${otaRootDir}/bundles`)) : null
     if (!dir?.exists) {
       return
     }
+    const keep = new Set(
+      (typeof keepBuildTags === 'string' ? [keepBuildTags] : keepBuildTags).filter(Boolean)
+    )
     for (const entry of dir.list()) {
-      if (entry instanceof Directory && entry.name !== keepBuildTag) {
+      if (entry instanceof Directory && !keep.has(entry.name)) {
         try {
           entry.delete()
         } catch {}
