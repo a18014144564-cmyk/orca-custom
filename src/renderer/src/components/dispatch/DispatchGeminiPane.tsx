@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { useBrowserPageWebviewPartition } from '@/components/browser-pane/host-guest/lifecycle/use-browser-page-webview-partition'
+import { ORCA_BROWSER_PAGE_GUEST_WEB_PREFERENCES_ATTRIBUTE } from '../../../../shared/browser/guest-lifecycle/browser-guest-web-preferences'
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import {
   applyScannedDispatchNotebooks,
@@ -156,10 +157,12 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: Electron's <webview> element implements Electron.WebviewTag at runtime.
       const webview = document.createElement('webview') as Electron.WebviewTag
       webview.setAttribute('partition', partition)
+      webview.setAttribute('allowpopups', '')
+      webview.setAttribute('webpreferences', ORCA_BROWSER_PAGE_GUEST_WEB_PREFERENCES_ATTRIBUTE)
       webview.className = 'h-full w-full flex-1 border-0'
       webviewRef.current = webview
 
-      const syncUrl = (nextUrl: string) => {
+      const syncUrl = (nextUrl: string, shouldInject: boolean) => {
         lastAllowedUrlRef.current = nextUrl
         currentUrlRef.current = nextUrl
         setDisplayUrl(nextUrl)
@@ -176,7 +179,9 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
             callbacksRef.current.onConversationUrlChange(owner, nextUrl, currentTitleRef.current)
           }
         }
-        injectButtons()
+        if (shouldInject) {
+          injectButtons()
+        }
       }
 
       const onDomReady = () => {
@@ -194,11 +199,7 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           }, 350)
         }
         if (getDispatchState().notebooks.length === 0) {
-          setTimeout(() => {
-            if (!disposed) {
-              void rescanNotebooks()
-            }
-          }, 1500)
+          setTimeout(() => !disposed && void rescanNotebooks(), 1500)
         }
       }
       const onDidNavigate = (event: Electron.DidNavigateEvent) => {
@@ -209,13 +210,13 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           void webview.loadURL(lastAllowedUrlRef.current)
           return
         }
-        syncUrl(event.url)
+        syncUrl(event.url, true)
       }
       const onDidNavigateInPage = (event: Electron.DidNavigateInPageEvent) => {
         if (!event.isMainFrame || !isAllowedGoogleUrl(event.url)) {
           return
         }
-        syncUrl(event.url)
+        syncUrl(event.url, false)
       }
       const onTitleUpdated = (event: Electron.PageTitleUpdatedEvent) => {
         currentTitleRef.current = event.title || 'Google Gemini'

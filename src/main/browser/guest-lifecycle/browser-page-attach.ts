@@ -190,7 +190,7 @@ export function associateBrowserPageAttach(guest: Electron.WebContents): boolean
   attach.page.releaseThrottle?.()
   attach.page.releaseThrottle = null
   attach.page.guest = guest
-  renewHeldThrottle(attach.page)
+  renewHeldThrottle(attach.page, attach.pageId)
   guest.once('destroyed', () => {
     privateNavigations.discard(attach.token)
     pendingLoads.delete(guest)

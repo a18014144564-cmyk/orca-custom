@@ -17,11 +17,19 @@ export function buildNotebookScannerJsSnippet(): string {
   const HEADING_NAMES = new Set(['笔记本', 'notebooks', '我的笔记本']);
   const SKIP_NAMES = new Set(['新建笔记本', '＋ 新建笔记本', '+ 新建笔记本', 'new notebook', '展开', '收起', '更多', 'show more', 'show less', 'see more', '笔记本', 'notebooks', '我的笔记本']);
   let lastNotebookJson = '';
+  let lastPassiveScanAt = 0;
+
+  function fastText(el) {
+    return (el.textContent || '').replace(/\\s+/g, ' ').trim();
+  }
 
   function cleanLabel(el) {
+    const raw = fastText(el);
+    if (!raw) return '';
+    if (!el.querySelector(ICON_SELECTOR)) return raw;
     const clone = el.cloneNode(true);
     clone.querySelectorAll(ICON_SELECTOR).forEach((node) => node.remove());
-    return (clone.innerText || clone.textContent || '').replace(/\\s+/g, ' ').trim();
+    return (clone.textContent || '').replace(/\\s+/g, ' ').trim();
   }
 
   function isSpecificGeminiUrl(raw) {
@@ -59,7 +67,9 @@ export function buildNotebookScannerJsSnippet(): string {
     const map = new Map();
     let activeNotebook = null;
     const sidebarRoots = Array.from(document.querySelectorAll('mat-sidenav, bard-sidenav, nav, aside, [role="navigation"]'));
-    const roots = sidebarRoots.length > 0 ? sidebarRoots : [document.body];
+    if (sidebarRoots.length === 0) {
+      return { notebooks: [], activeNotebook: null };
+    }
 
     const record = (el, name, url) => {
       const clean = name.replace(/^[+＋\\s]+/, '').trim();
@@ -74,7 +84,7 @@ export function buildNotebookScannerJsSnippet(): string {
       return true;
     };
 
-    for (const root of roots) {
+    for (const root of sidebarRoots) {
       root.querySelectorAll('a[href]').forEach((a) => {
         const href = a.getAttribute('href') || '';
         if (/\\/(notebook|notebooks|gem|gems|project|projects)\\//i.test(href)) {
@@ -85,6 +95,8 @@ export function buildNotebookScannerJsSnippet(): string {
       const candidates = root.querySelectorAll('h1, h2, h3, h4, div, span, p, button');
       for (const el of candidates) {
         if (el.children.length > 3) continue;
+        const quick = fastText(el);
+        if (!quick || quick.length > 32) continue;
         const label = cleanLabel(el).toLowerCase();
         if (!HEADING_NAMES.has(label)) continue;
         let container = el.parentElement;
@@ -149,6 +161,13 @@ export function buildNotebookScannerJsSnippet(): string {
     if (location.hostname !== 'gemini.google.com') {
       finish({ notebooks: [], activeNotebook: null });
       return;
+    }
+    if (!forceOpenMenu && typeof onDone !== 'function') {
+      const now = Date.now();
+      if (now - lastPassiveScanAt < 15000) {
+        return;
+      }
+      lastPassiveScanAt = now;
     }
     const found = collectNotebookItems();
     if (found.notebooks.length === 0 && forceOpenMenu) {

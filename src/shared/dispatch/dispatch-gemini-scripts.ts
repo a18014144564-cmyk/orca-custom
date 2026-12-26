@@ -163,51 +163,49 @@ export function buildDispatchInjectScript(
 ${buildNotebookScannerJsSnippet()}
 ${buildDispatchActionBarJsSnippet()}
 
+  let observer = null;
+  const observeRoot = () =>
+    observer && observer.observe(document.documentElement, { childList: true, subtree: true });
+
   function scan() {
-    if (location.hostname !== 'gemini.google.com') {
-      return;
-    }
-    ensureStyle();
-    const isGenerating = Boolean(
-      document.querySelector('button[aria-label*="停止"], button[aria-label*="Stop" i]')
-    );
-    const nodes = document.querySelectorAll('model-response, [data-message-author-role="model"]');
-    nodes.forEach((node, idx) => {
-      if (isGenerating && idx === nodes.length - 1) {
-        return;
-      }
-      attachCodeBlockBars(node);
-      const actionsRow = node.querySelector(ACTIONS_SELECTOR);
-      const existing = node.querySelector('[' + MARK + ']');
-      if (existing) {
-        if (actionsRow && existing.getAttribute('data-standalone') === '1') {
-          existing.remove();
-          actionsRow.appendChild(buildBar(true));
+    if (location.hostname !== 'gemini.google.com') return;
+    const isGenerating = Boolean(document.querySelector(GENERATING_SELECTOR));
+    if (observer) observer.disconnect();
+    try {
+      ensureStyle();
+      const nodes = document.querySelectorAll('model-response, [data-message-author-role="model"]');
+      nodes.forEach((node, idx) => {
+        if (isGenerating && idx === nodes.length - 1) return;
+        const actionsRow = node.querySelector(ACTIONS_SELECTOR);
+        if (!actionsRow) return;
+        attachCodeBlockBars(node);
+        const existing = node.querySelector('[' + MARK + ']');
+        if (existing) {
+          if (existing.getAttribute('data-standalone') === '1') {
+            existing.remove();
+            actionsRow.appendChild(buildBar(true));
+          }
+          return;
         }
-        return;
-      }
-      const text = extractText(node);
-      if (text.length < 12) {
-        return;
-      }
-      if (actionsRow) {
-        actionsRow.appendChild(buildBar(true));
-      } else if (!isGenerating) {
-        const host = node.querySelector('message-content') || node;
-        host.appendChild(buildBar(false));
-      }
-    });
-    if (!isGenerating) {
-      scanNotebooks(false);
+        if (extractText(node).length >= 12) actionsRow.appendChild(buildBar(true));
+      });
+      if (!isGenerating) scanNotebooks(false);
+    } finally {
+      observeRoot();
     }
   }
 
   let timer = null;
-  const observer = new MutationObserver(() => {
+  observer = new MutationObserver((records) => {
+    const relevant = records.some((r) => {
+      const el = r.target && r.target.nodeType === 1 ? r.target : r.target && r.target.parentElement;
+      return !(el && el.closest && el.closest(IGNORE_MUTATION_SELECTOR));
+    });
+    if (!relevant) return;
     clearTimeout(timer);
-    timer = setTimeout(scan, 250);
+    timer = setTimeout(scan, 650);
   });
-  observer.observe(document.documentElement, { childList: true, subtree: true });
+  observeRoot();
   scan();
 })();`
 }

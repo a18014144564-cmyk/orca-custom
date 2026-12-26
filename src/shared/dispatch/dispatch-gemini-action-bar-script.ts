@@ -3,6 +3,10 @@ export function buildDispatchActionBarJsSnippet(): string {
   return `
   const STYLE_ATTR = 'data-orca-dispatch-style';
   const CODE_MARK = 'data-orca-dispatch-code-bar';
+  const GENERATING_SELECTOR =
+    'button[aria-label*="停止"], button[aria-label*="Stop" i], button[aria-label*="取消"], button[mattooltip*="停止"], button[mattooltip*="Stop" i], button.stop-button, button[data-test-id*="stop" i], mat-icon[fonticon="stop"], .stop-icon, [data-is-streaming="true"]';
+  const IGNORE_MUTATION_SELECTOR =
+    'rich-textarea, [contenteditable="true"], [' + MARK + '], [' + CODE_MARK + ']';
   const ACTIONS_SELECTOR =
     'message-actions .buttons-container-v2, message-actions .actions-container-v2, message-actions > div';
   const STRIP_SELECTOR =
@@ -18,7 +22,7 @@ export function buildDispatchActionBarJsSnippet(): string {
     style.textContent = [
       '.orca-dispatch-bar{display:inline-flex;align-items:center;gap:2px;vertical-align:middle;}',
       '.orca-dispatch-bar[data-standalone="1"]{display:inline-flex;align-items:center;gap:4px;margin:4px 0 2px -4px;}',
-      '.orca-dispatch-bar[data-code-block="1"]{display:inline-flex;align-items:center;gap:2px;margin-right:4px;color:inherit;}',
+      '.orca-dispatch-bar[data-code-block="1"]{display:inline-flex;align-items:center;gap:2px;margin-left:2px;flex-shrink:0;color:inherit;}',
       '.orca-dispatch-bar[data-code-block="1"] .orca-dispatch-icon-btn{opacity:0.86;width:26px;height:26px;}',
       '.orca-dispatch-sep{width:1px;height:14px;background:currentColor;opacity:0.18;margin:0 4px;pointer-events:none;}',
       '.orca-dispatch-icon-btn{position:relative;appearance:none;border:none;background:transparent;color:inherit;opacity:0.62;width:28px;height:28px;padding:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .15s ease,background-color .15s ease,transform .1s ease;}',
@@ -142,16 +146,12 @@ export function buildDispatchActionBarJsSnippet(): string {
       }
       const buttonsRow = header.querySelector('.buttons, .action-buttons');
       if (buttonsRow) {
-        buttonsRow.insertBefore(buildCodeBar(), buttonsRow.firstChild);
+        buttonsRow.appendChild(buildCodeBar());
         return;
       }
       const firstBtn = header.querySelector('button');
       const btnGroup = firstBtn && firstBtn.parentElement ? firstBtn.parentElement : header;
-      if (firstBtn && btnGroup === firstBtn.parentElement) {
-        btnGroup.insertBefore(buildCodeBar(), firstBtn);
-      } else {
-        btnGroup.appendChild(buildCodeBar());
-      }
+      btnGroup.appendChild(buildCodeBar());
     });
   }`
 }
