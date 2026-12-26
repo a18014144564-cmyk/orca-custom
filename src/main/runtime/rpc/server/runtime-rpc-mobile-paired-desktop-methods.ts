@@ -60,6 +60,16 @@ export const PAIRED_DESKTOP_METHODS = [
   'ui.recordFeatureInteraction',
   'ui.set',
   'ui.setWorkspaceNotificationMuted',
+  // Owner's paired phone syncs Dispatch task state and remote Gemini hub calls with its desktop host.
+  'dispatch.get',
+  'dispatch.merge',
+  'dispatch.geminiStatus',
+  'dispatch.geminiScanNotebooks',
+  'dispatch.geminiReadConversation',
+  'dispatch.geminiSendMessage',
+  'dispatch.geminiSetPartition',
+  'dispatch.geminiLoginSnapshot',
+  'dispatch.geminiLoginInteract',
   // The desktop's accounts pane and project pickers target its active runtime, not a workspace's host.
   'accounts.consumeCodexResetCredit',
   'accounts.useClaudeResetGrant',
