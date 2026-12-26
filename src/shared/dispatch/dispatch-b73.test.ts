@@ -7,8 +7,10 @@ import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
   findDispatchBindingForChat,
   findDispatchBindingForSession,
+  formatDispatchWindowShortTitle,
   hasDuplicateDispatchGeminiUrl,
-  shouldActivateNotebookOnTaskSwitch
+  shouldActivateNotebookOnTaskSwitch,
+  upgradeDispatchWindowLabel
 } from './dispatch-session-binding'
 import {
   aggregateProjectWindows,
@@ -219,6 +221,39 @@ describe('dispatch b73 helpers', () => {
     expect(
       findDispatchBindingForChat(botState, { sessionId: null, allowActiveFallback: true })?.task.id
     ).toBe('t1')
+    expect(
+      formatDispatchWindowShortTitle({
+        kind: 'project',
+        hostLabel: 'win',
+        repoName: 'orca代理商版',
+        worktreeName: 'orca代理商版',
+        agent: 'antigravity',
+        label: 'win · orca代理商版 · 主窗口'
+      })
+    ).toBe('orca代理商版')
+    expect(
+      formatDispatchWindowShortTitle({
+        kind: 'project',
+        hostLabel: 'win',
+        repoName: 'orca代理商版',
+        worktreeName: 'orca代理商版',
+        agent: 'antigravity',
+        label: upgradeDispatchWindowLabel(
+          {
+            id: 'w1',
+            kind: 'project',
+            hostRuntimeId: 'rt-1',
+            hostLabel: 'win',
+            repoName: 'orca代理商版',
+            worktreeName: 'orca代理商版',
+            agent: 'antigravity',
+            label: 'win · orca代理商版 · 主窗口',
+            status: 'idle'
+          },
+          '观澜线上冒烟'
+        )
+      })
+    ).toBe('orca代理商版 · 观澜线上冒烟')
   })
 
   it('detects duplicate Gemini URLs across tasks bound to different notebooks', () => {

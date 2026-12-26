@@ -2,24 +2,13 @@ import React, { useState } from 'react'
 import { ArrowUpRight, Pencil, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { dispatchStatusLabel } from '../../../../shared/dispatch/dispatch-model'
+import { formatDispatchWindowShortTitle } from '../../../../shared/dispatch/dispatch-session-binding'
 import {
   formatGeminiShortLabel,
   type DispatchTask,
   type DispatchWindowRef,
   type DispatchWindowStatus
 } from './dispatch-model'
-
-function extractDesktopWindowTitle(win: DispatchWindowRef): string {
-  const parts = win.label
-    .split('·')
-    .map((s) => s.trim())
-    .filter(Boolean)
-  const last = parts.at(-1)
-  if (last && last !== win.hostLabel && last !== win.repoName && last !== win.worktreeName) {
-    return last
-  }
-  return win.botName || win.repoName || win.worktreeName || win.agent || win.label
-}
 
 function cleanGeminiSubtitle(task: DispatchTask): string | null {
   const geminiLabel = formatGeminiShortLabel(task)
@@ -184,7 +173,7 @@ export function DispatchTaskCard({
         <div className="ml-1.5 flex flex-col gap-0.5 border-l border-border/70 pl-2">
           {task.windows.map((win, idx) => {
             const isActiveWin = isSelected && idx === task.activeWindowIndex
-            const winTitle = extractDesktopWindowTitle(win)
+            const winTitle = formatDispatchWindowShortTitle(win)
             const place = [win.hostLabel, win.repoName || win.worktreeName || win.botName]
               .filter(Boolean)
               .join(' · ')

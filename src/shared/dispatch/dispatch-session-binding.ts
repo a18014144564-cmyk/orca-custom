@@ -120,3 +120,53 @@ export function findDispatchBindingForChat(
   }
   return { task: activeTask, window: fallbackWindow, windowIndex: idx }
 }
+
+const GENERIC_WINDOW_TAIL_RE =
+  /^(主窗口|main|antigravity|claude|codex|opencode|agent|bot|子标签\s*\d*|tab\s*\d*|新标签|待启动.*)$/i
+
+export function isGenericDispatchWindowTitle(title: string | null | undefined): boolean {
+  const trimmed = title?.trim() ?? ''
+  return !trimmed || GENERIC_WINDOW_TAIL_RE.test(trimmed)
+}
+
+export function formatDispatchWindowShortTitle(
+  win: Pick<
+    DispatchWindowRef,
+    'kind' | 'hostLabel' | 'repoName' | 'worktreeName' | 'botName' | 'agent' | 'label'
+  >
+): string {
+  if (win.kind === 'bot') {
+    return win.botName || win.label
+  }
+  const project = win.repoName || win.worktreeName || ''
+  const parts = win.label
+    .split('·')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const last = parts.at(-1) ?? ''
+  const hasRealTail =
+    Boolean(last) &&
+    !isGenericDispatchWindowTitle(last) &&
+    last !== win.hostLabel &&
+    last !== project
+  if (hasRealTail) {
+    return project ? `${project} · ${last}` : last
+  }
+  return project || last || win.agent || win.label
+}
+
+export function upgradeDispatchWindowLabel(win: DispatchWindowRef, liveTitle?: string): string {
+  const title = liveTitle?.trim()
+  if (!title || isGenericDispatchWindowTitle(title)) {
+    return win.label
+  }
+  const parts = win.label
+    .split('·')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const last = parts.at(-1) ?? ''
+  if (!isGenericDispatchWindowTitle(last) && last !== win.repoName && last !== win.worktreeName) {
+    return win.label
+  }
+  return [win.hostLabel, win.repoName || win.worktreeName, title].filter(Boolean).join(' · ')
+}

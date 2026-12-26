@@ -20,6 +20,7 @@ import {
   resolveDesktopDispatchHost,
   type DispatchPeerIdentity
 } from '../../../../shared/dispatch/dispatch-host-route'
+import { formatDispatchWindowShortTitle } from '../../../../shared/dispatch/dispatch-session-binding'
 import type { DispatchTask, DispatchWindowRef } from './dispatch-model'
 import { resolveWindowOrcaSessionId } from './dispatch-result-reader'
 import { dispatchStatusDotClass } from './DispatchTaskList'
@@ -44,12 +45,7 @@ type Props = {
 }
 
 function windowTabLabel(win: DispatchWindowRef, idx: number): string {
-  const base = win.repoName || win.worktreeName || win.botName || win.label
-  const parts = base
-    .split('·')
-    .map((p) => p.trim())
-    .filter(Boolean)
-  return parts.length > 1 ? (parts.at(-1) ?? base) : base || `Tab ${idx + 1}`
+  return formatDispatchWindowShortTitle(win) || `Tab ${idx + 1}`
 }
 
 export function DispatchRightChatPane({

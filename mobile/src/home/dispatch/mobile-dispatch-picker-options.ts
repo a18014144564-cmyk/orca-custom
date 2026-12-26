@@ -8,6 +8,10 @@ import {
   type DispatchWindowRef,
   type DispatchWindowStatus
 } from '../../../../src/shared/dispatch/dispatch-model'
+import {
+  formatDispatchWindowShortTitle,
+  upgradeDispatchWindowLabel
+} from '../../../../src/shared/dispatch/dispatch-session-binding'
 import type { GeminiHubViewMode } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
 import type { PickerOption } from '../../components/sheets/PickerModal'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
@@ -117,15 +121,7 @@ export function parseSafeExternalUrl(rawUrl: string): { url: string; hostname: s
 }
 
 export function extractDispatchWindowShortTitle(win: DispatchWindowRef): string {
-  const parts = win.label
-    .split('·')
-    .map((s) => s.trim())
-    .filter(Boolean)
-  const last = parts.at(-1)
-  if (last && last !== win.hostLabel && last !== win.repoName && last !== win.worktreeName) {
-    return last
-  }
-  return win.botName || win.repoName || win.worktreeName || win.agent || win.label
+  return formatDispatchWindowShortTitle(win)
 }
 
 export function enrichMobileDispatchTasksWithLiveAgents(
@@ -187,19 +183,7 @@ export function enrichMobileDispatchTasksWithLiveAgents(
         return { ...win, status: nextStatus, closed: nextClosed }
       }
       const nextStatus = live.status
-      const currentShort = extractDispatchWindowShortTitle(win)
-      const isGeneric =
-        currentShort === 'antigravity' ||
-        currentShort.startsWith('子标签') ||
-        currentShort.startsWith('Tab ') ||
-        currentShort === 'Main' ||
-        currentShort === '主窗口'
-      const nextLabel =
-        live.title && isGeneric
-          ? [win.hostLabel, win.repoName || win.worktreeName, live.title]
-              .filter(Boolean)
-              .join(' · ')
-          : win.label
+      const nextLabel = upgradeDispatchWindowLabel(win, live.title)
       if (nextStatus === win.status && nextLabel === win.label && !win.closed) {
         return win
       }

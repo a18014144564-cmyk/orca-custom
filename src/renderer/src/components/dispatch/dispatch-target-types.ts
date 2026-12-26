@@ -17,6 +17,7 @@ import {
   resolveDesktopDispatchHost,
   type DispatchPeerIdentity
 } from '../../../../shared/dispatch/dispatch-host-route'
+import { upgradeDispatchWindowLabel } from '../../../../shared/dispatch/dispatch-session-binding'
 
 export function collectBotOwnedWorktreeIdentities(
   bots: readonly { folderWorkspaceId?: string; hostId?: string | null }[],
@@ -192,60 +193,59 @@ export function collectLiveWindowsByHost(
     runtimeId?: string | null
   }[],
   runtimeStatusByEnvironmentId: ReadonlyMap<string, { status?: unknown }>
-): {
-  panesByHost: Map<string, Set<string>>
-  sessionsByHost: Map<string, Set<string>>
-  peers: DispatchPeerIdentity[]
-} {
+) {
   const panesByHost = new Map<string, Set<string>>([[LOCAL_EXECUTION_HOST_ID, new Set()]])
   const sessionsByHost = new Map<string, Set<string>>([[LOCAL_EXECUTION_HOST_ID, new Set()]])
-  const peers: DispatchPeerIdentity[] = []
-  for (const env of runtimeEnvironments) {
-    peers.push({
-      id: env.id,
-      name: env.name,
-      installationId: env.installationId ?? null,
-      runtimeId: env.runtimeId ?? null
-    })
+  const titlesByPaneKey = new Map<string, string>()
+  const titlesBySessionId = new Map<string, string>()
+  const peers: DispatchPeerIdentity[] = runtimeEnvironments.map((env) => {
     if (runtimeStatusByEnvironmentId.get(env.id)?.status) {
       panesByHost.set(`runtime:${env.id}`, new Set())
       sessionsByHost.set(`runtime:${env.id}`, new Set())
     }
-  }
+    return {
+      id: env.id,
+      name: env.name,
+      installationId: env.installationId ?? null,
+      runtimeId: env.runtimeId ?? null
+    }
+  })
   for (const host of hosts) {
     const panes = panesByHost.get(host.id)
     const sessions = sessionsByHost.get(host.id)
-    if (!panes || !sessions) {
-      continue
-    }
     for (const proj of host.projects) {
       for (const wt of proj.worktrees) {
         for (const win of wt.windows) {
           if (win.paneKey) {
-            panes.add(win.paneKey)
+            panes?.add(win.paneKey)
+            if (win.title) {
+              titlesByPaneKey.set(win.paneKey, win.title)
+            }
           }
           if (win.orcaSessionId) {
-            sessions.add(win.orcaSessionId)
+            sessions?.add(win.orcaSessionId)
+            if (win.title) {
+              titlesBySessionId.set(win.orcaSessionId, win.title)
+            }
           }
         }
       }
     }
   }
-  return { panesByHost, sessionsByHost, peers }
+  return { panesByHost, sessionsByHost, titlesByPaneKey, titlesBySessionId, peers }
 }
 
 export function applyLiveStatusesToTasks(args: {
   tasks: DispatchTask[]
   activeTaskId: string | null
   localRuntimeId: string | null
-  peers: readonly DispatchPeerIdentity[]
   agentStatusByPaneKey: ReadonlyMap<string, StatusLike>
-  livePaneKeysByHost?: ReadonlyMap<string, ReadonlySet<string>>
-  liveSessionIdsByHost?: ReadonlyMap<string, ReadonlySet<string>>
+  live: ReturnType<typeof collectLiveWindowsByHost>
 }): DispatchTask[] | null {
   if (args.tasks.length === 0) {
     return null
   }
+  const { peers, panesByHost, sessionsByHost, titlesByPaneKey, titlesBySessionId } = args.live
   let changed = false
   const nextTasks = args.tasks.map((task) => {
     let taskChanged = false
@@ -257,7 +257,7 @@ export function applyLiveStatusesToTasks(args: {
       const resolved = resolveDesktopDispatchHost(
         win.hostRuntimeId,
         args.localRuntimeId,
-        args.peers,
+        peers,
         win.hostLabel
       )
       if (resolved.kind === 'unresolved') {
@@ -265,8 +265,8 @@ export function applyLiveStatusesToTasks(args: {
       }
       const entry = win.paneKey ? args.agentStatusByPaneKey.get(win.paneKey) : undefined
       const hostId = resolved.kind === 'local' ? LOCAL_EXECUTION_HOST_ID : resolved.hostId
-      const hostPanes = args.livePaneKeysByHost?.get(hostId)
-      const hostSessions = args.liveSessionIdsByHost?.get(hostId)
+      const hostPanes = panesByHost.get(hostId)
+      const hostSessions = sessionsByHost.get(hostId)
       const isLive =
         Boolean(entry) ||
         Boolean(win.paneKey && hostPanes?.has(win.paneKey)) ||
@@ -277,14 +277,22 @@ export function applyLiveStatusesToTasks(args: {
         : nextClosed
           ? 'idle'
           : win.status
-      if (nextStatus === win.status && Boolean(nextClosed) === Boolean(win.closed)) {
+      const liveTitle =
+        (win.paneKey ? titlesByPaneKey.get(win.paneKey) : undefined) ??
+        (win.orcaSessionId ? titlesBySessionId.get(win.orcaSessionId) : undefined)
+      const nextLabel = upgradeDispatchWindowLabel(win, liveTitle)
+      if (
+        nextStatus === win.status &&
+        Boolean(nextClosed) === Boolean(win.closed) &&
+        nextLabel === win.label
+      ) {
         return win
       }
       taskChanged = true
       if (!nextClosed && (nextStatus === 'waiting' || nextStatus === 'done')) {
         becameAttention = true
       }
-      return { ...win, status: nextStatus, closed: nextClosed }
+      return { ...win, status: nextStatus, closed: nextClosed, label: nextLabel }
     })
     if (!taskChanged) {
       return task

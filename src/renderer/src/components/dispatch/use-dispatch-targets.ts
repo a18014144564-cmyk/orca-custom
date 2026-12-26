@@ -294,7 +294,7 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
     worktreesByRepo
   ])
 
-  const liveWindowsByHost = useMemo(
+  const live = useMemo(
     () => collectLiveWindowsByHost(hosts, runtimeEnvironments, runtimeStatusByEnvironmentId),
     [hosts, runtimeEnvironments, runtimeStatusByEnvironmentId]
   )
@@ -305,14 +305,12 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
         tasks: prev.tasks,
         activeTaskId: prev.activeTaskId,
         localRuntimeId,
-        peers: liveWindowsByHost.peers,
         agentStatusByPaneKey,
-        livePaneKeysByHost: liveWindowsByHost.panesByHost,
-        liveSessionIdsByHost: liveWindowsByHost.sessionsByHost
+        live
       })
       return next ? { ...prev, tasks: next } : prev
     })
-  }, [agentStatusByPaneKey, liveWindowsByHost, localRuntimeId])
+  }, [agentStatusByPaneKey, live, localRuntimeId])
 
   return { hosts, botsEnabled }
 }
