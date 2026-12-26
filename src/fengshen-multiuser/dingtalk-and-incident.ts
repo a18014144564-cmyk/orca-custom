@@ -787,7 +787,7 @@ export function parseDingTalkDeviceBindOutput(raw: string): DingTalkDeviceBindCh
     )
   }
 
-  const codeMatch = raw.match(/(?:授权码|user_code)\s*[:：=]\s*([A-Z0-9]{3,}(?:-[A-Z0-9]{2,})*)/i)
+  const codeMatch = raw.match(/(?:\u6388\u6743\u7801|user_code)\s*[:\uff1a=]\s*([A-Z0-9]{3,}(?:-[A-Z0-9]{2,})*)/i)
   let userCode = codeMatch ? codeMatch[1].trim() : null
   if (!userCode) {
     try {
@@ -800,7 +800,7 @@ export function parseDingTalkDeviceBindOutput(raw: string): DingTalkDeviceBindCh
     }
   }
 
-  const ttlMatch = raw.match(/(\d{2,4})\s*秒后过期/)
+  const ttlMatch = raw.match(/(\d{2,4})\s*\u79d2\u540e\u8fc7\u671f/)
   const rawTtl = ttlMatch ? Number(ttlMatch[1]) : 180
   const expiresInSeconds = Number.isFinite(rawTtl)
     ? Math.max(30, Math.min(900, Math.floor(rawTtl)))
