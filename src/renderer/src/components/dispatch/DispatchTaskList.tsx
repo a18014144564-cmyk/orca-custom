@@ -1,13 +1,27 @@
 import React from 'react'
 import { useTranslate } from '@/i18n/use-translate'
-import { PanelLeftClose, PanelLeftOpen, Plus, Trash2 } from 'lucide-react'
+import { ArrowUpRight, PanelLeftClose, PanelLeftOpen, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
+import { dispatchStatusLabel } from '../../../../shared/dispatch/dispatch-model'
 import {
   formatGeminiShortLabel,
   type DispatchTask,
+  type DispatchWindowRef,
   type DispatchWindowStatus
 } from './dispatch-model'
+
+function extractDesktopWindowTitle(win: DispatchWindowRef): string {
+  const parts = win.label
+    .split('·')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const last = parts.at(-1)
+  if (last && last !== win.hostLabel && last !== win.repoName && last !== win.worktreeName) {
+    return last
+  }
+  return win.botName || win.repoName || win.worktreeName || win.agent || win.label
+}
 
 export type DispatchTaskFilter = 'all' | 'attention' | 'working'
 
@@ -35,6 +49,8 @@ type Props = {
   onFilterChange: (next: DispatchTaskFilter) => void
   onNewTask: () => void
   onSelectTask: (taskId: string) => void
+  onSelectWindow?: (taskId: string, windowIndex: number) => void
+  onOpenWindow?: (taskId: string, windowIndex: number, win: DispatchWindowRef) => void
   onRemoveTask: (taskId: string) => void
   onToggleCollapsed: (collapsed: boolean) => void
 }
@@ -50,6 +66,8 @@ export function DispatchTaskList({
   onFilterChange,
   onNewTask,
   onSelectTask,
+  onSelectWindow,
+  onOpenWindow,
   onRemoveTask,
   onToggleCollapsed
 }: Props): React.JSX.Element {
@@ -126,54 +144,124 @@ export function DispatchTaskList({
           </div>
         ) : (
           tasks.map((task) => {
-            const win = task.windows[task.activeWindowIndex] ?? task.windows[0]
+            const activeWin = task.windows[task.activeWindowIndex] ?? task.windows[0]
             const isSelected = task.id === activeTaskId
+            const geminiLabel = formatGeminiShortLabel(task)
+            const subtitle =
+              geminiLabel !== task.title
+                ? geminiLabel
+                : task.geminiTitle &&
+                    task.geminiTitle !== 'Google Gemini' &&
+                    task.geminiTitle !== task.title
+                  ? task.geminiTitle
+                  : null
             return (
               <div
                 key={task.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => onSelectTask(task.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    onSelectTask(task.id)
-                  }
-                }}
                 className={cn(
-                  'group flex flex-col gap-0.5 rounded-md px-2.5 py-2 text-left transition-colors',
-                  isSelected ? 'bg-accent text-foreground' : 'hover:bg-muted/70 text-foreground/90'
+                  'group flex flex-col gap-1 rounded-md px-2 py-2 text-left transition-colors',
+                  isSelected
+                    ? 'bg-accent/70 text-foreground'
+                    : 'hover:bg-muted/60 text-foreground/90'
                 )}
               >
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={cn(
-                      'size-1.5 shrink-0 rounded-full',
-                      dispatchStatusDotClass(win?.status ?? 'idle')
-                    )}
-                  />
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium">{task.title}</span>
-                  {task.unread ? (
-                    <span className="size-1.5 shrink-0 rounded-full bg-agent-question" />
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onSelectTask(task.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      onSelectTask(task.id)
+                    }
+                  }}
+                  className="flex flex-col gap-0.5"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className={cn(
+                        'size-1.5 shrink-0 rounded-full',
+                        dispatchStatusDotClass(activeWin?.status ?? 'idle')
+                      )}
+                    />
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                      {task.title}
+                    </span>
+                    {task.unread ? (
+                      <span className="size-1.5 shrink-0 rounded-full bg-agent-question" />
+                    ) : null}
+                    <button
+                      type="button"
+                      title={t('dispatch.deleteTask', 'Delete task')}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onRemoveTask(task.id)
+                      }}
+                      className="hidden shrink-0 rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground group-hover:block"
+                    >
+                      <Trash2 className="size-3" />
+                    </button>
+                  </div>
+                  {subtitle ? (
+                    <div className="truncate pl-3 text-2xs text-muted-foreground">{subtitle}</div>
                   ) : null}
-                  <button
-                    type="button"
-                    title={t('dispatch.deleteTask', 'Delete task')}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onRemoveTask(task.id)
-                    }}
-                    className="hidden shrink-0 rounded p-0.5 text-muted-foreground hover:bg-background hover:text-foreground group-hover:block"
-                  >
-                    <Trash2 className="size-3" />
-                  </button>
+                  {task.windows.length === 0 ? (
+                    <div className="truncate pl-3 text-2xs text-muted-foreground/80">
+                      {resolveWindowLabel(task)}
+                    </div>
+                  ) : null}
                 </div>
-                <div className="truncate pl-3 text-2xs text-muted-foreground">
-                  {formatGeminiShortLabel(task)}
-                </div>
-                <div className="truncate pl-3 text-2xs text-muted-foreground/80">
-                  {resolveWindowLabel(task)}
-                </div>
+                {task.windows.length > 0 ? (
+                  <div className="ml-1.5 flex flex-col gap-0.5 border-l border-border/70 pl-2">
+                    {task.windows.map((win, idx) => {
+                      const isActiveWin = isSelected && idx === task.activeWindowIndex
+                      const winTitle = extractDesktopWindowTitle(win)
+                      const place = [win.hostLabel, win.repoName || win.worktreeName || win.botName]
+                        .filter(Boolean)
+                        .join(' · ')
+                      return (
+                        <div
+                          key={win.id}
+                          className={cn(
+                            'flex items-center gap-1 rounded px-1.5 py-1 text-2xs transition-colors',
+                            isActiveWin
+                              ? 'bg-background text-foreground shadow-2xs'
+                              : 'text-muted-foreground hover:bg-background/60 hover:text-foreground'
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectWindow ? onSelectWindow(task.id, idx) : onSelectTask(task.id)
+                            }
+                            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          >
+                            <span
+                              className={cn(
+                                'size-1.5 shrink-0 rounded-full',
+                                dispatchStatusDotClass(win.status)
+                              )}
+                            />
+                            <span className="min-w-0 flex-1 truncate font-medium">{winTitle}</span>
+                            <span className="shrink-0 text-[10px] opacity-70">
+                              {dispatchStatusLabel(win.status)}
+                            </span>
+                          </button>
+                          {onOpenWindow ? (
+                            <button
+                              type="button"
+                              title={place}
+                              onClick={() => onOpenWindow(task.id, idx, win)}
+                              className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            >
+                              <ArrowUpRight className="size-3" />
+                            </button>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : null}
               </div>
             )
           })

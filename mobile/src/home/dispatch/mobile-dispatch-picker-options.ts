@@ -1,6 +1,16 @@
-import type { DispatchTask } from '../../../../src/shared/dispatch/dispatch-model'
+import {
+  resolveMobileDispatchHost,
+  type DispatchPeerIdentity
+} from '../../../../src/shared/dispatch/dispatch-host-route'
+import {
+  mapRawAgentStatus,
+  type DispatchTask,
+  type DispatchWindowRef,
+  type DispatchWindowStatus
+} from '../../../../src/shared/dispatch/dispatch-model'
 import type { GeminiHubViewMode } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
 import type { PickerOption } from '../../components/sheets/PickerModal'
+import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
 import type { MobileDispatchTargetHost } from './use-mobile-dispatch-targets'
 import type { MobileHubProbeStatus } from './use-mobile-gemini-hub-target'
 
@@ -67,4 +77,93 @@ export function buildMobileTargetPickerOptions(
     { value: 'act:compose', label: t('dispatch.manualComposeMenu', 'Compose dispatch…') }
   )
   return items
+}
+
+export function resolveMobileDispatchWindowLabel(
+  task: DispatchTask,
+  peers: readonly DispatchPeerIdentity[],
+  t: Translate
+): string {
+  const win = task.windows[task.activeWindowIndex] ?? task.windows[0]
+  if (!win) {
+    return t('dispatch.noBoundWindow', 'No window bound yet')
+  }
+  const r = resolveMobileDispatchHost(win.hostRuntimeId, peers, win.hostLabel)
+  const tail = win.repoName || win.worktreeName || win.botName || win.label
+  const hostTag =
+    r.kind === 'unresolved'
+      ? `${r.hostLabel}(${r.reason === 'legacy' ? '旧版' : '未连接'})`
+      : r.hostLabel
+  return `${hostTag} / ${tail}${task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''}`
+}
+
+export function extractDispatchWindowShortTitle(win: DispatchWindowRef): string {
+  const parts = win.label
+    .split('·')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const last = parts.at(-1)
+  if (last && last !== win.hostLabel && last !== win.repoName && last !== win.worktreeName) {
+    return last
+  }
+  return win.botName || win.repoName || win.worktreeName || win.agent || win.label
+}
+
+export function enrichMobileDispatchTasksWithLiveAgents(
+  tasks: readonly DispatchTask[],
+  worktreeInfo: Readonly<Record<string, HostWorktreeInfo>>
+): DispatchTask[] {
+  const byPaneKey = new Map<string, { status: DispatchWindowStatus; title: string }>()
+  const bySessionId = new Map<string, { status: DispatchWindowStatus; title: string }>()
+  for (const info of Object.values(worktreeInfo)) {
+    for (const entry of info.agents ?? []) {
+      const status = mapRawAgentStatus(entry.agent.state)
+      const title =
+        entry.agent.conversationName || entry.agent.displayName || entry.agent.taskTitle || ''
+      const item = { status, title }
+      byPaneKey.set(entry.agent.paneKey, item)
+      const prefix = 'structured-agent-session-'
+      if (entry.agent.paneKey.startsWith(prefix)) {
+        const rest = entry.agent.paneKey.slice(prefix.length)
+        const sid = rest.split(':')[0]
+        if (sid) {
+          bySessionId.set(sid, item)
+        }
+      }
+    }
+  }
+  if (byPaneKey.size === 0) {
+    return [...tasks]
+  }
+  return tasks.map((task) => {
+    let changed = false
+    const windows = task.windows.map((win) => {
+      const live =
+        (win.paneKey ? byPaneKey.get(win.paneKey) : undefined) ??
+        (win.orcaSessionId ? bySessionId.get(win.orcaSessionId) : undefined)
+      if (!live) {
+        return win
+      }
+      const nextStatus = live.status
+      const currentShort = extractDispatchWindowShortTitle(win)
+      const isGeneric =
+        currentShort === 'antigravity' ||
+        currentShort.startsWith('子标签') ||
+        currentShort.startsWith('Tab ') ||
+        currentShort === 'Main' ||
+        currentShort === '主窗口'
+      const nextLabel =
+        live.title && isGeneric
+          ? [win.hostLabel, win.repoName || win.worktreeName, live.title]
+              .filter(Boolean)
+              .join(' · ')
+          : win.label
+      if (nextStatus === win.status && nextLabel === win.label) {
+        return win
+      }
+      changed = true
+      return { ...win, status: nextStatus, label: nextLabel }
+    })
+    return changed ? { ...task, windows } : task
+  })
 }

@@ -203,6 +203,15 @@ export default function DispatchPage({
 
   const rightOpen = !state.rightCollapsed && Boolean(activeTask)
 
+  const selectTaskWindow = (taskId: string, idx: number, focusWin?: DispatchWindowRef) => {
+    setSuggestedAction(null)
+    selectDispatchTask(taskId)
+    updateDispatchTask(taskId, (prev) => ({ ...prev, activeWindowIndex: idx }))
+    if (focusWin) {
+      void focusDispatchWindow(focusWin).then((res) => !res.ok && showNotice(res.note, 'warn'))
+    }
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden bg-background text-foreground">
       <DispatchTaskList
@@ -219,6 +228,8 @@ export default function DispatchPage({
           setSuggestedAction(null)
           selectDispatchTask(taskId)
         }}
+        onSelectWindow={(taskId, idx) => selectTaskWindow(taskId, idx)}
+        onOpenWindow={(taskId, idx, win) => selectTaskWindow(taskId, idx, win)}
         onRemoveTask={removeDispatchTask}
         onToggleCollapsed={(collapsed) => setDispatchLayout({ leftCollapsed: collapsed })}
       />

@@ -3,7 +3,8 @@ import { SheetHeader } from '../../components/nav-bar/SheetHeader'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import type {
   DispatchTask,
-  DispatchTaskFilter
+  DispatchTaskFilter,
+  DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { MobileDispatchTaskList } from './MobileDispatchTaskList'
 
@@ -17,6 +18,8 @@ export function MobileDispatchTaskDrawer(props: {
   onFilterChange: (next: DispatchTaskFilter) => void
   onNewTask: () => void
   onSelectTask: (taskId: string) => void
+  onSelectWindow: (taskId: string, windowIndex: number) => void
+  onOpenWindow?: (taskId: string, windowIndex: number, win: DispatchWindowRef) => void
   onRemoveTask: (taskId: string) => void
   onClose: () => void
 }) {
@@ -42,6 +45,18 @@ export function MobileDispatchTaskDrawer(props: {
           props.onClose()
           props.onSelectTask(taskId)
         }}
+        onSelectWindow={(taskId, idx) => {
+          props.onClose()
+          props.onSelectWindow(taskId, idx)
+        }}
+        onOpenWindow={
+          props.onOpenWindow
+            ? (taskId, idx, win) => {
+                props.onClose()
+                props.onOpenWindow!(taskId, idx, win)
+              }
+            : undefined
+        }
         onRemoveTask={props.onRemoveTask}
       />
     </BottomDrawer>

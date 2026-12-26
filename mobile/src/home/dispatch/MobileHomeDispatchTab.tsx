@@ -9,7 +9,6 @@ import {
   type DispatchTaskFilter,
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
-import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
 import { hasDuplicateDispatchGeminiUrl } from '../../../../src/shared/dispatch/dispatch-session-binding'
 import { PickerModal } from '../../components/sheets/PickerModal'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
@@ -18,7 +17,9 @@ import type { MobileHomeData } from '../use-mobile-home-data'
 import { readMobileDispatchPeers } from './mobile-dispatch-actions'
 import {
   buildMobileSourcePickerOptions,
-  buildMobileTargetPickerOptions
+  buildMobileTargetPickerOptions,
+  enrichMobileDispatchTasksWithLiveAgents,
+  resolveMobileDispatchWindowLabel
 } from './mobile-dispatch-picker-options'
 import { mobileDispatchTabStyles as stylesSheet } from './mobile-dispatch-tab-styles'
 import {
@@ -98,9 +99,13 @@ export function MobileHomeDispatchTab(props: {
     setWizardState((prev) => ({ open: true, mode, seq: prev.seq + 1 }))
   }, [])
 
+  const liveTasks = useMemo(
+    () => enrichMobileDispatchTasksWithLiveAgents(state.tasks, props.data.worktreeInfo),
+    [props.data.worktreeInfo, state.tasks]
+  )
   const activeTask: DispatchTask | null = useMemo(
-    () => state.tasks.find((item) => item.id === state.activeTaskId) ?? state.tasks[0] ?? null,
-    [state.activeTaskId, state.tasks]
+    () => liveTasks.find((item) => item.id === state.activeTaskId) ?? liveTasks[0] ?? null,
+    [liveTasks, state.activeTaskId]
   )
   const activeWindow = activeTask
     ? (activeTask.windows[activeTask.activeWindowIndex] ?? activeTask.windows[0] ?? null)
@@ -112,23 +117,8 @@ export function MobileHomeDispatchTab(props: {
   const { unreadCount } = getDispatchAttentionCount(state)
 
   const resolveWindowLabel = useCallback(
-    (task: DispatchTask) => {
-      const win = task.windows[task.activeWindowIndex] ?? task.windows[0]
-      if (!win) {
-        return t('dispatch.noBoundWindow', 'No window bound yet')
-      }
-      const r = resolveMobileDispatchHost(
-        win.hostRuntimeId,
-        readMobileDispatchPeers(props.data),
-        win.hostLabel
-      )
-      const tail = win.repoName || win.worktreeName || win.botName || win.label
-      const hostTag =
-        r.kind === 'unresolved'
-          ? `${r.hostLabel}(${r.reason === 'legacy' ? '旧版' : '未连接'})`
-          : r.hostLabel
-      return `${hostTag} / ${tail}${task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''}`
-    },
+    (task: DispatchTask) =>
+      resolveMobileDispatchWindowLabel(task, readMobileDispatchPeers(props.data), t),
     [props.data, t]
   )
 
@@ -334,7 +324,7 @@ export function MobileHomeDispatchTab(props: {
 
       <MobileDispatchTaskDrawer
         visible={taskDrawerOpen}
-        tasks={state.tasks}
+        tasks={liveTasks}
         activeTaskId={activeTask?.id ?? null}
         filter={filter}
         syncError={syncError}
@@ -345,6 +335,21 @@ export function MobileHomeDispatchTab(props: {
           setSuggestedAction(null)
           selectMobileDispatchTask(taskId)
         }}
+        onSelectWindow={(taskId, idx) => {
+          setSuggestedAction(null)
+          selectMobileDispatchTask(taskId)
+          updateMobileDispatchTask(taskId, (prev) => ({ ...prev, activeWindowIndex: idx }))
+        }}
+        onOpenWindow={
+          props.onOpenWindow
+            ? (taskId, idx, win) => {
+                setSuggestedAction(null)
+                selectMobileDispatchTask(taskId)
+                updateMobileDispatchTask(taskId, (prev) => ({ ...prev, activeWindowIndex: idx }))
+                props.onOpenWindow!(win)
+              }
+            : undefined
+        }
         onRemoveTask={removeMobileDispatchTask}
         onClose={() => setTaskDrawerOpen(false)}
       />

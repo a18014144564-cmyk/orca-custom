@@ -1,15 +1,18 @@
-import { Plus, Trash2 } from 'lucide-react-native'
+import { ArrowUpRight, Plus, Trash2 } from 'lucide-react-native'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
+  dispatchStatusLabel,
   filterDispatchTasks,
   formatGeminiShortLabel,
   type DispatchTask,
   type DispatchTaskFilter,
+  type DispatchWindowRef,
   type DispatchWindowStatus
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
+import { extractDispatchWindowShortTitle } from './mobile-dispatch-picker-options'
 
 type Props = {
   tasks: DispatchTask[]
@@ -21,6 +24,8 @@ type Props = {
   onFilterChange: (next: DispatchTaskFilter) => void
   onNewTask: () => void
   onSelectTask: (taskId: string) => void
+  onSelectWindow?: (taskId: string, windowIndex: number) => void
+  onOpenWindow?: (taskId: string, windowIndex: number, win: DispatchWindowRef) => void
   onRemoveTask: (taskId: string) => void
 }
 
@@ -50,12 +55,16 @@ export function MobileDispatchTaskList({
   onFilterChange,
   onNewTask,
   onSelectTask,
+  onSelectWindow,
+  onOpenWindow,
   onRemoveTask
 }: Props) {
   const t = useMobileTranslation()
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const visible = filterDispatchTasks(tasks, filter)
+  const attentionCount = filterDispatchTasks(tasks, 'attention').length
+  const workingCount = filterDispatchTasks(tasks, 'working').length
 
   return (
     <View style={styles.root}>
@@ -63,9 +72,19 @@ export function MobileDispatchTaskList({
         <View style={styles.filterChips}>
           {(
             [
-              ['all', t('dispatch.filterAll', 'All')],
-              ['attention', t('dispatch.filterAttention', 'Needs you')],
-              ['working', t('dispatch.filterWorking', 'Working')]
+              ['all', `${t('dispatch.filterAll', 'All')} (${tasks.length})`],
+              [
+                'attention',
+                attentionCount > 0
+                  ? `${t('dispatch.filterAttention', 'Needs you')} (${attentionCount})`
+                  : t('dispatch.filterAttention', 'Needs you')
+              ],
+              [
+                'working',
+                workingCount > 0
+                  ? `${t('dispatch.filterWorking', 'Working')} (${workingCount})`
+                  : t('dispatch.filterWorking', 'Working')
+              ]
             ] as const
           ).map(([key, label]) => {
             const on = filter === key
@@ -93,49 +112,117 @@ export function MobileDispatchTaskList({
         {visible.length === 0 ? (
           <View style={styles.empty}>
             <Text style={styles.emptyText}>
-              {t(
-                'dispatch.emptyTasks',
-                'No tasks yet. Click New to bind a Gemini notebook and a work window.'
-              )}
+              {filter === 'all'
+                ? t(
+                    'dispatch.emptyTasks',
+                    'No tasks yet. Click New to bind a Gemini notebook and a work window.'
+                  )
+                : t('dispatch.emptyFilteredTasks', 'No matching tasks right now.')}
             </Text>
           </View>
         ) : (
           visible.map((task) => {
-            const win = task.windows[task.activeWindowIndex] ?? task.windows[0]
-            const status = win?.status ?? 'idle'
+            const activeWin = task.windows[task.activeWindowIndex] ?? task.windows[0]
+            const status = activeWin?.status ?? 'idle'
             const selected = task.id === activeTaskId
+            const geminiLabel = formatGeminiShortLabel(task)
+            const subtitle =
+              geminiLabel !== task.title
+                ? geminiLabel
+                : task.geminiTitle &&
+                    task.geminiTitle !== 'Google Gemini' &&
+                    task.geminiTitle !== task.title
+                  ? task.geminiTitle
+                  : null
             return (
-              <Pressable
-                key={task.id}
-                style={[styles.row, selected && styles.rowSelected]}
-                onPress={() => onSelectTask(task.id)}
-              >
-                <View style={styles.rowTop}>
-                  <View style={styles.titleRow}>
-                    <View
-                      style={[
-                        styles.statusDot,
-                        { backgroundColor: mobileDispatchStatusDotColor(status, colors) }
-                      ]}
-                    />
-                    <Text style={styles.title} numberOfLines={1}>
-                      {task.title}
-                    </Text>
-                    {task.unread ? (
-                      <View style={[styles.unreadDot, { backgroundColor: colors.agentQuestion }]} />
-                    ) : null}
+              <View key={task.id} style={[styles.row, selected && styles.rowSelected]}>
+                <Pressable style={styles.rowHeader} onPress={() => onSelectTask(task.id)}>
+                  <View style={styles.rowTop}>
+                    <View style={styles.titleRow}>
+                      <View
+                        style={[
+                          styles.statusDot,
+                          { backgroundColor: mobileDispatchStatusDotColor(status, colors) }
+                        ]}
+                      />
+                      <Text style={styles.title} numberOfLines={1}>
+                        {task.title}
+                      </Text>
+                      {task.unread ? (
+                        <View
+                          style={[styles.unreadDot, { backgroundColor: colors.agentQuestion }]}
+                        />
+                      ) : null}
+                    </View>
+                    <Pressable hitSlop={8} onPress={() => onRemoveTask(task.id)}>
+                      <Trash2 size={14} color={colors.textMuted} />
+                    </Pressable>
                   </View>
-                  <Pressable hitSlop={8} onPress={() => onRemoveTask(task.id)}>
-                    <Trash2 size={14} color={colors.textMuted} />
-                  </Pressable>
-                </View>
-                <Text style={styles.metaText} numberOfLines={1}>
-                  {formatGeminiShortLabel(task)}
-                </Text>
-                <Text style={styles.metaText} numberOfLines={1}>
-                  {resolveWindowLabel(task)}
-                </Text>
-              </Pressable>
+                  {subtitle ? (
+                    <Text style={styles.metaText} numberOfLines={1}>
+                      {subtitle}
+                    </Text>
+                  ) : null}
+                  {task.windows.length === 0 ? (
+                    <Text style={styles.metaText} numberOfLines={1}>
+                      {resolveWindowLabel(task)}
+                    </Text>
+                  ) : null}
+                </Pressable>
+                {task.windows.length > 0 ? (
+                  <View style={styles.windowList}>
+                    {task.windows.map((win, idx) => {
+                      const isActiveWin = selected && idx === task.activeWindowIndex
+                      const winTitle = extractDispatchWindowShortTitle(win)
+                      const winPlace = [
+                        win.hostLabel,
+                        win.repoName || win.worktreeName || win.botName
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                      return (
+                        <View
+                          key={win.id}
+                          style={[styles.windowRow, isActiveWin && styles.windowRowActive]}
+                        >
+                          <Pressable
+                            style={styles.windowMain}
+                            onPress={() =>
+                              onSelectWindow ? onSelectWindow(task.id, idx) : onSelectTask(task.id)
+                            }
+                          >
+                            <View
+                              style={[
+                                styles.winDot,
+                                {
+                                  backgroundColor: mobileDispatchStatusDotColor(win.status, colors)
+                                }
+                              ]}
+                            />
+                            <View style={styles.windowTexts}>
+                              <Text style={styles.windowTitle} numberOfLines={1}>
+                                {winTitle}
+                              </Text>
+                              <Text style={styles.windowPlace} numberOfLines={1}>
+                                {`${winPlace} · ${dispatchStatusLabel(win.status)}`}
+                              </Text>
+                            </View>
+                          </Pressable>
+                          {onOpenWindow ? (
+                            <Pressable
+                              hitSlop={6}
+                              style={styles.openWinBtn}
+                              onPress={() => onOpenWindow(task.id, idx, win)}
+                            >
+                              <ArrowUpRight size={14} color={colors.textMuted} />
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      )
+                    })}
+                  </View>
+                ) : null}
+              </View>
             )
           })
         )}
@@ -190,14 +277,51 @@ const stylesSheet = themedStyleSheet((colors) => ({
   },
   emptyText: { fontSize: 12, color: colors.textMuted, textAlign: 'center', lineHeight: 18 },
   row: {
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 9,
-    gap: 3
+    gap: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'transparent'
   },
-  rowSelected: { backgroundColor: colors.translucentFill },
+  rowSelected: {
+    backgroundColor: colors.translucentFill,
+    borderColor: colors.borderSubtle
+  },
+  rowHeader: { gap: 3 },
   rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   titleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  windowList: {
+    marginLeft: 5,
+    paddingLeft: 9,
+    borderLeftWidth: 1,
+    borderLeftColor: colors.borderSubtle,
+    gap: 4
+  },
+  windowRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 7,
+    paddingHorizontal: 7,
+    paddingVertical: 6,
+    gap: 6,
+    backgroundColor: colors.bgBase
+  },
+  windowRowActive: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.textMuted
+  },
+  windowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0 },
+  winDot: { width: 6, height: 6, borderRadius: 3 },
+  windowTexts: { flex: 1, minWidth: 0, gap: 1 },
+  windowTitle: { fontSize: 12, fontWeight: '500', color: colors.textPrimary },
+  windowPlace: { fontSize: 11, color: colors.textMuted },
+  openWinBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: colors.translucentFill
+  },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   unreadDot: { width: 6, height: 6, borderRadius: 3 },
   title: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.textPrimary },
