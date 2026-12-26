@@ -2,17 +2,67 @@ import { Linking } from 'react-native'
 import type { GeminiHubViewMode } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
 import {
   buildReturnToGeminiMessage,
+  createDispatchId,
+  isDispatchTaskClosed,
   type DispatchTask,
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { readMobileDispatchWindowResult } from './mobile-dispatch-actions'
 import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
+import type { MobileCreateTaskPayload } from './MobileDispatchWizardSheet'
 import {
+  addMobileDispatchTask,
+  removeMobileDispatchTask,
   selectMobileDispatchTask,
   updateMobileDispatchTask,
   upsertMobileDispatchNotebook
 } from './mobile-dispatch-store'
+
+export function createMobileDispatchTask(
+  payload: MobileCreateTaskPayload,
+  geminiRef: React.RefObject<MobileDispatchGeminiHandle | null>,
+  setNotice: (notice: { tone: 'ok' | 'warn'; text: string } | null) => void
+): void {
+  const now = Date.now()
+  addMobileDispatchTask({
+    id: createDispatchId('task'),
+    title: payload.title,
+    geminiUrl: payload.geminiUrl,
+    geminiTitle: payload.geminiTitle,
+    notebookId: payload.notebookId,
+    notebookName: payload.notebookName,
+    windows: payload.initialWindow ? [payload.initialWindow] : [],
+    activeWindowIndex: 0,
+    unread: false,
+    createdAt: now,
+    updatedAt: now
+  })
+  if (payload.activateNotebookName) {
+    geminiRef.current?.activateNotebook(payload.activateNotebookName)
+  }
+  setNotice({ tone: 'ok', text: '已创建并绑定任务' })
+}
+
+export function removeMobileDispatchWindow(taskId: string, windowId: string): void {
+  updateMobileDispatchTask(taskId, (prev) => {
+    const next = prev.windows.filter((w) => w.id !== windowId)
+    return {
+      ...prev,
+      windows: next,
+      activeWindowIndex: Math.min(prev.activeWindowIndex, Math.max(0, next.length - 1)),
+      updatedAt: Date.now()
+    }
+  })
+}
+
+export function clearClosedMobileDispatchTasks(tasks: readonly DispatchTask[]): void {
+  for (const task of tasks) {
+    if (isDispatchTaskClosed(task)) {
+      removeMobileDispatchTask(task.id)
+    }
+  }
+}
 
 export function returnMobileWindowToGemini(args: {
   data: MobileHomeData

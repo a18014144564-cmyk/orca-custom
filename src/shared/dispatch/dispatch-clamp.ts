@@ -66,6 +66,7 @@ export function clampDispatchWindow(raw: DispatchWindowRef): DispatchWindowRef {
     agent: clampString(raw.agent, DISPATCH_LIMITS.agent, 'antigravity'),
     label: clampString(raw.label, DISPATCH_LIMITS.label),
     status,
+    ...(raw.closed === true ? { closed: true } : {}),
     ...pickOptionalString(raw, 'lastSummary', DISPATCH_LIMITS.lastSummary)
   }
 }

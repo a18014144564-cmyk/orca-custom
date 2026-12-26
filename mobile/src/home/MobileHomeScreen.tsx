@@ -179,11 +179,6 @@ export function MobileHomeScreen() {
     }
   }, [])
 
-  const openAutomations = useCallback(
-    (hostId: string) => openMobileAutomations(hostId),
-    [openMobileAutomations]
-  )
-
   async function handleRemove(): Promise<void> {
     if (!confirmRemove) {
       return
@@ -324,7 +319,12 @@ export function MobileHomeScreen() {
             <View style={styles.fill}>
               {activeTabs.map((id) =>
                 visitedTabs.has(id) ? (
-                  <HomeTabPane key={id} visible={id === tab} spinnerActive={focused && id === tab}>
+                  <HomeTabPane
+                    key={id}
+                    id={id}
+                    visible={id === tab}
+                    spinnerActive={focused && id === tab}
+                  >
                     <MobileHomeTabContent
                       runningHomeRef={zone.runningHomeRef}
                       id={id}
@@ -356,7 +356,7 @@ export function MobileHomeScreen() {
                       onOpenAgent={agentActions.handlers.onOpen}
                       onPairDesktop={pairDesktop}
                       onPastePairingCode={pastePairingCode}
-                      onOpenAutomations={openAutomations}
+                      onOpenAutomations={openMobileAutomations}
                       onOpenAccounts={openMobileAccounts}
                       onOpenSettings={openSettings}
                       onToggleLayoutMode={zone.toggleLayoutMode}

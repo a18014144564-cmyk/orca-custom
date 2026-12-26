@@ -58,6 +58,8 @@ export type DispatchWindowRef = {
   label: string
   /** Local-only live agent status; never synced. */
   status: DispatchWindowStatus
+  /** Local-only flag when a bound session/pane is no longer open on its connected host; never synced. */
+  closed?: boolean
   lastSummary?: string
 }
 
@@ -293,4 +295,8 @@ export function mapRawAgentStatus(raw: string | undefined): DispatchWindowStatus
     return 'done'
   }
   return 'idle'
+}
+
+export function isDispatchTaskClosed(task: Pick<DispatchTask, 'windows'>): boolean {
+  return task.windows.length > 0 && task.windows.every((win) => win.closed === true)
 }

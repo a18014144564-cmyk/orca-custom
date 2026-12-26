@@ -21,7 +21,13 @@ import {
 
 export function toSyncedWindow(raw: DispatchWindowRef): SyncedDispatchWindowRef {
   const clamped = clampDispatchWindow(raw)
-  const { hostId: _hostId, status: _status, crossDeviceUnavailable: _unavail, ...rest } = clamped
+  const {
+    hostId: _hostId,
+    status: _status,
+    closed: _closed,
+    crossDeviceUnavailable: _unavail,
+    ...rest
+  } = clamped
   const hostRuntimeId =
     rest.hostRuntimeId || `${LEGACY_UNRESOLVED_PREFIX}${raw.hostId || 'unknown'}`
   return { ...rest, hostRuntimeId }

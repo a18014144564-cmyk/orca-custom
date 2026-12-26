@@ -369,13 +369,20 @@ export function MobileHomeHostActionModals(props: {
 }
 
 export function HomeTabPane(props: {
+  id?: HomeTabId
   visible: boolean
   spinnerActive: boolean
   children: ReactNode
 }) {
   const styles = useThemedStyles(paneStylesSheet)
+  const hiddenPreserved = !props.visible && props.id === 'dispatch'
   return (
-    <View style={props.visible ? styles.fill : styles.hidden}>
+    <View
+      style={props.visible ? styles.fill : hiddenPreserved ? styles.hiddenPreserved : styles.hidden}
+      pointerEvents={props.visible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!props.visible}
+      importantForAccessibility={props.visible ? 'auto' : 'no-hide-descendants'}
+    >
       <AgentSpinnerActiveContext value={props.spinnerActive}>
         {props.children}
       </AgentSpinnerActiveContext>
@@ -389,7 +396,8 @@ export function HomeTabBarUnderKeyboard(props: { focused: boolean; children: Rea
   return <View style={props.focused && keyboardUp && styles.hidden}>{props.children}</View>
 }
 
-const paneStylesSheet = themedStyleSheet(() => ({
-  fill: { flex: 1 },
+const paneStylesSheet = themedStyleSheet((colors) => ({
+  fill: { flex: 1, zIndex: 1, backgroundColor: colors.groupedPage },
+  hiddenPreserved: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 0 },
   hidden: { display: 'none' }
 }))

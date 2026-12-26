@@ -65,8 +65,17 @@ export const mobileFoldableStyles = themedStyleSheet((colors) => ({
     borderRightColor: colors.borderSubtle,
     backgroundColor: colors.bgBase
   },
-  stageRoot: { flex: 1, minWidth: 0, backgroundColor: colors.bgBase },
+  stageContainer: { flex: 1, minWidth: 0, minHeight: 0, position: 'relative' },
+  stageRoot: { flex: 1, minWidth: 0, zIndex: 1, backgroundColor: colors.bgBase },
+  stagePreservedHidden: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 0 },
   fill: { flex: 1, minWidth: 0, minHeight: 0 },
+  fillStageActive: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 0,
+    zIndex: 1,
+    backgroundColor: colors.bgBase
+  },
   hidden: { display: 'none' },
   stageBar: {
     height: 42,

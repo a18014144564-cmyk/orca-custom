@@ -183,12 +183,65 @@ export function collectDispatchTargetTabs(
   return Array.from(byPaneKey.values())
 }
 
+export function collectLiveWindowsByHost(
+  hosts: readonly DispatchTargetHost[],
+  runtimeEnvironments: readonly {
+    id: string
+    name: string
+    installationId?: string | null
+    runtimeId?: string | null
+  }[],
+  runtimeStatusByEnvironmentId: ReadonlyMap<string, { status?: unknown }>
+): {
+  panesByHost: Map<string, Set<string>>
+  sessionsByHost: Map<string, Set<string>>
+  peers: DispatchPeerIdentity[]
+} {
+  const panesByHost = new Map<string, Set<string>>([[LOCAL_EXECUTION_HOST_ID, new Set()]])
+  const sessionsByHost = new Map<string, Set<string>>([[LOCAL_EXECUTION_HOST_ID, new Set()]])
+  const peers: DispatchPeerIdentity[] = []
+  for (const env of runtimeEnvironments) {
+    peers.push({
+      id: env.id,
+      name: env.name,
+      installationId: env.installationId ?? null,
+      runtimeId: env.runtimeId ?? null
+    })
+    if (runtimeStatusByEnvironmentId.get(env.id)?.status) {
+      panesByHost.set(`runtime:${env.id}`, new Set())
+      sessionsByHost.set(`runtime:${env.id}`, new Set())
+    }
+  }
+  for (const host of hosts) {
+    const panes = panesByHost.get(host.id)
+    const sessions = sessionsByHost.get(host.id)
+    if (!panes || !sessions) {
+      continue
+    }
+    for (const proj of host.projects) {
+      for (const wt of proj.worktrees) {
+        for (const win of wt.windows) {
+          if (win.paneKey) {
+            panes.add(win.paneKey)
+          }
+          if (win.orcaSessionId) {
+            sessions.add(win.orcaSessionId)
+          }
+        }
+      }
+    }
+  }
+  return { panesByHost, sessionsByHost, peers }
+}
+
 export function applyLiveStatusesToTasks(args: {
   tasks: DispatchTask[]
   activeTaskId: string | null
   localRuntimeId: string | null
   peers: readonly DispatchPeerIdentity[]
   agentStatusByPaneKey: ReadonlyMap<string, StatusLike>
+  livePaneKeysByHost?: ReadonlyMap<string, ReadonlySet<string>>
+  liveSessionIdsByHost?: ReadonlyMap<string, ReadonlySet<string>>
 }): DispatchTask[] | null {
   if (args.tasks.length === 0) {
     return null
@@ -198,7 +251,7 @@ export function applyLiveStatusesToTasks(args: {
     let taskChanged = false
     let becameAttention = false
     const nextWindows = task.windows.map((win) => {
-      if (!win.paneKey) {
+      if (!win.paneKey && !win.orcaSessionId) {
         return win
       }
       const resolved = resolveDesktopDispatchHost(
@@ -210,19 +263,28 @@ export function applyLiveStatusesToTasks(args: {
       if (resolved.kind === 'unresolved') {
         return win
       }
-      const entry = args.agentStatusByPaneKey.get(win.paneKey)
-      if (!entry) {
-        return win
-      }
-      const nextStatus = mapTargetAgentStatus(entry.state)
-      if (nextStatus === win.status) {
+      const entry = win.paneKey ? args.agentStatusByPaneKey.get(win.paneKey) : undefined
+      const hostId = resolved.kind === 'local' ? LOCAL_EXECUTION_HOST_ID : resolved.hostId
+      const hostPanes = args.livePaneKeysByHost?.get(hostId)
+      const hostSessions = args.liveSessionIdsByHost?.get(hostId)
+      const isLive =
+        Boolean(entry) ||
+        Boolean(win.paneKey && hostPanes?.has(win.paneKey)) ||
+        Boolean(win.orcaSessionId && hostSessions?.has(win.orcaSessionId))
+      const nextClosed = win.kind === 'project' && Boolean(hostPanes) && !isLive ? true : undefined
+      const nextStatus = entry
+        ? mapTargetAgentStatus(entry.state)
+        : nextClosed
+          ? 'idle'
+          : win.status
+      if (nextStatus === win.status && Boolean(nextClosed) === Boolean(win.closed)) {
         return win
       }
       taskChanged = true
-      if (nextStatus === 'waiting' || nextStatus === 'done') {
+      if (!nextClosed && (nextStatus === 'waiting' || nextStatus === 'done')) {
         becameAttention = true
       }
-      return { ...win, status: nextStatus }
+      return { ...win, status: nextStatus, closed: nextClosed }
     })
     if (!taskChanged) {
       return task

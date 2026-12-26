@@ -1,10 +1,20 @@
 import * as Clipboard from 'expo-clipboard'
-import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import React, {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import { Pressable, Text, View, Linking, Platform } from 'react-native'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes'
 import { ConfirmModal } from '../../components/sheets/ConfirmModal'
-import { DEFAULT_GEMINI_URL } from '../../../../src/shared/dispatch/dispatch-model'
+import {
+  DEFAULT_GEMINI_URL,
+  isGeminiSpecificUrl
+} from '../../../../src/shared/dispatch/dispatch-model'
 import {
   buildActivateGeminiNotebookScript,
   buildDispatchInjectScript,
@@ -25,6 +35,7 @@ import {
   applyScannedMobileDispatchNotebooks,
   getMobileDispatchState
 } from './mobile-dispatch-store'
+import { parseSafeExternalUrl } from './mobile-dispatch-picker-options'
 
 export type MobileDispatchGeminiHandle = {
   fillInput: (text: string) => Promise<{ ok: boolean; usedClipboard: boolean }>
@@ -48,23 +59,6 @@ type Props = {
 }
 
 const EXTERNAL_PROMPT_COOLDOWN_MS = 3000
-const MAX_DISPLAY_HOSTNAME_LENGTH = 64
-
-function parseSafeExternalUrl(rawUrl: string): { url: string; hostname: string } | null {
-  try {
-    const parsed = new URL(rawUrl)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return null
-    }
-    const hostname =
-      parsed.hostname.length > MAX_DISPLAY_HOSTNAME_LENGTH
-        ? `${parsed.hostname.slice(0, MAX_DISPLAY_HOSTNAME_LENGTH)}…`
-        : parsed.hostname
-    return { url: parsed.toString(), hostname }
-  } catch {
-    return null
-  }
-}
 
 export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHandle, Props>(
   function MobileDispatchGeminiPane(
@@ -149,7 +143,12 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
         return
       }
       ownerTaskIdRef.current = taskId
-      if (!hasDuplicateUrl && next !== currentUrlRef.current) {
+      if (
+        !hasDuplicateUrl &&
+        next !== currentUrlRef.current &&
+        !isGeminiSpecificUrl(currentUrlRef.current) &&
+        isGeminiSpecificUrl(next)
+      ) {
         currentUrlRef.current = next
         setDisplayUrl(next)
         setSourceUrl(next)
@@ -324,6 +323,11 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
     )
 
     const offGeminiOrigin = !isGeminiOriginUrl(displayUrl)
+    const webViewSource = useMemo(() => ({ uri: sourceUrl }), [sourceUrl])
+    const initialInjectedScript = useMemo(
+      () => buildDispatchInjectScript(tokenRef.current, 'rn-webview'),
+      []
+    )
 
     return (
       <View style={[styles.container, !visible && styles.hidden]}>
@@ -348,12 +352,13 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
         ) : null}
         <WebView
           ref={webviewRef}
-          source={{ uri: sourceUrl }}
+          source={webViewSource}
           style={styles.webview}
           sharedCookiesEnabled
           domStorageEnabled
           javaScriptEnabled
-          injectedJavaScript={buildDispatchInjectScript(tokenRef.current, 'rn-webview')}
+          injectedJavaScript={initialInjectedScript}
+          onContentProcessDidTerminate={() => webviewRef.current?.reload()}
           onShouldStartLoadWithRequest={handleShouldStartLoad}
           onMessage={handleMessage}
           onLoadEnd={injectScript}

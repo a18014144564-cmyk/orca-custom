@@ -20,7 +20,9 @@ export function MobileDispatchTaskDrawer(props: {
   onSelectTask: (taskId: string) => void
   onSelectWindow: (taskId: string, windowIndex: number) => void
   onOpenWindow?: (taskId: string, windowIndex: number, win: DispatchWindowRef) => void
+  onRemoveWindow?: (taskId: string, windowId: string) => void
   onRemoveTask: (taskId: string) => void
+  onClearClosedTasks?: () => void
   onClose: () => void
 }) {
   const t = useMobileTranslation()
@@ -57,7 +59,9 @@ export function MobileDispatchTaskDrawer(props: {
               }
             : undefined
         }
+        onRemoveWindow={props.onRemoveWindow}
         onRemoveTask={props.onRemoveTask}
+        onClearClosedTasks={props.onClearClosedTasks}
       />
     </BottomDrawer>
   )

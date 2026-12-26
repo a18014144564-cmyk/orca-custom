@@ -176,6 +176,7 @@ ${buildDispatchActionBarJsSnippet()}
       if (isGenerating && idx === nodes.length - 1) {
         return;
       }
+      attachCodeBlockBars(node);
       const actionsRow = node.querySelector(ACTIONS_SELECTOR);
       const existing = node.querySelector('[' + MARK + ']');
       if (existing) {

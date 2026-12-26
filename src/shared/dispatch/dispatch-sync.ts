@@ -23,10 +23,10 @@ export const DISPATCH_TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_TASKS = DISPATCH_LIMITS.maxTasks
 const MAX_NOTEBOOKS = DISPATCH_LIMITS.maxNotebooks
 
-/** Wire shape for a window ref: relative hostId and live status stay local-only. */
+/** Wire shape for a window ref: relative hostId, live status, and closed state stay local-only. */
 export type SyncedDispatchWindowRef = Omit<
   DispatchWindowRef,
-  'hostId' | 'status' | 'crossDeviceUnavailable'
+  'hostId' | 'status' | 'closed' | 'crossDeviceUnavailable'
 >
 
 /** Wire shape for a task: unread stays local-only so peers never overwrite read state. */
@@ -207,7 +207,8 @@ export function applyDispatchSyncPayload(
       return clampDispatchWindow({
         ...sw,
         hostId: prevWin?.hostId,
-        status: prevWin?.status ?? 'idle'
+        status: prevWin?.status ?? 'idle',
+        ...(prevWin?.closed ? { closed: true } : {})
       })
     })
     return clampDispatchTask({

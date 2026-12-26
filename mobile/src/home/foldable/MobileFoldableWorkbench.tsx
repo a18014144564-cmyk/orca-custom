@@ -268,121 +268,129 @@ export function MobileFoldableWorkbench(props: {
         onOpenSettings={props.onOpenSettings}
       />
 
-      {isUsageTab ? (
-        <View style={styles.stageRoot}>
-          <MobileHomeUsageTab
-            hosts={data.sortedHosts}
-            connectedHosts={data.connectedHosts}
-            hostCatalog={data.hostCatalog}
-            hostCatalogLoaded={data.hostCatalogLoaded}
-            hostCatalogAuthoritative={data.hostCatalogAuthoritative}
-            hostStates={data.hostStates}
-            accountsByHost={data.accountsByHost}
-            stats={data.stats}
-            bottomInset={16}
-            onOpenAccounts={props.onOpenAccounts}
-          />
-        </View>
-      ) : null}
+      <View style={styles.stageContainer}>
+        {isUsageTab ? (
+          <View style={styles.stageRoot}>
+            <MobileHomeUsageTab
+              hosts={data.sortedHosts}
+              connectedHosts={data.connectedHosts}
+              hostCatalog={data.hostCatalog}
+              hostCatalogLoaded={data.hostCatalogLoaded}
+              hostCatalogAuthoritative={data.hostCatalogAuthoritative}
+              hostStates={data.hostStates}
+              accountsByHost={data.accountsByHost}
+              stats={data.stats}
+              bottomInset={16}
+              onOpenAccounts={props.onOpenAccounts}
+            />
+          </View>
+        ) : null}
 
-      {visitedMidTabs.has('dispatch') || isDispatchTab ? (
-        <View
-          style={isDispatchTab ? styles.stageRoot : styles.hidden}
-          pointerEvents={isDispatchTab ? 'auto' : 'none'}
-        >
-          <MobileHomeDispatchTab
-            data={data}
-            bottomInset={16}
-            wideLayout
-            onOpenWindow={(win) =>
-              openMobileDispatchWindowInStage({
-                win,
-                data,
-                onOpenBot: handleOpenBotInStage,
-                onOpenWorktree: handleOpenWorktreeInStage
-              })
-            }
-          />
-        </View>
-      ) : null}
-
-      {/* Keep visited mid-pane tabs and the live stage WebView mounted to avoid cold reloads and jank on tab switches. */}
-      <View style={isFullStageTab ? styles.hidden : [styles.fill, { flexDirection: 'row' }]}>
-        <View
-          style={showMidPane ? [styles.midPane, { width: foldable.midPaneWidth }] : styles.hidden}
-        >
-          {visitedMidTabs.has('running') ? (
-            <View style={props.activeTab === 'running' ? styles.fill : styles.hidden}>
-              <MobileHomeRunningTab
-                runningHomeRef={props.runningHomeRef}
-                data={data}
-                winHosts={props.winHosts}
-                macHosts={props.macHosts}
-                bottomInset={16}
-                compact
-                selectedTarget={stageTarget}
-                onOpenAgent={handleOpenAgentInStage}
-                onOpenBot={handleOpenBotInStage}
-                onOpenSettings={props.onOpenSettings}
-              />
-            </View>
-          ) : null}
-          {visitedMidTabs.has('bots') ? (
-            <View style={props.activeTab === 'bots' ? styles.fill : styles.hidden}>
-              <MobileHomeBotsTab
-                onOpenSettings={props.onOpenSettings}
-                onPairDesktop={props.onPairDesktop}
-                data={data}
-                bottomInset={16}
-                onNewBot={props.canCreateBot ? props.onOpenNewBot : undefined}
-                onOpenBot={handleOpenBotInStage}
-                rowKind="all"
-                mergedFilter
-                titleOverride="Bot"
-              />
-            </View>
-          ) : null}
-          {visitedMidTabs.has('projects') ||
-          (props.activeTab !== 'bots' && props.activeTab !== 'running') ? (
-            <View
-              style={
-                props.activeTab !== 'bots' &&
-                props.activeTab !== 'running' &&
-                props.activeTab !== 'usage' &&
-                props.activeTab !== 'dispatch'
-                  ? styles.fill
-                  : styles.hidden
+        {visitedMidTabs.has('dispatch') || isDispatchTab ? (
+          <View
+            style={isDispatchTab ? styles.stageRoot : styles.stagePreservedHidden}
+            pointerEvents={isDispatchTab ? 'auto' : 'none'}
+            accessibilityElementsHidden={!isDispatchTab}
+            importantForAccessibility={isDispatchTab ? 'auto' : 'no-hide-descendants'}
+          >
+            <MobileHomeDispatchTab
+              data={data}
+              bottomInset={16}
+              wideLayout
+              onOpenWindow={(win) =>
+                openMobileDispatchWindowInStage({
+                  win,
+                  data,
+                  onOpenBot: handleOpenBotInStage,
+                  onOpenWorktree: handleOpenWorktreeInStage
+                })
               }
-            >
-              <MobileHomeProjectsTab
-                platform={props.projectsPlatform}
-                onSelectPlatform={props.onSelectProjectsPlatform}
-                data={data}
-                winHosts={props.winHosts}
-                macHosts={props.macHosts}
-                bottomInset={16}
-                onOpenHost={props.onOpenHost}
-                onOpenHostActions={props.onOpenHostActions}
-                onOpenWorktree={handleOpenWorktreeInStage}
-                onOpenAgent={handleOpenAgentInStage}
-                onPairDesktop={props.onPairDesktop}
-                onOpenSettings={props.onOpenSettings}
-                onToggleClassicLayout={props.onToggleClassicLayout}
-              />
-            </View>
-          ) : null}
-        </View>
+            />
+          </View>
+        ) : null}
 
-        <MobileFoldableStage
-          target={stageTarget}
-          secondaryCandidates={secondaryCandidates}
-          midCollapsed={midCollapsed}
-          splitActive={splitActive}
-          hingeGap={foldable.hingeGap}
-          onToggleMidCollapsed={handleToggleMid}
-          onToggleSplit={handleToggleSplit}
-          onOpenFullScreen={handleOpenFullScreen}
-        />
+        {/* Keep visited mid-pane tabs and the live stage WebView mounted to avoid cold reloads and jank on tab switches. */}
+        <View
+          style={
+            isFullStageTab ? styles.hidden : [styles.fillStageActive, { flexDirection: 'row' }]
+          }
+        >
+          <View
+            style={showMidPane ? [styles.midPane, { width: foldable.midPaneWidth }] : styles.hidden}
+          >
+            {visitedMidTabs.has('running') ? (
+              <View style={props.activeTab === 'running' ? styles.fill : styles.hidden}>
+                <MobileHomeRunningTab
+                  runningHomeRef={props.runningHomeRef}
+                  data={data}
+                  winHosts={props.winHosts}
+                  macHosts={props.macHosts}
+                  bottomInset={16}
+                  compact
+                  selectedTarget={stageTarget}
+                  onOpenAgent={handleOpenAgentInStage}
+                  onOpenBot={handleOpenBotInStage}
+                  onOpenSettings={props.onOpenSettings}
+                />
+              </View>
+            ) : null}
+            {visitedMidTabs.has('bots') ? (
+              <View style={props.activeTab === 'bots' ? styles.fill : styles.hidden}>
+                <MobileHomeBotsTab
+                  onOpenSettings={props.onOpenSettings}
+                  onPairDesktop={props.onPairDesktop}
+                  data={data}
+                  bottomInset={16}
+                  onNewBot={props.canCreateBot ? props.onOpenNewBot : undefined}
+                  onOpenBot={handleOpenBotInStage}
+                  rowKind="all"
+                  mergedFilter
+                  titleOverride="Bot"
+                />
+              </View>
+            ) : null}
+            {visitedMidTabs.has('projects') ||
+            (props.activeTab !== 'bots' && props.activeTab !== 'running') ? (
+              <View
+                style={
+                  props.activeTab !== 'bots' &&
+                  props.activeTab !== 'running' &&
+                  props.activeTab !== 'usage' &&
+                  props.activeTab !== 'dispatch'
+                    ? styles.fill
+                    : styles.hidden
+                }
+              >
+                <MobileHomeProjectsTab
+                  platform={props.projectsPlatform}
+                  onSelectPlatform={props.onSelectProjectsPlatform}
+                  data={data}
+                  winHosts={props.winHosts}
+                  macHosts={props.macHosts}
+                  bottomInset={16}
+                  onOpenHost={props.onOpenHost}
+                  onOpenHostActions={props.onOpenHostActions}
+                  onOpenWorktree={handleOpenWorktreeInStage}
+                  onOpenAgent={handleOpenAgentInStage}
+                  onPairDesktop={props.onPairDesktop}
+                  onOpenSettings={props.onOpenSettings}
+                  onToggleClassicLayout={props.onToggleClassicLayout}
+                />
+              </View>
+            ) : null}
+          </View>
+
+          <MobileFoldableStage
+            target={stageTarget}
+            secondaryCandidates={secondaryCandidates}
+            midCollapsed={midCollapsed}
+            splitActive={splitActive}
+            hingeGap={foldable.hingeGap}
+            onToggleMidCollapsed={handleToggleMid}
+            onToggleSplit={handleToggleSplit}
+            onOpenFullScreen={handleOpenFullScreen}
+          />
+        </View>
       </View>
     </View>
   )

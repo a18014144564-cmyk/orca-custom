@@ -8,8 +8,44 @@ import {
   resolveDesktopDispatchHost,
   type DispatchPeerIdentity
 } from '../../../../shared/dispatch/dispatch-host-route'
-import { updateDispatchTask, type DispatchTask, type DispatchWindowRef } from './dispatch-model'
+import {
+  addDispatchTask,
+  createDispatchId,
+  formatGeminiShortLabel,
+  removeDispatchTask,
+  updateDispatchTask,
+  type DispatchTask,
+  type DispatchWindowRef
+} from './dispatch-model'
+import { isDispatchTaskClosed } from '../../../../shared/dispatch/dispatch-model'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
+import type { CreateTaskPayload } from './DispatchWizardDialog'
+
+export function createDesktopDispatchTask(
+  payload: CreateTaskPayload,
+  geminiRef: React.RefObject<DispatchGeminiPaneHandle | null>,
+  showNotice: (text: string, tone?: 'ok' | 'warn') => void
+): void {
+  const now = Date.now()
+  const task: DispatchTask = {
+    id: createDispatchId('task'),
+    title: payload.title,
+    geminiUrl: payload.geminiUrl,
+    geminiTitle: payload.geminiTitle,
+    notebookId: payload.notebookId,
+    notebookName: payload.notebookName,
+    windows: payload.initialWindow ? [payload.initialWindow] : [],
+    activeWindowIndex: 0,
+    unread: false,
+    createdAt: now,
+    updatedAt: now
+  }
+  addDispatchTask(task)
+  if (payload.activateNotebookName) {
+    geminiRef.current?.activateNotebook(payload.activateNotebookName)
+  }
+  showNotice(`已创建「${formatGeminiShortLabel(task)}」`)
+}
 
 export function resolveDesktopDispatchWindowLabel(
   task: DispatchTask,
@@ -34,7 +70,8 @@ export function resolveDesktopDispatchWindowLabel(
         : `${resolved.hostLabel}(未连接)`
       : resolved.hostLabel
   const extra = task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''
-  return `${hostTag} / ${tail}${extra}`
+  const closedTag = win.closed ? ' (已关闭)' : ''
+  return `${hostTag} / ${tail}${extra}${closedTag}`
 }
 
 const SPLIT_RATIO_KEY = 'orca.custom.dispatch.splitRatio.v1'
@@ -69,6 +106,26 @@ export function applyDesktopDispatchWindow(
     }
   })
   showNotice(mode === 'add' ? `已新增子窗口：${nextWin.label}` : `已切换至：${nextWin.label}`)
+}
+
+export function removeDesktopDispatchWindow(taskId: string, windowId: string): void {
+  updateDispatchTask(taskId, (prev) => {
+    const next = prev.windows.filter((w) => w.id !== windowId)
+    return {
+      ...prev,
+      windows: next,
+      activeWindowIndex: Math.min(prev.activeWindowIndex, Math.max(0, next.length - 1)),
+      updatedAt: Date.now()
+    }
+  })
+}
+
+export function clearClosedDesktopDispatchTasks(tasks: readonly DispatchTask[]): void {
+  for (const task of tasks) {
+    if (isDispatchTaskClosed(task)) {
+      removeDispatchTask(task.id)
+    }
+  }
 }
 
 export function readDispatchSplitRatio(): number {

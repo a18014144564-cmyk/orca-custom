@@ -28,6 +28,7 @@ import {
   applyLiveStatusesToTasks,
   collectBotOwnedWorktreeIdentities,
   collectDispatchTargetTabs as collectTabs,
+  collectLiveWindowsByHost,
   type DispatchTargetBot,
   type DispatchTargetHost,
   type DispatchTargetProject,
@@ -293,25 +294,25 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
     worktreesByRepo
   ])
 
-  // Sync live agent status locally (never bumps updatedAt or triggers sync).
+  const liveWindowsByHost = useMemo(
+    () => collectLiveWindowsByHost(hosts, runtimeEnvironments, runtimeStatusByEnvironmentId),
+    [hosts, runtimeEnvironments, runtimeStatusByEnvironmentId]
+  )
+
   useEffect(() => {
-    const peers = runtimeEnvironments.map((env) => ({
-      id: env.id,
-      name: env.name,
-      installationId: env.installationId ?? null,
-      runtimeId: env.runtimeId ?? null
-    }))
     updateDispatchState((prev) => {
-      const nextTasks = applyLiveStatusesToTasks({
+      const next = applyLiveStatusesToTasks({
         tasks: prev.tasks,
         activeTaskId: prev.activeTaskId,
         localRuntimeId,
-        peers,
-        agentStatusByPaneKey
+        peers: liveWindowsByHost.peers,
+        agentStatusByPaneKey,
+        livePaneKeysByHost: liveWindowsByHost.panesByHost,
+        liveSessionIdsByHost: liveWindowsByHost.sessionsByHost
       })
-      return nextTasks ? { ...prev, tasks: nextTasks } : prev
+      return next ? { ...prev, tasks: next } : prev
     })
-  }, [agentStatusByPaneKey, localRuntimeId, runtimeEnvironments])
+  }, [agentStatusByPaneKey, liveWindowsByHost, localRuntimeId])
 
   return { hosts, botsEnabled }
 }

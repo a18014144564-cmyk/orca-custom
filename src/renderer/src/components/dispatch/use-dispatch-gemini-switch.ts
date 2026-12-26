@@ -6,7 +6,11 @@ import {
   isGeminiOriginUrl,
   toScannedNotebookList
 } from './dispatch-gemini-scripts'
-import { applyScannedDispatchNotebooks, DEFAULT_GEMINI_URL } from './dispatch-model'
+import {
+  applyScannedDispatchNotebooks,
+  DEFAULT_GEMINI_URL,
+  isGeminiSpecificUrl
+} from './dispatch-model'
 
 export async function rescanDispatchWebviewNotebooks(
   webview: Electron.WebviewTag | null
@@ -109,7 +113,12 @@ export function useDispatchGeminiSwitch(args: {
       return
     }
     ownerTaskIdRef.current = taskId
-    if (hasDuplicateUrl || next === currentUrlRef.current) {
+    if (
+      hasDuplicateUrl ||
+      next === currentUrlRef.current ||
+      isGeminiSpecificUrl(currentUrlRef.current) ||
+      !isGeminiSpecificUrl(next)
+    ) {
       return
     }
     currentUrlRef.current = next

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View } from 'react-native'
 import {
-  createDispatchId,
   DEFAULT_GEMINI_URL,
   getDispatchAttentionCount,
   isGeminiSpecificUrl,
@@ -23,7 +22,6 @@ import {
 } from './mobile-dispatch-picker-options'
 import { mobileDispatchTabStyles as stylesSheet } from './mobile-dispatch-tab-styles'
 import {
-  addMobileDispatchTask,
   getCachedMobileHostRuntimeId,
   removeMobileDispatchTask,
   selectMobileDispatchTask,
@@ -33,7 +31,10 @@ import {
 } from './mobile-dispatch-store'
 import {
   applyMobileDispatchWindow,
+  clearClosedMobileDispatchTasks,
+  createMobileDispatchTask,
   handleMobileDispatchSourceSelect,
+  removeMobileDispatchWindow,
   returnMobileWindowToGemini
 } from './mobile-dispatch-source-action'
 import { MobileDispatchBottomComposer } from './MobileDispatchBottomComposer'
@@ -45,11 +46,7 @@ import { MobileDispatchHeader } from './MobileDispatchHeader'
 import { MobileRightChatPane } from './MobileRightChatPane'
 import { useMobileDispatchGeminiReturnBridge } from './use-mobile-dispatch-return-bridge'
 import { MobileDispatchTaskDrawer } from './MobileDispatchTaskDrawer'
-import {
-  MobileDispatchWizardSheet,
-  type MobileCreateTaskPayload,
-  type MobileWizardMode
-} from './MobileDispatchWizardSheet'
+import { MobileDispatchWizardSheet, type MobileWizardMode } from './MobileDispatchWizardSheet'
 import { MobileRemoteGeminiPane } from './MobileRemoteGeminiPane'
 import { useMobileDispatchHandler } from './use-mobile-dispatch-handler'
 import { useMobileDispatchTargets } from './use-mobile-dispatch-targets'
@@ -100,8 +97,14 @@ export function MobileHomeDispatchTab(props: {
   }, [])
 
   const liveTasks = useMemo(
-    () => enrichMobileDispatchTasksWithLiveAgents(state.tasks, props.data.worktreeInfo),
-    [props.data.worktreeInfo, state.tasks]
+    () =>
+      enrichMobileDispatchTasksWithLiveAgents(
+        state.tasks,
+        props.data.worktreeInfo,
+        props.data.hostStates,
+        readMobileDispatchPeers(props.data)
+      ),
+    [props.data, state.tasks]
   )
   const activeTask: DispatchTask | null = useMemo(
     () => liveTasks.find((item) => item.id === state.activeTaskId) ?? liveTasks[0] ?? null,
@@ -156,30 +159,15 @@ export function MobileHomeDispatchTab(props: {
       if (prev.geminiUrl === url && prev.geminiTitle === title) {
         return prev
       }
-      return { ...prev, geminiUrl: url, geminiTitle: title || prev.geminiTitle }
+      const urlChanged = prev.geminiUrl !== url
+      return {
+        ...prev,
+        geminiUrl: url,
+        geminiTitle: title || prev.geminiTitle,
+        ...(urlChanged ? { updatedAt: Date.now() } : {})
+      }
     })
   }, [])
-
-  const handleCreateTask = (payload: MobileCreateTaskPayload) => {
-    const now = Date.now()
-    addMobileDispatchTask({
-      id: createDispatchId('task'),
-      title: payload.title,
-      geminiUrl: payload.geminiUrl,
-      geminiTitle: payload.geminiTitle,
-      notebookId: payload.notebookId,
-      notebookName: payload.notebookName,
-      windows: payload.initialWindow ? [payload.initialWindow] : [],
-      activeWindowIndex: 0,
-      unread: false,
-      createdAt: now,
-      updatedAt: now
-    })
-    if (payload.activateNotebookName) {
-      geminiRef.current?.activateNotebook(payload.activateNotebookName)
-    }
-    setNotice({ tone: 'ok', text: '已创建并绑定任务' })
-  }
 
   const sourceLabel =
     hub.hubMode === 'remote'
@@ -350,7 +338,9 @@ export function MobileHomeDispatchTab(props: {
               }
             : undefined
         }
+        onRemoveWindow={removeMobileDispatchWindow}
         onRemoveTask={removeMobileDispatchTask}
+        onClearClosedTasks={() => clearClosedMobileDispatchTasks(liveTasks)}
         onClose={() => setTaskDrawerOpen(false)}
       />
 
@@ -366,7 +356,7 @@ export function MobileHomeDispatchTab(props: {
           geminiRef.current?.rescanNotebooks() ?? Promise.resolve({ count: 0 })
         }
         onClose={() => setWizardState((prev) => ({ ...prev, open: false }))}
-        onCreate={handleCreateTask}
+        onCreate={(payload) => createMobileDispatchTask(payload, geminiRef, setNotice)}
         onApplyWindow={(mode, win) => applyMobileDispatchWindow(activeTask, mode, win, setNotice)}
       />
 

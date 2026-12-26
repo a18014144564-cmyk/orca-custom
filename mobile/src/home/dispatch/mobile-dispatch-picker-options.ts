@@ -94,7 +94,26 @@ export function resolveMobileDispatchWindowLabel(
     r.kind === 'unresolved'
       ? `${r.hostLabel}(${r.reason === 'legacy' ? '旧版' : '未连接'})`
       : r.hostLabel
-  return `${hostTag} / ${tail}${task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''}`
+  const closedTag = win.closed ? ' (已关闭)' : ''
+  return `${hostTag} / ${tail}${task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''}${closedTag}`
+}
+
+const MAX_DISPLAY_HOSTNAME_LENGTH = 64
+
+export function parseSafeExternalUrl(rawUrl: string): { url: string; hostname: string } | null {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null
+    }
+    const hostname =
+      parsed.hostname.length > MAX_DISPLAY_HOSTNAME_LENGTH
+        ? `${parsed.hostname.slice(0, MAX_DISPLAY_HOSTNAME_LENGTH)}…`
+        : parsed.hostname
+    return { url: parsed.toString(), hostname }
+  } catch {
+    return null
+  }
 }
 
 export function extractDispatchWindowShortTitle(win: DispatchWindowRef): string {
@@ -111,11 +130,22 @@ export function extractDispatchWindowShortTitle(win: DispatchWindowRef): string 
 
 export function enrichMobileDispatchTasksWithLiveAgents(
   tasks: readonly DispatchTask[],
-  worktreeInfo: Readonly<Record<string, HostWorktreeInfo>>
+  worktreeInfo: Readonly<Record<string, HostWorktreeInfo>>,
+  hostStates?: Readonly<Record<string, string>>,
+  peers?: readonly DispatchPeerIdentity[]
 ): DispatchTask[] {
   const byPaneKey = new Map<string, { status: DispatchWindowStatus; title: string }>()
   const bySessionId = new Map<string, { status: DispatchWindowStatus; title: string }>()
-  for (const info of Object.values(worktreeInfo)) {
+  const authoritativeHosts = new Set<string>()
+  for (const [hostId, info] of Object.entries(worktreeInfo)) {
+    if (
+      hostStates?.[hostId] === 'connected' &&
+      !info.catalogUnavailable &&
+      !info.staleCounts &&
+      Array.isArray(info.agents)
+    ) {
+      authoritativeHosts.add(hostId)
+    }
     for (const entry of info.agents ?? []) {
       const status = mapRawAgentStatus(entry.agent.state)
       const title =
@@ -132,7 +162,7 @@ export function enrichMobileDispatchTasksWithLiveAgents(
       }
     }
   }
-  if (byPaneKey.size === 0) {
+  if (byPaneKey.size === 0 && authoritativeHosts.size === 0) {
     return [...tasks]
   }
   return tasks.map((task) => {
@@ -142,7 +172,19 @@ export function enrichMobileDispatchTasksWithLiveAgents(
         (win.paneKey ? byPaneKey.get(win.paneKey) : undefined) ??
         (win.orcaSessionId ? bySessionId.get(win.orcaSessionId) : undefined)
       if (!live) {
-        return win
+        let nextClosed = win.closed
+        if (win.kind === 'project' && (win.paneKey || win.orcaSessionId) && peers) {
+          const resolved = resolveMobileDispatchHost(win.hostRuntimeId, peers, win.hostLabel)
+          if (resolved.kind === 'peer' && authoritativeHosts.has(resolved.hostId)) {
+            nextClosed = true
+          }
+        }
+        const nextStatus: DispatchWindowStatus = nextClosed ? 'idle' : win.status
+        if (Boolean(nextClosed) === Boolean(win.closed) && nextStatus === win.status) {
+          return win
+        }
+        changed = true
+        return { ...win, status: nextStatus, closed: nextClosed }
       }
       const nextStatus = live.status
       const currentShort = extractDispatchWindowShortTitle(win)
@@ -158,11 +200,11 @@ export function enrichMobileDispatchTasksWithLiveAgents(
               .filter(Boolean)
               .join(' · ')
           : win.label
-      if (nextStatus === win.status && nextLabel === win.label) {
+      if (nextStatus === win.status && nextLabel === win.label && !win.closed) {
         return win
       }
       changed = true
-      return { ...win, status: nextStatus, label: nextLabel }
+      return { ...win, status: nextStatus, label: nextLabel, closed: undefined }
     })
     return changed ? { ...task, windows } : task
   })

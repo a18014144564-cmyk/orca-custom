@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isChromeShapedSiteHost } from '../browser/identity/browser-site-hosts'
+import { isDispatchTaskClosed } from './dispatch-model'
+import { toSyncedWindow } from './dispatch-sync-sanitize'
 import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
@@ -104,14 +106,36 @@ describe('dispatch b73 helpers', () => {
     expect(GEMINI_HUB_LOCAL_MODE_KEY).toBe('orca.custom.dispatch.geminiHubPref.v3')
   })
 
-  it('injects Trusted-Types-safe monochrome icon actions without blue pills or innerHTML', () => {
+  it('injects Trusted-Types-safe monochrome icon actions on responses and code blocks without innerHTML', () => {
     const script = buildDispatchInjectScript('tok-test-1', 'console')
     expect(script).toContain('createElementNS(SVG_NS')
     expect(script).toContain('data-orca-tip')
     expect(script).toContain('发给绑定窗口')
     expect(script).toContain('新开聊天窗口派发')
+    expect(script).toContain('attachCodeBlockBars')
+    expect(script).toContain('extractCodeBlockText')
+    expect(script).toContain('发送代码块到绑定窗口')
     expect(script).not.toContain('#1a73e8')
     expect(script).not.toContain('.innerHTML')
+  })
+
+  it('tracks closed windows locally without syncing them across peers', () => {
+    const closedWin = {
+      id: 'w-closed',
+      kind: 'project' as const,
+      hostRuntimeId: 'rt-1',
+      hostLabel: 'win',
+      agent: 'antigravity',
+      label: 'win · demo · Tab 1',
+      status: 'idle' as const,
+      closed: true
+    }
+    expect(isDispatchTaskClosed({ windows: [closedWin] })).toBe(true)
+    expect(
+      isDispatchTaskClosed({ windows: [closedWin, { ...closedWin, id: 'w-open', closed: false }] })
+    ).toBe(false)
+    expect(isDispatchTaskClosed({ windows: [] })).toBe(false)
+    expect('closed' in toSyncedWindow(closedWin)).toBe(false)
   })
 
   it('presents Chrome-shaped identity only on gemini.google.com and skips DOM writes while streaming', () => {

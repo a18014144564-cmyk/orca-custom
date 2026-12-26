@@ -278,10 +278,12 @@ export function useDispatchHandlers(args: {
       if (!shouldUpdate || (prev.geminiUrl === url && prev.geminiTitle === title)) {
         return prev
       }
+      const urlChanged = prev.geminiUrl !== url
       return {
         ...prev,
         geminiUrl: url,
-        geminiTitle: title || prev.geminiTitle
+        geminiTitle: title || prev.geminiTitle,
+        ...(urlChanged ? { updatedAt: Date.now() } : {})
       }
     })
   }, [])

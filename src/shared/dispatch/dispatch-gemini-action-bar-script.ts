@@ -2,10 +2,11 @@
 export function buildDispatchActionBarJsSnippet(): string {
   return `
   const STYLE_ATTR = 'data-orca-dispatch-style';
+  const CODE_MARK = 'data-orca-dispatch-code-bar';
   const ACTIONS_SELECTOR =
     'message-actions .buttons-container-v2, message-actions .actions-container-v2, message-actions > div';
   const STRIP_SELECTOR =
-    '[' + MARK + '], message-actions, model-thoughts, .response-container-header, .code-block-decoration, .cdk-visually-hidden, .sr-only';
+    '[' + MARK + '], [' + CODE_MARK + '], message-actions, model-thoughts, .response-container-header, .code-block-decoration, .cdk-visually-hidden, .sr-only';
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   function ensureStyle() {
@@ -17,6 +18,8 @@ export function buildDispatchActionBarJsSnippet(): string {
     style.textContent = [
       '.orca-dispatch-bar{display:inline-flex;align-items:center;gap:2px;vertical-align:middle;}',
       '.orca-dispatch-bar[data-standalone="1"]{display:inline-flex;align-items:center;gap:4px;margin:4px 0 2px -4px;}',
+      '.orca-dispatch-bar[data-code-block="1"]{display:inline-flex;align-items:center;gap:2px;margin-right:4px;color:inherit;}',
+      '.orca-dispatch-bar[data-code-block="1"] .orca-dispatch-icon-btn{opacity:0.86;width:26px;height:26px;}',
       '.orca-dispatch-sep{width:1px;height:14px;background:currentColor;opacity:0.18;margin:0 4px;pointer-events:none;}',
       '.orca-dispatch-icon-btn{position:relative;appearance:none;border:none;background:transparent;color:inherit;opacity:0.62;width:28px;height:28px;padding:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .15s ease,background-color .15s ease,transform .1s ease;}',
       '.orca-dispatch-icon-btn:hover,.orca-dispatch-icon-btn:focus-visible{opacity:1;background:rgba(128,128,128,0.14);outline:none;}',
@@ -58,7 +61,14 @@ export function buildDispatchActionBarJsSnippet(): string {
     return (clone.innerText || clone.textContent || '').trim();
   }
 
-  function makeIconBtn(tip, action, shapes) {
+  function extractCodeBlockText(block) {
+    const target = block.querySelector('pre code, code, pre') || block;
+    const clone = target.cloneNode(true);
+    clone.querySelectorAll('[' + MARK + '], [' + CODE_MARK + ']').forEach((el) => el.remove());
+    return (clone.textContent || clone.innerText || '').trim();
+  }
+
+  function makeIconBtn(tip, action, shapes, fromCodeBlock) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'orca-dispatch-icon-btn';
@@ -68,13 +78,27 @@ export function buildDispatchActionBarJsSnippet(): string {
     btn.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const modelNode =
-        btn.closest('model-response, [data-message-author-role="model"]') || btn.parentElement;
-      const text = extractText(modelNode);
-      send({ token: TOKEN, action, text });
+      const text = fromCodeBlock
+        ? extractCodeBlockText(btn.closest('code-block, pre') || btn.parentElement)
+        : extractText(
+            btn.closest('model-response, [data-message-author-role="model"]') || btn.parentElement
+          );
+      if (text) {
+        send({ token: TOKEN, action, text });
+      }
     });
     return btn;
   }
+
+  const SEND_SHAPES = [
+    ['polyline', { points: '15 17 20 12 15 7' }],
+    ['path', { d: 'M4 18v-2a4 4 0 0 1 4-4h12' }]
+  ];
+  const NEW_TAB_SHAPES = [
+    ['path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }],
+    ['path', { d: 'M12 7v6' }],
+    ['path', { d: 'M9 10h6' }]
+  ];
 
   function buildBar(inline) {
     const bar = document.createElement('span');
@@ -88,19 +112,41 @@ export function buildDispatchActionBarJsSnippet(): string {
     } else {
       bar.setAttribute('data-standalone', '1');
     }
-    bar.appendChild(
-      makeIconBtn('发给绑定窗口', 'send-bound', [
-        ['polyline', { points: '15 17 20 12 15 7' }],
-        ['path', { d: 'M4 18v-2a4 4 0 0 1 4-4h12' }]
-      ])
-    );
-    bar.appendChild(
-      makeIconBtn('新开聊天窗口派发', 'new-tab', [
-        ['path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }],
-        ['path', { d: 'M12 7v6' }],
-        ['path', { d: 'M9 10h6' }]
-      ])
-    );
+    bar.appendChild(makeIconBtn('发给绑定窗口', 'send-bound', SEND_SHAPES, false));
+    bar.appendChild(makeIconBtn('新开聊天窗口派发', 'new-tab', NEW_TAB_SHAPES, false));
     return bar;
+  }
+
+  function buildCodeBar() {
+    const bar = document.createElement('span');
+    bar.setAttribute(CODE_MARK, '1');
+    bar.setAttribute('data-code-block', '1');
+    bar.className = 'orca-dispatch-bar';
+    bar.appendChild(makeIconBtn('发送代码块到绑定窗口', 'send-bound', SEND_SHAPES, true));
+    bar.appendChild(makeIconBtn('新开聊天窗口发送代码块', 'new-tab', NEW_TAB_SHAPES, true));
+    return bar;
+  }
+
+  function attachCodeBlockBars(modelNode) {
+    const blocks = modelNode.querySelectorAll('code-block');
+    blocks.forEach((block) => {
+      if (block.querySelector('[' + CODE_MARK + ']')) {
+        return;
+      }
+      if (extractCodeBlockText(block).length < 4) {
+        return;
+      }
+      const header = block.querySelector('.code-block-decoration');
+      if (!header) {
+        return;
+      }
+      const firstBtn = header.querySelector('button');
+      const btnGroup = firstBtn && firstBtn.parentElement ? firstBtn.parentElement : header;
+      if (firstBtn && btnGroup === firstBtn.parentElement) {
+        btnGroup.insertBefore(buildCodeBar(), firstBtn);
+      } else {
+        btnGroup.appendChild(buildCodeBar());
+      }
+    });
   }`
 }

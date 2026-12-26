@@ -3,8 +3,6 @@ import './dispatch-split-theme.css'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import {
-  addDispatchTask,
-  createDispatchId,
   DEFAULT_GEMINI_URL,
   removeDispatchTask,
   selectDispatchTask,
@@ -17,6 +15,9 @@ import {
 } from './dispatch-model'
 import {
   applyDesktopDispatchWindow,
+  clearClosedDesktopDispatchTasks,
+  createDesktopDispatchTask,
+  removeDesktopDispatchWindow,
   resolveDesktopDispatchWindowLabel,
   useDispatchGeminiReturnBridge,
   useDispatchSplitRatio
@@ -34,11 +35,7 @@ import { DispatchRightChatPane } from './DispatchRightChatPane'
 import { DispatchTaskList, type DispatchTaskFilter } from './DispatchTaskList'
 import { DispatchTopBar } from './DispatchTopBar'
 import { DispatchBottomComposer } from './DispatchBottomComposer'
-import {
-  DispatchWizardDialog,
-  type CreateTaskPayload,
-  type WizardMode
-} from './DispatchWizardDialog'
+import { DispatchWizardDialog, type WizardMode } from './DispatchWizardDialog'
 
 export default function DispatchPage({
   isVisible = true
@@ -129,8 +126,7 @@ export default function DispatchPage({
   const {
     handleDispatchPrompt: dispatchPromptRaw,
     handleBookmarkCurrent,
-    handleConversationUrlChange,
-    formatGeminiShortLabel
+    handleConversationUrlChange
   } = useDispatchHandlers({
     activeTask,
     activeWindow,
@@ -149,39 +145,16 @@ export default function DispatchPage({
     event.preventDefault()
     const startX = event.clientX
     const startWidth = state.leftWidth
-    const onMove = (moveEvent: MouseEvent) => {
+    const onMove = (e: MouseEvent) =>
       setDispatchLayout({
-        leftWidth: Math.min(420, Math.max(180, startWidth + moveEvent.clientX - startX))
+        leftWidth: Math.min(420, Math.max(180, startWidth + e.clientX - startX))
       })
-    }
     const onUp = () => {
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
     }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
-  }
-
-  const handleCreateTask = (payload: CreateTaskPayload) => {
-    const now = Date.now()
-    const task: DispatchTask = {
-      id: createDispatchId('task'),
-      title: payload.title,
-      geminiUrl: payload.geminiUrl,
-      geminiTitle: payload.geminiTitle,
-      notebookId: payload.notebookId,
-      notebookName: payload.notebookName,
-      windows: payload.initialWindow ? [payload.initialWindow] : [],
-      activeWindowIndex: 0,
-      unread: false,
-      createdAt: now,
-      updatedAt: now
-    }
-    addDispatchTask(task)
-    if (payload.activateNotebookName) {
-      geminiRef.current?.activateNotebook(payload.activateNotebookName)
-    }
-    showNotice(`已创建「${formatGeminiShortLabel(task)}」`)
   }
 
   const handleApplyWindow = (mode: 'replace' | 'add', nextWin: DispatchWindowRef) => {
@@ -230,7 +203,9 @@ export default function DispatchPage({
         }}
         onSelectWindow={(taskId, idx) => selectTaskWindow(taskId, idx)}
         onOpenWindow={(taskId, idx, win) => selectTaskWindow(taskId, idx, win)}
+        onRemoveWindow={removeDesktopDispatchWindow}
         onRemoveTask={removeDispatchTask}
+        onClearClosedTasks={() => clearClosedDesktopDispatchTasks(state.tasks)}
         onToggleCollapsed={(collapsed) => setDispatchLayout({ leftCollapsed: collapsed })}
       />
 
@@ -416,7 +391,7 @@ export default function DispatchPage({
           geminiRef.current?.rescanNotebooks() ?? Promise.resolve({ count: 0 })
         }
         onClose={() => setWizardState((prev) => ({ ...prev, open: false }))}
-        onCreate={handleCreateTask}
+        onCreate={(payload) => createDesktopDispatchTask(payload, geminiRef, showNotice)}
         onApplyWindow={handleApplyWindow}
       />
     </div>
