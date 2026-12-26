@@ -1,3 +1,11 @@
+# 观澜 · 经营参谋（`feat/fengshen-agent-edition` 分支跨仓定位）
+
+> **先读总架构再动代码**：本分支是 **「观澜 · 经营参谋」**（代理商托管网页端 `/orca/` 与多用户隔离内核 `src/fengshen-multiuser/`），与同仓自用桌面版 `feat/four-zone-ui` **严格隔离、严禁互串**。
+> - **完整新老系统分工说明书**：`https://github.com/a18014144564-cmyk/fengshen-orca-cloud/blob/main/docs/SYSTEM_MAP.md`
+> - **新系统 · 云端底座**：`https://github.com/a18014144564-cmyk/fengshen-orca-cloud`（`main`）
+> - **老系统 · 风神·经营通**（采集引擎、noVNC 远程登录风神、采集调度与既有看板，**100% 继续沿用、严禁在本仓库重写**）：`https://github.com/a18014144564-cmyk/fengshen`（`develop`）
+> - 本分支只做 AI 参谋对话、模块部、AI 定时任务、钉钉 `dws` 无头设备流协同，以及对老系统采集进度的轻量只读通知与直达跳转；所有客户可见文案保持零技术黑话。
+
 # Never steal focus
 
 - Run tests and agent-launched apps with `ORCA_BACKGROUND_LAUNCH=1`. Never show, focus or activate windows on the user's desktop; use CDP screenshots of hidden renderers.
