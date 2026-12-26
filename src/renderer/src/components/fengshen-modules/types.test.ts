@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { resolveGuanlanCoBranding } from './GuanlanBrand'
-import { buildBossPromoteConfirmPayload, sanitizeUiErrorMessage } from './types'
+import {
+  buildBossPromoteConfirmPayload,
+  buildCronExpressionFromPreset,
+  formatScheduleLabel,
+  sanitizeUiErrorMessage
+} from './types'
 
 describe('sanitizeUiErrorMessage', () => {
   it('blocks raw SQL, internal schema/table names, connection URLs, and stack traces', () => {
@@ -78,5 +83,40 @@ describe('resolveGuanlanCoBranding', () => {
       documentTitle: '观澜 · 九腾集团经营参谋',
       heroHeadline: '九腾集团 · 观澜 · 经营参谋'
     })
+  })
+})
+
+describe('buildCronExpressionFromPreset', () => {
+  it('converts daily and workday visual times to 5-field cron expressions', () => {
+    expect(
+      buildCronExpressionFromPreset({
+        mode: 'zero_token',
+        frequency: 'daily',
+        time: '08:30',
+        intervalMinutes: 60
+      })
+    ).toBe('30 8 * * *')
+    expect(
+      buildCronExpressionFromPreset({
+        mode: 'zero_token',
+        frequency: 'workday',
+        time: '09:00',
+        intervalMinutes: 60
+      })
+    ).toBe('0 9 * * 1-5')
+  })
+
+  it('locks DingTalk sync interval schedules to working hours (08:00-21:00)', () => {
+    const preset = {
+      mode: 'dws_poll' as const,
+      frequency: 'interval' as const,
+      time: '09:00',
+      intervalMinutes: 30
+    }
+    expect(buildCronExpressionFromPreset(preset)).toBe('*/30 8-20 * * *')
+    expect(formatScheduleLabel(preset)).toBe('工作时段（08:00–21:00）每 30 分钟')
+    expect(
+      buildCronExpressionFromPreset({ ...preset, intervalMinutes: 120 })
+    ).toBe('0 8-20/2 * * *')
   })
 })

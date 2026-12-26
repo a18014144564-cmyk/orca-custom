@@ -139,3 +139,120 @@ export function readStoredManagedUserSummary(): ManagedUserSummary {
     return {}
   }
 }
+
+export type UiDingTalkConnectionState = 'connected' | 'not_bound' | 'expired' | 'unavailable'
+
+export type UiDingTalkCapabilityId = 'contact' | 'im' | 'todo' | 'oa' | 'drive'
+
+export type UiDingTalkCapability = {
+  id: UiDingTalkCapabilityId
+  label: string
+  ready: boolean
+  hint: string
+}
+
+export type UiDingTalkConnectionStatus = {
+  status: UiDingTalkConnectionState
+  accountName: string | null
+  orgName: string | null
+  checkedAt: string
+  message: string | null
+  capabilities: UiDingTalkCapability[]
+}
+
+export type UiDingTalkQuotaStatus = {
+  month?: string
+  used?: number
+  monthlyLimit?: number
+  limit?: number
+  remaining?: number
+  bossReserved?: number
+  bossReserve?: number
+  employeePollingPaused?: boolean
+  employeeQuotaPaused?: boolean
+  watermarkLevel?: 'normal' | 'warn_70' | 'breaker_90' | 'exhausted_100'
+  status?: string
+}
+
+export type CronTaskMode = 'zero_token' | 'dws_poll'
+export type CronFrequency = 'daily' | 'workday' | 'interval'
+
+export type SchedulePreset = {
+  mode: CronTaskMode
+  frequency: CronFrequency
+  /** HH:mm for daily/workday report schedules */
+  time: string
+  /** Interval in minutes for DingTalk sync or interval reports */
+  intervalMinutes: number
+}
+
+export type ManagedCronRunRecord = {
+  id: string
+  ranAt: string
+  ok: boolean
+  summary: string
+  reportModuleId?: string
+  reportScope?: UiModuleScope
+  reportTitle?: string
+  runResult?: UiZeroTokenRunResult
+}
+
+export type ManagedCronJob = {
+  id: string
+  name: string
+  mode: CronTaskMode
+  cronExpr: string
+  preset: SchedulePreset
+  moduleId?: string
+  moduleScope?: UiModuleScope
+  moduleTitle: string
+  enabled: boolean
+  lastStatus: 'idle' | 'ok' | 'error'
+  runs: ManagedCronRunRecord[]
+}
+
+export const DEFAULT_DINGTALK_CAPABILITIES: readonly UiDingTalkCapability[] = [
+  { id: 'contact', label: '通讯录与组织查人', ready: false, hint: '扫码绑定后启用' },
+  { id: 'im', label: '群聊消息阅读与早报推送', ready: false, hint: '扫码绑定后启用' },
+  { id: 'todo', label: '个人待办查询与创建', ready: false, hint: '扫码绑定后启用' },
+  { id: 'oa', label: 'OA 待我审批调阅', ready: false, hint: '扫码绑定后启用' },
+  { id: 'drive', label: '钉钉在线表格与云盘读写', ready: false, hint: '扫码绑定后启用' }
+]
+
+/** Builds a standard 5-field cron expression from the visual Chinese schedule picker. */
+export function buildCronExpressionFromPreset(preset: SchedulePreset): string {
+  if (preset.mode === 'dws_poll' || preset.frequency === 'interval') {
+    const mins = Math.max(5, Math.min(240, Math.round(preset.intervalMinutes || 60)))
+    const hours = preset.mode === 'dws_poll' ? '8-20' : '*'
+    if (mins % 60 === 0) {
+      const stepH = Math.max(1, Math.round(mins / 60))
+      return stepH === 1 ? `0 ${hours} * * *` : `0 ${hours}/${stepH} * * *`
+    }
+    return `*/${mins} ${hours} * * *`
+  }
+
+  const parts = String(preset.time || '09:00').split(':')
+  const rawHour = Number(parts[0])
+  const rawMin = Number(parts[1])
+  const hour = Number.isFinite(rawHour) ? Math.max(0, Math.min(23, Math.floor(rawHour))) : 9
+  const minute = Number.isFinite(rawMin) ? Math.max(0, Math.min(59, Math.floor(rawMin))) : 0
+  const dow = preset.frequency === 'workday' ? '1-5' : '*'
+  return `${minute} ${hour} * * ${dow}`
+}
+
+export function formatScheduleLabel(preset: SchedulePreset): string {
+  if (preset.mode === 'dws_poll') {
+    const mins = Math.max(5, Math.round(preset.intervalMinutes || 60))
+    const label = mins >= 60 && mins % 60 === 0 ? `${mins / 60} 小时` : `${mins} 分钟`
+    return `工作时段（08:00–21:00）每 ${label}`
+  }
+  if (preset.frequency === 'interval') {
+    const mins = Math.max(5, Math.round(preset.intervalMinutes || 60))
+    const label = mins >= 60 && mins % 60 === 0 ? `${mins / 60} 小时` : `${mins} 分钟`
+    return `每 ${label} 循环执行`
+  }
+  const timeText = /^\d{2}:\d{2}$/.test(preset.time) ? preset.time : '09:00'
+  return preset.frequency === 'workday'
+    ? `工作日 ${timeText} 自动执行`
+    : `每日 ${timeText} 自动执行`
+}

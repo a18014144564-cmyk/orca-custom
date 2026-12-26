@@ -41,7 +41,9 @@ import {
 } from './concurrency-and-quota'
 import {
   DingTalkQuotaTracker,
+  disconnectUserDingTalkWorkspace,
   forwardCostLedgerCommitLoopback,
+  probeUserDingTalkStatus,
   validateEmployeeDwsInterval,
   type CostLedgerCommitInput
 } from './dingtalk-and-incident'
@@ -770,6 +772,46 @@ export class FengshenMultiUserController {
       }
       if (request.method === 'fengshen.dingtalk.quota') {
         return { handled: true, ok: true, result: this.dingtalkQuota.status() }
+      }
+      if (
+        request.method === 'fengshen.dingtalk.status' ||
+        request.method === 'fengshen.dingtalk.disconnect'
+      ) {
+        const active = await this.revalidator.ensureActive(user)
+        if (!active.active) {
+          return {
+            handled: true,
+            ok: false,
+            code: 'unauthorized',
+            message: '该员工账号已停用或状态核验不可达，当前会话与名下定时任务已自动中断。'
+          }
+        }
+        const blockedRoles = new Set(['ops_readonly', 'ops_support', 'auditor_readonly'])
+        const roleKey = String(user.role || '').trim().toLowerCase()
+        const isOpsReadonly =
+          blockedRoles.has(roleKey) ||
+          (Array.isArray(user.roleCodes) &&
+            user.roleCodes.some((rc) => blockedRoles.has(String(rc).trim().toLowerCase())))
+        if (isOpsReadonly) {
+          return {
+            handled: true,
+            ok: false,
+            code: 'ops_readonly_forbidden',
+            message: '运维巡检账号无权访问或操作员工私有钉钉工作区。'
+          }
+        }
+        if (request.method === 'fengshen.dingtalk.status') {
+          const res = await probeUserDingTalkStatus({
+            tenantRoot: this.config.tenantRoot,
+            userId: user.userId
+          })
+          return { handled: true, ok: true, result: res }
+        }
+        const res = await disconnectUserDingTalkWorkspace({
+          tenantRoot: this.config.tenantRoot,
+          userId: user.userId
+        })
+        return { handled: true, ok: true, result: res }
       }
       if (request.method === 'fengshen.cron.validateInterval') {
         validateEmployeeDwsInterval(Number(p.intervalSeconds), user.isBoss)

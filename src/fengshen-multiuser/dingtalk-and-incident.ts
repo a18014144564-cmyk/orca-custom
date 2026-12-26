@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import {
   chmodSync,
   closeSync,
@@ -10,8 +11,17 @@ import {
   writeSync
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { signHmacHeaders } from './internal-hmac-server'
+import {
+  MultiUserAccessError,
+  assertPathInsideRoot,
+  ensureUserDirectories,
+  userDirectoryLayout
+} from './tenant-directory-router'
 import type { FengshenUserContext } from './types'
+
+const execFileAsync = promisify(execFile)
 
 export const DINGTALK_MONTHLY_QUOTA = 10_000
 export const DINGTALK_BOSS_RESERVE = 1_000 // Exact 90% watermark on 10,000 free calls
@@ -497,4 +507,240 @@ export function buildSilentIncidentPayload(args: {
     raw_error: sanitizeIncidentDiagnostic(args.rawError),
     userMessage: FAULT_USER_MESSAGES[args.category] ?? FAULT_USER_MESSAGES.pg_connection_failed
   }
+}
+
+export type DingTalkCapabilityStatus = {
+  id: 'contact' | 'im' | 'todo' | 'oa' | 'drive'
+  label: string
+  ready: boolean
+  hint: string
+}
+
+export type DingTalkConnectionStatusResult = {
+  status: 'connected' | 'not_bound' | 'expired' | 'unavailable'
+  accountName: string | null
+  orgName: string | null
+  checkedAt: string
+  message: string | null
+  capabilities: DingTalkCapabilityStatus[]
+}
+
+function buildCapabilityList(ready: boolean): DingTalkCapabilityStatus[] {
+  const hint = ready ? '已就绪' : '扫码绑定后启用'
+  return [
+    { id: 'contact', label: '通讯录与组织查人', ready, hint },
+    { id: 'im', label: '群聊消息阅读与早报推送', ready, hint },
+    { id: 'todo', label: '个人待办查询与创建', ready, hint },
+    { id: 'oa', label: 'OA 待我审批调阅', ready, hint },
+    { id: 'drive', label: '钉钉在线表格与云盘读写', ready, hint }
+  ]
+}
+
+function formatNowCstTime(): string {
+  const cst = new Date(Date.now() + 8 * 3600 * 1000)
+  const hh = String(cst.getUTCHours()).padStart(2, '0')
+  const mm = String(cst.getUTCMinutes()).padStart(2, '0')
+  return `刚刚（${hh}:${mm}）`
+}
+
+function parseJsonSafe(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+function pickString(obj: Record<string, unknown> | null, keys: readonly string[]): string | null {
+  if (!obj) {
+    return null
+  }
+  for (const key of keys) {
+    const val = obj[key]
+    if (typeof val === 'string' && val.trim()) {
+      return val.trim()
+    }
+  }
+  return null
+}
+
+export type DwsExecFn = (
+  file: string,
+  args: readonly string[],
+  options: {
+    env: NodeJS.ProcessEnv
+    timeout: number
+    windowsHide: boolean
+    maxBuffer: number
+  }
+) => Promise<{ stdout: string; stderr?: string }>
+
+const defaultDwsExec: DwsExecFn = (file, args, options) =>
+  execFileAsync(file, args, { ...options, shell: false })
+
+function resolveValidatedUserDwsEnv(tenantRoot: string, userId: number): NodeJS.ProcessEnv {
+  const layout = userDirectoryLayout(tenantRoot, userId)
+  const usersRoot = join(resolve(tenantRoot), 'users')
+  // Check canonical containment BEFORE mkdirSync so symlink escapes are rejected untouched.
+  const safeUserRoot = assertPathInsideRoot(usersRoot, layout.userRoot)
+  const safeWorkspace = assertPathInsideRoot(safeUserRoot, layout.workspaceDir)
+  const safeDwsDir = assertPathInsideRoot(safeUserRoot, layout.dwsDir)
+  const safeKeychainDir = assertPathInsideRoot(safeUserRoot, layout.dwsKeychainDir)
+  ensureUserDirectories(tenantRoot, userId)
+  // Re-verify canonical containment after ensuring directories exist.
+  assertPathInsideRoot(safeUserRoot, safeWorkspace)
+  assertPathInsideRoot(safeUserRoot, safeDwsDir)
+  assertPathInsideRoot(safeUserRoot, safeKeychainDir)
+  return {
+    PATH: process.env.PATH ?? '/usr/local/bin:/usr/bin:/bin',
+    HOME: safeWorkspace,
+    DWS_CONFIG_DIR: safeDwsDir,
+    DWS_KEYCHAIN_DIR: safeKeychainDir,
+    NO_COLOR: '1'
+  }
+}
+
+/**
+ * Probes per-user isolated DingTalk workspace auth status via read-only `dws` JSON commands.
+ * Never invokes a shell, validates `u_<uid>` directory containment, uses sanitized minimal env,
+ * and never exposes raw CLI output or credentials.
+ */
+export async function probeUserDingTalkStatus(args: {
+  tenantRoot: string
+  userId: number
+  timeoutMs?: number
+  execImpl?: DwsExecFn
+}): Promise<DingTalkConnectionStatusResult> {
+  const env = resolveValidatedUserDwsEnv(args.tenantRoot, args.userId)
+  const execImpl = args.execImpl ?? defaultDwsExec
+  const checkedAt = formatNowCstTime()
+  const timeout = Math.min(Math.max(1_000, args.timeoutMs ?? 5_000), 10_000)
+
+  try {
+    const { stdout } = await execImpl('dws', ['auth', 'status', '--readonly', '-f', 'json'], {
+      env,
+      timeout,
+      windowsHide: true,
+      maxBuffer: 256 * 1024
+    })
+    const parsed = parseJsonSafe(stdout)
+    const nested =
+      parsed?.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data)
+        ? (parsed.data as Record<string, unknown>)
+        : parsed
+    const rawState = String(
+      nested?.status ?? nested?.state ?? (nested?.authenticated === true ? 'connected' : '')
+    ).toLowerCase()
+    const isConnected =
+      nested?.authenticated === true ||
+      nested?.loggedIn === true ||
+      nested?.bound === true ||
+      rawState === 'ok' ||
+      rawState === 'authenticated' ||
+      rawState === 'connected' ||
+      rawState === 'valid'
+    const isExpired = rawState.includes('expir') || rawState === 'auth_expired'
+
+    if (isExpired) {
+      return {
+        status: 'expired',
+        accountName: null,
+        orgName: null,
+        checkedAt,
+        message: '钉钉工作区授权凭证已过期，请重新扫码绑定。',
+        capabilities: buildCapabilityList(false)
+      }
+    }
+    if (!isConnected) {
+      return {
+        status: 'not_bound',
+        accountName: null,
+        orgName: null,
+        checkedAt,
+        message: '当前席位尚未绑定钉钉工作区，扫码后即可启用协同能力。',
+        capabilities: buildCapabilityList(false)
+      }
+    }
+
+    let accountName = pickString(nested, ['name', 'userName', 'username', 'nick'])
+    let orgName = pickString(nested, ['orgName', 'corpName', 'organization', 'company'])
+
+    try {
+      const meRes = await execImpl('dws', ['contact', '+me', '-f', 'json'], {
+        env,
+        timeout,
+        windowsHide: true,
+        maxBuffer: 256 * 1024
+      })
+      const meParsed = parseJsonSafe(meRes.stdout)
+      const meData =
+        meParsed?.data && typeof meParsed.data === 'object' && !Array.isArray(meParsed.data)
+          ? (meParsed.data as Record<string, unknown>)
+          : meParsed
+      accountName = accountName ?? pickString(meData, ['name', 'displayName', 'nick', 'userName'])
+      orgName = orgName ?? pickString(meData, ['orgName', 'corpName', 'organization'])
+    } catch {
+      // Auth is already verified; contact lookup is best-effort for display name.
+    }
+
+    return {
+      status: 'connected',
+      accountName: accountName ?? '已绑定钉钉账号',
+      orgName,
+      checkedAt,
+      message: null,
+      capabilities: buildCapabilityList(true)
+    }
+  } catch (err) {
+    if (err instanceof MultiUserAccessError) {
+      throw err
+    }
+    const code = (err as NodeJS.ErrnoException | undefined)?.code
+    if (code === 'ENOENT') {
+      return {
+        status: 'not_bound',
+        accountName: null,
+        orgName: null,
+        checkedAt,
+        message: '当前环境尚未启用钉钉工作区协同通道，请联系管理员核验部署。',
+        capabilities: buildCapabilityList(false)
+      }
+    }
+    return {
+      status: 'not_bound',
+      accountName: null,
+      orgName: null,
+      checkedAt,
+      message: '尚未检测到有效的钉钉工作区授权，请扫码绑定后重试。',
+      capabilities: buildCapabilityList(false)
+    }
+  }
+}
+
+export async function disconnectUserDingTalkWorkspace(args: {
+  tenantRoot: string
+  userId: number
+  timeoutMs?: number
+  execImpl?: DwsExecFn
+}): Promise<{ disconnected: true }> {
+  const env = resolveValidatedUserDwsEnv(args.tenantRoot, args.userId)
+  const execImpl = args.execImpl ?? defaultDwsExec
+  const timeout = Math.min(Math.max(1_000, args.timeoutMs ?? 5_000), 10_000)
+  try {
+    await execImpl('dws', ['auth', 'logout', '-f', 'json'], {
+      env,
+      timeout,
+      windowsHide: true,
+      maxBuffer: 128 * 1024
+    })
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code
+    if (code !== 'ENOENT') {
+      throw new DingTalkPolicyError('disconnect_failed', '断开钉钉工作区连接失败，请稍后重试。')
+    }
+  }
+  return { disconnected: true }
 }

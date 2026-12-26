@@ -289,6 +289,8 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'fengshen.modules.bossPromote': { kind: 'fengshen_custom' },
     'fengshen.modules.runZeroToken': { kind: 'fengshen_custom' },
     'fengshen.dingtalk.quota': { kind: 'fengshen_custom' },
+    'fengshen.dingtalk.status': { kind: 'fengshen_custom' },
+    'fengshen.dingtalk.disconnect': { kind: 'fengshen_custom' },
     'fengshen.cron.validateInterval': { kind: 'fengshen_custom' },
     'fengshen.costLedger.commit': { kind: 'fengshen_custom' }
   })
