@@ -151,6 +151,12 @@ export function buildSandboxedChildEnv(args: {
   env.ORCA_TOOL_TIMEOUT_MS = String(args.config.subprocessTimeoutMs)
   env.ORCA_AGENT_TASK_TIMEOUT_MS = String(args.config.agentTaskTimeoutMs)
 
+  // NODE_OPTIONS is intentionally NOT in SAFE_PASSTHROUGH_ENV_KEYS: host values (e.g. --require)
+  // must never reach the sandbox. Only the sandbox-controlled V8 physical heap cap is injected.
+  if (args.config.subprocessNodeMaxOldSpaceMb > 0) {
+    env.NODE_OPTIONS = `--max-old-space-size=${args.config.subprocessNodeMaxOldSpaceMb}`
+  }
+
   if (args.seatDatabaseUrl) {
     env.DATABASE_URL = args.seatDatabaseUrl
   }
@@ -505,7 +511,10 @@ export function buildBwrapSpawnSpec(args: {
       ]
     : [args.program, ...args.programArgs]
 
-  // Enforce per-subprocess virtual memory limit via ulimit -v before exec
+  // Two-layer memory protection: ulimit -v caps virtual address space (default 16 GB, which
+  // accommodates Node 24 V8 Wasm ~10 GB PROT_NONE guard pages used by fetch/undici while still
+  // blocking runaway VA allocation), and NODE_OPTIONS=--max-old-space-size caps the real V8
+  // physical heap; both complement systemd cgroup MemoryMax. Explicit '0' disables ulimit -v.
   const memKb = args.config.subprocessMemLimitKb
   if (memKb > 0) {
     bwrapArgs.push(

@@ -24,6 +24,7 @@ import {
   userDirectoryLayout,
   type FengshenUserContext
 } from './index'
+import { buildSandboxedChildEnv } from './bwrap-sandbox'
 
 const BOSS_USER: FengshenUserContext = {
   tenantId: '00000000-0000-0000-0000-000000000001',
@@ -203,6 +204,152 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
     // Workspace disk quota guard trips when over limit
     writeFileSync(join(mgrLayout.workspaceDir, 'big.bin'), Buffer.alloc(2 * 1024 * 1024))
     expect(() => assertUserWorkspaceWithinQuota(mgrLayout.workspaceDir, 1)).toThrow(/超过上限/)
+  })
+
+  it('Node 24 memory regression: defaults to 16 GB ulimit -v (V8 Wasm guard pages) plus NODE_OPTIONS --max-old-space-size=1024 V8 heap cap', () => {
+    const tenantRoot = makeTenantDir()
+    const config = readMultiUserRuntimeConfig({
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+    })
+    expect(config.subprocessMemLimitKb).toBe(16_777_216)
+    expect(config.subprocessMemLimitKb).toBeGreaterThanOrEqual(12 * 1024 * 1024)
+    expect(config.subprocessNodeMaxOldSpaceMb).toBe(1024)
+
+    const wrapped = buildBwrapSpawnSpec({
+      program: '/usr/bin/opencode',
+      programArgs: ['--version'],
+      baseEnv: { PATH: '/usr/bin:/bin' },
+      user: STATION_MGR,
+      config,
+      seatDatabaseUrl: 'postgresql://ro_demo_co_u42:pw42@127.0.0.1:5432/fs_db_demo',
+      platform: 'linux',
+      pathExists: () => true
+    })
+    expect(wrapped.args.join(' ')).toContain('ulimit -v 16777216')
+    const nodeOptionsIdx = wrapped.args.indexOf('NODE_OPTIONS')
+    expect(nodeOptionsIdx).toBeGreaterThan(0)
+    expect(wrapped.args[nodeOptionsIdx - 1]).toBe('--setenv')
+    expect(wrapped.args[nodeOptionsIdx + 1]).toBe('--max-old-space-size=1024')
+    expect(wrapped.env.NODE_OPTIONS).toBe('--max-old-space-size=1024')
+  })
+
+  it('ORCA_SUBPROCESS_MEM_LIMIT_KB: explicit 0 disables ulimit -v; negative/invalid never silently disable; values clamp to [131072, 67108864]', () => {
+    const tenantRoot = makeTenantDir()
+    const baseEnv = {
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+    }
+
+    const zeroConfig = readMultiUserRuntimeConfig({
+      ...baseEnv,
+      ORCA_SUBPROCESS_MEM_LIMIT_KB: '0'
+    })
+    expect(zeroConfig.subprocessMemLimitKb).toBe(0)
+    const zeroWrapped = buildBwrapSpawnSpec({
+      program: '/usr/bin/opencode',
+      programArgs: ['--version'],
+      baseEnv: { PATH: '/usr/bin:/bin' },
+      user: STATION_MGR,
+      config: zeroConfig,
+      seatDatabaseUrl: 'postgresql://ro_demo_co_u42:pw42@127.0.0.1:5432/fs_db_demo',
+      platform: 'linux',
+      pathExists: () => true
+    })
+    expect(zeroWrapped.args.join(' ')).not.toContain('ulimit -v')
+
+    for (const raw of ['-1', 'abc', '']) {
+      expect(
+        readMultiUserRuntimeConfig({ ...baseEnv, ORCA_SUBPROCESS_MEM_LIMIT_KB: raw })
+          .subprocessMemLimitKb
+      ).toBe(16_777_216)
+    }
+    expect(
+      readMultiUserRuntimeConfig({ ...baseEnv, ORCA_SUBPROCESS_MEM_LIMIT_KB: '999999999' })
+        .subprocessMemLimitKb
+    ).toBe(67_108_864)
+    expect(
+      readMultiUserRuntimeConfig({ ...baseEnv, ORCA_SUBPROCESS_MEM_LIMIT_KB: '1024' })
+        .subprocessMemLimitKb
+    ).toBe(131_072)
+  })
+
+  it('host NODE_OPTIONS never passes through to sandbox child env; only controlled --max-old-space-size; explicit 0 omits NODE_OPTIONS', () => {
+    const tenantRoot = makeTenantDir()
+    const baseEnv = {
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+    }
+    const seatDatabaseUrl = 'postgresql://ro_demo_co_u42:pw42@127.0.0.1:5432/fs_db_demo'
+    const hostileBaseEnv = { PATH: '/usr/bin:/bin', NODE_OPTIONS: '--require /tmp/evil.js' }
+
+    const config = readMultiUserRuntimeConfig(baseEnv)
+    const childEnv = buildSandboxedChildEnv({
+      baseEnv: hostileBaseEnv,
+      user: STATION_MGR,
+      config,
+      seatDatabaseUrl
+    })
+    expect(childEnv.NODE_OPTIONS).toBe('--max-old-space-size=1024')
+    expect(childEnv.NODE_OPTIONS).not.toContain('evil.js')
+
+    const wrapped = buildBwrapSpawnSpec({
+      program: '/usr/bin/opencode',
+      programArgs: ['--version'],
+      baseEnv: hostileBaseEnv,
+      user: STATION_MGR,
+      config,
+      seatDatabaseUrl,
+      platform: 'linux',
+      pathExists: () => true
+    })
+    expect(wrapped.args.join(' ')).not.toContain('/tmp/evil.js')
+    expect(wrapped.env.NODE_OPTIONS).toBe('--max-old-space-size=1024')
+
+    const disabledConfig = readMultiUserRuntimeConfig({
+      ...baseEnv,
+      ORCA_SUBPROCESS_NODE_MAX_OLD_SPACE_MB: '0'
+    })
+    expect(disabledConfig.subprocessNodeMaxOldSpaceMb).toBe(0)
+    const disabledEnv = buildSandboxedChildEnv({
+      baseEnv: hostileBaseEnv,
+      user: STATION_MGR,
+      config: disabledConfig,
+      seatDatabaseUrl
+    })
+    expect(disabledEnv.NODE_OPTIONS).toBeUndefined()
+
+    const customConfig = readMultiUserRuntimeConfig({
+      ...baseEnv,
+      ORCA_SUBPROCESS_NODE_MAX_OLD_SPACE_MB: '2048'
+    })
+    expect(customConfig.subprocessNodeMaxOldSpaceMb).toBe(2048)
+    expect(
+      buildSandboxedChildEnv({
+        baseEnv: hostileBaseEnv,
+        user: STATION_MGR,
+        config: customConfig,
+        seatDatabaseUrl
+      }).NODE_OPTIONS
+    ).toBe('--max-old-space-size=2048')
+
+    for (const raw of ['-5', 'abc', '']) {
+      expect(
+        readMultiUserRuntimeConfig({ ...baseEnv, ORCA_SUBPROCESS_NODE_MAX_OLD_SPACE_MB: raw })
+          .subprocessNodeMaxOldSpaceMb
+      ).toBe(1024)
+    }
+    expect(
+      readMultiUserRuntimeConfig({ ...baseEnv, ORCA_SUBPROCESS_NODE_MAX_OLD_SPACE_MB: '99999' })
+        .subprocessNodeMaxOldSpaceMb
+    ).toBe(4096)
+    expect(
+      readMultiUserRuntimeConfig({ ...baseEnv, ORCA_SUBPROCESS_NODE_MAX_OLD_SPACE_MB: '1' })
+        .subprocessNodeMaxOldSpaceMb
+    ).toBe(128)
   })
 
   it('Attack #3: blocks cross-user sessionId and cronJobId access in BOTH directions (including boss -> staff privacy)', () => {
