@@ -160,6 +160,12 @@ export type UiDingTalkConnectionStatus = {
   capabilities: UiDingTalkCapability[]
 }
 
+export type UiDingTalkDeviceBindChallenge = {
+  verificationUrl: string
+  userCode: string | null
+  expiresInSeconds: number
+}
+
 export type UiDingTalkQuotaStatus = {
   month?: string
   used?: number

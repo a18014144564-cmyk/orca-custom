@@ -41,9 +41,11 @@ import {
 } from './concurrency-and-quota'
 import {
   DingTalkQuotaTracker,
+  cancelUserDingTalkDeviceBind,
   disconnectUserDingTalkWorkspace,
   forwardCostLedgerCommitLoopback,
   probeUserDingTalkStatus,
+  startUserDingTalkDeviceBind,
   validateEmployeeDwsInterval,
   type CostLedgerCommitInput
 } from './dingtalk-and-incident'
@@ -775,7 +777,9 @@ export class FengshenMultiUserController {
       }
       if (
         request.method === 'fengshen.dingtalk.status' ||
-        request.method === 'fengshen.dingtalk.disconnect'
+        request.method === 'fengshen.dingtalk.disconnect' ||
+        request.method === 'fengshen.dingtalk.startBind' ||
+        request.method === 'fengshen.dingtalk.cancelBind'
       ) {
         const active = await this.revalidator.ensureActive(user)
         if (!active.active) {
@@ -806,6 +810,21 @@ export class FengshenMultiUserController {
             userId: user.userId
           })
           return { handled: true, ok: true, result: res }
+        }
+        if (request.method === 'fengshen.dingtalk.startBind') {
+          const res = await startUserDingTalkDeviceBind({
+            tenantRoot: this.config.tenantRoot,
+            userId: user.userId,
+            onChildSpawned: (child) => this.trackChildProcess(user.userId, child)
+          })
+          return { handled: true, ok: true, result: res }
+        }
+        if (request.method === 'fengshen.dingtalk.cancelBind') {
+          return {
+            handled: true,
+            ok: true,
+            result: cancelUserDingTalkDeviceBind(user.userId)
+          }
         }
         const res = await disconnectUserDingTalkWorkspace({
           tenantRoot: this.config.tenantRoot,
