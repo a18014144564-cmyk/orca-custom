@@ -1,12 +1,16 @@
-/** Trusted-Types-safe monochrome icon action bar CSS and DOM helpers for Gemini WebView injection. */
+/**
+ * Trusted-Types-safe monochrome icon action overlay for Gemini WebView injection.
+ * Renders all buttons in a detached fixed overlay directly under documentElement (outside <body>)
+ * so Angular's live DOM inside <chat-app>, <model-response>, <message-actions>, and <code-block>
+ * is NEVER mutated.
+ */
 export function buildDispatchActionBarJsSnippet(): string {
   return `
   const STYLE_ATTR = 'data-orca-dispatch-style';
   const CODE_MARK = 'data-orca-dispatch-code-bar';
+  const OVERLAY_ID = 'orca-dispatch-overlay-root';
   const GENERATING_SELECTOR =
     'button[aria-label*="停止"], button[aria-label*="Stop" i], button[aria-label*="取消"], button[mattooltip*="停止"], button[mattooltip*="Stop" i], button.stop-button, button[data-test-id*="stop" i], mat-icon[fonticon="stop"], .stop-icon, [data-is-streaming="true"]';
-  const IGNORE_MUTATION_SELECTOR =
-    'rich-textarea, [contenteditable="true"], [' + MARK + '], [' + CODE_MARK + ']';
   const ACTIONS_SELECTOR =
     'message-actions .buttons-container-v2, message-actions .actions-container-v2, message-actions > div';
   const STRIP_SELECTOR =
@@ -14,28 +18,35 @@ export function buildDispatchActionBarJsSnippet(): string {
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   function ensureStyle() {
-    if (document.querySelector('style[' + STYLE_ATTR + ']')) {
-      return;
-    }
+    if (document.querySelector('style[' + STYLE_ATTR + ']')) return;
     const style = document.createElement('style');
     style.setAttribute(STYLE_ATTR, '1');
     style.textContent = [
-      '.orca-dispatch-bar{display:inline-flex;align-items:center;gap:2px;vertical-align:middle;}',
-      '.orca-dispatch-bar[data-standalone="1"]{display:inline-flex;align-items:center;gap:4px;margin:4px 0 2px -4px;}',
-      '.orca-dispatch-bar[data-code-block="1"]{display:inline-flex;align-items:center;gap:2px;margin-left:2px;flex-shrink:0;color:inherit;}',
+      '#' + OVERLAY_ID + '{position:fixed;inset:0;pointer-events:none;z-index:2147483000;overflow:hidden;}',
+      '.orca-dispatch-bar{position:fixed;top:0;left:0;pointer-events:auto;display:inline-flex;align-items:center;gap:2px;will-change:transform;color:#3f3f46;}',
+      'body.dark-theme ~ #' + OVERLAY_ID + ' .orca-dispatch-bar{color:#e4e4e7;}',
+      '.orca-dispatch-bar[data-code-block="1"]{color:#f4f4f5;}',
       '.orca-dispatch-bar[data-code-block="1"] .orca-dispatch-icon-btn{opacity:0.86;width:26px;height:26px;}',
-      '.orca-dispatch-sep{width:1px;height:14px;background:currentColor;opacity:0.18;margin:0 4px;pointer-events:none;}',
-      '.orca-dispatch-icon-btn{position:relative;appearance:none;border:none;background:transparent;color:inherit;opacity:0.62;width:28px;height:28px;padding:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .15s ease,background-color .15s ease,transform .1s ease;}',
-      '.orca-dispatch-icon-btn:hover,.orca-dispatch-icon-btn:focus-visible{opacity:1;background:rgba(128,128,128,0.14);outline:none;}',
+      '.orca-dispatch-sep{width:1px;height:14px;background:currentColor;opacity:0.22;margin:0 4px;pointer-events:none;}',
+      '.orca-dispatch-icon-btn{position:relative;appearance:none;border:none;background:transparent;color:inherit;opacity:0.68;width:28px;height:28px;padding:0;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:opacity .15s ease,background-color .15s ease,transform .1s ease;}',
+      '.orca-dispatch-icon-btn:hover,.orca-dispatch-icon-btn:focus-visible{opacity:1;background:rgba(128,128,128,0.18);outline:none;}',
       '.orca-dispatch-icon-btn:active{transform:scale(0.94);}',
       '@media (hover: hover){',
       '.orca-dispatch-icon-btn[data-orca-tip]::after{content:attr(data-orca-tip);position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);padding:3px 7px;border-radius:5px;background:rgba(24,24,27,0.92);color:#fafafa;font:500 11px/1.3 system-ui,-apple-system,"PingFang SC",sans-serif;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s ease;z-index:9999;}',
       '.orca-dispatch-icon-btn[data-orca-tip]:hover::after{opacity:1;}',
-      '}',
-      'body:not(.dark-theme){background:linear-gradient(165deg,#eaf2ff 0%,#f1ecff 56%,#faf0f4 100%);}',
-      'body.dark-theme{background:linear-gradient(165deg,#151b2b 0%,#1b1829 58%,#211822 100%);}'
+      '}'
     ].join('');
     (document.head || document.documentElement).appendChild(style);
+  }
+
+  function ensureOverlayRoot() {
+    let root = document.getElementById(OVERLAY_ID);
+    if (!root) {
+      root = document.createElement('div');
+      root.id = OVERLAY_ID;
+      document.documentElement.appendChild(root);
+    }
+    return root;
   }
 
   function makeSvg(shapes) {
@@ -67,31 +78,7 @@ export function buildDispatchActionBarJsSnippet(): string {
 
   function extractCodeBlockText(block) {
     const target = block.querySelector('pre code, code, pre') || block;
-    const clone = target.cloneNode(true);
-    clone.querySelectorAll('[' + MARK + '], [' + CODE_MARK + ']').forEach((el) => el.remove());
-    return (clone.textContent || clone.innerText || '').trim();
-  }
-
-  function makeIconBtn(tip, action, shapes, fromCodeBlock) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'orca-dispatch-icon-btn';
-    btn.setAttribute('data-orca-tip', tip);
-    btn.setAttribute('aria-label', tip);
-    btn.appendChild(makeSvg(shapes));
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const text = fromCodeBlock
-        ? extractCodeBlockText(btn.closest('code-block, pre') || btn.parentElement)
-        : extractText(
-            btn.closest('model-response, [data-message-author-role="model"]') || btn.parentElement
-          );
-      if (text) {
-        send({ token: TOKEN, action, text });
-      }
-    });
-    return btn;
+    return (target.textContent || target.innerText || '').trim();
   }
 
   const SEND_SHAPES = [
@@ -104,54 +91,83 @@ export function buildDispatchActionBarJsSnippet(): string {
     ['path', { d: 'M9 10h6' }]
   ];
 
-  function buildBar(inline) {
-    const bar = document.createElement('span');
-    bar.setAttribute(MARK, '1');
-    bar.className = 'orca-dispatch-bar';
-    if (inline) {
+  function makeIconBtn(tip, action, shapes, getText) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'orca-dispatch-icon-btn';
+    btn.setAttribute('data-orca-tip', tip);
+    btn.setAttribute('aria-label', tip);
+    btn.appendChild(makeSvg(shapes));
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const text = getText();
+      if (text) send({ token: TOKEN, action, text });
+    });
+    return btn;
+  }
+
+  const responseBars = new WeakMap();
+  const codeBars = new WeakMap();
+  const activeBarEls = new Set();
+  const barTargets = new WeakMap();
+
+  function getOrCreateResponseBar(modelNode) {
+    let bar = responseBars.get(modelNode);
+    if (!bar) {
+      bar = document.createElement('span');
+      bar.setAttribute(MARK, '1');
+      bar.className = 'orca-dispatch-bar';
       const sep = document.createElement('span');
       sep.className = 'orca-dispatch-sep';
       sep.setAttribute('aria-hidden', 'true');
       bar.appendChild(sep);
-    } else {
-      bar.setAttribute('data-standalone', '1');
+      bar.appendChild(makeIconBtn('发给绑定窗口', 'send-bound', SEND_SHAPES, () => extractText(modelNode)));
+      bar.appendChild(makeIconBtn('新开聊天窗口派发', 'new-tab', NEW_TAB_SHAPES, () => extractText(modelNode)));
+      responseBars.set(modelNode, bar);
+      barTargets.set(bar, modelNode);
+      ensureOverlayRoot().appendChild(bar);
     }
-    bar.appendChild(makeIconBtn('发给绑定窗口', 'send-bound', SEND_SHAPES, false));
-    bar.appendChild(makeIconBtn('新开聊天窗口派发', 'new-tab', NEW_TAB_SHAPES, false));
     return bar;
   }
 
-  function buildCodeBar() {
-    const bar = document.createElement('span');
-    bar.setAttribute(CODE_MARK, '1');
-    bar.setAttribute('data-code-block', '1');
-    bar.className = 'orca-dispatch-bar';
-    bar.appendChild(makeIconBtn('发送代码块到绑定窗口', 'send-bound', SEND_SHAPES, true));
-    bar.appendChild(makeIconBtn('新开聊天窗口发送代码块', 'new-tab', NEW_TAB_SHAPES, true));
+  function getOrCreateCodeBar(block) {
+    let bar = codeBars.get(block);
+    if (!bar) {
+      bar = document.createElement('span');
+      bar.setAttribute(CODE_MARK, '1');
+      bar.setAttribute('data-code-block', '1');
+      bar.className = 'orca-dispatch-bar';
+      bar.appendChild(makeIconBtn('发送代码块到绑定窗口', 'send-bound', SEND_SHAPES, () => extractCodeBlockText(block)));
+      bar.appendChild(makeIconBtn('新开聊天窗口发送代码块', 'new-tab', NEW_TAB_SHAPES, () => extractCodeBlockText(block)));
+      codeBars.set(block, bar);
+      barTargets.set(bar, block);
+      ensureOverlayRoot().appendChild(bar);
+    }
     return bar;
   }
 
-  function attachCodeBlockBars(modelNode) {
+  function placeBar(bar, left, top, minTop, maxBottom) {
+    if (top < minTop || top + 28 > maxBottom) {
+      bar.style.display = 'none';
+      return;
+    }
+    bar.style.display = 'inline-flex';
+    bar.style.transform = 'translate3d(' + Math.round(left) + 'px,' + Math.round(top) + 'px,0)';
+    activeBarEls.add(bar);
+  }
+
+  function attachCodeBlockBars(modelNode, minTop, maxBottom) {
     const blocks = modelNode.querySelectorAll('code-block');
     blocks.forEach((block) => {
-      if (block.querySelector('[' + CODE_MARK + ']')) {
-        return;
-      }
-      if (extractCodeBlockText(block).length < 4) {
-        return;
-      }
       const header = block.querySelector('.code-block-decoration');
-      if (!header) {
-        return;
-      }
-      const buttonsRow = header.querySelector('.buttons, .action-buttons');
-      if (buttonsRow) {
-        buttonsRow.appendChild(buildCodeBar());
-        return;
-      }
+      if (!header) return;
       const firstBtn = header.querySelector('button');
-      const btnGroup = firstBtn && firstBtn.parentElement ? firstBtn.parentElement : header;
-      btnGroup.appendChild(buildCodeBar());
+      const rect = (firstBtn || header).getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+      const left = firstBtn ? Math.max(8, rect.left - 58) : Math.max(8, rect.right - 64);
+      const top = rect.top + (rect.height - 26) / 2;
+      placeBar(getOrCreateCodeBar(block), left, top, minTop, maxBottom);
     });
   }`
 }

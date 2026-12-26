@@ -148,6 +148,8 @@ describe('dispatch b73 helpers', () => {
     const script = buildDispatchInjectScript('tok-stream', 'console')
     expect(script).toContain('isGenerating')
     expect(script).toContain('idx === nodes.length - 1')
+    expect(script).toContain('orca-dispatch-overlay-root')
+    expect(script).not.toContain('MutationObserver')
     expect(script).not.toContain('infinite-scroller{background:')
   })
 

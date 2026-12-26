@@ -163,50 +163,53 @@ export function buildDispatchInjectScript(
 ${buildNotebookScannerJsSnippet()}
 ${buildDispatchActionBarJsSnippet()}
 
-  let observer = null;
-  const observeRoot = () =>
-    observer && observer.observe(document.documentElement, { childList: true, subtree: true });
+  let rafId = 0;
 
-  function scan() {
-    if (location.hostname !== 'gemini.google.com') return;
+  function syncOverlay() {
+    rafId = 0;
+    if (location.hostname !== 'gemini.google.com' || document.hidden) return;
+    ensureStyle();
+    const root = ensureOverlayRoot();
     const isGenerating = Boolean(document.querySelector(GENERATING_SELECTOR));
-    if (observer) observer.disconnect();
-    try {
-      ensureStyle();
-      const nodes = document.querySelectorAll('model-response, [data-message-author-role="model"]');
-      nodes.forEach((node, idx) => {
-        if (isGenerating && idx === nodes.length - 1) return;
-        const actionsRow = node.querySelector(ACTIONS_SELECTOR);
-        if (!actionsRow) return;
-        attachCodeBlockBars(node);
-        const existing = node.querySelector('[' + MARK + ']');
-        if (existing) {
-          if (existing.getAttribute('data-standalone') === '1') {
-            existing.remove();
-            actionsRow.appendChild(buildBar(true));
-          }
-          return;
-        }
-        if (extractText(node).length >= 12) actionsRow.appendChild(buildBar(true));
-      });
-      if (!isGenerating) scanNotebooks(false);
-    } finally {
-      observeRoot();
-    }
+    const minTop = 52;
+    const maxBottom = Math.max(minTop + 40, window.innerHeight - 86);
+    activeBarEls.clear();
+
+    const nodes = document.querySelectorAll('model-response, [data-message-author-role="model"]');
+    nodes.forEach((node, idx) => {
+      if (isGenerating && idx === nodes.length - 1) return;
+      const actionsRow = node.querySelector(ACTIONS_SELECTOR);
+      if (!actionsRow) return;
+      attachCodeBlockBars(node, minTop, maxBottom);
+      const btns = actionsRow.querySelectorAll('button');
+      const anchor = btns.length > 0 ? btns[btns.length - 1] : actionsRow;
+      const rect = anchor.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        const left = Math.min(window.innerWidth - 72, rect.right + 6);
+        const top = rect.top + (rect.height - 28) / 2;
+        placeBar(getOrCreateResponseBar(node), left, top, minTop, maxBottom);
+      }
+    });
+
+    Array.from(root.children).forEach((child) => {
+      const target = barTargets.get(child);
+      if (target && !target.isConnected) {
+        child.remove();
+      } else if (!activeBarEls.has(child)) {
+        child.style.display = 'none';
+      }
+    });
   }
 
-  let timer = null;
-  observer = new MutationObserver((records) => {
-    const relevant = records.some((r) => {
-      const el = r.target && r.target.nodeType === 1 ? r.target : r.target && r.target.parentElement;
-      return !(el && el.closest && el.closest(IGNORE_MUTATION_SELECTOR));
-    });
-    if (!relevant) return;
-    clearTimeout(timer);
-    timer = setTimeout(scan, 650);
-  });
-  observeRoot();
-  scan();
+  function scheduleSync() {
+    if (rafId) return;
+    rafId = window.requestAnimationFrame(syncOverlay);
+  }
+
+  window.addEventListener('scroll', scheduleSync, { capture: true, passive: true });
+  window.addEventListener('resize', scheduleSync, { passive: true });
+  setInterval(syncOverlay, 1200);
+  syncOverlay();
 })();`
 }
 
