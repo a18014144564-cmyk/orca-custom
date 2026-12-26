@@ -1,5 +1,14 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { createServer as createNetServer, connect as netConnect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -20,6 +29,8 @@ import {
   ThreeTierModuleEngine,
   assertSandboxBridgeReady,
   buildBwrapSpawnSpec,
+  disconnectUserDingTalkWorkspace,
+  probeUserDingTalkStatus,
   readMultiUserRuntimeConfig,
   validateCostLedgerCommitInput,
   validateOfflineReportLayout,
@@ -1019,6 +1030,149 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       expect(quotaGuard.checkCanConsume(STAFF).usedToday).toBeGreaterThan(123)
     } finally {
       await proxy.stop()
+    }
+  })
+
+  it('Security check: fengshen.dingtalk.status & disconnect enforce active check, ops_readonly block, sanitized env, hard timeout, and u_<uid> symlink containment', async () => {
+    const tenantRoot = makeTmp('orca-dt-sec-')
+    const outsideDir = makeTmp('orca-dt-outside-')
+    const prevAiKey = process.env.ORCA_TENANT_AI_KEY
+    const prevHmac = process.env.ORCA_INTERNAL_HMAC_SECRET
+    process.env.ORCA_TENANT_AI_KEY = 'sk-super-secret-leak-check'
+    process.env.ORCA_INTERNAL_HMAC_SECRET = 'hmac-super-secret-leak-check'
+
+    try {
+      let capturedEnvs: NodeJS.ProcessEnv[] = []
+      let capturedTimeouts: number[] = []
+      const fakeExec = async (
+        _file: string,
+        args: readonly string[],
+        options: { env: NodeJS.ProcessEnv; timeout: number; windowsHide: boolean; maxBuffer: number }
+      ) => {
+        capturedEnvs.push({ ...options.env })
+        capturedTimeouts.push(options.timeout)
+        if (args[0] === 'auth' && args[1] === 'status') {
+          return { stdout: JSON.stringify({ authenticated: true, name: '王店长', orgName: '九腾' }) }
+        }
+        return { stdout: JSON.stringify({ ok: true }) }
+      }
+
+      // 1. Sanitized env & hard timeout verified for both status probe and disconnect
+      const statusRes = await probeUserDingTalkStatus({
+        tenantRoot,
+        userId: STAFF.userId,
+        execImpl: fakeExec
+      })
+      expect(statusRes.status).toBe('connected')
+      expect(statusRes.accountName).toBe('王店长')
+      await disconnectUserDingTalkWorkspace({
+        tenantRoot,
+        userId: STAFF.userId,
+        execImpl: fakeExec
+      })
+      expect(capturedEnvs.length).toBeGreaterThanOrEqual(2)
+      for (const env of capturedEnvs) {
+        expect(env.ORCA_TENANT_AI_KEY).toBeUndefined()
+        expect(env.ORCA_INTERNAL_HMAC_SECRET).toBeUndefined()
+        expect(env.DWS_CONFIG_DIR).toContain(`u_${STAFF.userId}`)
+        expect(env.DWS_KEYCHAIN_DIR).toContain(`u_${STAFF.userId}`)
+      }
+      for (const t of capturedTimeouts) {
+        expect(t).toBeGreaterThan(0)
+        expect(t).toBeLessThanOrEqual(10_000)
+      }
+
+      // 2. ops_readonly & deactivated users blocked by handleBuiltinRpc
+      let activeUser = true
+      const controller = new FengshenMultiUserController(
+        readMultiUserRuntimeConfig({
+          ORCA_MANAGED_MULTI_USER: '1',
+          ORCA_TENANT_ROOT: tenantRoot,
+          ORCA_INTERNAL_HMAC_SECRET: 'hmac-test-secret'
+        }),
+        {
+          statusFetcher: async () => ({ isActive: activeUser })
+        }
+      )
+      const opsBinding = {
+        deviceId: 'dev_ops',
+        userContext: {
+          ...STAFF,
+          userId: 88,
+          role: 'ops_readonly',
+          roleCodes: ['ops_readonly']
+        },
+        createdAt: Date.now()
+      }
+      for (const method of ['fengshen.dingtalk.status', 'fengshen.dingtalk.disconnect']) {
+        const res = await controller.handleBuiltinRpc({ id: '1', method, params: {} }, opsBinding)
+        expect(res.handled).toBe(true)
+        if (res.handled) {
+          expect(res.ok).toBe(false)
+          if (!res.ok) {
+            expect(res.code).toBe('ops_readonly_forbidden')
+          }
+        }
+      }
+
+      activeUser = false
+      const staffBinding = {
+        deviceId: 'dev_staff',
+        userContext: STAFF,
+        createdAt: Date.now()
+      }
+      for (const method of ['fengshen.dingtalk.status', 'fengshen.dingtalk.disconnect']) {
+        const res = await controller.handleBuiltinRpc({ id: '2', method, params: {} }, staffBinding)
+        expect(res.handled).toBe(true)
+        if (res.handled) {
+          expect(res.ok).toBe(false)
+          if (!res.ok) {
+            expect(res.code).toBe('unauthorized')
+          }
+        }
+      }
+
+      // 3. Symlink escape on u_<uid>/.dws must fail closed before execImpl is called
+      const escapedUid = 777
+      const escapedUserRoot = join(tenantRoot, 'users', `u_${escapedUid}`)
+      mkdirSync(escapedUserRoot, { recursive: true })
+      const symlinkPath = join(escapedUserRoot, '.dws')
+      let symlinkCreated = false
+      try {
+        symlinkSync(outsideDir, symlinkPath, process.platform === 'win32' ? 'junction' : 'dir')
+        symlinkCreated = true
+      } catch {
+        // Skip only if OS forbids symlink/junction creation.
+      }
+      if (symlinkCreated) {
+        const beforeCalls = capturedEnvs.length
+        await expect(
+          disconnectUserDingTalkWorkspace({
+            tenantRoot,
+            userId: escapedUid,
+            execImpl: fakeExec
+          })
+        ).rejects.toThrow(/symlink|escapes/i)
+        await expect(
+          probeUserDingTalkStatus({
+            tenantRoot,
+            userId: escapedUid,
+            execImpl: fakeExec
+          })
+        ).rejects.toThrow(/symlink|escapes/i)
+        expect(capturedEnvs.length).toBe(beforeCalls)
+      }
+    } finally {
+      if (prevAiKey === undefined) {
+        delete process.env.ORCA_TENANT_AI_KEY
+      } else {
+        process.env.ORCA_TENANT_AI_KEY = prevAiKey
+      }
+      if (prevHmac === undefined) {
+        delete process.env.ORCA_INTERNAL_HMAC_SECRET
+      } else {
+        process.env.ORCA_INTERNAL_HMAC_SECRET = prevHmac
+      }
     }
   })
 

@@ -98,7 +98,10 @@ export function selectManagedChatSession(sessionId: string | null): void {
   appStoreActions.setActiveView('terminal')
 }
 
-export function startNewManagedAdvisorChat(): ManagedChatSessionEntry | null {
+export function startNewManagedAdvisorChat(options?: {
+  title?: string
+  prompt?: string
+}): ManagedChatSessionEntry | null {
   const binding = getActiveManagedRuntimeBinding()
   if (!binding) {
     setState((prev) => ({
@@ -110,14 +113,22 @@ export function startNewManagedAdvisorChat(): ManagedChatSessionEntry | null {
   appStoreActions.setActiveView('terminal')
   setState((prev) => ({ ...prev, creating: true, error: null }))
   try {
+    const trimmedPrompt = options?.prompt?.trim()
     const launch = startStructuredAgentLaunch(FLOATING_TERMINAL_WORKTREE_ID, 'opencode', {
       requestId: createNonSecureContextUuid(),
       executionHostId: binding.executionHostId,
-      activate: true
+      activate: true,
+      ...(trimmedPrompt
+        ? {
+            prompt: trimmedPrompt,
+            promptDelivery: 'draft' as const
+          }
+        : {})
     })
+    const cleanTitle = options?.title?.trim()
     const entry: ManagedChatSessionEntry = {
       sessionId: launch.sessionId,
-      title: `参谋对话 ${state.sessions.length + 1}`,
+      title: cleanTitle ? cleanTitle.slice(0, 32) : `参谋对话 ${state.sessions.length + 1}`,
       createdAt: Date.now()
     }
     setState((prev) => {

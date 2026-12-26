@@ -1,7 +1,8 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import {
   CalendarClock,
   Layers,
+  Link2,
   LogOut,
   MessageSquare,
   MessageSquarePlus
@@ -9,10 +10,8 @@ import {
 import { cn } from '@/lib/class-names'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions } from '@/store/actions'
-import {
-  GuanlanSealLogo,
-  resolveGuanlanCoBranding
-} from './GuanlanBrand'
+import { GuanlanSealLogo, resolveGuanlanCoBranding } from './GuanlanBrand'
+import { refreshDingTalkStatus, useDingTalkStore } from './dingtalk-status-store'
 import { logoutManagedWebSession } from './fengshen-rpc-client'
 import {
   selectManagedChatSession,
@@ -23,14 +22,15 @@ import { readStoredManagedUserSummary } from './types'
 
 /**
  * 「观澜 · 经营参谋」东方印信账册风侧边栏（VITE_ORCA_MANAGED=1）.
- * 顶部直接呈现「参谋对话 (+ 新建参谋问询)」、「模块部」、「定时任务」与私密历史会话，
- * 底部固定「主品牌 + 客户企业组合冠名」席位名片卡与「退出登录」.
+ * 一级导航：「参谋对话」、「模块部」、「定时任务」、「钉钉协同」（带实时连接呼吸点）.
+ * 底部合体名片：「印信 + 企业参谋室 + 账号席位徽标 + 退出登录」.
  */
 export function ManagedSidebarNav(): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
   const chatActive = activeView === 'terminal'
   const modulesActive = activeView === 'skills'
   const cronActive = activeView === 'automations'
+  const dingtalkActive = activeView === 'plugins'
   const user = React.useMemo(() => readStoredManagedUserSummary(), [])
   const branding = React.useMemo(
     () => resolveGuanlanCoBranding(user.tenantName),
@@ -39,6 +39,14 @@ export function ManagedSidebarNav(): React.JSX.Element {
   const isBoss = Boolean(user.is_boss) || user.role === 'owner'
   const roleLabel = isBoss ? '老板席位' : '成员席位'
   const chatStore = useManagedChatStore()
+  const dingtalkStore = useDingTalkStore()
+  const dtConnected = dingtalkStore.connection.status === 'connected'
+
+  useEffect(() => {
+    if (!dingtalkStore.loaded && !dingtalkStore.checking) {
+      void refreshDingTalkStatus()
+    }
+  }, [dingtalkStore.checking, dingtalkStore.loaded])
 
   return (
     <div className="flex h-full min-h-0 flex-col px-3 pt-3 pb-3">
@@ -128,6 +136,41 @@ export function ManagedSidebarNav(): React.JSX.Element {
           />
           <span className="flex-1">定时任务</span>
         </button>
+
+        <button
+          type="button"
+          data-workspace-board-dismiss=""
+          onClick={() => appStoreActions.openPluginsPage()}
+          aria-current={dingtalkActive ? 'page' : undefined}
+          className={cn(
+            'relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium tracking-tight transition-colors',
+            dingtalkActive
+              ? 'bg-worktree-sidebar-accent font-semibold text-worktree-sidebar-accent-foreground shadow-2xs'
+              : 'text-worktree-sidebar-foreground/75 hover:bg-worktree-sidebar-foreground/8'
+          )}
+        >
+          {dingtalkActive ? (
+            <span
+              aria-hidden
+              className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-r bg-[#ea580c]"
+            />
+          ) : null}
+          <Link2
+            className={cn('size-4 shrink-0', dingtalkActive && 'text-[#ea580c] dark:text-[#fb923c]')}
+            strokeWidth={dingtalkActive ? 2.1 : 1.75}
+          />
+          <span className="flex-1">钉钉协同</span>
+          <span
+            aria-label={dtConnected ? '已连接' : '未绑定或已过期'}
+            title={dtConnected ? '已连接' : '未绑定或已过期'}
+            className={cn(
+              'size-2 shrink-0 rounded-full',
+              dtConnected
+                ? 'bg-emerald-600 shadow-[0_0_0_3px_rgba(22,163,74,0.18)]'
+                : 'animate-pulse bg-[#ea580c] shadow-[0_0_0_3px_rgba(234,88,12,0.22)]'
+            )}
+          />
+        </button>
       </nav>
 
       {chatStore.sessions.length > 0 ? (
@@ -168,25 +211,26 @@ export function ManagedSidebarNav(): React.JSX.Element {
         <div className="flex-1" />
       )}
 
-      <div className="mt-3 shrink-0 overflow-hidden rounded-xl border border-worktree-sidebar-border/80 bg-worktree-sidebar-foreground/[0.035]">
-        <div className="flex flex-col gap-2.5 p-3">
-          <div className="flex items-center gap-2.5">
-            <GuanlanSealLogo
-              size={34}
-              className="rounded-lg shadow-xs ring-1 ring-black/10 dark:ring-white/10"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-bold tracking-tight text-worktree-sidebar-foreground">
-                {branding.brandTitle}
-              </p>
-              <p className="truncate text-[11px] font-medium text-worktree-sidebar-foreground/60">
-                {branding.tenantSubtitle}
-              </p>
-            </div>
+      {/* 底部一体化组件：印信 + 企业参谋室 + 账号席位徽标 + 退出登录 */}
+      <div className="mt-3 flex flex-col gap-2 rounded-xl border border-worktree-sidebar-border/80 bg-worktree-sidebar-foreground/[0.035] p-2.5">
+        <div className="flex items-center gap-2.5">
+          <GuanlanSealLogo
+            size={32}
+            className="rounded-lg shadow-xs ring-1 ring-black/10 dark:ring-white/10"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[12.5px] font-bold tracking-tight text-worktree-sidebar-foreground">
+              {branding.brandTitle}
+            </p>
+            <p className="truncate text-[10.5px] font-medium text-worktree-sidebar-foreground/60">
+              {branding.tenantSubtitle}
+            </p>
           </div>
+        </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-worktree-sidebar-border/60 pt-2">
-            <span className="truncate text-[11px] font-medium text-worktree-sidebar-foreground/70">
+        <div className="flex items-center justify-between gap-2 border-t border-worktree-sidebar-border/60 pt-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-[11px] font-semibold text-worktree-sidebar-foreground/80">
               {user.username || '已认证席位'}
             </span>
             <span
@@ -200,16 +244,14 @@ export function ManagedSidebarNav(): React.JSX.Element {
               {roleLabel}
             </span>
           </div>
-        </div>
-
-        <div className="border-t border-worktree-sidebar-border/60">
           <button
             type="button"
             onClick={() => logoutManagedWebSession()}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-worktree-sidebar-foreground/70 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-worktree-sidebar-foreground"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-worktree-sidebar-foreground/70 transition-colors hover:bg-[#ea580c]/12 hover:text-[#c2410c] dark:hover:text-[#fb923c]"
+            title="退出登录"
           >
-            <LogOut className="size-3.5 shrink-0" />
-            <span>退出登录</span>
+            <LogOut className="size-3 shrink-0" />
+            <span>退出</span>
           </button>
         </div>
       </div>

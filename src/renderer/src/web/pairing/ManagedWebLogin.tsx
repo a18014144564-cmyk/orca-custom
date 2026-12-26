@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, ExternalLink, Info, Loader2, LogIn } from 'lucide-react'
+import { ArrowRight, Info, Loader2, LogIn } from 'lucide-react'
 import { pairedRuntimeConnectionFromOffer } from '../../../../shared/remote-runtime/pairing/paired-runtime-connection'
 import { errorMessage } from '../../../../shared/errors/error-message'
 import { Button } from '@/components/ui/button'
@@ -52,7 +52,6 @@ type WorkbenchRedirectNotice = {
   url: string
 }
 
-const DEFAULT_COLLECT_URL = '/login/'
 const DEFAULT_ASSISTANT_URL = '/assistant/'
 
 function resolveSafeRelativePath(value: unknown): string | null {
@@ -76,7 +75,6 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
   const [error, setError] = useState<string | null>(null)
   const [redirectNotice, setRedirectNotice] = useState<WorkbenchRedirectNotice | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [collectUrl, setCollectUrl] = useState(DEFAULT_COLLECT_URL)
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
@@ -127,10 +125,6 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
         throw new Error(
           serverMessage ?? `登录失败（${response.status}），请检查账号密码后重试。`
         )
-      }
-      const safeCollectUrl = resolveSafeRelativePath(payload.collectUrl)
-      if (safeCollectUrl) {
-        setCollectUrl(safeCollectUrl)
       }
       if (payload.userContext) {
         try {
@@ -298,18 +292,6 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
               {submitting ? '正在开启参谋室…' : '登录并进入观澜参谋室'}
             </Button>
           </form>
-
-          <div className="flex items-center justify-end border-t border-[#ece8df] pt-4 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-            <a
-              href={collectUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-white"
-            >
-              <ExternalLink size={12} aria-hidden />
-              <span>扫码采集页</span>
-            </a>
-          </div>
         </div>
       </div>
     </div>

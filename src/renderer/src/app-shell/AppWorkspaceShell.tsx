@@ -48,6 +48,9 @@ const FengshenModulesPage = lazy(
   () => import('../components/fengshen-modules/FengshenModulesPage')
 )
 const FengshenCronPage = lazy(() => import('../components/fengshen-modules/FengshenCronPage'))
+const FengshenDingTalkPage = lazy(
+  () => import('../components/fengshen-modules/FengshenDingTalkPage')
+)
 const ManagedAdvisorChatSurface = lazy(
   () => import('../components/fengshen-modules/ManagedAdvisorChatSurface')
 )
@@ -148,7 +151,13 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
       {activeView === 'activity' ? <ActivityPrototypePage /> : null}
       {activeView === 'space' ? <WorkspaceSpacePage /> : null}
       {activeView === 'mobile' ? <MobilePage /> : null}
-      {activeView === 'plugins' ? <PluginsPage /> : null}
+      {activeView === 'plugins' ? (
+        managedWeb ? (
+          <FengshenDingTalkPage />
+        ) : (
+          <PluginsPage />
+        )
+      ) : null}
       {!managedWeb ? <BotDialogMounts /> : null}
       {managedWeb && activeView === 'terminal' ? <ManagedAdvisorChatSurface /> : null}
       {!managedWeb && activeView === 'terminal' && creationLayoutActive && activePendingCreationId ? (
