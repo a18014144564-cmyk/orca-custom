@@ -23,8 +23,8 @@ import { readStoredManagedUserSummary } from './types'
 
 /**
  * 「观澜 · 经营参谋」东方印信账册风侧边栏（VITE_ORCA_MANAGED=1）.
- * 采用「主品牌 + 客户企业组合冠名」，仅保留纯粹经营决策入口：
- *   「参谋对话 (+ 新建参谋问询)」、「模块部」、「定时任务」、私密历史会话与「退出登录」.
+ * 顶部直接呈现「参谋对话 (+ 新建参谋问询)」、「模块部」、「定时任务」与私密历史会话，
+ * 底部固定「主品牌 + 客户企业组合冠名」席位名片卡与「退出登录」.
  */
 export function ManagedSidebarNav(): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
@@ -42,40 +42,6 @@ export function ManagedSidebarNav(): React.JSX.Element {
 
   return (
     <div className="flex h-full min-h-0 flex-col px-3 pt-3 pb-3">
-      {/* 组合冠名品牌与席位名片 */}
-      <div className="mb-3 flex flex-col gap-2.5 rounded-xl border border-worktree-sidebar-border/80 bg-worktree-sidebar-foreground/[0.035] p-3">
-        <div className="flex items-center gap-2.5">
-          <GuanlanSealLogo
-            size={34}
-            className="rounded-lg shadow-xs ring-1 ring-black/10 dark:ring-white/10"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-bold tracking-tight text-worktree-sidebar-foreground">
-              {branding.brandTitle}
-            </p>
-            <p className="truncate text-[11px] font-medium text-worktree-sidebar-foreground/60">
-              {branding.tenantSubtitle}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-2 border-t border-worktree-sidebar-border/60 pt-2">
-          <span className="truncate text-[11px] font-medium text-worktree-sidebar-foreground/70">
-            {user.username || '已认证席位'}
-          </span>
-          <span
-            className={cn(
-              'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold',
-              isBoss
-                ? 'bg-[#ea580c]/14 text-[#c2410c] dark:bg-[#ea580c]/22 dark:text-[#fb923c]'
-                : 'bg-worktree-sidebar-foreground/10 text-worktree-sidebar-foreground/75'
-            )}
-          >
-            {roleLabel}
-          </span>
-        </div>
-      </div>
-
       <button
         type="button"
         data-workspace-board-dismiss=""
@@ -202,15 +168,50 @@ export function ManagedSidebarNav(): React.JSX.Element {
         <div className="flex-1" />
       )}
 
-      <div className="mt-3 border-t border-worktree-sidebar-border/60 pt-2.5">
-        <button
-          type="button"
-          onClick={() => logoutManagedWebSession()}
-          className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs font-medium text-worktree-sidebar-foreground/70 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-worktree-sidebar-foreground"
-        >
-          <LogOut className="size-3.5 shrink-0" />
-          <span>退出登录</span>
-        </button>
+      <div className="mt-3 shrink-0 overflow-hidden rounded-xl border border-worktree-sidebar-border/80 bg-worktree-sidebar-foreground/[0.035]">
+        <div className="flex flex-col gap-2.5 p-3">
+          <div className="flex items-center gap-2.5">
+            <GuanlanSealLogo
+              size={34}
+              className="rounded-lg shadow-xs ring-1 ring-black/10 dark:ring-white/10"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-bold tracking-tight text-worktree-sidebar-foreground">
+                {branding.brandTitle}
+              </p>
+              <p className="truncate text-[11px] font-medium text-worktree-sidebar-foreground/60">
+                {branding.tenantSubtitle}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 border-t border-worktree-sidebar-border/60 pt-2">
+            <span className="truncate text-[11px] font-medium text-worktree-sidebar-foreground/70">
+              {user.username || '已认证席位'}
+            </span>
+            <span
+              className={cn(
+                'shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold',
+                isBoss
+                  ? 'bg-[#ea580c]/14 text-[#c2410c] dark:bg-[#ea580c]/22 dark:text-[#fb923c]'
+                  : 'bg-worktree-sidebar-foreground/10 text-worktree-sidebar-foreground/75'
+              )}
+            >
+              {roleLabel}
+            </span>
+          </div>
+        </div>
+
+        <div className="border-t border-worktree-sidebar-border/60">
+          <button
+            type="button"
+            onClick={() => logoutManagedWebSession()}
+            className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-worktree-sidebar-foreground/70 transition-colors hover:bg-worktree-sidebar-foreground/8 hover:text-worktree-sidebar-foreground"
+          >
+            <LogOut className="size-3.5 shrink-0" />
+            <span>退出登录</span>
+          </button>
+        </div>
       </div>
     </div>
   )
