@@ -4,6 +4,7 @@ import {
   DEFAULT_DINGTALK_CAPABILITIES,
   sanitizeUiErrorMessage,
   type UiDingTalkConnectionStatus,
+  type UiDingTalkDeviceBindChallenge,
   type UiDingTalkQuotaStatus
 } from './types'
 
@@ -179,4 +180,29 @@ export async function disconnectDingTalkWorkspace(): Promise<void> {
     setState((prev) => ({ ...prev, checking: false, error: message }))
     throw new Error(message)
   }
+}
+
+export async function startDingTalkDeviceBind(): Promise<UiDingTalkDeviceBindChallenge> {
+  const res = await callFengshenRpc<UiDingTalkDeviceBindChallenge>(
+    'fengshen.dingtalk.startBind',
+    {},
+    20_000
+  )
+  if (!res || typeof res.verificationUrl !== 'string' || !res.verificationUrl.trim()) {
+    throw new Error('暂未获取到钉钉授权二维码，请稍后重试。')
+  }
+  return {
+    verificationUrl: res.verificationUrl.trim(),
+    userCode: typeof res.userCode === 'string' && res.userCode.trim() ? res.userCode.trim() : null,
+    expiresInSeconds:
+      typeof res.expiresInSeconds === 'number' && Number.isFinite(res.expiresInSeconds)
+        ? res.expiresInSeconds
+        : 180
+  }
+}
+
+export function cancelDingTalkDeviceBind(): void {
+  void callFengshenRpc('fengshen.dingtalk.cancelBind', {}, 8_000).catch(() => {
+    // Best-effort cleanup when leaving or refreshing QR bind page.
+  })
 }

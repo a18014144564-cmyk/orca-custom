@@ -7,7 +7,8 @@ export const DEFAULT_DINGTALK_EGRESS_ALLOWLIST: readonly string[] = [
   'api.dingtalk.com',
   'alidocs.dingtalk.com',
   'login.dingtalk.com',
-  'gw.dingtalk.com'
+  'gw.dingtalk.com',
+  'mcp.dingtalk.com'
 ]
 
 const ALLOWED_EXTERNAL_PORTS = new Set([80, 443])

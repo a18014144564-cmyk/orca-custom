@@ -291,6 +291,8 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'fengshen.dingtalk.quota': { kind: 'fengshen_custom' },
     'fengshen.dingtalk.status': { kind: 'fengshen_custom' },
     'fengshen.dingtalk.disconnect': { kind: 'fengshen_custom' },
+    'fengshen.dingtalk.startBind': { kind: 'fengshen_custom' },
+    'fengshen.dingtalk.cancelBind': { kind: 'fengshen_custom' },
     'fengshen.cron.validateInterval': { kind: 'fengshen_custom' },
     'fengshen.costLedger.commit': { kind: 'fengshen_custom' }
   })

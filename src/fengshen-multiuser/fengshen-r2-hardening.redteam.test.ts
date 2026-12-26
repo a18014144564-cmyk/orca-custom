@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { execFileSync, spawn } from 'node:child_process'
 import {
   existsSync,
@@ -29,9 +30,12 @@ import {
   ThreeTierModuleEngine,
   assertSandboxBridgeReady,
   buildBwrapSpawnSpec,
+  cancelUserDingTalkDeviceBind,
   disconnectUserDingTalkWorkspace,
+  parseDingTalkDeviceBindOutput,
   probeUserDingTalkStatus,
   readMultiUserRuntimeConfig,
+  startUserDingTalkDeviceBind,
   validateCostLedgerCommitInput,
   validateOfflineReportLayout,
   validateReadonlySelectSql,
@@ -1102,7 +1106,8 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
           role: 'ops_readonly',
           roleCodes: ['ops_readonly']
         },
-        createdAt: Date.now()
+        boundAt: Date.now(),
+        lastSeenAt: Date.now()
       }
       for (const method of ['fengshen.dingtalk.status', 'fengshen.dingtalk.disconnect']) {
         const res = await controller.handleBuiltinRpc({ id: '1', method, params: {} }, opsBinding)
@@ -1119,7 +1124,8 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
       const staffBinding = {
         deviceId: 'dev_staff',
         userContext: STAFF,
-        createdAt: Date.now()
+        boundAt: Date.now(),
+        lastSeenAt: Date.now()
       }
       for (const method of ['fengshen.dingtalk.status', 'fengshen.dingtalk.disconnect']) {
         const res = await controller.handleBuiltinRpc({ id: '2', method, params: {} }, staffBinding)
@@ -1163,6 +1169,212 @@ describe('V2 R2 Mandatory 7-Point Red/Blue Security Hardening Suite', () => {
         expect(capturedEnvs.length).toBe(beforeCalls)
       }
     } finally {
+      if (prevAiKey === undefined) {
+        delete process.env.ORCA_TENANT_AI_KEY
+      } else {
+        process.env.ORCA_TENANT_AI_KEY = prevAiKey
+      }
+      if (prevHmac === undefined) {
+        delete process.env.ORCA_INTERNAL_HMAC_SECRET
+      } else {
+        process.env.ORCA_INTERNAL_HMAC_SECRET = prevHmac
+      }
+    }
+  })
+
+  it('Security check: fengshen.dingtalk.startBind & cancelBind enforce active check, ops_readonly block, sanitized env, official URL allowlist, single-instance kill, and skip contact +me', async () => {
+    const tenantRoot = makeTmp('orca-dt-bind-')
+    const prevAiKey = process.env.ORCA_TENANT_AI_KEY
+    const prevHmac = process.env.ORCA_INTERNAL_HMAC_SECRET
+    process.env.ORCA_TENANT_AI_KEY = 'sk-bind-secret-check'
+    process.env.ORCA_INTERNAL_HMAC_SECRET = 'hmac-bind-secret-check'
+
+    try {
+      // 1. Parser matches exact Ubuntu dws v1.0.73 stderr output & prefers user_code= URL
+      const realSample = [
+        '● Step 1: 请求设备授权码...',
+        '',
+        '  授权码: RNHN-NPXR',
+        '  授权码将在 900 秒后过期。',
+        '',
+        '  授权链接（已填入授权码）：',
+        'https://login.dingtalk.com/oauth2/device/verify.htm?caller=dws&user_code=RNHN-NPXR',
+        '',
+        '  手动输入授权码的链接：',
+        'https://login.dingtalk.com/oauth2/device/verify.htm?caller=dws'
+      ].join('\n')
+      const parsed = parseDingTalkDeviceBindOutput(realSample)
+      expect(parsed).toEqual({
+        verificationUrl:
+          'https://login.dingtalk.com/oauth2/device/verify.htm?caller=dws&user_code=RNHN-NPXR',
+        userCode: 'RNHN-NPXR',
+        expiresInSeconds: 900
+      })
+
+      // 2. Non-DingTalk / insecure URLs strictly rejected
+      for (const badUrl of [
+        'http://login.dingtalk.com/oauth2/device/verify.htm',
+        'https://evil-dingtalk.com/oauth2/device/verify.htm',
+        'https://login.dingtalk.com.evil.com/oauth2/device/verify.htm',
+        'https://user:pass@login.dingtalk.com/oauth2/device/verify.htm'
+      ]) {
+        expect(() => parseDingTalkDeviceBindOutput(`授权链接:\n${badUrl}`)).toThrow(
+          /非官方钉钉授权链接/
+        )
+      }
+
+      // 3. probeUserDingTalkStatus skips `contact +me` when auth status already includes name & orgName
+      const calledCmds: string[] = []
+      const resFast = await probeUserDingTalkStatus({
+        tenantRoot,
+        userId: STAFF.userId,
+        execImpl: async (_file, args) => {
+          calledCmds.push(args.join(' '))
+          return {
+            stdout: JSON.stringify({
+              authenticated: true,
+              name: '王店长',
+              orgName: '九腾集团'
+            })
+          }
+        }
+      })
+      expect(resFast.status).toBe('connected')
+      expect(calledCmds).toEqual(['auth status --readonly -f json'])
+
+      // 4. Spawn lifecycle: sanitized env, DWS_NO_UPDATE_CHECK=1, kills old child on duplicate start,
+      //    kills child on bad URL, tracks child via onChildSpawned, and disconnect cancels active bind
+      const spawned: Array<{
+        env: NodeJS.ProcessEnv
+        killed: boolean
+        kill: () => boolean
+        stdout: EventEmitter
+        stderr: EventEmitter
+      }> = []
+      const tracked: unknown[] = []
+      const makeFakeSpawn = (emitText: string) => {
+        return (
+          _file: string,
+          _args: readonly string[],
+          options: { env: NodeJS.ProcessEnv }
+        ) => {
+          const ee = new EventEmitter() as EventEmitter & {
+            stdout: EventEmitter
+            stderr: EventEmitter
+            killed: boolean
+            kill: () => boolean
+            env: NodeJS.ProcessEnv
+          }
+          ee.stdout = new EventEmitter()
+          ee.stderr = new EventEmitter()
+          ee.killed = false
+          ee.env = { ...options.env }
+          ee.kill = () => {
+            ee.killed = true
+            ee.emit('close', null, 'SIGTERM')
+            return true
+          }
+          spawned.push(ee)
+          queueMicrotask(() => {
+            ee.stderr.emit('data', Buffer.from(emitText, 'utf8'))
+          })
+          return ee as never
+        }
+      }
+
+      const c1 = await startUserDingTalkDeviceBind({
+        tenantRoot,
+        userId: STAFF.userId,
+        spawnImpl: makeFakeSpawn(realSample),
+        onChildSpawned: (child) => tracked.push(child)
+      })
+      expect(c1.userCode).toBe('RNHN-NPXR')
+      expect(tracked.length).toBe(1)
+      expect(spawned[0].env.ORCA_TENANT_AI_KEY).toBeUndefined()
+      expect(spawned[0].env.ORCA_INTERNAL_HMAC_SECRET).toBeUndefined()
+      expect(spawned[0].env.DWS_NO_UPDATE_CHECK).toBe('1')
+      expect(spawned[0].killed).toBe(false)
+
+      // Second start for same userId MUST kill the first child immediately
+      const c2 = await startUserDingTalkDeviceBind({
+        tenantRoot,
+        userId: STAFF.userId,
+        spawnImpl: makeFakeSpawn(realSample.replaceAll('RNHN-NPXR', 'ABCD-EFGH'))
+      })
+      expect(c2.userCode).toBe('ABCD-EFGH')
+      expect(spawned[0].killed).toBe(true)
+      expect(spawned[1].killed).toBe(false)
+
+      // Disconnect cancels pending bind child
+      await disconnectUserDingTalkWorkspace({
+        tenantRoot,
+        userId: STAFF.userId,
+        execImpl: async () => ({ stdout: '{}' })
+      })
+      expect(spawned[1].killed).toBe(true)
+
+      // Spoofed URL emitted by child rejects and kills child immediately
+      await expect(
+        startUserDingTalkDeviceBind({
+          tenantRoot,
+          userId: STAFF.userId,
+          spawnImpl: makeFakeSpawn('https://login.dingtalk.com.evil.example/verify')
+        })
+      ).rejects.toThrow(/非官方钉钉授权链接/)
+      expect(spawned[2].killed).toBe(true)
+      expect(cancelUserDingTalkDeviceBind(STAFF.userId).cancelled).toBe(false)
+
+      // 5. ops_readonly & deactivated users blocked for startBind / cancelBind in handleBuiltinRpc
+      let activeUser = true
+      const controller = new FengshenMultiUserController(
+        readMultiUserRuntimeConfig({
+          ORCA_MANAGED_MULTI_USER: '1',
+          ORCA_TENANT_ROOT: tenantRoot,
+          ORCA_INTERNAL_HMAC_SECRET: 'hmac-test-secret'
+        }),
+        { statusFetcher: async () => ({ isActive: activeUser }) }
+      )
+      const opsBinding = {
+        deviceId: 'dev_ops_bind',
+        userContext: {
+          ...STAFF,
+          userId: 88,
+          role: 'ops_readonly',
+          roleCodes: ['ops_readonly']
+        },
+        boundAt: Date.now(),
+        lastSeenAt: Date.now()
+      }
+      for (const method of ['fengshen.dingtalk.startBind', 'fengshen.dingtalk.cancelBind']) {
+        const res = await controller.handleBuiltinRpc({ id: 'b1', method, params: {} }, opsBinding)
+        expect(res.handled).toBe(true)
+        if (res.handled) {
+          expect(res.ok).toBe(false)
+          if (!res.ok) {
+            expect(res.code).toBe('ops_readonly_forbidden')
+          }
+        }
+      }
+
+      activeUser = false
+      const staffBinding = {
+        deviceId: 'dev_staff_bind',
+        userContext: STAFF,
+        boundAt: Date.now(),
+        lastSeenAt: Date.now()
+      }
+      for (const method of ['fengshen.dingtalk.startBind', 'fengshen.dingtalk.cancelBind']) {
+        const res = await controller.handleBuiltinRpc({ id: 'b2', method, params: {} }, staffBinding)
+        expect(res.handled).toBe(true)
+        if (res.handled) {
+          expect(res.ok).toBe(false)
+          if (!res.ok) {
+            expect(res.code).toBe('unauthorized')
+          }
+        }
+      }
+    } finally {
+      cancelUserDingTalkDeviceBind(STAFF.userId)
       if (prevAiKey === undefined) {
         delete process.env.ORCA_TENANT_AI_KEY
       } else {

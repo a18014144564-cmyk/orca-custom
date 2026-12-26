@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import type { TrackableProcessHandle } from './bwrap-sandbox'
 import {
   chmodSync,
   closeSync,
@@ -599,6 +600,7 @@ function resolveValidatedUserDwsEnv(tenantRoot: string, userId: number): NodeJS.
     HOME: safeWorkspace,
     DWS_CONFIG_DIR: safeDwsDir,
     DWS_KEYCHAIN_DIR: safeKeychainDir,
+    DWS_NO_UPDATE_CHECK: '1',
     NO_COLOR: '1'
   }
 }
@@ -668,22 +670,24 @@ export async function probeUserDingTalkStatus(args: {
     let accountName = pickString(nested, ['name', 'userName', 'username', 'nick'])
     let orgName = pickString(nested, ['orgName', 'corpName', 'organization', 'company'])
 
-    try {
-      const meRes = await execImpl('dws', ['contact', '+me', '-f', 'json'], {
-        env,
-        timeout,
-        windowsHide: true,
-        maxBuffer: 256 * 1024
-      })
-      const meParsed = parseJsonSafe(meRes.stdout)
-      const meData =
-        meParsed?.data && typeof meParsed.data === 'object' && !Array.isArray(meParsed.data)
-          ? (meParsed.data as Record<string, unknown>)
-          : meParsed
-      accountName = accountName ?? pickString(meData, ['name', 'displayName', 'nick', 'userName'])
-      orgName = orgName ?? pickString(meData, ['orgName', 'corpName', 'organization'])
-    } catch {
-      // Auth is already verified; contact lookup is best-effort for display name.
+    if (!accountName || !orgName) {
+      try {
+        const meRes = await execImpl('dws', ['contact', '+me', '-f', 'json'], {
+          env,
+          timeout,
+          windowsHide: true,
+          maxBuffer: 256 * 1024
+        })
+        const meParsed = parseJsonSafe(meRes.stdout)
+        const meData =
+          meParsed?.data && typeof meParsed.data === 'object' && !Array.isArray(meParsed.data)
+            ? (meParsed.data as Record<string, unknown>)
+            : meParsed
+        accountName = accountName ?? pickString(meData, ['name', 'displayName', 'nick', 'userName'])
+        orgName = orgName ?? pickString(meData, ['orgName', 'corpName', 'organization'])
+      } catch {
+        // Auth is already verified; contact lookup is best-effort for display name.
+      }
     }
 
     return {
@@ -720,6 +724,267 @@ export async function probeUserDingTalkStatus(args: {
   }
 }
 
+export type DingTalkDeviceBindChallenge = {
+  verificationUrl: string
+  userCode: string | null
+  expiresInSeconds: number
+}
+
+export type DwsSpawnChild = TrackableProcessHandle & {
+  stdout: NodeJS.ReadableStream | null
+  stderr: NodeJS.ReadableStream | null
+  kill: (signal?: NodeJS.Signals | number) => boolean
+  once: (event: string, listener: (...args: any[]) => void) => unknown
+}
+
+export type DwsSpawnFn = (
+  file: string,
+  args: readonly string[],
+  options: {
+    env: NodeJS.ProcessEnv
+    stdio: ['ignore', 'pipe', 'pipe']
+    windowsHide: boolean
+    shell: false
+  }
+) => DwsSpawnChild
+
+const defaultDwsSpawn: DwsSpawnFn = (file, args, options) =>
+  spawn(file, [...args], options) as unknown as DwsSpawnChild
+
+const DINGTALK_BIND_HARD_TIMEOUT_MS = 180_000
+const DINGTALK_BIND_FIRST_PACKET_MS = 12_000
+
+const activeDeviceBindByUser = new Map<
+  number,
+  { child: DwsSpawnChild; hardTimer: ReturnType<typeof setTimeout> }
+>()
+
+function isAllowedDingTalkBindUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+      return false
+    }
+    const host = parsed.hostname.trim().toLowerCase().replace(/\.$/, '')
+    return host === 'dingtalk.com' || host.endsWith('.dingtalk.com')
+  } catch {
+    return false
+  }
+}
+
+export function parseDingTalkDeviceBindOutput(raw: string): DingTalkDeviceBindChallenge | null {
+  const urlMatches = raw.match(/https?:\/\/[^\s"'<>]+/gi) ?? []
+  if (urlMatches.length === 0) {
+    return null
+  }
+  const cleaned = urlMatches.map((u) => u.replace(/[),.;\]]+$/g, ''))
+  // Prefer the pre-filled link carrying user_code= when dws prints both links.
+  const preferred = cleaned.find((u) => /[?&]user_code=/i.test(u)) ?? cleaned[0]
+  if (!isAllowedDingTalkBindUrl(preferred)) {
+    throw new DingTalkPolicyError(
+      'invalid_bind_url',
+      '检测到非官方钉钉授权链接，已安全拦截，请稍后重试。'
+    )
+  }
+
+  const codeMatch = raw.match(/(?:授权码|user_code)\s*[:：=]\s*([A-Z0-9]{3,}(?:-[A-Z0-9]{2,})*)/i)
+  let userCode = codeMatch ? codeMatch[1].trim() : null
+  if (!userCode) {
+    try {
+      const fromQuery = new URL(preferred).searchParams.get('user_code')
+      if (fromQuery && /^[A-Z0-9-]{3,32}$/i.test(fromQuery.trim())) {
+        userCode = fromQuery.trim()
+      }
+    } catch {
+      // Ignore query fallback error.
+    }
+  }
+
+  const ttlMatch = raw.match(/(\d{2,4})\s*秒后过期/)
+  const rawTtl = ttlMatch ? Number(ttlMatch[1]) : 180
+  const expiresInSeconds = Number.isFinite(rawTtl)
+    ? Math.max(30, Math.min(900, Math.floor(rawTtl)))
+    : 180
+
+  return {
+    verificationUrl: preferred,
+    userCode,
+    expiresInSeconds
+  }
+}
+
+function killBindChildSafe(child: DwsSpawnChild): void {
+  try {
+    child.kill('SIGTERM')
+  } catch {
+    // Best-effort cleanup.
+  }
+}
+
+/**
+ * Terminates any in-flight DingTalk device-bind child process owned by `userId`.
+ */
+export function cancelUserDingTalkDeviceBind(userId: number): { cancelled: boolean } {
+  const existing = activeDeviceBindByUser.get(userId)
+  if (!existing) {
+    return { cancelled: false }
+  }
+  activeDeviceBindByUser.delete(userId)
+  clearTimeout(existing.hardTimer)
+  killBindChildSafe(existing.child)
+  return { cancelled: true }
+}
+
+/**
+ * Starts a single-instance headless `dws auth login --device --no-browser --recommend -y`
+ * challenge inside the caller's validated `u_<uid>` isolated directory, parses the official
+ * `https://*.dingtalk.com` verification URL & userCode from stderr/stdout, and keeps the child
+ * tracked with a 180s hard timeout for automatic offboarding/cancel cleanup.
+ */
+export async function startUserDingTalkDeviceBind(args: {
+  tenantRoot: string
+  userId: number
+  timeoutMs?: number
+  firstPacketTimeoutMs?: number
+  spawnImpl?: DwsSpawnFn
+  onChildSpawned?: (child: TrackableProcessHandle) => void
+}): Promise<DingTalkDeviceBindChallenge> {
+  const env = resolveValidatedUserDwsEnv(args.tenantRoot, args.userId)
+  cancelUserDingTalkDeviceBind(args.userId)
+
+  const spawnImpl = args.spawnImpl ?? defaultDwsSpawn
+  const hardTimeoutMs = Math.min(
+    Math.max(5_000, args.timeoutMs ?? DINGTALK_BIND_HARD_TIMEOUT_MS),
+    DINGTALK_BIND_HARD_TIMEOUT_MS
+  )
+  const firstPacketMs = Math.min(
+    Math.max(500, args.firstPacketTimeoutMs ?? DINGTALK_BIND_FIRST_PACKET_MS),
+    30_000
+  )
+
+  let child: DwsSpawnChild
+  try {
+    child = spawnImpl(
+      'dws',
+      ['auth', 'login', '--device', '--no-browser', '--recommend', '-y'],
+      {
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        shell: false
+      }
+    )
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | undefined)?.code
+    if (code === 'ENOENT') {
+      throw new DingTalkPolicyError(
+        'dws_unavailable',
+        '当前环境尚未启用钉钉工作区协同通道，请联系管理员核验部署。'
+      )
+    }
+    throw new DingTalkPolicyError('bind_start_failed', '发起钉钉扫码授权失败，请稍后重试。')
+  }
+
+  args.onChildSpawned?.(child)
+
+  const hardTimer = setTimeout(() => {
+    const current = activeDeviceBindByUser.get(args.userId)
+    if (current?.child === child) {
+      activeDeviceBindByUser.delete(args.userId)
+    }
+    killBindChildSafe(child)
+  }, hardTimeoutMs)
+  hardTimer.unref?.()
+
+  activeDeviceBindByUser.set(args.userId, { child, hardTimer })
+
+  const releaseIfCurrent = (): void => {
+    const current = activeDeviceBindByUser.get(args.userId)
+    if (current?.child === child) {
+      activeDeviceBindByUser.delete(args.userId)
+      clearTimeout(current.hardTimer)
+    }
+  }
+
+  return await new Promise<DingTalkDeviceBindChallenge>((resolveChallenge, rejectChallenge) => {
+    let settled = false
+    let buffered = ''
+
+    const firstTimer = setTimeout(() => {
+      if (settled) {
+        return
+      }
+      settled = true
+      releaseIfCurrent()
+      killBindChildSafe(child)
+      rejectChallenge(
+        new DingTalkPolicyError('bind_timeout', '获取钉钉授权二维码超时，请点击刷新重试。')
+      )
+    }, firstPacketMs)
+    firstTimer.unref?.()
+
+    const fail = (err: Error): void => {
+      if (settled) {
+        return
+      }
+      settled = true
+      clearTimeout(firstTimer)
+      releaseIfCurrent()
+      killBindChildSafe(child)
+      rejectChallenge(err)
+    }
+
+    const onChunk = (chunk: Buffer | string): void => {
+      if (settled) {
+        return
+      }
+      if (buffered.length < 64 * 1024) {
+        buffered += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+      }
+      try {
+        const challenge = parseDingTalkDeviceBindOutput(buffered)
+        if (challenge) {
+          settled = true
+          clearTimeout(firstTimer)
+          resolveChallenge(challenge)
+        }
+      } catch (err) {
+        fail(err instanceof Error ? err : new DingTalkPolicyError('invalid_bind_url', '授权链接校验失败。'))
+      }
+    }
+
+    child.stdout?.on('data', onChunk)
+    child.stderr?.on('data', onChunk)
+
+    child.once('error', (err: unknown) => {
+      const code = (err as NodeJS.ErrnoException | undefined)?.code
+      releaseIfCurrent()
+      if (code === 'ENOENT') {
+        fail(
+          new DingTalkPolicyError(
+            'dws_unavailable',
+            '当前环境尚未启用钉钉工作区协同通道，请联系管理员核验部署。'
+          )
+        )
+        return
+      }
+      fail(new DingTalkPolicyError('bind_start_failed', '发起钉钉扫码授权失败，请稍后重试。'))
+    })
+
+    child.once('close', () => {
+      releaseIfCurrent()
+      if (!settled) {
+        fail(
+          new DingTalkPolicyError(
+            'bind_exited_early',
+            '钉钉授权服务已提前退出，请重新点击刷新二维码。'
+          )
+        )
+      }
+    })
+  })
+}
+
 export async function disconnectUserDingTalkWorkspace(args: {
   tenantRoot: string
   userId: number
@@ -727,6 +992,7 @@ export async function disconnectUserDingTalkWorkspace(args: {
   execImpl?: DwsExecFn
 }): Promise<{ disconnected: true }> {
   const env = resolveValidatedUserDwsEnv(args.tenantRoot, args.userId)
+  cancelUserDingTalkDeviceBind(args.userId)
   const execImpl = args.execImpl ?? defaultDwsExec
   const timeout = Math.min(Math.max(1_000, args.timeoutMs ?? 5_000), 10_000)
   try {
