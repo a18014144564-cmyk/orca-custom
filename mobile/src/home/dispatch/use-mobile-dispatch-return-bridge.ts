@@ -1,0 +1,41 @@
+import { useCallback, useEffect } from 'react'
+import {
+  consumePendingMobileDispatchReturn,
+  registerMobileGeminiReturnFiller,
+  type PendingMobileDispatchReturn
+} from './mobile-dispatch-return-bridge'
+import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
+
+export function useMobileDispatchGeminiReturnBridge(
+  geminiRef: React.RefObject<MobileDispatchGeminiHandle | null>,
+  setNotice: (notice: { tone: 'ok' | 'warn'; text: string } | null) => void
+): void {
+  const applyReturnPayload = useCallback(
+    (payload: PendingMobileDispatchReturn) => {
+      let attempt = 0
+      const tryFill = () => {
+        attempt += 1
+        void geminiRef.current?.fillInput(payload.message).then((res) => {
+          if (res?.ok) {
+            setNotice({ tone: 'ok', text: '已填回 Gemini 输入框' })
+          } else if (attempt < 4) {
+            setTimeout(tryFill, 380)
+          } else if (res?.usedClipboard) {
+            setNotice({ tone: 'warn', text: '未能自动填入，已复制到剪贴板' })
+          }
+        })
+      }
+      setTimeout(tryFill, 80)
+    },
+    [geminiRef, setNotice]
+  )
+
+  useEffect(() => {
+    registerMobileGeminiReturnFiller(applyReturnPayload)
+    const pending = consumePendingMobileDispatchReturn()
+    if (pending) {
+      applyReturnPayload(pending)
+    }
+    return () => registerMobileGeminiReturnFiller(null)
+  }, [applyReturnPayload])
+}

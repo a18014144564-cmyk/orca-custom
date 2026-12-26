@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import './dispatch-split-theme.css'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { resolveDesktopDispatchHost } from '../../../../shared/dispatch/dispatch-host-route'
@@ -15,13 +16,16 @@ import {
   type DispatchTask,
   type DispatchWindowRef
 } from './dispatch-model'
+import { useDispatchGeminiReturnBridge, useDispatchSplitRatio } from './dispatch-split-state'
 import { useLocalDispatchHostId } from './dispatch-host-identity'
 import { useDispatchTargets } from './use-dispatch-targets'
 import { useGeminiHubTarget } from './use-gemini-hub-target'
 import { focusDispatchWindow } from './dispatch-actions'
 import { useDispatchHandlers } from './use-dispatch-handlers'
+import { DispatchGeminiHeader } from './DispatchGeminiHeader'
 import { DispatchGeminiPane, type DispatchGeminiPaneHandle } from './DispatchGeminiPane'
 import { DispatchRemoteGeminiPane } from './DispatchRemoteGeminiPane'
+import { DispatchRightChatPane } from './DispatchRightChatPane'
 import { DispatchTaskList, type DispatchTaskFilter } from './DispatchTaskList'
 import { DispatchTopBar } from './DispatchTopBar'
 import { DispatchBottomComposer } from './DispatchBottomComposer'
@@ -86,6 +90,7 @@ export default function DispatchPage(): React.JSX.Element {
   const [prompt, setPrompt] = useState('')
   const [suggestedAction, setSuggestedAction] = useState<'send-bound' | 'new-tab' | null>(null)
   const [busy, setBusy] = useState(false)
+  const { splitRatio, stageRef, startSplitResize } = useDispatchSplitRatio()
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
 
   useEffect(() => {
@@ -121,14 +126,14 @@ export default function DispatchPage(): React.JSX.Element {
   const showNotice = useCallback((text: string, tone: 'ok' | 'warn' = 'ok') => {
     setNotice({ tone, text })
   }, [])
+  useDispatchGeminiReturnBridge(geminiRef, showNotice)
 
   const openWizard = useCallback((mode: WizardMode) => {
     setWizardState((prev) => ({ open: true, mode, seq: prev.seq + 1 }))
   }, [])
 
   const {
-    handleDispatchPrompt,
-    handleReturnToGemini,
+    handleDispatchPrompt: dispatchPromptRaw,
     handleBookmarkCurrent,
     handleConversationUrlChange,
     formatGeminiShortLabel
@@ -218,6 +223,15 @@ export default function DispatchPage(): React.JSX.Element {
     setComposerOpen(true)
   }, [])
 
+  const handleDispatchPrompt = async (mode: 'send-bound' | 'new-tab') => {
+    if (mode === 'new-tab' && state.rightCollapsed) {
+      setDispatchLayout({ rightCollapsed: false })
+    }
+    await dispatchPromptRaw(mode)
+  }
+
+  const rightOpen = !state.rightCollapsed && Boolean(activeTask)
+
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden bg-background text-foreground">
       <DispatchTaskList
@@ -250,29 +264,9 @@ export default function DispatchPage(): React.JSX.Element {
           activeTask={activeTask}
           activeWindow={activeWindow}
           activeWindowLabel={activeTask ? resolveWindowLabel(activeTask) : '未绑定窗口'}
-          hubMode={hub.hubMode}
-          remoteHubHost={hub.remoteHubHost}
-          localHubLoggedIn={hub.localHubLoggedIn}
-          hosts={hosts}
-          probeByHostId={hub.probeByHostId}
+          rightOpen={rightOpen}
           notice={notice}
           onDismissNotice={() => setNotice(null)}
-          onSelectHub={hub.setManualHubSelection}
-          onGoBack={() => geminiRef.current?.goBack()}
-          onReload={() => geminiRef.current?.reload()}
-          onBookmarkCurrent={() => {
-            const cur = geminiRef.current?.getCurrent()
-            if (cur) {
-              handleBookmarkCurrent(cur.url, cur.title)
-            }
-          }}
-          onOpenExternal={() => {
-            const cur = geminiRef.current?.getCurrent()
-            if (cur?.url) {
-              openAppHttpLink(cur.url, { destination: 'system' })
-            }
-          }}
-          onOpenRemoteLogin={() => geminiRef.current?.openLoginModal()}
           onSelectWindowIndex={(idx) => {
             if (activeTask) {
               updateDispatchTask(activeTask.id, (prev) => ({ ...prev, activeWindowIndex: idx }))
@@ -280,12 +274,7 @@ export default function DispatchPage(): React.JSX.Element {
           }}
           onOpenWizard={openWizard}
           onOpenComposer={() => setComposerOpen(true)}
-          onReturnToGemini={() => {
-            if (activeTask && activeWindow) {
-              selectDispatchTask(activeTask.id)
-              void handleReturnToGemini(activeTask, activeWindow)
-            }
-          }}
+          onToggleRightPane={() => setDispatchLayout({ rightCollapsed: !state.rightCollapsed })}
           onFocusWindow={() => {
             if (activeWindow) {
               void focusDispatchWindow(activeWindow).then((res) => {
@@ -297,41 +286,119 @@ export default function DispatchPage(): React.JSX.Element {
           }}
         />
 
-        {hub.hubMode === 'remote' ? (
-          <DispatchRemoteGeminiPane
-            ref={geminiRef}
-            hubHost={hub.remoteHubHost}
-            targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
-            notebookLabel={activeTask?.notebookName ?? null}
-            onActionFromGemini={handleActionFromGemini}
-            onConversationUrlChange={handleConversationUrlChange}
-            onSwitchToLocal={() => hub.setManualHubSelection('local')}
-            onNotice={showNotice}
-            onHubLoginState={(isLogged) => {
-              if (hub.remoteHubHost) {
-                hub.noteHostLoginState(hub.remoteHubHost.hostId, isLogged)
-              }
-            }}
-          />
-        ) : (
-          <DispatchGeminiPane
-            ref={geminiRef}
-            targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
-            onActionFromGemini={handleActionFromGemini}
-            onConversationUrlChange={handleConversationUrlChange}
-          />
-        )}
+        <div ref={stageRef} className="dispatch-split-stage flex min-h-0 flex-1 overflow-hidden">
+          <section
+            className="dispatch-col-gemini"
+            style={rightOpen ? { width: `${splitRatio * 100}%`, flexShrink: 0 } : { flex: 1 }}
+          >
+            <div className="dispatch-accent-gemini" />
+            <DispatchGeminiHeader
+              hubMode={hub.hubMode}
+              remoteHubHost={hub.remoteHubHost}
+              localHubLoggedIn={hub.localHubLoggedIn}
+              hosts={hosts}
+              probeByHostId={hub.probeByHostId}
+              onSelectHub={hub.setManualHubSelection}
+              onGoBack={() => geminiRef.current?.goBack()}
+              onReload={() => geminiRef.current?.reload()}
+              onBookmarkCurrent={() => {
+                const cur = geminiRef.current?.getCurrent()
+                if (cur) {
+                  handleBookmarkCurrent(cur.url, cur.title)
+                }
+              }}
+              onOpenExternal={() => {
+                const cur = geminiRef.current?.getCurrent()
+                if (cur?.url) {
+                  openAppHttpLink(cur.url, { destination: 'system' })
+                }
+              }}
+              onOpenRemoteLogin={() => geminiRef.current?.openLoginModal()}
+            />
 
-        <DispatchBottomComposer
-          open={composerOpen}
-          targetLabel={activeTask ? resolveWindowLabel(activeTask) : '未绑定窗口'}
-          prompt={prompt}
-          suggestedAction={suggestedAction}
-          busy={busy}
-          onPromptChange={setPrompt}
-          onClose={() => setComposerOpen(false)}
-          onDispatch={(mode) => void handleDispatchPrompt(mode)}
-        />
+            {hub.hubMode === 'remote' ? (
+              <DispatchRemoteGeminiPane
+                ref={geminiRef}
+                hubHost={hub.remoteHubHost}
+                targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+                notebookLabel={activeTask?.notebookName ?? null}
+                onActionFromGemini={handleActionFromGemini}
+                onConversationUrlChange={handleConversationUrlChange}
+                onSwitchToLocal={() => hub.setManualHubSelection('local')}
+                onNotice={showNotice}
+                onHubLoginState={(isLogged) => {
+                  if (hub.remoteHubHost) {
+                    hub.noteHostLoginState(hub.remoteHubHost.hostId, isLogged)
+                  }
+                }}
+              />
+            ) : (
+              <DispatchGeminiPane
+                ref={geminiRef}
+                targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+                onActionFromGemini={handleActionFromGemini}
+                onConversationUrlChange={handleConversationUrlChange}
+              />
+            )}
+
+            <DispatchBottomComposer
+              open={composerOpen}
+              targetLabel={activeTask ? resolveWindowLabel(activeTask) : '未绑定窗口'}
+              prompt={prompt}
+              suggestedAction={suggestedAction}
+              busy={busy}
+              onPromptChange={setPrompt}
+              onClose={() => setComposerOpen(false)}
+              onDispatch={(mode) => void handleDispatchPrompt(mode)}
+            />
+          </section>
+
+          {rightOpen ? (
+            <>
+              <div className="dispatch-split-divider" onMouseDown={startSplitResize} />
+              <DispatchRightChatPane
+                activeTask={activeTask}
+                activeWindow={activeWindow}
+                localRuntimeId={localRuntimeId}
+                peers={peers}
+                busy={busy}
+                onSelectWindowIndex={(idx) => {
+                  if (activeTask) {
+                    updateDispatchTask(activeTask.id, (prev) => ({
+                      ...prev,
+                      activeWindowIndex: idx
+                    }))
+                  }
+                }}
+                onAddWindow={() => openWizard('add')}
+                onFocusWindow={() => {
+                  if (activeWindow) {
+                    void focusDispatchWindow(activeWindow).then((res) => {
+                      if (!res.ok) {
+                        showNotice(res.note, 'warn')
+                      }
+                    })
+                  }
+                }}
+                onCollapse={() => setDispatchLayout({ rightCollapsed: true })}
+                onStartWindow={() => {
+                  setSuggestedAction('send-bound')
+                  setComposerOpen(true)
+                }}
+                onCacheSessionId={(windowId, sid) => {
+                  if (activeTask) {
+                    updateDispatchTask(activeTask.id, (prev) => ({
+                      ...prev,
+                      windows: prev.windows.map((w) =>
+                        w.id === windowId && !w.orcaSessionId ? { ...w, orcaSessionId: sid } : w
+                      )
+                    }))
+                  }
+                }}
+              />
+            </>
+          ) : null}
+        </div>
       </main>
 
       <DispatchWizardDialog

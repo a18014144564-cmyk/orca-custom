@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
+import { chatPaneKey } from '../agent-session/view/chat-pane-address'
+import { findDispatchBindingForSession } from './dispatch-session-binding'
 import {
   aggregateProjectWindows,
   GEMINI_HUB_LOCAL_MODE_KEY,
@@ -105,6 +107,60 @@ describe('dispatch b73 helpers', () => {
     expect(script).toContain('新开聊天窗口派发')
     expect(script).not.toContain('#1a73e8')
     expect(script).not.toContain('.innerHTML')
+  })
+
+  it('matches dispatch bindings by orcaSessionId, botSessionId, and chatPaneKey', () => {
+    const state = {
+      tasks: [
+        {
+          id: 't1',
+          title: 'Task 1',
+          geminiUrl: 'https://gemini.google.com/app',
+          geminiTitle: 'Gemini',
+          windows: [
+            {
+              id: 'w1',
+              kind: 'project' as const,
+              hostRuntimeId: 'rt-1',
+              hostLabel: 'win',
+              orcaSessionId: 'sess-proj',
+              agent: 'antigravity',
+              label: 'w1',
+              status: 'idle' as const
+            },
+            {
+              id: 'w2',
+              kind: 'bot' as const,
+              hostRuntimeId: 'rt-1',
+              hostLabel: 'win',
+              botSessionId: 'sess-bot',
+              agent: 'antigravity',
+              label: 'w2',
+              status: 'idle' as const
+            },
+            {
+              id: 'w3',
+              kind: 'project' as const,
+              hostRuntimeId: 'rt-1',
+              hostLabel: 'win',
+              paneKey: chatPaneKey('sess-pane'),
+              agent: 'antigravity',
+              label: 'w3',
+              status: 'idle' as const
+            }
+          ],
+          activeWindowIndex: 0,
+          unread: false,
+          createdAt: 1,
+          updatedAt: 1
+        }
+      ]
+    }
+    expect(findDispatchBindingForSession(state, 'sess-proj')?.window.id).toBe('w1')
+    expect(findDispatchBindingForSession(state, 'sess-bot')?.window.id).toBe('w2')
+    expect(findDispatchBindingForSession(state, 'sess-pane')?.window.id).toBe('w3')
+    expect(findDispatchBindingForSession(state, 'missing')).toBeNull()
+    expect(findDispatchBindingForSession(state, null)).toBeNull()
   })
 
   it('immediately picks connected remote win with projects on client win32 PC while probing or unlogged-in', () => {

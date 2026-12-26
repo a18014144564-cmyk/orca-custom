@@ -1,0 +1,72 @@
+import { useContext, useEffect, useRef, useState } from 'react'
+import { Check, Undo2 } from 'lucide-react'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useTranslate } from '@/i18n/use-translate'
+import { NativeChatMarkdownImageOwnerContext } from '../../media/images/native-chat-markdown-image-owner'
+import {
+  returnChatReplyToDispatchGemini,
+  useDispatchBindingForSession
+} from '@/components/dispatch/dispatch-return-bridge'
+
+export function NativeChatDispatchReturnAction({
+  markdown
+}: {
+  markdown: string
+}): React.JSX.Element | null {
+  const t = useTranslate()
+  const sessionId = useContext(NativeChatMarkdownImageOwnerContext)?.sessionId
+  const binding = useDispatchBindingForSession(sessionId)
+  const [sent, setSent] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current)
+      }
+    }
+  }, [])
+
+  if (!binding || !sessionId || !markdown.trim()) {
+    return null
+  }
+
+  const label = sent
+    ? t('dispatch.sentBackToGeminiShort', 'Filled into Gemini')
+    : t('dispatch.sendReplyBackToGemini', 'Send back to Gemini ({{title}})', {
+        title: binding.task.title
+      })
+
+  return (
+    <>
+      <span className="mx-0.5 h-3.5 w-px shrink-0 bg-border" aria-hidden="true" />
+      <Tooltip>
+        <TooltipTrigger asChild aria-describedby={undefined}>
+          <button
+            type="button"
+            aria-label={label}
+            className="flex size-6 shrink-0 items-center justify-center rounded-md text-chat-hint transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => {
+              if (returnChatReplyToDispatchGemini(sessionId, markdown)) {
+                setSent(true)
+                if (timerRef.current) {
+                  clearTimeout(timerRef.current)
+                }
+                timerRef.current = setTimeout(() => setSent(false), 1200)
+              }
+            }}
+          >
+            {sent ? (
+              <Check className="size-3.5 text-status-success" />
+            ) : (
+              <Undo2 className="size-3.5" />
+            )}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={4}>
+          {label}
+        </TooltipContent>
+      </Tooltip>
+    </>
+  )
+}

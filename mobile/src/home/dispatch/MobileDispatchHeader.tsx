@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, Plus, X } from 'lucide-react-native'
+import { ArrowUpRight, ChevronDown, PanelRight, Plus, X } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
 import type {
   DispatchTask,
@@ -18,11 +18,14 @@ export function MobileDispatchHeader(props: {
   unreadCount: number
   sourceLabel: string
   sourceLoggedIn: boolean
+  wideLayout?: boolean
+  rightOpen?: boolean
   notice: { tone: 'ok' | 'warn'; text: string } | null
   onOpenTaskDrawer: () => void
   onOpenSourcePicker: () => void
   onOpenTargetPicker: () => void
   onNewTask: () => void
+  onToggleRightPane?: () => void
   onReturnToGemini: () => void
   onFocusWindow: () => void
   onDismissNotice: () => void
@@ -89,6 +92,16 @@ export function MobileDispatchHeader(props: {
               </Text>
               <ChevronDown size={12} color={colors.textMuted} />
             </Pressable>
+            {props.wideLayout && props.onToggleRightPane ? (
+              <Pressable style={styles.ghostBtn} onPress={props.onToggleRightPane}>
+                <PanelRight size={12} color={colors.textMuted} />
+                <Text style={styles.ghostBtnText}>
+                  {props.rightOpen
+                    ? t('dispatch.collapseSplitShort', 'Hide split')
+                    : t('dispatch.expandSplitShort', 'Split pane')}
+                </Text>
+              </Pressable>
+            ) : null}
             <Pressable
               disabled={!props.activeWindow}
               style={[styles.ghostBtn, !props.activeWindow && styles.ghostBtnDisabled]}

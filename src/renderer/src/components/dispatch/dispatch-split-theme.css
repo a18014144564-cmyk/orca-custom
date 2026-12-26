@@ -1,0 +1,176 @@
+.dispatch-split-stage {
+  --dispatch-card-bg: #ffffff;
+  --dispatch-card-border: rgba(15, 23, 42, 0.11);
+  --dispatch-card-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
+  --dispatch-seam: #cbd5e1;
+  --dispatch-gemini-head: linear-gradient(
+    90deg,
+    rgba(66, 133, 244, 0.13) 0%,
+    rgba(155, 114, 203, 0.11) 100%
+  );
+  --dispatch-gemini-canvas: linear-gradient(165deg, #eaf2ff 0%, #f1ecff 56%, #faf0f4 100%);
+  --dispatch-gemini-user-bg: #dce8ff;
+  --dispatch-gemini-user-border: rgba(66, 133, 244, 0.24);
+  --dispatch-chat-head: linear-gradient(
+    90deg,
+    rgba(20, 158, 142, 0.12) 0%,
+    rgba(56, 152, 216, 0.1) 100%
+  );
+  --dispatch-chat-canvas: linear-gradient(165deg, #e7f5f1 0%, #ecf6f4 55%, #f2f7f9 100%);
+  --dispatch-chat-user-bg: #d3ede6;
+  --dispatch-chat-user-border: rgba(16, 148, 130, 0.25);
+}
+
+.dark .dispatch-split-stage {
+  --dispatch-card-bg: #1e2028;
+  --dispatch-card-border: rgba(255, 255, 255, 0.12);
+  --dispatch-card-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --dispatch-seam: rgba(255, 255, 255, 0.14);
+  --dispatch-gemini-head: linear-gradient(
+    90deg,
+    rgba(66, 133, 244, 0.2) 0%,
+    rgba(155, 114, 203, 0.16) 100%
+  );
+  --dispatch-gemini-canvas: linear-gradient(165deg, #151b2b 0%, #1b1829 58%, #211822 100%);
+  --dispatch-gemini-user-bg: rgba(66, 133, 244, 0.22);
+  --dispatch-gemini-user-border: rgba(96, 155, 255, 0.3);
+  --dispatch-chat-head: linear-gradient(
+    90deg,
+    rgba(20, 158, 142, 0.18) 0%,
+    rgba(45, 136, 196, 0.14) 100%
+  );
+  --dispatch-chat-canvas: linear-gradient(165deg, #132221 0%, #152125 58%, #161d24 100%);
+  --dispatch-chat-user-bg: rgba(38, 166, 154, 0.22);
+  --dispatch-chat-user-border: rgba(38, 166, 154, 0.32);
+}
+
+.dispatch-accent-gemini {
+  height: 2px;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, #4285f4 0%, #9b72cb 58%, #d96570 100%);
+  opacity: 0.72;
+}
+
+.dispatch-accent-chat {
+  height: 2px;
+  flex-shrink: 0;
+  background: linear-gradient(90deg, #7c83e8 0%, #26a69a 55%, #3898ec 100%);
+  opacity: 0.68;
+}
+
+.dispatch-col-gemini {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--dispatch-gemini-canvas);
+}
+
+.dispatch-col-head-gemini {
+  display: flex;
+  height: 38px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px;
+  background: var(--dispatch-gemini-head);
+  border-bottom: 1px solid var(--dispatch-card-border);
+}
+
+.dispatch-col-chat {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--dispatch-chat-canvas);
+}
+
+.dispatch-col-head-chat {
+  display: flex;
+  height: 38px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 10px;
+  background: var(--dispatch-chat-head);
+  border-bottom: 1px solid var(--dispatch-card-border);
+}
+
+.dispatch-split-divider {
+  position: relative;
+  width: 6px;
+  margin: 0 -2px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  z-index: 10;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.dispatch-split-divider::after {
+  content: '';
+  width: 2px;
+  background: var(--dispatch-seam);
+  transition: background-color 120ms ease;
+}
+
+.dispatch-split-divider:hover::after {
+  background: rgba(66, 133, 244, 0.55);
+}
+
+.dispatch-elevated-card {
+  background: var(--dispatch-card-bg);
+  border: 1px solid var(--dispatch-card-border);
+  box-shadow: var(--dispatch-card-shadow);
+}
+
+.dispatch-gemini-user-bubble {
+  background: var(--dispatch-gemini-user-bg);
+  border: 1px solid var(--dispatch-gemini-user-border);
+}
+
+.dispatch-subtab-pill {
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+.dispatch-subtab-pill[data-active='true'] {
+  background: var(--dispatch-card-bg);
+  border-color: var(--dispatch-card-border);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+/* Let the Mint-Teal canvas show behind the embedded NativeChatView and elevate replies. */
+.dispatch-col-chat-body {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: hidden;
+  background: transparent;
+}
+
+.dispatch-col-chat-body > *,
+.dispatch-col-chat-body [data-native-chat-root],
+.dispatch-col-chat-body [data-native-chat-surface] {
+  background: transparent;
+}
+
+.dispatch-col-chat-body [data-native-chat-message-author='user'] > div {
+  background: var(--dispatch-chat-user-bg);
+  border: 1px solid var(--dispatch-chat-user-border);
+}
+
+.dispatch-col-chat-body [data-native-chat-message-author='agent'] {
+  background: var(--dispatch-card-bg);
+  border: 1px solid var(--dispatch-card-border);
+  border-radius: 10px;
+  padding: 12px 14px 8px;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+}

@@ -1,0 +1,87 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  consumePendingDispatchReturn,
+  registerDispatchGeminiReturnFiller,
+  type PendingDispatchReturn
+} from './dispatch-return-bridge'
+import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
+
+const SPLIT_RATIO_KEY = 'orca.custom.dispatch.splitRatio.v1'
+
+export function readDispatchSplitRatio(): number {
+  try {
+    const raw = Number(window.localStorage.getItem(SPLIT_RATIO_KEY))
+    return Number.isFinite(raw) ? Math.min(0.66, Math.max(0.34, raw)) : 0.5
+  } catch {
+    return 0.5
+  }
+}
+
+export function useDispatchSplitRatio() {
+  const [splitRatio, setSplitRatio] = useState<number>(() => readDispatchSplitRatio())
+  const stageRef = useRef<HTMLDivElement | null>(null)
+
+  const startSplitResize = useCallback(
+    (event: React.MouseEvent) => {
+      event.preventDefault()
+      const box = stageRef.current?.getBoundingClientRect()
+      if (!box || box.width <= 0) {
+        return
+      }
+      let last = splitRatio
+      const onMove = (moveEvent: MouseEvent) => {
+        last = Math.min(0.66, Math.max(0.34, (moveEvent.clientX - box.left) / box.width))
+        setSplitRatio(last)
+      }
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove)
+        window.removeEventListener('mouseup', onUp)
+        try {
+          window.localStorage.setItem(SPLIT_RATIO_KEY, String(last))
+        } catch {
+          // Ignore storage errors.
+        }
+      }
+      window.addEventListener('mousemove', onMove)
+      window.addEventListener('mouseup', onUp)
+    },
+    [splitRatio]
+  )
+
+  return { splitRatio, stageRef, startSplitResize }
+}
+
+export function useDispatchGeminiReturnBridge(
+  geminiRef: React.RefObject<DispatchGeminiPaneHandle | null>,
+  showNotice: (text: string, tone?: 'ok' | 'warn') => void
+): void {
+  const applyReturnPayload = useCallback(
+    (payload: PendingDispatchReturn) => {
+      geminiRef.current?.navigate(payload.geminiUrl)
+      let attempt = 0
+      const tryFill = () => {
+        attempt += 1
+        void geminiRef.current?.fillInput(payload.message).then((res) => {
+          if (res?.ok) {
+            showNotice('已填入左侧 Gemini 输入框，确认后按回车发送')
+          } else if (attempt < 4) {
+            setTimeout(tryFill, 380)
+          } else if (res?.usedClipboard) {
+            showNotice('未能自动填入，已复制到剪贴板', 'warn')
+          }
+        })
+      }
+      setTimeout(tryFill, 80)
+    },
+    [geminiRef, showNotice]
+  )
+
+  useEffect(() => {
+    registerDispatchGeminiReturnFiller(applyReturnPayload)
+    const pending = consumePendingDispatchReturn()
+    if (pending) {
+      applyReturnPayload(pending)
+    }
+    return () => registerDispatchGeminiReturnFiller(null)
+  }, [applyReturnPayload])
+}

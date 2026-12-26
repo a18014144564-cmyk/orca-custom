@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import { Pressable } from 'react-native'
-import { Ellipsis } from 'lucide-react-native'
+import { Ellipsis, Undo2 } from 'lucide-react-native'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import {
   chatActionButton,
@@ -13,6 +13,11 @@ import { pressedStyle } from '../../../../theme/mobile-theme'
 import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
 import { MobileNativeChatRowOverlaysContext } from './mobile-native-chat-row-overlays'
+import { MobileNativeChatSessionIdContext } from './MobileNativeChatSessionContext'
+import {
+  returnMobileChatReplyToDispatchGemini,
+  useMobileDispatchBindingForSession
+} from '../../../../home/dispatch/mobile-dispatch-return-bridge'
 
 /** Copy, then ⋯ for the rest (time, select, fork), under an agent's reply. */
 export function MobileNativeChatResponseActions({
@@ -25,6 +30,8 @@ export function MobileNativeChatResponseActions({
   const colors = useMobileColors()
   const t = useMobileTranslation()
   const { openActions } = useContext(MobileNativeChatRowOverlaysContext)
+  const sessionId = useContext(MobileNativeChatSessionIdContext)
+  const binding = useMobileDispatchBindingForSession(sessionId)
   return (
     <>
       {copyText.length > 0 ? (
@@ -34,6 +41,16 @@ export function MobileNativeChatResponseActions({
           chatAction
           accessibilityLabel={t('chat.message.copyMessage', 'Copy message')}
         />
+      ) : null}
+      {binding && sessionId && copyText.length > 0 ? (
+        <Pressable
+          style={({ pressed }) => [chatActionButton, pressed && pressedStyle]}
+          accessibilityRole="button"
+          accessibilityLabel={t('dispatch.sendReplyBackToGeminiShort', 'Send back to Gemini')}
+          onPress={() => returnMobileChatReplyToDispatchGemini(sessionId, copyText)}
+        >
+          <Undo2 {...chatActionIcon} color={colors.textMuted} />
+        </Pressable>
       ) : null}
       <Pressable
         style={({ pressed }) => [

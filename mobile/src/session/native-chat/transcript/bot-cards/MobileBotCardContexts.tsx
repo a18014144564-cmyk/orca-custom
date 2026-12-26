@@ -7,6 +7,7 @@ import {
 } from '../bot-questions/mobile-bot-question-answering'
 import { MobileBotCardSendContext, type MobileBotCardSend } from './mobile-bot-card-host'
 import { mobileNativeChatOtherBotCard } from './mobile-native-chat-bot-cards'
+import { MobileNativeChatSessionIdContext } from '../message-actions/MobileNativeChatSessionContext'
 
 /** What a chat's bot cards need of the chat: how they tell its agent something (a card answer on hosts
  *  that take one, else typed), how a reply draws one, and which question the message box answers. */
@@ -28,10 +29,12 @@ export function MobileBotCardContexts({
     [fontScale]
   )
   return (
-    <MobileBotCardSendContext value={send}>
-      <MobileBotQuestionAnsweringContext value={answering}>
-        <MobileMarkdownBotCardContext value={draw}>{children}</MobileMarkdownBotCardContext>
-      </MobileBotQuestionAnsweringContext>
-    </MobileBotCardSendContext>
+    <MobileNativeChatSessionIdContext value={sessionId}>
+      <MobileBotCardSendContext value={send}>
+        <MobileBotQuestionAnsweringContext value={answering}>
+          <MobileMarkdownBotCardContext value={draw}>{children}</MobileMarkdownBotCardContext>
+        </MobileBotQuestionAnsweringContext>
+      </MobileBotCardSendContext>
+    </MobileNativeChatSessionIdContext>
   )
 }

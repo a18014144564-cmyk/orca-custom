@@ -43,6 +43,7 @@ import { botGroupRouteHref } from '../bots/bot-group-room-host'
 import { useOpenBotHome } from '../bots/chats/use-open-bot-home'
 import { MobileHomeFab } from './tabs/MobileHomeFab'
 import { useHomeActivityHost } from './tabs/use-home-activity-host'
+import { useRegisterMobileDispatchTab } from './use-register-mobile-dispatch-tab'
 import { useHomeSessionsSegment } from './tabs/use-home-sessions-segment'
 import { AdaptiveHomeNavigation } from './tabs/MobileHomeTabBar'
 import type { FourZoneHomeTabId } from './tabs/home-tabs'
@@ -124,6 +125,10 @@ export function MobileHomeScreen() {
   const { router, setHostCatalog, bots, allClients } = data
   const sessionsTab = useHomeSessionsSegment(useCallback(() => selectTab('agents'), [selectTab]))
   const seeAllBots = useCallback(() => selectTab('bots'), [selectTab])
+  useRegisterMobileDispatchTab(
+    useCallback(() => router.navigate('/'), [router]),
+    selectTab
+  )
   const activityTab = useHomeActivityHost(useCallback(() => selectTab('activity'), [selectTab]))
   const openHost = useCallback(
     (host: HostCatalogEntry) => {
