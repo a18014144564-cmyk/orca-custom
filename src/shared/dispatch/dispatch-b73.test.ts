@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isChromeShapedSiteHost } from '../browser/identity/browser-site-hosts'
-import { isDispatchTaskClosed } from './dispatch-model'
+import { buildReturnToGeminiMessage, isDispatchTaskClosed } from './dispatch-model'
+import { sanitizeForGeminiReturn } from './dispatch-return-sanitize'
 import { toSyncedWindow } from './dispatch-sync-sanitize'
 import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
@@ -403,5 +404,35 @@ describe('dispatch b73 helpers', () => {
         url: 'https://gemini.google.com/u/0/app/02f24421c78c7eb9'
       })
     ).toEqual({ kind: 'update-title' })
+  })
+
+  it('sanitizes return-to-Gemini messages to avoid false safety refusals', () => {
+    const cleaned = sanitizeForGeminiReturn(
+      'Vitest 红蓝测试 r2-hardening，黑话扫描零 OAuth Device Flow 命中，见 [a.ts](file:///C:/repo/a.ts#L10)，收到 @FengshenCode 终审。'
+    )
+    expect(cleaned).not.toContain('红蓝测试')
+    expect(cleaned).not.toContain('黑话')
+    expect(cleaned).not.toContain('OAuth')
+    expect(cleaned).not.toContain('Device Flow')
+    expect(cleaned).not.toContain('file:///')
+    expect(cleaned).not.toContain('@FengshenCode')
+    expect(cleaned).toContain('回归校验')
+    expect(cleaned).toContain('文案术语检查')
+    expect(cleaned).toContain('FengshenCode')
+    const msg = buildReturnToGeminiMessage(
+      {
+        id: 'w1',
+        kind: 'project',
+        hostRuntimeId: 'rt-1',
+        hostLabel: 'win',
+        agent: 'antigravity',
+        label: 'win · Add GitHub token',
+        status: 'done'
+      },
+      '全部检查通过。'
+    )
+    expect(msg).not.toContain('【执行反馈')
+    expect(msg).toContain('仅做方案评审')
+    expect(msg).toContain('GitHub 凭证')
   })
 })

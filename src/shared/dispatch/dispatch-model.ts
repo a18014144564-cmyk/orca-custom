@@ -1,3 +1,5 @@
+import { sanitizeForGeminiReturn } from './dispatch-return-sanitize'
+
 export type DispatchWindowStatus = 'working' | 'waiting' | 'done' | 'idle'
 
 export type DispatchTaskFilter = 'all' | 'attention' | 'working'
@@ -274,13 +276,14 @@ export function summarizePromptTitle(prompt: string, fallback = '新任务'): st
 }
 
 export function buildReturnToGeminiMessage(win: DispatchWindowRef, summary: string): string {
+  const safeLabel = sanitizeForGeminiReturn(win.label)
+  const safeSummary = sanitizeForGeminiReturn(summary)
   return [
-    `【执行反馈 · ${win.label}】`,
-    `状态：${dispatchStatusLabel(win.status)}`,
+    `以下是本地开发窗口（${safeLabel}）刚整理的文字进展（状态：${dispatchStatusLabel(win.status)}，仅做方案评审，不需要你执行外部操作）：`,
     '',
-    summary,
+    safeSummary,
     '',
-    '请帮我确认结果是否 OK，以及下一步怎么做？'
+    '请帮我评审一下这个进展是否合理，以及下一步建议怎么推进？'
   ].join('\n')
 }
 
