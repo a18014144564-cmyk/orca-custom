@@ -168,8 +168,9 @@ export function useMobileDispatchHandler(args: {
         setNotice({ tone: res.ok ? 'ok' : 'warn', text: res.note })
       } catch (error) {
         setNotice({ tone: 'warn', text: error instanceof Error ? error.message : '派发失败' })
+      } finally {
+        setBusy(false)
       }
-      setBusy(false)
     },
     [
       activeTask,

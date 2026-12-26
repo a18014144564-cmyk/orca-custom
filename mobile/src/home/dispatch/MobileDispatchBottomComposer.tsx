@@ -1,5 +1,5 @@
 import { Plus, Send, X } from 'lucide-react-native'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
@@ -47,36 +47,56 @@ export function MobileDispatchBottomComposer(props: {
           disabled={props.busy}
           style={[
             styles.btn,
-            props.suggestedAction === 'new-tab' ? styles.primaryBtn : styles.outlineBtn
+            props.suggestedAction === 'new-tab' ? styles.primaryBtn : styles.outlineBtn,
+            props.busy && styles.btnBusy
           ]}
           onPress={() => props.onDispatch('new-tab')}
         >
-          <Plus
-            size={13}
-            color={props.suggestedAction === 'new-tab' ? colors.bgBase : colors.textPrimary}
-          />
+          {props.busy ? (
+            <ActivityIndicator
+              size="small"
+              color={props.suggestedAction === 'new-tab' ? colors.bgBase : colors.textPrimary}
+            />
+          ) : (
+            <Plus
+              size={13}
+              color={props.suggestedAction === 'new-tab' ? colors.bgBase : colors.textPrimary}
+            />
+          )}
           <Text
             style={props.suggestedAction === 'new-tab' ? styles.primaryText : styles.outlineText}
           >
-            {t('dispatch.newTabDispatch', 'New tab dispatch')}
+            {props.busy
+              ? t('dispatch.sending', 'Sending…')
+              : t('dispatch.newTabDispatch', 'New tab dispatch')}
           </Text>
         </Pressable>
         <Pressable
           disabled={props.busy}
           style={[
             styles.btn,
-            props.suggestedAction === 'new-tab' ? styles.outlineBtn : styles.primaryBtn
+            props.suggestedAction === 'new-tab' ? styles.outlineBtn : styles.primaryBtn,
+            props.busy && styles.btnBusy
           ]}
           onPress={() => props.onDispatch('send-bound')}
         >
-          <Send
-            size={13}
-            color={props.suggestedAction === 'new-tab' ? colors.textPrimary : colors.bgBase}
-          />
+          {props.busy ? (
+            <ActivityIndicator
+              size="small"
+              color={props.suggestedAction === 'new-tab' ? colors.textPrimary : colors.bgBase}
+            />
+          ) : (
+            <Send
+              size={13}
+              color={props.suggestedAction === 'new-tab' ? colors.textPrimary : colors.bgBase}
+            />
+          )}
           <Text
             style={props.suggestedAction === 'new-tab' ? styles.outlineText : styles.primaryText}
           >
-            {t('dispatch.sendToBound', 'Send to bound')}
+            {props.busy
+              ? t('dispatch.sending', 'Sending…')
+              : t('dispatch.sendToBound', 'Send to bound')}
           </Text>
         </Pressable>
       </View>
@@ -120,6 +140,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
     borderRadius: 8
   },
   primaryBtn: { backgroundColor: colors.textPrimary },
+  btnBusy: { opacity: 0.65 },
   outlineBtn: {
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderSubtle,

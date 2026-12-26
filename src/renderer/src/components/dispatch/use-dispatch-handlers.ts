@@ -218,8 +218,9 @@ export function useDispatchHandlers(args: {
         showNotice(res.note, res.ok ? 'ok' : 'warn')
       } catch (error) {
         showNotice(error instanceof Error ? error.message : '派发失败，请稍后重试', 'warn')
+      } finally {
+        setBusy(false)
       }
-      setBusy(false)
     },
     [
       activeTask,

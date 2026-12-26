@@ -15,9 +15,12 @@ import {
 } from '../../../../src/shared/agent-session/view/chat-pane-address'
 import type {
   AgentListResult,
-  AgentReadResult
+  AgentReadResult,
+  AgentSendResult
 } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
+import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
+import type { SendRequestOptions } from '../../transport/rpc/unvalidated-rpc-request-port'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { getCachedMobileHostRuntimeId } from './mobile-dispatch-store'
 
@@ -52,8 +55,13 @@ function resolveClient(
   return { ok: true, client, resolved }
 }
 
-async function rpcCall<T>(client: RpcClient, method: string, params: unknown): Promise<T> {
-  const response = await client.sendRequest(method, params)
+async function rpcCall<T>(
+  client: RpcClient,
+  method: string,
+  params: unknown,
+  options?: SendRequestOptions
+): Promise<T> {
+  const response = await client.sendRequest(method, params, options)
   if (!response.ok) {
     throw new Error(response.error?.message || `${method} failed`)
   }
@@ -120,16 +128,29 @@ export async function sendToMobileDispatchWindow(
     }
   }
   try {
-    await rpcCall(route.client, 'agent.send', { id: sessionId, text: prompt })
+    const sendResult = await rpcCall<AgentSendResult>(
+      route.client,
+      'agent.send',
+      { id: sessionId, text: prompt },
+      { envelope: { orchestrationRequestId: createNonSecureContextUuid() } }
+    )
+    if (sendResult.status === 'refused') {
+      return {
+        ok: false,
+        note: sendResult.message || '窗口里的 agent 暂时拒收消息，请用「新开标签页派发」',
+        resolvedSessionId: sessionId
+      }
+    }
     return {
       ok: true,
       note: `已发给「${route.resolved.hostLabel} · ${win.repoName || win.worktreeName || win.botName || win.label}」`,
       resolvedSessionId: sessionId
     }
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : ''
     return {
       ok: false,
-      note: '窗口里的 agent 已不在运行，请用「新开标签页派发」',
+      note: detail ? `发送失败：${detail}` : '窗口里的 agent 已不在运行，请用「新开标签页派发」',
       resolvedSessionId: sessionId
     }
   }

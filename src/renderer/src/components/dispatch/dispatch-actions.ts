@@ -1,4 +1,6 @@
 import { useAppStore } from '@/store'
+import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
+import type { AgentSendResult } from '../../../../shared/agent-conversations/agent-conversation-contracts'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import { openBotChatTab } from '@/components/bots/bot-session-open'
 import { readHostBots } from '@/lib/bot-catalog-snapshot'
@@ -71,16 +73,29 @@ export async function sendToDispatchWindow(
     }
   }
   try {
-    await callRuntimeRpc(route.target, 'agent.send', { id: sessionId, text: prompt })
+    const sendResult = await callRuntimeRpc<AgentSendResult>(
+      route.target,
+      'agent.send',
+      { id: sessionId, text: prompt },
+      { orchestrationRequestId: createNonSecureContextUuid() }
+    )
+    if (sendResult.status === 'refused') {
+      return {
+        ok: false,
+        note: sendResult.message || '窗口里的 agent 暂时拒收消息，请用「新开标签页派发」',
+        resolvedSessionId: sessionId
+      }
+    }
     return {
       ok: true,
       note: `已发给「${route.resolved.hostLabel} · ${win.repoName || win.worktreeName || win.botName || win.label}」`,
       resolvedSessionId: sessionId
     }
-  } catch {
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : ''
     return {
       ok: false,
-      note: '窗口里的 agent 已不在运行，请用「新开标签页派发」',
+      note: detail ? `发送失败：${detail}` : '窗口里的 agent 已不在运行，请用「新开标签页派发」',
       resolvedSessionId: sessionId
     }
   }
