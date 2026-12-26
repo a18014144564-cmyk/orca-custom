@@ -1,4 +1,5 @@
 import { waitForPromiseWithSignal } from '../../../../../shared/concurrency/abort-signal-reason'
+import { ORCHESTRATION_CONTRACT_VERSION } from '../../../../../shared/orchestration/orchestration-runtime-capabilities'
 import type { RuntimeRpcResponse } from '../../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import type { RpcMethodName } from '../../../../../shared/rpc-contract/rpc-params-catalog.generated'
 import {
@@ -10,6 +11,7 @@ type LocalRuntimeCallOptions = {
   timeoutMs?: number
   signal?: AbortSignal
   abortableLocal?: boolean
+  orchestrationRequestId?: string
 }
 
 // Reads only: a write reported failed at its deadline may still complete and be sent twice.
@@ -31,7 +33,18 @@ export async function callLocalRuntime(
   ) {
     return await callLocalRuntimeRpcAbortable(method, params, options.signal)
   }
-  const call = window.api.runtime.call({ method, params })
+  const call = window.api.runtime.call({
+    method,
+    params,
+    ...(options.orchestrationRequestId
+      ? {
+          orchestration: {
+            contractVersion: ORCHESTRATION_CONTRACT_VERSION,
+            requestId: options.orchestrationRequestId
+          }
+        }
+      : {})
+  })
   return await (LOCAL_DEADLINE_READS.has(method) ? waitWithinDeadline(method, call, options) : call)
 }
 
