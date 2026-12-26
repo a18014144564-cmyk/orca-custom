@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, Copy, ExternalLink, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
@@ -60,6 +60,11 @@ export function DingTalkQrBindPage({
   const [copied, setCopied] = useState(false)
   const [refreshTick, setRefreshTick] = useState(0)
   const [checking, setChecking] = useState(false)
+  const onConnectedRef = useRef(onConnected)
+
+  useEffect(() => {
+    onConnectedRef.current = onConnected
+  }, [onConnected])
 
   useEffect(() => {
     let cancelled = false
@@ -105,7 +110,7 @@ export function DingTalkQrBindPage({
         pollTimer = window.setInterval(() => {
           void refreshDingTalkStatus().then((status) => {
             if (!cancelled && status.status === 'connected') {
-              onConnected()
+              onConnectedRef.current()
             }
           })
         }, POLL_INTERVAL_MS)
@@ -127,7 +132,7 @@ export function DingTalkQrBindPage({
       }
       cancelDingTalkDeviceBind()
     }
-  }, [onConnected, refreshTick])
+  }, [refreshTick])
 
   const handleBack = useCallback((): void => {
     cancelDingTalkDeviceBind()
@@ -152,7 +157,7 @@ export function DingTalkQrBindPage({
     try {
       const status = await refreshDingTalkStatus()
       if (status.status === 'connected') {
-        onConnected()
+        onConnectedRef.current()
       } else {
         setError(status.message || '暂未检测到手机端完成确认，请扫码授权后稍候再试。')
       }
