@@ -51,6 +51,7 @@ export type MultiUserRuntimeConfig = {
   subprocessTimeoutMs: number
   agentTaskTimeoutMs: number
   subprocessMemLimitKb: number
+  subprocessNodeMaxOldSpaceMb: number
   userWorkspaceQuotaMb: number
   tenantAiKey: string
   upstreamAiBaseUrl: string
@@ -88,6 +89,26 @@ function parseIntEnv(
   }
   const n = Number.parseInt(raw, 10)
   if (!Number.isFinite(n)) {
+    return fallback
+  }
+  return Math.max(min, Math.min(max, n))
+}
+
+function parseMemoryLimitEnv(
+  raw: string | undefined,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  const trimmed = raw?.trim()
+  if (!trimmed) {
+    return fallback
+  }
+  if (trimmed === '0') {
+    return 0
+  }
+  const n = Number(trimmed)
+  if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
     return fallback
   }
   return Math.max(min, Math.min(max, n))
@@ -133,11 +154,17 @@ export function readMultiUserRuntimeConfig(
     dailyTokenSoftCap: parseIntEnv(env.ORCA_DAILY_TOKEN_SOFT_CAP, 200_000, 1_000, 100_000_000),
     subprocessTimeoutMs: parseIntEnv(env.ORCA_SUBPROCESS_TIMEOUT_MS, 180_000, 5_000, 600_000),
     agentTaskTimeoutMs: parseIntEnv(env.ORCA_AGENT_TASK_TIMEOUT_MS, 900_000, 30_000, 3_600_000),
-    subprocessMemLimitKb: parseIntEnv(
+    subprocessMemLimitKb: parseMemoryLimitEnv(
       env.ORCA_SUBPROCESS_MEM_LIMIT_KB,
-      1_572_864,
+      16_777_216,
       131_072,
-      8_388_608
+      67_108_864
+    ),
+    subprocessNodeMaxOldSpaceMb: parseMemoryLimitEnv(
+      env.ORCA_SUBPROCESS_NODE_MAX_OLD_SPACE_MB,
+      1024,
+      128,
+      4096
     ),
     userWorkspaceQuotaMb: parseIntEnv(env.ORCA_USER_WORKSPACE_QUOTA_MB, 512, 16, 10_240),
     tenantAiKey: (env.ORCA_TENANT_AI_KEY || '').trim(),
