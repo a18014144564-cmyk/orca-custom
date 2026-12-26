@@ -155,6 +155,72 @@ export function formatDispatchWindowShortTitle(
   return project || last || win.agent || win.label
 }
 
+export function isGeminiChatConversationUrl(rawUrl: string | null | undefined): boolean {
+  const trimmed = rawUrl?.trim() ?? ''
+  if (!trimmed) {
+    return false
+  }
+  try {
+    const parsed = new URL(trimmed)
+    const host = parsed.hostname.toLowerCase()
+    if (host !== 'gemini.google.com' && !host.endsWith('.gemini.google.com')) {
+      return false
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '') || '/'
+    if (/^(\/u\/\d+)?\/notebooks?(\/|$)/i.test(cleanPath)) {
+      return false
+    }
+    if (/^(\/u\/\d+)?\/app\/[^/]+$/i.test(cleanPath)) {
+      return true
+    }
+    if (/^(\/u\/\d+)?\/gem\/[^/]+\/[^/]+$/i.test(cleanPath)) {
+      return true
+    }
+    return false
+  } catch {
+    return false
+  }
+}
+
+export function cleanGeminiPageTitle(title: string | null | undefined): string {
+  return (title ?? '').replace(/\s*[-|·]\s*Google Gemini$/i, '').trim()
+}
+
+export type DispatchGeminiUrlDecision =
+  | { kind: 'ignore' }
+  | { kind: 'update-title' }
+  | { kind: 'auto-bind' }
+  | { kind: 'diverged' }
+  | { kind: 'owned-by-other'; ownerTask: Pick<DispatchTask, 'id' | 'title' | 'geminiUrl'> }
+
+export function decideDispatchGeminiUrlAutoBind(args: {
+  tasks: readonly Pick<DispatchTask, 'id' | 'title' | 'geminiUrl'>[]
+  task: Pick<DispatchTask, 'id' | 'title' | 'geminiUrl'>
+  url: string
+}): DispatchGeminiUrlDecision {
+  const { tasks, task, url } = args
+  if (!isGeminiSpecificUrl(url)) {
+    return { kind: 'ignore' }
+  }
+  if (url === task.geminiUrl) {
+    return { kind: 'update-title' }
+  }
+  const urlIsChat = isGeminiChatConversationUrl(url)
+  if (urlIsChat) {
+    const ownerTask = tasks.find((other) => other.id !== task.id && other.geminiUrl === url)
+    if (ownerTask) {
+      return { kind: 'owned-by-other', ownerTask }
+    }
+  }
+  if (isGeminiChatConversationUrl(task.geminiUrl)) {
+    return { kind: 'diverged' }
+  }
+  if (urlIsChat) {
+    return { kind: 'auto-bind' }
+  }
+  return { kind: 'diverged' }
+}
+
 export function upgradeDispatchWindowLabel(win: DispatchWindowRef, liveTitle?: string): string {
   const title = liveTitle?.trim()
   if (!title || isGenericDispatchWindowTitle(title)) {

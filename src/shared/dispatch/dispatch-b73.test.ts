@@ -5,10 +5,12 @@ import { toSyncedWindow } from './dispatch-sync-sanitize'
 import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
+  decideDispatchGeminiUrlAutoBind,
   findDispatchBindingForChat,
   findDispatchBindingForSession,
   formatDispatchWindowShortTitle,
   hasDuplicateDispatchGeminiUrl,
+  isGeminiChatConversationUrl,
   shouldActivateNotebookOnTaskSwitch,
   upgradeDispatchWindowLabel
 } from './dispatch-session-binding'
@@ -256,6 +258,35 @@ describe('dispatch b73 helpers', () => {
         )
       })
     ).toBe('orca代理商版 · 观澜线上冒烟')
+    expect(isGeminiChatConversationUrl('https://gemini.google.com/app/02f24421c78c7eb9')).toBe(true)
+    expect(
+      isGeminiChatConversationUrl('https://gemini.google.com/notebook/47fd87f7-4670-49df-a70a')
+    ).toBe(false)
+    const tasks = [
+      { id: 'code', title: '代码执行', geminiUrl: 'https://gemini.google.com/app/aaa111' },
+      { id: 'ui', title: 'ui设计', geminiUrl: 'https://gemini.google.com/notebook/nb1' }
+    ]
+    expect(
+      decideDispatchGeminiUrlAutoBind({
+        tasks,
+        task: tasks[1]!,
+        url: 'https://gemini.google.com/app/aaa111'
+      })
+    ).toEqual({ kind: 'owned-by-other', ownerTask: tasks[0] })
+    expect(
+      decideDispatchGeminiUrlAutoBind({
+        tasks,
+        task: tasks[1]!,
+        url: 'https://gemini.google.com/app/bbb222'
+      })
+    ).toEqual({ kind: 'auto-bind' })
+    expect(
+      decideDispatchGeminiUrlAutoBind({
+        tasks,
+        task: tasks[0]!,
+        url: 'https://gemini.google.com/app/bbb222'
+      })
+    ).toEqual({ kind: 'diverged' })
   })
 
   it('detects duplicate Gemini URLs across tasks bound to different notebooks', () => {

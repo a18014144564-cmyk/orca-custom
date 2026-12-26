@@ -3,7 +3,6 @@ import { View } from 'react-native'
 import {
   DEFAULT_GEMINI_URL,
   getDispatchAttentionCount,
-  isGeminiSpecificUrl,
   type DispatchTask,
   type DispatchTaskFilter,
   type DispatchWindowRef
@@ -32,7 +31,9 @@ import {
   useMobileDispatchSyncError
 } from './mobile-dispatch-store'
 import {
+  applyMobileConversationUrlChange,
   applyMobileDispatchWindow,
+  bindMobileDispatchGeminiUrl,
   clearClosedMobileDispatchTasks,
   createMobileDispatchTask,
   handleMobileDispatchSourceSelect,
@@ -40,6 +41,7 @@ import {
   renameMobileDispatchTask,
   returnMobileWindowToGemini
 } from './mobile-dispatch-source-action'
+import { MobileDispatchBindingBar } from './MobileDispatchBindingBar'
 import { MobileDispatchBottomComposer } from './MobileDispatchBottomComposer'
 import {
   MobileDispatchGeminiPane,
@@ -81,6 +83,7 @@ export function MobileHomeDispatchTab(props: {
   const [composerOpen, setComposerOpen] = useState(false)
   const [rightOpen, setRightOpen] = useState(true)
   const [prompt, setPrompt] = useState('')
+  const [liveGeminiUrl, setLiveGeminiUrl] = useState('')
   const [suggestedAction, setSuggestedAction] = useState<'send-bound' | 'new-tab' | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
@@ -163,25 +166,9 @@ export function MobileHomeDispatchTab(props: {
     setComposerOpen(true)
   }, [])
 
-  const handleConversationUrlChange = useCallback((taskId: string, url: string, title: string) => {
-    if (!taskId || !url.includes('gemini.google.com')) {
-      return
-    }
-    updateMobileDispatchTask(taskId, (prev) => {
-      if (!isGeminiSpecificUrl(url) && prev.geminiUrl !== DEFAULT_GEMINI_URL) {
-        return prev
-      }
-      if (prev.geminiUrl === url && prev.geminiTitle === title) {
-        return prev
-      }
-      const urlChanged = prev.geminiUrl !== url
-      return {
-        ...prev,
-        geminiUrl: url,
-        geminiTitle: title || prev.geminiTitle,
-        ...(urlChanged ? { updatedAt: Date.now() } : {})
-      }
-    })
+  const selectTask = useCallback((taskId: string) => {
+    setSuggestedAction(null)
+    selectMobileDispatchTask(taskId)
   }, [])
 
   const sourceLabel =
@@ -251,26 +238,42 @@ export function MobileHomeDispatchTab(props: {
               notebookLabel={activeTask?.notebookName ?? null}
               hasDuplicateUrl={hasDuplicateUrl}
               onActionFromGemini={handleActionFromGemini}
-              onConversationUrlChange={handleConversationUrlChange}
+              onConversationUrlChange={applyMobileConversationUrlChange}
               onSwitchToLocal={() => hub.setManualHubSelection('local')}
               onNotice={setNotice}
-              onHubLoginState={(isLogged) => {
-                if (hub.remoteHubHost) {
-                  hub.noteHostLoginState(hub.remoteHubHost.hostId, isLogged)
-                }
-              }}
+              onHubLoginState={(isLogged) =>
+                hub.remoteHubHost && hub.noteHostLoginState(hub.remoteHubHost.hostId, isLogged)
+              }
             />
           ) : (
-            <MobileDispatchGeminiPane
-              ref={geminiRef}
-              visible
-              taskId={activeTask?.id ?? null}
-              targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
-              notebookName={activeTask?.notebookName ?? null}
-              hasDuplicateUrl={hasDuplicateUrl}
-              onActionFromGemini={handleActionFromGemini}
-              onConversationUrlChange={handleConversationUrlChange}
-            />
+            <>
+              <MobileDispatchBindingBar
+                tasks={liveTasks}
+                activeTask={activeTask}
+                liveUrl={liveGeminiUrl}
+                onBindCurrent={() => {
+                  const cur = geminiRef.current?.getCurrent()
+                  if (activeTask && cur?.url) {
+                    bindMobileDispatchGeminiUrl(activeTask.id, cur.url, cur.title, setNotice)
+                  }
+                }}
+                onReturnToBound={() =>
+                  activeTask && geminiRef.current?.navigate?.(activeTask.geminiUrl)
+                }
+                onSelectTask={selectTask}
+              />
+              <MobileDispatchGeminiPane
+                ref={geminiRef}
+                visible
+                taskId={activeTask?.id ?? null}
+                targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+                notebookName={activeTask?.notebookName ?? null}
+                hasDuplicateUrl={hasDuplicateUrl}
+                onActionFromGemini={handleActionFromGemini}
+                onConversationUrlChange={applyMobileConversationUrlChange}
+                onLiveUrlChange={setLiveGeminiUrl}
+              />
+            </>
           )}
         </View>
         {props.wideLayout && rightOpen ? (
@@ -284,20 +287,15 @@ export function MobileHomeDispatchTab(props: {
               data={props.data}
               activeTask={activeTask}
               activeWindow={activeWindow}
-              onSelectWindowIndex={(idx) => {
-                if (activeTask) {
-                  updateMobileDispatchTask(activeTask.id, (prev) => ({
-                    ...prev,
-                    activeWindowIndex: idx
-                  }))
-                }
-              }}
+              onSelectWindowIndex={(idx) =>
+                activeTask &&
+                updateMobileDispatchTask(activeTask.id, (prev) => ({
+                  ...prev,
+                  activeWindowIndex: idx
+                }))
+              }
               onAddWindow={() => openWizard('add')}
-              onFocusWindow={() => {
-                if (activeWindow && props.onOpenWindow) {
-                  props.onOpenWindow(activeWindow)
-                }
-              }}
+              onFocusWindow={() => activeWindow && props.onOpenWindow?.(activeWindow)}
               onCollapse={() => setRightOpen(false)}
               onNotice={setNotice}
             />
@@ -331,10 +329,7 @@ export function MobileHomeDispatchTab(props: {
           resolveWindowLabel={resolveWindowLabel}
           onFilterChange={setFilter}
           onNewTask={() => taskDrawerFollowUp.closeThen(() => openWizard('create'))}
-          onSelectTask={(taskId) => {
-            setSuggestedAction(null)
-            selectMobileDispatchTask(taskId)
-          }}
+          onSelectTask={selectTask}
           onSelectWindow={selectTaskWindow}
           onOpenWindow={
             props.onOpenWindow

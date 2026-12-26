@@ -30,7 +30,8 @@ import { useGeminiHubTarget } from './use-gemini-hub-target'
 import { focusDispatchWindow } from './dispatch-actions'
 import { useDispatchHandlers } from './use-dispatch-handlers'
 import { DispatchGeminiHeader } from './DispatchGeminiHeader'
-import { DispatchGeminiPane, type DispatchGeminiPaneHandle } from './DispatchGeminiPane'
+import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
+import { DispatchRetainedGeminiPanes } from './DispatchRetainedGeminiPanes'
 import { DispatchRemoteGeminiPane } from './DispatchRemoteGeminiPane'
 import { DispatchRightChatPane } from './DispatchRightChatPane'
 import { DispatchTaskList, type DispatchTaskFilter } from './DispatchTaskList'
@@ -127,6 +128,7 @@ export default function DispatchPage({
   const {
     handleDispatchPrompt: dispatchPromptRaw,
     handleBookmarkCurrent,
+    handleBindCurrentToTask,
     handleConversationUrlChange
   } = useDispatchHandlers({
     activeTask,
@@ -266,6 +268,16 @@ export default function DispatchPage({
                 focusGeminiPane()
                 geminiRef.current?.navigate(DEFAULT_GEMINI_URL)
               }}
+              onBindCurrent={
+                activeTask
+                  ? () => {
+                      const cur = geminiRef.current?.getCurrent()
+                      if (cur?.url) {
+                        handleBindCurrentToTask(activeTask.id, cur.url, cur.title)
+                      }
+                    }
+                  : undefined
+              }
               onBookmarkCurrent={() => {
                 const cur = geminiRef.current?.getCurrent()
                 if (cur) {
@@ -301,14 +313,17 @@ export default function DispatchPage({
                 }}
               />
             ) : (
-              <DispatchGeminiPane
+              <DispatchRetainedGeminiPanes
                 ref={geminiRef}
-                taskId={activeTask?.id ?? null}
-                targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
-                notebookName={activeTask?.notebookName ?? null}
-                hasDuplicateUrl={hasDuplicateUrl}
+                tasks={state.tasks}
+                activeTask={activeTask}
                 onActionFromGemini={handleActionFromGemini}
                 onConversationUrlChange={handleConversationUrlChange}
+                onBindCurrentToTask={handleBindCurrentToTask}
+                onSelectTask={(taskId) => {
+                  setSuggestedAction(null)
+                  selectDispatchTask(taskId)
+                }}
                 onFocus={focusGeminiPane}
               />
             )}

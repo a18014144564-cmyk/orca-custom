@@ -39,6 +39,7 @@ export type DispatchGeminiPaneHandle = {
 }
 
 type Props = {
+  browserPageId?: string
   taskId: string | null
   targetUrl: string
   notebookName?: string | null
@@ -49,11 +50,12 @@ type Props = {
   onFocus?: () => void
 }
 
-const DISPATCH_BROWSER_PAGE_ID = 'dispatch-gemini-pane'
+const DEFAULT_DISPATCH_BROWSER_PAGE_ID = 'dispatch-gemini-pane'
 
 export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Props>(
   function DispatchGeminiPane(
     {
+      browserPageId = DEFAULT_DISPATCH_BROWSER_PAGE_ID,
       taskId,
       targetUrl,
       notebookName = null,
@@ -266,7 +268,7 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       void (async () => {
         try {
           const marker = await window.api.browser.preparePageAttach({
-            browserPageId: DISPATCH_BROWSER_PAGE_ID,
+            browserPageId,
             partition,
             url: initialUrl,
             requested: true
@@ -312,11 +314,10 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         webview.removeEventListener('focus', onWebviewFocus)
         webview.remove()
         webviewRef.current = null
-        void window.api.browser
-          .unregisterGuest({ browserPageId: DISPATCH_BROWSER_PAGE_ID })
-          .catch(() => undefined)
+        void window.api.browser.unregisterGuest({ browserPageId }).catch(() => undefined)
       }
     }, [
+      browserPageId,
       injectButtons,
       ownerTaskIdRef,
       partition,

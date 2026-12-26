@@ -41,6 +41,7 @@ export type MobileDispatchGeminiHandle = {
   fillInput: (text: string) => Promise<{ ok: boolean; usedClipboard: boolean }>
   rescanNotebooks: () => Promise<{ count: number }>
   activateNotebook: (name: string) => void
+  navigate?: (url: string) => void
   goBack: () => void
   reload: () => void
   openLoginModal: () => void
@@ -56,6 +57,7 @@ type Props = {
   visible: boolean
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
   onConversationUrlChange: (taskId: string, url: string, title: string) => void
+  onLiveUrlChange?: (url: string) => void
 }
 
 const EXTERNAL_PROMPT_COOLDOWN_MS = 3000
@@ -69,7 +71,8 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
       hasDuplicateUrl = false,
       visible,
       onActionFromGemini,
-      onConversationUrlChange
+      onConversationUrlChange,
+      onLiveUrlChange
     },
     ref
   ) {
@@ -229,6 +232,13 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
         },
         rescanNotebooks,
         activateNotebook: activateNotebookImpl,
+        navigate: (url: string) => {
+          const next = url || DEFAULT_GEMINI_URL
+          currentUrlRef.current = next
+          setDisplayUrl(next)
+          setSourceUrl(next)
+          onLiveUrlChange?.(next)
+        },
         goBack: () => webviewRef.current?.goBack(),
         reload: () => webviewRef.current?.reload(),
         openLoginModal: () => undefined,
@@ -366,6 +376,7 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
             if (nav.url && isAllowedGoogleUrl(nav.url)) {
               currentUrlRef.current = nav.url
               setDisplayUrl(nav.url)
+              onLiveUrlChange?.(nav.url)
               if (nav.title) {
                 currentTitleRef.current = nav.title
               }

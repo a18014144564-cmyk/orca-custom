@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   ExternalLink,
+  Link2,
   RotateCw,
   Sparkles,
   SquarePen
@@ -39,6 +40,7 @@ type Props = {
   onGoBack: () => void
   onReload: () => void
   onNewChat?: () => void
+  onBindCurrent?: () => void
   onBookmarkCurrent: () => void
   onOpenExternal: () => void
   onOpenRemoteLogin: () => void
@@ -54,6 +56,7 @@ export function DispatchGeminiHeader({
   onGoBack,
   onReload,
   onNewChat,
+  onBindCurrent,
   onBookmarkCurrent,
   onOpenExternal,
   onOpenRemoteLogin
@@ -170,6 +173,16 @@ export function DispatchGeminiHeader({
       <div className="flex shrink-0 items-center gap-0.5">
         {hubMode === 'local' ? (
           <>
+            {onBindCurrent ? (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="绑定当前 Gemini 对话到此任务"
+                onClick={onBindCurrent}
+              >
+                <Link2 className="size-3.5" />
+              </Button>
+            ) : null}
             {onNewChat ? (
               <Button
                 variant="ghost"

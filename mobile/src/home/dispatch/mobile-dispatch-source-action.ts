@@ -1,6 +1,10 @@
 import { Linking } from 'react-native'
 import type { GeminiHubViewMode } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
 import {
+  cleanGeminiPageTitle,
+  decideDispatchGeminiUrlAutoBind
+} from '../../../../src/shared/dispatch/dispatch-session-binding'
+import {
   buildReturnToGeminiMessage,
   createDispatchId,
   isDispatchTaskClosed,
@@ -13,11 +17,62 @@ import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
 import type { MobileCreateTaskPayload } from './MobileDispatchWizardSheet'
 import {
   addMobileDispatchTask,
+  getMobileDispatchState,
   removeMobileDispatchTask,
   selectMobileDispatchTask,
   updateMobileDispatchTask,
   upsertMobileDispatchNotebook
 } from './mobile-dispatch-store'
+
+export function bindMobileDispatchGeminiUrl(
+  taskId: string,
+  url: string,
+  title: string,
+  setNotice: (notice: { tone: 'ok' | 'warn'; text: string } | null) => void
+): void {
+  if (!taskId || !url.includes('gemini.google.com')) {
+    return
+  }
+  const cleanTitle = cleanGeminiPageTitle(title)
+  updateMobileDispatchTask(taskId, (prev) => ({
+    ...prev,
+    geminiUrl: url,
+    geminiTitle: cleanTitle || prev.geminiTitle,
+    updatedAt: Date.now()
+  }))
+  setNotice({
+    tone: 'ok',
+    text: cleanTitle ? `已绑定当前对话「${cleanTitle}」` : '已绑定当前 Gemini 对话'
+  })
+}
+
+export function applyMobileConversationUrlChange(taskId: string, url: string, title: string): void {
+  if (!taskId || !url.includes('gemini.google.com')) {
+    return
+  }
+  const allTasks = getMobileDispatchState().tasks
+  const current = allTasks.find((t) => t.id === taskId)
+  if (!current) {
+    return
+  }
+  const decision = decideDispatchGeminiUrlAutoBind({ tasks: allTasks, task: current, url })
+  if (decision.kind !== 'auto-bind' && decision.kind !== 'update-title') {
+    return
+  }
+  const cleanTitle = cleanGeminiPageTitle(title)
+  updateMobileDispatchTask(taskId, (prev) => {
+    const nextTitle = cleanTitle || prev.geminiTitle
+    if (decision.kind === 'update-title') {
+      return prev.geminiTitle === nextTitle ? prev : { ...prev, geminiTitle: nextTitle }
+    }
+    return {
+      ...prev,
+      geminiUrl: url,
+      geminiTitle: nextTitle,
+      updatedAt: Date.now()
+    }
+  })
+}
 
 export function createMobileDispatchTask(
   payload: MobileCreateTaskPayload,

@@ -1,10 +1,13 @@
 import { useCallback } from 'react'
 import { translate } from '@/i18n/i18n'
 import {
+  cleanGeminiPageTitle,
+  decideDispatchGeminiUrlAutoBind
+} from '../../../../shared/dispatch/dispatch-session-binding'
+import {
   buildReturnToGeminiMessage,
-  DEFAULT_GEMINI_URL,
   formatGeminiShortLabel,
-  isGeminiConversationUrl,
+  getDispatchState,
   summarizePromptTitle,
   updateDispatchTask,
   upsertDispatchNotebook,
@@ -109,26 +112,23 @@ export function useDispatchHandlers(args: {
           showNotice('请先绑定一个干活窗口', 'warn')
           return
         }
-        const isPendingNew =
-          activeWindow.kind === 'project' &&
-          !activeWindow.tabId &&
-          !activeWindow.paneKey &&
-          !activeWindow.terminalHandle &&
-          !activeWindow.orcaSessionId &&
-          Boolean(activeWindow.worktreeId)
-        if (isPendingNew && activeWindow.worktreeId) {
+        const launchMainWindow = async (win: DispatchWindowRef, verb: string) => {
+          const agent =
+            win.agent && win.agent !== 'terminal' && win.agent !== 'agent'
+              ? win.agent
+              : 'antigravity'
           const launched = await openNewTabAndDispatch({
-            hostRuntimeId: activeWindow.hostRuntimeId,
-            hostLabel: activeWindow.hostLabel,
-            repoId: activeWindow.repoId,
-            repoName: activeWindow.repoName,
-            worktreeId: activeWindow.worktreeId,
-            worktreeName: activeWindow.worktreeName || activeWindow.repoName || '项目',
-            agent: activeWindow.agent || 'antigravity',
+            hostRuntimeId: win.hostRuntimeId,
+            hostLabel: win.hostLabel,
+            repoId: win.repoId,
+            repoName: win.repoName,
+            worktreeId: win.worktreeId!,
+            worktreeName: win.worktreeName || win.repoName || '项目',
+            agent,
             prompt: content,
             label: translate('dispatch.mainWindowLabel', '{{host}} · {{project}} · Main', {
-              host: activeWindow.hostLabel,
-              project: activeWindow.repoName || activeWindow.worktreeName || ''
+              host: win.hostLabel,
+              project: win.repoName || win.worktreeName || ''
             })
           })
           updateDispatchTask(activeTask.id, (prev) => ({
@@ -145,9 +145,20 @@ export function useDispatchHandlers(args: {
             onDispatchSuccess?.()
           }
           showNotice(
-            launched.warning || `已启动主窗口并派发给「${launched.window.label}」`,
+            launched.warning || `${verb}并派发给「${launched.window.label}」`,
             launched.warning ? 'warn' : 'ok'
           )
+        }
+
+        const isPendingNew =
+          activeWindow.kind === 'project' &&
+          !activeWindow.tabId &&
+          !activeWindow.paneKey &&
+          !activeWindow.terminalHandle &&
+          !activeWindow.orcaSessionId &&
+          Boolean(activeWindow.worktreeId)
+        if (isPendingNew && activeWindow.worktreeId) {
+          await launchMainWindow(activeWindow, '已启动主窗口')
           return
         }
 
@@ -159,42 +170,7 @@ export function useDispatchHandlers(args: {
           activeWindow.kind === 'project' &&
           activeWindow.worktreeId
         ) {
-          const launched = await openNewTabAndDispatch({
-            hostRuntimeId: activeWindow.hostRuntimeId,
-            hostLabel: activeWindow.hostLabel,
-            repoId: activeWindow.repoId,
-            repoName: activeWindow.repoName,
-            worktreeId: activeWindow.worktreeId,
-            worktreeName: activeWindow.worktreeName || activeWindow.repoName || '项目',
-            agent:
-              activeWindow.agent &&
-              activeWindow.agent !== 'terminal' &&
-              activeWindow.agent !== 'agent'
-                ? activeWindow.agent
-                : 'antigravity',
-            prompt: content,
-            label: translate('dispatch.mainWindowLabel', '{{host}} · {{project}} · Main', {
-              host: activeWindow.hostLabel,
-              project: activeWindow.repoName || activeWindow.worktreeName || ''
-            })
-          })
-          updateDispatchTask(activeTask.id, (prev) => ({
-            ...prev,
-            title: prev.title === '新任务' ? summarizePromptTitle(content) : prev.title,
-            windows: prev.windows.map((w, idx) =>
-              idx === prev.activeWindowIndex ? launched.window : w
-            ),
-            updatedAt: Date.now()
-          }))
-          if (launched.promptOutcome !== 'not-delivered') {
-            setPrompt('')
-            setSuggestedAction(null)
-            onDispatchSuccess?.()
-          }
-          showNotice(
-            launched.warning || `已启动聊天窗口并派发给「${launched.window.label}」`,
-            launched.warning ? 'warn' : 'ok'
-          )
+          await launchMainWindow(activeWindow, '已启动聊天窗口')
           return
         }
         updateDispatchTask(activeTask.id, (prev) => ({
@@ -269,21 +245,47 @@ export function useDispatchHandlers(args: {
     [activeTask, showNotice]
   )
 
+  const handleBindCurrentToTask = useCallback(
+    (taskId: string, url: string, title: string) => {
+      if (!taskId || !url.includes('gemini.google.com')) {
+        return
+      }
+      const cleanTitle = cleanGeminiPageTitle(title)
+      updateDispatchTask(taskId, (prev) => ({
+        ...prev,
+        geminiUrl: url,
+        geminiTitle: cleanTitle || prev.geminiTitle,
+        updatedAt: Date.now()
+      }))
+      showNotice(cleanTitle ? `已绑定当前对话「${cleanTitle}」` : '已绑定当前 Gemini 对话')
+    },
+    [showNotice]
+  )
+
   const handleConversationUrlChange = useCallback((taskId: string, url: string, title: string) => {
     if (!taskId || !url.includes('gemini.google.com')) {
       return
     }
+    const allTasks = getDispatchState().tasks
+    const current = allTasks.find((t) => t.id === taskId)
+    if (!current) {
+      return
+    }
+    const decision = decideDispatchGeminiUrlAutoBind({ tasks: allTasks, task: current, url })
+    if (decision.kind !== 'auto-bind' && decision.kind !== 'update-title') {
+      return
+    }
+    const cleanTitle = cleanGeminiPageTitle(title)
     updateDispatchTask(taskId, (prev) => {
-      const shouldUpdate = isGeminiConversationUrl(url) || prev.geminiUrl === DEFAULT_GEMINI_URL
-      if (!shouldUpdate || (prev.geminiUrl === url && prev.geminiTitle === title)) {
-        return prev
+      const nextTitle = cleanTitle || prev.geminiTitle
+      if (decision.kind === 'update-title') {
+        return prev.geminiTitle === nextTitle ? prev : { ...prev, geminiTitle: nextTitle }
       }
-      const urlChanged = prev.geminiUrl !== url
       return {
         ...prev,
         geminiUrl: url,
-        geminiTitle: title || prev.geminiTitle,
-        ...(urlChanged ? { updatedAt: Date.now() } : {})
+        geminiTitle: nextTitle,
+        updatedAt: Date.now()
       }
     })
   }, [])
@@ -292,6 +294,7 @@ export function useDispatchHandlers(args: {
     handleDispatchPrompt,
     handleReturnToGemini,
     handleBookmarkCurrent,
+    handleBindCurrentToTask,
     handleConversationUrlChange,
     formatGeminiShortLabel
   }
