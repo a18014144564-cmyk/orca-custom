@@ -5,10 +5,12 @@ import {
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import {
   buildActivateGeminiNotebookScript,
+  buildAttachGeminiImagesScript,
   buildFillGeminiInputScript,
   buildRescanGeminiNotebooksScript,
   isGeminiOriginUrl,
-  toScannedNotebookList
+  toScannedNotebookList,
+  type DispatchGeminiImageAttachment
 } from './dispatch-gemini-scripts'
 import {
   applyScannedDispatchNotebooks,
@@ -36,23 +38,35 @@ export async function fillDispatchWebviewInput(
   webview: Electron.WebviewTag | null,
   currentUrl: string,
   text: string,
-  skipClipboardFallback?: boolean
-): Promise<{ ok: boolean; usedClipboard: boolean }> {
+  skipClipboardFallback?: boolean,
+  images?: readonly DispatchGeminiImageAttachment[]
+): Promise<{ ok: boolean; usedClipboard: boolean; attachedImages?: number }> {
+  const trimmed = text.trim()
+  const hasImages = Boolean(images && images.length > 0)
   if (webview && isGeminiOriginUrl(currentUrl)) {
     try {
       if (webview.isLoading()) {
         return { ok: false, usedClipboard: false }
       }
       webview.focus()
-      const ok = await webview.executeJavaScript(buildFillGeminiInputScript(text))
-      if (ok) {
-        return { ok: true, usedClipboard: false }
+      let textOk = !trimmed
+      if (trimmed) {
+        textOk = Boolean(await webview.executeJavaScript(buildFillGeminiInputScript(text)))
+      }
+      let attachedImages = 0
+      if (hasImages && images) {
+        attachedImages = Number(
+          (await webview.executeJavaScript(buildAttachGeminiImagesScript(images))) || 0
+        )
+      }
+      if (textOk || attachedImages > 0) {
+        return { ok: true, usedClipboard: false, attachedImages }
       }
     } catch {
       // Fall back to clipboard below.
     }
   }
-  if (skipClipboardFallback) {
+  if (skipClipboardFallback || !trimmed) {
     return { ok: false, usedClipboard: false }
   }
   try {

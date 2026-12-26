@@ -2,6 +2,7 @@ import type { ScannedGeminiNotebook } from '../../../../shared/dispatch/dispatch
 
 export {
   buildActivateGeminiNotebookScript,
+  buildAttachGeminiImagesScript,
   buildDispatchInjectScript,
   buildFillGeminiInputScript,
   buildRescanGeminiNotebooksBridgeScript,
@@ -12,6 +13,7 @@ export {
   parseDispatchBridgePayload,
   parseDispatchNotebookSyncPayload,
   parseDispatchRescanResult,
+  type DispatchGeminiImageAttachment,
   type ScannedGeminiNotebook
 } from '../../../../shared/dispatch/dispatch-gemini-scripts'
 

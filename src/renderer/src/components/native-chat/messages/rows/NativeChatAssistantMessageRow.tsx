@@ -147,7 +147,7 @@ export function NativeChatAssistantMessageRow({
           action={
             <>
               {fork ? <NativeChatForkAction itemId={message.id} fork={fork} /> : null}
-              <NativeChatDispatchReturnAction markdown={words} />
+              <NativeChatDispatchReturnAction markdown={words} hasImages={hasImages} />
             </>
           }
           className={cn(

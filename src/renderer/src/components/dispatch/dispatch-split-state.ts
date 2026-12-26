@@ -245,11 +245,16 @@ export function useDispatchGeminiReturnBridge(
           void geminiRef.current
             ?.fillInput(payload.message, {
               taskId: payload.taskId,
-              skipClipboardFallback: attempt < maxAttempts
+              skipClipboardFallback: attempt < maxAttempts,
+              images: payload.images
             })
             .then((res) => {
               if (res?.ok) {
-                showNotice('已填入左侧 Gemini 输入框，确认后按回车发送')
+                const imgNote =
+                  res.attachedImages && res.attachedImages > 0
+                    ? `（已附 ${res.attachedImages} 张图片）`
+                    : ''
+                showNotice(`已填入左侧 Gemini 输入框${imgNote}，确认后按回车发送`)
               } else if (attempt < maxAttempts) {
                 setTimeout(tryFill, retryDelayMs)
               } else if (res?.usedClipboard) {

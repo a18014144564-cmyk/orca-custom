@@ -1,5 +1,9 @@
 import { buildDispatchActionBarJsSnippet } from './dispatch-gemini-action-bar-script'
-import { buildFillGeminiInputScript } from './dispatch-gemini-fill-script'
+import {
+  buildAttachGeminiImagesScript,
+  buildFillGeminiInputScript,
+  type DispatchGeminiImageAttachment
+} from './dispatch-gemini-fill-script'
 import {
   buildActivateGeminiNotebookScript,
   buildNotebookScannerJsSnippet,
@@ -11,9 +15,11 @@ import {
 
 export {
   buildActivateGeminiNotebookScript,
+  buildAttachGeminiImagesScript,
   buildFillGeminiInputScript,
   buildRescanGeminiNotebooksBridgeScript,
   buildRescanGeminiNotebooksScript,
+  type DispatchGeminiImageAttachment,
   type ParsedNotebookSyncPayload,
   type ScannedGeminiNotebook
 }

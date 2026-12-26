@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import { readHostBots } from '@/lib/bot-catalog-snapshot'
+import { useBots } from '@/lib/bot-catalog'
 import { structuredAgentSessionTargetForHost } from '@/runtime/native-chat/session-ownership/structured-agent-session-owner'
 import { NativeChatComposerEditorOwner } from '@/components/native-chat/composer/editor/native-chat-composer-editor-owner'
 import { NativeChatHostOutageOwner } from '@/components/native-chat/host-access/native-chat-host-outage-owner'
@@ -23,6 +24,7 @@ import {
 import { formatDispatchSubTabTitle } from '../../../../shared/dispatch/dispatch-window-sync'
 import type { DispatchTask, DispatchWindowRef } from './dispatch-model'
 import { resolveWindowOrcaSessionId } from './dispatch-result-reader'
+import { DispatchBotNeedsYouDock } from './DispatchBotNeedsYouDock'
 import { dispatchStatusDotClass } from './DispatchTaskList'
 
 const NativeChatView = lazy(() => import('@/components/native-chat/NativeChatView'))
@@ -44,6 +46,7 @@ type Props = {
   onCollapse: () => void
   onStartWindow: () => void
   onCacheSessionId: (windowId: string, sessionId: string) => void
+  onNotice?: (text: string, tone?: 'ok' | 'warn') => void
 }
 
 function windowTabLabel(win: DispatchWindowRef, idx: number): string {
@@ -66,9 +69,11 @@ export function DispatchRightChatPane({
   onFocusWindow,
   onCollapse,
   onStartWindow,
-  onCacheSessionId
+  onCacheSessionId,
+  onNotice
 }: Props): React.JSX.Element {
   const t = useTranslate()
+  const bots = useBots(activeWindow?.kind === 'bot')
   const [resolvedId, setResolvedId] = useState<string | null>(null)
   const [editingWinId, setEditingWinId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -99,6 +104,17 @@ export function DispatchRightChatPane({
     () => (hostId ? structuredAgentSessionTargetForHost(hostId) : null),
     [hostId]
   )
+
+  const activeBot = useMemo(() => {
+    if (activeWindow?.kind !== 'bot' || !activeWindow.botId) {
+      return null
+    }
+    return (
+      bots.find((item) => item.id === activeWindow.botId && (!hostId || item.hostId === hostId)) ??
+      bots.find((item) => item.id === activeWindow.botId) ??
+      null
+    )
+  }, [activeWindow?.botId, activeWindow?.kind, bots, hostId])
 
   const directSessionId = useMemo(() => {
     if (!activeWindow) {
@@ -290,37 +306,47 @@ export function DispatchRightChatPane({
       </div>
 
       <div className="dispatch-col-chat-body">
+        {activeBot ? (
+          <DispatchBotNeedsYouDock
+            task={activeTask}
+            bot={activeBot}
+            sessionId={sessionId}
+            onNotice={onNotice}
+          />
+        ) : null}
         {sessionId && target ? (
-          <NativeChatViewTabContext value={viewTab}>
-            <NativeChatPaneLifetime
-              isVisible={pageVisible}
-              shown={pageVisible}
-              conversationKey={conversationKey}
-            >
-              <NativeChatHostOutageOwner target={target}>
-                <NativeChatComposerEditorOwner>
-                  <Suspense
-                    fallback={
-                      <div className="m-auto text-xs text-muted-foreground">
-                        {t('dispatch.loadingChatPane', 'Loading chat window…')}
-                      </div>
-                    }
-                  >
-                    <NativeChatView
-                      key={conversationKey}
-                      mode="structured"
-                      tabId={tabId}
-                      sessionId={sessionId}
-                      agent={agent}
-                      isVisible={pageVisible}
-                      isFocusedGroup={pageVisible && isChatFocused}
-                      target={target}
-                    />
-                  </Suspense>
-                </NativeChatComposerEditorOwner>
-              </NativeChatHostOutageOwner>
-            </NativeChatPaneLifetime>
-          </NativeChatViewTabContext>
+          <div className="flex min-h-0 flex-1 flex-col">
+            <NativeChatViewTabContext value={viewTab}>
+              <NativeChatPaneLifetime
+                isVisible={pageVisible}
+                shown={pageVisible}
+                conversationKey={conversationKey}
+              >
+                <NativeChatHostOutageOwner target={target}>
+                  <NativeChatComposerEditorOwner>
+                    <Suspense
+                      fallback={
+                        <div className="m-auto text-xs text-muted-foreground">
+                          {t('dispatch.loadingChatPane', 'Loading chat window…')}
+                        </div>
+                      }
+                    >
+                      <NativeChatView
+                        key={conversationKey}
+                        mode="structured"
+                        tabId={tabId}
+                        sessionId={sessionId}
+                        agent={agent}
+                        isVisible={pageVisible}
+                        isFocusedGroup={pageVisible && isChatFocused}
+                        target={target}
+                      />
+                    </Suspense>
+                  </NativeChatComposerEditorOwner>
+                </NativeChatHostOutageOwner>
+              </NativeChatPaneLifetime>
+            </NativeChatViewTabContext>
+          </div>
         ) : (
           <div className="m-auto flex max-w-sm flex-col items-center gap-3 p-6 text-center">
             <div className="dispatch-elevated-card flex flex-col items-center gap-2.5 rounded-xl p-5">

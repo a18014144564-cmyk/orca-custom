@@ -1,3 +1,5 @@
+import type { BotItemDecision } from '../bots/bot-item-ask'
+
 const MAX_GEMINI_RETURN_SUMMARY_CHARS = 6000
 
 const GEMINI_SAFETY_REPLACEMENTS: readonly (readonly [RegExp, string])[] = [
@@ -31,4 +33,35 @@ export function sanitizeForGeminiReturn(raw: string): string {
     text = `${head}\n\n…（中间过长内容已省略）…\n\n${tail}`
   }
   return text
+}
+
+export function buildAskGeminiForDecisionMessage(args: {
+  botName: string
+  title: string
+  questionText?: string
+  decisions?: readonly BotItemDecision[]
+}): string {
+  const lines: string[] = [
+    `本地开发 Bot（${sanitizeForGeminiReturn(args.botName)}）遇到一个需要我确认的决策点，请结合我们的方案直接告诉我应该选哪一项，并附简短理由（仅做方案建议，不需要你执行外部操作）：`,
+    '',
+    `待确认事项：${sanitizeForGeminiReturn(args.title)}`
+  ]
+  if (args.decisions && args.decisions.length > 0) {
+    lines.push('')
+    args.decisions.forEach((dec, idx) => {
+      const prefix = args.decisions!.length > 1 ? `${idx + 1}. ` : ''
+      lines.push(`${prefix}${sanitizeForGeminiReturn(dec.question)}`)
+      dec.replies.forEach((opt, optIdx) => {
+        const tag = opt.recommended ? '（Bot 推荐）' : ''
+        const detail = opt.detail ? `：${sanitizeForGeminiReturn(opt.detail)}` : ''
+        lines.push(
+          `   ${String.fromCharCode(65 + optIdx)}. ${sanitizeForGeminiReturn(opt.label)}${tag}${detail}`
+        )
+      })
+    })
+  } else if (args.questionText?.trim()) {
+    lines.push('', sanitizeForGeminiReturn(args.questionText))
+  }
+  lines.push('', '请直接给结论：选哪一项？如果要补充一句话回复，请顺便写好给我。')
+  return lines.join('\n')
 }

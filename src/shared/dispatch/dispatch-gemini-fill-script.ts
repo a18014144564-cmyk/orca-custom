@@ -1,3 +1,49 @@
+export type DispatchGeminiImageAttachment = {
+  name: string
+  mimeType: string
+  base64: string
+}
+
+export function buildAttachGeminiImagesScript(
+  images: readonly DispatchGeminiImageAttachment[]
+): string {
+  return `(() => {
+    const items = ${JSON.stringify(images)};
+    if (!Array.isArray(items) || items.length === 0) return 0;
+    const editor =
+      document.querySelector('rich-textarea .ql-editor[contenteditable="true"]') ||
+      document.querySelector('rich-textarea [contenteditable="true"]') ||
+      document.querySelector('div[contenteditable="true"][role="textbox"]') ||
+      document.querySelector('textarea');
+    if (!editor) return 0;
+    try {
+      const dt = new DataTransfer();
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const bin = atob(item.base64);
+        const bytes = new Uint8Array(bin.length);
+        for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+        dt.items.add(new File([bytes], item.name || ('image-' + (i + 1) + '.png'), { type: item.mimeType || 'image/png' }));
+      }
+      if (dt.files.length === 0) return 0;
+      editor.focus();
+      const pasteEvent = new ClipboardEvent('paste', {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt
+      });
+      const notCancelled = editor.dispatchEvent(pasteEvent);
+      if (notCancelled) {
+        const dropTarget = editor.closest('rich-textarea, input-area-v2, .input-area') || editor;
+        dropTarget.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+      }
+      return dt.files.length;
+    } catch {
+      return 0;
+    }
+  })();`
+}
+
 export function buildFillGeminiInputScript(
   text: string,
   bridge?: { token: string; replyId: string }

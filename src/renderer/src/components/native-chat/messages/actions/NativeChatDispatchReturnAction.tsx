@@ -7,11 +7,14 @@ import {
   returnChatReplyToDispatchGemini,
   useDispatchBindingForChat
 } from '@/components/dispatch/dispatch-return-bridge'
+import { extractMessageImagesForGemini } from '@/components/dispatch/dispatch-return-images'
 
 export function NativeChatDispatchReturnAction({
-  markdown
+  markdown,
+  hasImages = false
 }: {
   markdown: string
+  hasImages?: boolean
 }): React.JSX.Element | null {
   const t = useTranslate()
   const sessionId = useContext(NativeChatMarkdownImageOwnerContext)?.sessionId
@@ -27,7 +30,7 @@ export function NativeChatDispatchReturnAction({
     }
   }, [])
 
-  if (!binding || !markdown.trim()) {
+  if (!binding || (!markdown.trim() && !hasImages)) {
     return null
   }
 
@@ -46,14 +49,17 @@ export function NativeChatDispatchReturnAction({
             type="button"
             aria-label={label}
             className="flex size-6 shrink-0 items-center justify-center rounded-md text-chat-hint transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => {
-              if (returnChatReplyToDispatchGemini(sessionId, markdown)) {
-                setSent(true)
-                if (timerRef.current) {
-                  clearTimeout(timerRef.current)
+            onClick={(event) => {
+              const trigger = event.currentTarget
+              void extractMessageImagesForGemini(trigger).then((images) => {
+                if (returnChatReplyToDispatchGemini(sessionId, markdown, { images })) {
+                  setSent(true)
+                  if (timerRef.current) {
+                    clearTimeout(timerRef.current)
+                  }
+                  timerRef.current = setTimeout(() => setSent(false), 1200)
                 }
-                timerRef.current = setTimeout(() => setSent(false), 1200)
-              }
+              })
             }}
           >
             {sent ? (

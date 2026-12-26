@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isChromeShapedSiteHost } from '../browser/identity/browser-site-hosts'
 import { buildReturnToGeminiMessage, isDispatchTaskClosed } from './dispatch-model'
-import { sanitizeForGeminiReturn } from './dispatch-return-sanitize'
 import {
   collectDispatchBoundWindowIndex,
   formatDispatchSubTabTitle,
@@ -9,7 +8,15 @@ import {
   isDispatchBoundPaneOrSession
 } from './dispatch-window-sync'
 import { toSyncedWindow } from './dispatch-sync-sanitize'
-import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
+import {
+  buildAttachGeminiImagesScript,
+  buildDispatchInjectScript,
+  isAllowedGoogleUrl
+} from './dispatch-gemini-scripts'
+import {
+  buildAskGeminiForDecisionMessage,
+  sanitizeForGeminiReturn
+} from './dispatch-return-sanitize'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
   decideDispatchGeminiUrlAutoBind,
@@ -511,5 +518,27 @@ describe('dispatch b73 helpers', () => {
     expect(isDispatchBoundPaneOrSession(bound, chatPaneKey('sess-other'), 'sess-other')).toBe(false)
     expect(isDispatchBoundBotHome(bound, 'bot-1', 'sess-home')).toBe(false)
     expect(isDispatchBoundBotHome(bound, 'bot-1', 'sess-side')).toBe(true)
+    const decisionPrompt = buildAskGeminiForDecisionMessage({
+      botName: '大明白-观澜',
+      title: '确认 PR #13 合并',
+      decisions: [
+        {
+          question: '是否合并红蓝测试 PR？',
+          replies: [
+            { label: '立刻合并', detail: '合入主分支', recommended: true },
+            { label: '先暂缓', recommended: false }
+          ]
+        }
+      ]
+    })
+    expect(decisionPrompt).toContain('大明白-观澜')
+    expect(decisionPrompt).toContain('A. 立刻合并（Bot 推荐）')
+    expect(decisionPrompt).toContain('B. 先暂缓')
+    expect(decisionPrompt).not.toContain('红蓝测试')
+    const attachScript = buildAttachGeminiImagesScript([
+      { name: 'shot-1.png', mimeType: 'image/png', base64: 'AAAA' }
+    ])
+    expect(attachScript).toContain('ClipboardEvent')
+    expect(attachScript).toContain('shot-1.png')
   })
 })

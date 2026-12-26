@@ -26,14 +26,19 @@ import {
   isAllowedGoogleUrl,
   isGeminiOriginUrl,
   parseDispatchBridgePayload,
-  parseDispatchNotebookSyncPayload
+  parseDispatchNotebookSyncPayload,
+  type DispatchGeminiImageAttachment
 } from './dispatch-gemini-scripts'
 
 export type DispatchGeminiPaneHandle = {
   fillInput: (
     text: string,
-    options?: { taskId?: string; skipClipboardFallback?: boolean }
-  ) => Promise<{ ok: boolean; usedClipboard: boolean }>
+    options?: {
+      taskId?: string
+      skipClipboardFallback?: boolean
+      images?: readonly DispatchGeminiImageAttachment[]
+    }
+  ) => Promise<{ ok: boolean; usedClipboard: boolean; attachedImages?: number }>
   navigate: (url: string, options?: { force?: boolean; taskId?: string }) => boolean | void
   goBack: () => void
   reload: () => void
@@ -341,7 +346,8 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
             webviewRef.current,
             currentUrlRef.current,
             text,
-            options?.skipClipboardFallback
+            options?.skipClipboardFallback,
+            options?.images
           ),
         navigate: (url: string, options) =>
           navigateDispatchWebview({

@@ -387,6 +387,7 @@ export default function DispatchPage({
                   setSuggestedAction('send-bound')
                   setComposerOpen(true)
                 }}
+                onNotice={showNotice}
                 onCacheSessionId={(windowId, sid) => {
                   if (activeTask) {
                     updateDispatchTask(activeTask.id, (prev) => ({

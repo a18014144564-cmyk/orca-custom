@@ -6,11 +6,13 @@ import {
   type DispatchChatMatchInput,
   type DispatchSessionBinding
 } from '../../../../shared/dispatch/dispatch-session-binding'
+import type { DispatchGeminiImageAttachment } from '../../../../shared/dispatch/dispatch-gemini-fill-script'
 import {
   buildReturnToGeminiMessage,
   getDispatchState,
   selectDispatchTask,
-  useDispatchState
+  useDispatchState,
+  type DispatchTask
 } from './dispatch-model'
 
 export { findDispatchBindingForSession, type DispatchSessionBinding }
@@ -19,6 +21,7 @@ export type PendingDispatchReturn = {
   taskId: string
   geminiUrl: string
   message: string
+  images?: DispatchGeminiImageAttachment[]
   createdAt: number
 }
 
@@ -63,10 +66,13 @@ export function useDispatchBindingForChat(
 export function returnChatReplyToDispatchGemini(
   sessionId: string | null | undefined,
   replyMarkdown: string,
-  match?: Omit<DispatchChatMatchInput, 'sessionId'>
+  match?: Omit<DispatchChatMatchInput, 'sessionId'> & {
+    images?: DispatchGeminiImageAttachment[]
+  }
 ): boolean {
   const trimmed = replyMarkdown.trim()
-  if (!trimmed) {
+  const images = match?.images && match.images.length > 0 ? match.images : undefined
+  if (!trimmed && !images) {
     return false
   }
   const binding = findDispatchBindingForChat(getDispatchState(), {
@@ -78,13 +84,44 @@ export function returnChatReplyToDispatchGemini(
   if (!binding) {
     return false
   }
+  const summary =
+    trimmed || `（已附 ${images?.length ?? 1} 张执行效果图截图，请结合我们的需求帮我验收是否合格）`
   const payload: PendingDispatchReturn = {
     taskId: binding.task.id,
     geminiUrl: binding.task.geminiUrl,
-    message: buildReturnToGeminiMessage(binding.window, trimmed),
+    message: buildReturnToGeminiMessage(binding.window, summary),
+    ...(images ? { images } : {}),
     createdAt: Date.now()
   }
   selectDispatchTask(binding.task.id)
+  if (useAppStore.getState().activeView !== 'dispatch') {
+    useAppStore.getState().openDispatchPage()
+  }
+  if (activeFiller) {
+    activeFiller(payload)
+  } else {
+    pendingReturn = payload
+  }
+  return true
+}
+
+export function sendPromptToDispatchGemini(
+  task: Pick<DispatchTask, 'id' | 'geminiUrl'>,
+  message: string,
+  images?: DispatchGeminiImageAttachment[]
+): boolean {
+  const trimmed = message.trim()
+  if (!trimmed && (!images || images.length === 0)) {
+    return false
+  }
+  const payload: PendingDispatchReturn = {
+    taskId: task.id,
+    geminiUrl: task.geminiUrl,
+    message: trimmed,
+    ...(images && images.length > 0 ? { images } : {}),
+    createdAt: Date.now()
+  }
+  selectDispatchTask(task.id)
   if (useAppStore.getState().activeView !== 'dispatch') {
     useAppStore.getState().openDispatchPage()
   }
