@@ -294,6 +294,9 @@ export function MobileHomeDispatchTab(props: {
                   activeWindowIndex: idx
                 }))
               }
+              onRemoveWindow={(windowId) =>
+                activeTask && removeMobileDispatchWindow(activeTask.id, windowId)
+              }
               onAddWindow={() => openWizard('add')}
               onFocusWindow={() => activeWindow && props.onOpenWindow?.(activeWindow)}
               onCollapse={() => setRightOpen(false)}

@@ -178,21 +178,22 @@ export function MobileDispatchTaskRow({
                     </Text>
                   </View>
                 </Pressable>
-                {win.closed && onRemoveWindow ? (
-                  <Pressable
-                    hitSlop={6}
-                    style={styles.openWinBtn}
-                    onPress={() => onRemoveWindow(task.id, win.id)}
-                  >
-                    <X size={13} color={colors.textMuted} />
-                  </Pressable>
-                ) : onOpenWindow ? (
+                {!win.closed && onOpenWindow ? (
                   <Pressable
                     hitSlop={6}
                     style={styles.openWinBtn}
                     onPress={() => onOpenWindow(task.id, idx, win)}
                   >
                     <ArrowUpRight size={14} color={colors.textMuted} />
+                  </Pressable>
+                ) : null}
+                {onRemoveWindow ? (
+                  <Pressable
+                    hitSlop={6}
+                    style={styles.openWinBtn}
+                    onPress={() => onRemoveWindow(task.id, win.id)}
+                  >
+                    <X size={13} color={colors.textMuted} />
                   </Pressable>
                 ) : null}
               </View>

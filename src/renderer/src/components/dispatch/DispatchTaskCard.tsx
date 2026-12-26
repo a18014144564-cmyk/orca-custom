@@ -181,7 +181,7 @@ export function DispatchTaskCard({
               <div
                 key={win.id}
                 className={cn(
-                  'flex items-center gap-1 rounded px-1.5 py-1 text-2xs transition-colors',
+                  'group/win flex items-center gap-1 rounded px-1.5 py-1 text-2xs transition-colors',
                   win.closed && 'opacity-55',
                   isActiveWin
                     ? 'bg-background text-foreground shadow-2xs'
@@ -213,16 +213,7 @@ export function DispatchTaskCard({
                     {win.closed ? '已关闭' : dispatchStatusLabel(win.status)}
                   </span>
                 </button>
-                {win.closed && onRemoveWindow ? (
-                  <button
-                    type="button"
-                    title="移除已关闭窗口"
-                    onClick={() => onRemoveWindow(task.id, win.id)}
-                    className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    <X className="size-3" />
-                  </button>
-                ) : onOpenWindow ? (
+                {!win.closed && onOpenWindow ? (
                   <button
                     type="button"
                     title={place}
@@ -230,6 +221,19 @@ export function DispatchTaskCard({
                     className="shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     <ArrowUpRight className="size-3" />
+                  </button>
+                ) : null}
+                {onRemoveWindow ? (
+                  <button
+                    type="button"
+                    title={win.closed ? '移除已关闭窗口' : '从此任务移除窗口（不删除原对话）'}
+                    onClick={() => onRemoveWindow(task.id, win.id)}
+                    className={cn(
+                      'shrink-0 rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground',
+                      !win.closed && 'hidden group-hover/win:block'
+                    )}
+                  >
+                    <X className="size-3" />
                   </button>
                 ) : null}
               </div>

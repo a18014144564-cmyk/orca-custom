@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowUpRight, PanelRightClose, Plus, Send, Undo2 } from 'lucide-react-native'
+import { ArrowUpRight, PanelRightClose, Plus, Send, Undo2, X } from 'lucide-react-native'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import type {
   DispatchTask,
   DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
+import { formatDispatchWindowShortTitle } from '../../../../src/shared/dispatch/dispatch-session-binding'
 import type { AgentReadResult } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
@@ -26,6 +27,7 @@ export function MobileRightChatPane(props: {
   activeTask: DispatchTask | null
   activeWindow: DispatchWindowRef | null
   onSelectWindowIndex: (index: number) => void
+  onRemoveWindow?: (windowId: string) => void
   onAddWindow: () => void
   onFocusWindow: () => void
   onCollapse: () => void
@@ -111,24 +113,25 @@ export function MobileRightChatPane(props: {
           {props.activeTask?.windows.map((win, idx) => {
             const active = idx === props.activeTask?.activeWindowIndex
             return (
-              <Pressable
-                key={win.id}
-                style={[styles.pill, active && styles.pillActive]}
-                onPress={() => props.onSelectWindowIndex(idx)}
-              >
-                <View
-                  style={[
-                    styles.dot,
-                    { backgroundColor: mobileDispatchStatusDotColor(win.status, colors) }
-                  ]}
-                />
-                <Text style={styles.pillText} numberOfLines={1}>
-                  {win.repoName ||
-                    win.worktreeName ||
-                    win.botName ||
-                    t('dispatch.tabFallback', 'Tab {{index}}', { index: idx + 1 })}
-                </Text>
-              </Pressable>
+              <View key={win.id} style={[styles.pill, active && styles.pillActive]}>
+                <Pressable style={styles.pillMain} onPress={() => props.onSelectWindowIndex(idx)}>
+                  <View
+                    style={[
+                      styles.dot,
+                      { backgroundColor: mobileDispatchStatusDotColor(win.status, colors) }
+                    ]}
+                  />
+                  <Text style={styles.pillText} numberOfLines={1}>
+                    {formatDispatchWindowShortTitle(win) ||
+                      t('dispatch.tabFallback', 'Tab {{index}}', { index: idx + 1 })}
+                  </Text>
+                </Pressable>
+                {active && props.onRemoveWindow ? (
+                  <Pressable hitSlop={6} onPress={() => props.onRemoveWindow?.(win.id)}>
+                    <X size={11} color={colors.textMuted} />
+                  </Pressable>
+                ) : null}
+              </View>
             )
           })}
           <Pressable style={styles.iconBtn} onPress={props.onAddWindow}>
@@ -237,6 +240,7 @@ const paneStyles = themedStyleSheet((colors) => ({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderSubtle
   },
+  pillMain: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   pillText: { fontSize: 11, fontWeight: '500', color: colors.textPrimary, maxWidth: 110 },
   iconBtn: {

@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
-import { ArrowUpRight, MessageSquarePlus, PanelRightClose, Plus } from 'lucide-react'
+import { ArrowUpRight, MessageSquarePlus, PanelRightClose, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
@@ -37,6 +37,7 @@ type Props = {
   peers: readonly DispatchPeerIdentity[]
   busy: boolean
   onSelectWindowIndex: (index: number) => void
+  onRemoveWindow?: (windowId: string) => void
   onAddWindow: () => void
   onFocusWindow: () => void
   onCollapse: () => void
@@ -58,6 +59,7 @@ export function DispatchRightChatPane({
   peers,
   busy,
   onSelectWindowIndex,
+  onRemoveWindow,
   onAddWindow,
   onFocusWindow,
   onCollapse,
@@ -163,26 +165,46 @@ export function DispatchRightChatPane({
           {activeTask?.windows.map((win, idx) => {
             const active = idx === activeTask.activeWindowIndex
             return (
-              <button
+              <div
                 key={win.id}
-                type="button"
                 data-active={active ? 'true' : 'false'}
-                onClick={() => onSelectWindowIndex(idx)}
                 className={cn(
-                  'dispatch-subtab-pill flex h-6 max-w-[160px] shrink-0 items-center gap-1.5 rounded-md px-2 text-2xs transition-colors',
+                  'dispatch-subtab-pill group flex h-6 max-w-[180px] shrink-0 items-center gap-1 rounded-md pl-2 pr-1 text-2xs transition-colors',
                   active
                     ? 'font-medium text-foreground'
                     : 'text-muted-foreground hover:text-foreground'
                 )}
               >
-                <span
-                  className={cn(
-                    'size-1.5 shrink-0 rounded-full',
-                    dispatchStatusDotClass(win.status)
-                  )}
-                />
-                <span className="truncate">{windowTabLabel(win, idx)}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectWindowIndex(idx)}
+                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                >
+                  <span
+                    className={cn(
+                      'size-1.5 shrink-0 rounded-full',
+                      dispatchStatusDotClass(win.status)
+                    )}
+                  />
+                  <span className="truncate">{windowTabLabel(win, idx)}</span>
+                </button>
+                {onRemoveWindow ? (
+                  <button
+                    type="button"
+                    title="从此任务移除窗口（不删除原对话）"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onRemoveWindow(win.id)
+                    }}
+                    className={cn(
+                      'shrink-0 rounded p-0.5 text-muted-foreground/70 transition-opacity hover:bg-muted hover:text-foreground',
+                      active ? 'opacity-80 hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    )}
+                  >
+                    <X className="size-3" />
+                  </button>
+                ) : null}
+              </div>
             )
           })}
           {activeTask ? (

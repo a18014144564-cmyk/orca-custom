@@ -365,6 +365,9 @@ export default function DispatchPage({
                     }))
                   }
                 }}
+                onRemoveWindow={(windowId) =>
+                  activeTask && removeDesktopDispatchWindow(activeTask.id, windowId)
+                }
                 onAddWindow={() => openWizard('add')}
                 onFocusWindow={() => {
                   if (activeWindow) {
