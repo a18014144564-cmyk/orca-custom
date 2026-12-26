@@ -40,7 +40,9 @@ import {
   type WizardMode
 } from './DispatchWizardDialog'
 
-export default function DispatchPage(): React.JSX.Element {
+export default function DispatchPage({
+  isVisible = true
+}: { isVisible?: boolean } = {}): React.JSX.Element {
   const state = useDispatchState()
   const syncError = useDispatchSyncError()
   const runtimeEnvironments = useAppStoreKey('runtimeEnvironments')
@@ -306,6 +308,7 @@ export default function DispatchPage(): React.JSX.Element {
               <DispatchRemoteGeminiPane
                 ref={geminiRef}
                 taskId={activeTask?.id ?? null}
+                pageVisible={isVisible}
                 hubHost={hub.remoteHubHost}
                 targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
                 notebookLabel={activeTask?.notebookName ?? null}
@@ -355,6 +358,7 @@ export default function DispatchPage(): React.JSX.Element {
                 }
                 activeTask={activeTask}
                 activeWindow={activeWindow}
+                pageVisible={isVisible}
                 localRuntimeId={localRuntimeId}
                 peers={peers}
                 busy={busy}
@@ -399,7 +403,7 @@ export default function DispatchPage(): React.JSX.Element {
 
       <DispatchWizardDialog
         key={wizardState.seq}
-        open={wizardState.open}
+        open={isVisible && wizardState.open}
         mode={wizardState.mode}
         hosts={hosts}
         notebooks={state.notebooks}

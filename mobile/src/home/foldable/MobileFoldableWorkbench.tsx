@@ -285,8 +285,11 @@ export function MobileFoldableWorkbench(props: {
         </View>
       ) : null}
 
-      {isDispatchTab ? (
-        <View style={styles.stageRoot}>
+      {visitedMidTabs.has('dispatch') || isDispatchTab ? (
+        <View
+          style={isDispatchTab ? styles.stageRoot : styles.hidden}
+          pointerEvents={isDispatchTab ? 'auto' : 'none'}
+        >
           <MobileHomeDispatchTab
             data={data}
             bottomInset={16}

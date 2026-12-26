@@ -72,11 +72,11 @@ export function returnMobileChatReplyToDispatchGemini(
     createdAt: Date.now()
   }
   selectMobileDispatchTask(binding.task.id)
+  openDispatchTabFn?.()
   if (activeFiller) {
     activeFiller(payload)
   } else {
     pendingReturn = payload
-    openDispatchTabFn?.()
   }
   return true
 }

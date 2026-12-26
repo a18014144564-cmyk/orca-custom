@@ -29,6 +29,7 @@ import { DispatchRemoteGeminiLoginModal } from './DispatchRemoteGeminiLoginModal
 
 type Props = {
   taskId: string | null
+  pageVisible?: boolean
   hubHost: { environmentId: string; label: string } | null
   targetUrl: string
   notebookLabel: string | null
@@ -44,6 +45,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
   function DispatchRemoteGeminiPane(
     {
       taskId,
+      pageVisible = true,
       hubHost,
       targetUrl,
       notebookLabel,
@@ -353,7 +355,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           </Button>
         </div>
         <DispatchRemoteGeminiLoginModal
-          open={loginModalOpen}
+          open={pageVisible && loginModalOpen}
           hostLabel={hubHost?.label ?? 'Win'}
           target={target}
           onLoggedIn={() => {

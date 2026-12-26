@@ -29,6 +29,7 @@ const NativeChatView = lazy(() => import('@/components/native-chat/NativeChatVie
 type Props = {
   activeTask: DispatchTask | null
   activeWindow: DispatchWindowRef | null
+  pageVisible?: boolean
   localRuntimeId: string | null
   peers: readonly DispatchPeerIdentity[]
   busy: boolean
@@ -52,6 +53,7 @@ function windowTabLabel(win: DispatchWindowRef, idx: number): string {
 export function DispatchRightChatPane({
   activeTask,
   activeWindow,
+  pageVisible = true,
   localRuntimeId,
   peers,
   busy,
@@ -214,7 +216,11 @@ export function DispatchRightChatPane({
       <div className="dispatch-col-chat-body">
         {sessionId && target ? (
           <NativeChatViewTabContext value={viewTab}>
-            <NativeChatPaneLifetime isVisible shown conversationKey={conversationKey}>
+            <NativeChatPaneLifetime
+              isVisible={pageVisible}
+              shown={pageVisible}
+              conversationKey={conversationKey}
+            >
               <NativeChatHostOutageOwner target={target}>
                 <NativeChatComposerEditorOwner>
                   <Suspense
@@ -230,8 +236,8 @@ export function DispatchRightChatPane({
                       tabId={tabId}
                       sessionId={sessionId}
                       agent={agent}
-                      isVisible
-                      isFocusedGroup
+                      isVisible={pageVisible}
+                      isFocusedGroup={pageVisible}
                       target={target}
                     />
                   </Suspense>

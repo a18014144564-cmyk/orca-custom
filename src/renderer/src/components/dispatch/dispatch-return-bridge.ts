@@ -63,11 +63,13 @@ export function returnChatReplyToDispatchGemini(sessionId: string, replyMarkdown
     createdAt: Date.now()
   }
   selectDispatchTask(binding.task.id)
+  if (useAppStore.getState().activeView !== 'dispatch') {
+    useAppStore.getState().openDispatchPage()
+  }
   if (activeFiller) {
     activeFiller(payload)
   } else {
     pendingReturn = payload
-    useAppStore.getState().openDispatchPage()
   }
   return true
 }

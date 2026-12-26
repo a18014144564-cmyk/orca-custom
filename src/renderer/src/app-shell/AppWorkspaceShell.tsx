@@ -25,6 +25,7 @@ import { useRailPageFocusRecovery } from './chrome/use-rail-page-focus-recovery'
 import { RightSidebarToggle } from './chrome/RightSidebarToggle'
 import { TitlebarMainStrip } from './chrome/TitlebarMainStrip'
 import { useDispatchSync } from '../components/dispatch/use-dispatch-sync'
+import { DispatchRetainedHost } from './DispatchRetainedHost'
 import type { AppChromeLayout } from './chrome/use-app-chrome-layout'
 import type { LeftSidebarStyleVariables } from './appearance/left-sidebar-appearance'
 import type { FloatingWorkspacePanelState } from '../components/floating-terminal/workspace/use-floating-workspace-panel'
@@ -42,7 +43,6 @@ const PendingNativeChatCreation = lazyWithLocalRetry(
 const TaskPage = lazy(() => import('../components/task-page/TaskPage'))
 const AutomationsPage = lazy(() => import('../components/automations/AutomationsPage'))
 const ActivityPrototypePage = lazy(() => import('../components/activity/ActivityPrototypePage'))
-const DispatchPage = lazy(() => import('../components/dispatch/DispatchPage'))
 const Settings = lazy(() => import('../components/settings/Settings'))
 const SkillsPage = lazy(() => import('../components/skills/SkillsPage'))
 const ArtifactsPage = lazy(() => import('../components/artifacts/ArtifactsPage'))
@@ -129,7 +129,6 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
       {activeView === 'tasks' ? <TaskPage /> : null}
       {activeView === 'automations' ? <AutomationsPage /> : null}
       {activeView === 'activity' ? <ActivityPrototypePage /> : null}
-      {activeView === 'dispatch' ? <DispatchPage /> : null}
       {activeView === 'space' ? <WorkspaceSpacePage /> : null}
       {activeView === 'mobile' ? <MobilePage /> : null}
       {activeView === 'plugins' ? <PluginsPage /> : null}
@@ -303,6 +302,9 @@ export function AppWorkspaceShell(props: {
                           </RecoverableRenderErrorBoundary>
                         </Suspense>
                       </TerminalWorkbenchContainer>
+                    ) : null}
+                    {!layout.workspaceWindowMode && !layout.botWindowMode ? (
+                      <DispatchRetainedHost isVisible={layout.activeView === 'dispatch'} />
                     ) : null}
                     <Suspense fallback={null}>
                       <RecoverableRenderErrorBoundary
