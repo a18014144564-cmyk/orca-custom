@@ -127,7 +127,7 @@ function buildOtaWorkerEvalBootstrap(entryPath: string): string | null {
     `process.env.NODE_PATH=extra.concat(prev).join(p.delimiter);`,
     `if(typeof m.Module?._initPaths==='function')m.Module._initPaths();`,
     `else if(typeof m._initPaths==='function')m._initPaths();`,
-    `require(${JSON.stringify(resolvedEntry)});`
+    `m.createRequire(${JSON.stringify(resolvedEntry)})(${JSON.stringify(resolvedEntry)});`
   ].join('')
 }
 
