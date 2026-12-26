@@ -1,7 +1,9 @@
 import { useMemo } from 'react'
 import { useAppStore } from '@/store'
 import {
+  findDispatchBindingForChat,
   findDispatchBindingForSession,
+  type DispatchChatMatchInput,
   type DispatchSessionBinding
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import {
@@ -47,12 +49,32 @@ export function useDispatchBindingForSession(
   return useMemo(() => findDispatchBindingForSession(state, sessionId), [state, sessionId])
 }
 
-export function returnChatReplyToDispatchGemini(sessionId: string, replyMarkdown: string): boolean {
+export function useDispatchBindingForChat(
+  input: DispatchChatMatchInput
+): DispatchSessionBinding | null {
+  const state = useDispatchState()
+  const { sessionId, botId, worktreeId, allowActiveFallback } = input
+  return useMemo(
+    () => findDispatchBindingForChat(state, { sessionId, botId, worktreeId, allowActiveFallback }),
+    [state, sessionId, botId, worktreeId, allowActiveFallback]
+  )
+}
+
+export function returnChatReplyToDispatchGemini(
+  sessionId: string | null | undefined,
+  replyMarkdown: string,
+  match?: Omit<DispatchChatMatchInput, 'sessionId'>
+): boolean {
   const trimmed = replyMarkdown.trim()
   if (!trimmed) {
     return false
   }
-  const binding = findDispatchBindingForSession(getDispatchState(), sessionId)
+  const binding = findDispatchBindingForChat(getDispatchState(), {
+    sessionId,
+    botId: match?.botId,
+    worktreeId: match?.worktreeId,
+    allowActiveFallback: match?.allowActiveFallback ?? true
+  })
   if (!binding) {
     return false
   }

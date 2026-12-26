@@ -9,6 +9,8 @@ import {
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { hasDuplicateDispatchGeminiUrl } from '../../../../src/shared/dispatch/dispatch-session-binding'
+import { BottomDrawerModalHost } from '../../components/bottom-drawer/bottom-drawer-modal-host'
+import { useBottomDrawerFollowUp } from '../../components/bottom-drawer/use-bottom-drawer-follow-up'
 import { PickerModal } from '../../components/sheets/PickerModal'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useThemedStyles } from '../../theme/themed-styles'
@@ -92,9 +94,21 @@ export function MobileHomeDispatchTab(props: {
 
   useMobileDispatchGeminiReturnBridge(geminiRef, setNotice)
 
+  const selectTaskWindow = useCallback((taskId: string, idx: number) => {
+    setSuggestedAction(null)
+    selectMobileDispatchTask(taskId)
+    updateMobileDispatchTask(taskId, (prev) => ({ ...prev, activeWindowIndex: idx }))
+  }, [])
+
   const openWizard = useCallback((mode: MobileWizardMode) => {
     setWizardState((prev) => ({ open: true, mode, seq: prev.seq + 1 }))
   }, [])
+  const closeTaskDrawer = useCallback(() => setTaskDrawerOpen(false), [])
+  const closeSourcePicker = useCallback(() => setSourcePickerOpen(false), [])
+  const closeTargetPicker = useCallback(() => setTargetPickerOpen(false), [])
+  const taskDrawerFollowUp = useBottomDrawerFollowUp(closeTaskDrawer)
+  const sourcePickerFollowUp = useBottomDrawerFollowUp(closeSourcePicker)
+  const targetPickerFollowUp = useBottomDrawerFollowUp(closeTargetPicker)
 
   const liveTasks = useMemo(
     () =>
@@ -310,98 +324,97 @@ export function MobileHomeDispatchTab(props: {
         onDispatch={(mode) => void handleDispatch(mode)}
       />
 
-      <MobileDispatchTaskDrawer
-        visible={taskDrawerOpen}
-        tasks={liveTasks}
-        activeTaskId={activeTask?.id ?? null}
-        filter={filter}
-        syncError={syncError}
-        resolveWindowLabel={resolveWindowLabel}
-        onFilterChange={setFilter}
-        onNewTask={() => openWizard('create')}
-        onSelectTask={(taskId) => {
-          setSuggestedAction(null)
-          selectMobileDispatchTask(taskId)
-        }}
-        onSelectWindow={(taskId, idx) => {
-          setSuggestedAction(null)
-          selectMobileDispatchTask(taskId)
-          updateMobileDispatchTask(taskId, (prev) => ({ ...prev, activeWindowIndex: idx }))
-        }}
-        onOpenWindow={
-          props.onOpenWindow
-            ? (taskId, idx, win) => {
-                setSuggestedAction(null)
-                selectMobileDispatchTask(taskId)
-                updateMobileDispatchTask(taskId, (prev) => ({ ...prev, activeWindowIndex: idx }))
-                props.onOpenWindow!(win)
-              }
-            : undefined
-        }
-        onRemoveWindow={removeMobileDispatchWindow}
-        onRemoveTask={removeMobileDispatchTask}
-        onClearClosedTasks={() => clearClosedMobileDispatchTasks(liveTasks)}
-        onClose={() => setTaskDrawerOpen(false)}
-      />
-
-      <MobileDispatchWizardSheet
-        key={wizardState.seq}
-        visible={wizardState.open}
-        mode={wizardState.mode}
-        targets={targets}
-        notebooks={state.notebooks}
-        initialHostId={activeWindow?.hostId}
-        getCurrentGemini={() => geminiRef.current?.getCurrent()}
-        onRescanNotebooks={() =>
-          geminiRef.current?.rescanNotebooks() ?? Promise.resolve({ count: 0 })
-        }
-        onClose={() => setWizardState((prev) => ({ ...prev, open: false }))}
-        onCreate={(payload) => createMobileDispatchTask(payload, geminiRef, setNotice)}
-        onApplyWindow={(mode, win) => applyMobileDispatchWindow(activeTask, mode, win, setNotice)}
-      />
-
-      <PickerModal
-        visible={sourcePickerOpen}
-        title={t('dispatch.stepGemini', 'Gemini')}
-        options={sourceOptions}
-        selected={
-          hub.hubMode === 'remote' && hub.remoteHubHost
-            ? `hub:${hub.remoteHubHost.hostId}`
-            : 'local'
-        }
-        onSelect={(val) =>
-          handleMobileDispatchSourceSelect({
-            val,
-            activeTask,
-            geminiRef,
-            setManualHubSelection: hub.setManualHubSelection,
-            setNotice
-          })
-        }
-        onClose={() => setSourcePickerOpen(false)}
-      />
-
-      <PickerModal
-        visible={targetPickerOpen}
-        title={t('dispatch.boundWindow', 'Bound window')}
-        options={targetOptions}
-        selected={activeTask ? `win:${activeTask.activeWindowIndex}` : ''}
-        onSelect={(val) => {
-          if (val.startsWith('win:') && activeTask) {
-            updateMobileDispatchTask(activeTask.id, (prev) => ({
-              ...prev,
-              activeWindowIndex: Number(val.slice(4))
-            }))
-          } else if (val === 'act:replace') {
-            openWizard('replace')
-          } else if (val === 'act:add') {
-            openWizard('add')
-          } else if (val === 'act:compose') {
-            setComposerOpen(true)
+      <BottomDrawerModalHost>
+        <MobileDispatchTaskDrawer
+          visible={taskDrawerOpen}
+          tasks={liveTasks}
+          activeTaskId={activeTask?.id ?? null}
+          filter={filter}
+          syncError={syncError}
+          resolveWindowLabel={resolveWindowLabel}
+          onFilterChange={setFilter}
+          onNewTask={() => taskDrawerFollowUp.closeThen(() => openWizard('create'))}
+          onSelectTask={(taskId) => {
+            setSuggestedAction(null)
+            selectMobileDispatchTask(taskId)
+          }}
+          onSelectWindow={selectTaskWindow}
+          onOpenWindow={
+            props.onOpenWindow
+              ? (taskId, idx, win) =>
+                  taskDrawerFollowUp.closeThen(() => {
+                    selectTaskWindow(taskId, idx)
+                    props.onOpenWindow!(win)
+                  })
+              : undefined
           }
-        }}
-        onClose={() => setTargetPickerOpen(false)}
-      />
+          onRemoveWindow={removeMobileDispatchWindow}
+          onRemoveTask={removeMobileDispatchTask}
+          onClearClosedTasks={() => clearClosedMobileDispatchTasks(liveTasks)}
+          {...taskDrawerFollowUp.drawerProps}
+        />
+
+        <MobileDispatchWizardSheet
+          sessionSeq={wizardState.seq}
+          visible={wizardState.open}
+          mode={wizardState.mode}
+          targets={targets}
+          notebooks={state.notebooks}
+          initialHostId={activeWindow?.hostId}
+          getCurrentGemini={() => geminiRef.current?.getCurrent()}
+          onRescanNotebooks={() =>
+            geminiRef.current?.rescanNotebooks() ?? Promise.resolve({ count: 0 })
+          }
+          onClose={() => setWizardState((prev) => ({ ...prev, open: false }))}
+          onCreate={(payload) => createMobileDispatchTask(payload, geminiRef, setNotice)}
+          onApplyWindow={(mode, win) => applyMobileDispatchWindow(activeTask, mode, win, setNotice)}
+        />
+
+        <PickerModal
+          visible={sourcePickerOpen}
+          title={t('dispatch.stepGemini', 'Gemini')}
+          options={sourceOptions}
+          selected={
+            hub.hubMode === 'remote' && hub.remoteHubHost
+              ? `hub:${hub.remoteHubHost.hostId}`
+              : 'local'
+          }
+          onSelect={(val) =>
+            sourcePickerFollowUp.closeThen(() =>
+              handleMobileDispatchSourceSelect({
+                val,
+                activeTask,
+                geminiRef,
+                setManualHubSelection: hub.setManualHubSelection,
+                setNotice
+              })
+            )
+          }
+          {...sourcePickerFollowUp.drawerProps}
+        />
+
+        <PickerModal
+          visible={targetPickerOpen}
+          title={t('dispatch.boundWindow', 'Bound window')}
+          options={targetOptions}
+          selected={activeTask ? `win:${activeTask.activeWindowIndex}` : ''}
+          onSelect={(val) => {
+            if (val.startsWith('win:') && activeTask) {
+              updateMobileDispatchTask(activeTask.id, (prev) => ({
+                ...prev,
+                activeWindowIndex: Number(val.slice(4))
+              }))
+            } else if (val === 'act:replace') {
+              targetPickerFollowUp.closeThen(() => openWizard('replace'))
+            } else if (val === 'act:add') {
+              targetPickerFollowUp.closeThen(() => openWizard('add'))
+            } else if (val === 'act:compose') {
+              targetPickerFollowUp.closeThen(() => setComposerOpen(true))
+            }
+          }}
+          {...targetPickerFollowUp.drawerProps}
+        />
+      </BottomDrawerModalHost>
     </View>
   )
 }

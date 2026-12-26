@@ -18,14 +18,14 @@ export function useMobileDispatchGeminiReturnBridge(
         void geminiRef.current?.fillInput(payload.message).then((res) => {
           if (res?.ok) {
             setNotice({ tone: 'ok', text: '已填回 Gemini 输入框' })
-          } else if (attempt < 4) {
-            setTimeout(tryFill, 380)
+          } else if (attempt < 6) {
+            setTimeout(tryFill, 350)
           } else if (res?.usedClipboard) {
             setNotice({ tone: 'warn', text: '未能自动填入，已复制到剪贴板' })
           }
         })
       }
-      setTimeout(tryFill, 80)
+      setTimeout(tryFill, 150)
     },
     [geminiRef, setNotice]
   )

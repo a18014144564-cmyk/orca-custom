@@ -5,7 +5,7 @@ import { useTranslate } from '@/i18n/use-translate'
 import { NativeChatMarkdownImageOwnerContext } from '../../media/images/native-chat-markdown-image-owner'
 import {
   returnChatReplyToDispatchGemini,
-  useDispatchBindingForSession
+  useDispatchBindingForChat
 } from '@/components/dispatch/dispatch-return-bridge'
 
 export function NativeChatDispatchReturnAction({
@@ -15,7 +15,7 @@ export function NativeChatDispatchReturnAction({
 }): React.JSX.Element | null {
   const t = useTranslate()
   const sessionId = useContext(NativeChatMarkdownImageOwnerContext)?.sessionId
-  const binding = useDispatchBindingForSession(sessionId)
+  const binding = useDispatchBindingForChat({ sessionId, allowActiveFallback: true })
   const [sent, setSent] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -27,7 +27,7 @@ export function NativeChatDispatchReturnAction({
     }
   }, [])
 
-  if (!binding || !sessionId || !markdown.trim()) {
+  if (!binding || !markdown.trim()) {
     return null
   }
 

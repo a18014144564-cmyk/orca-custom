@@ -1,6 +1,6 @@
 import { useContext } from 'react'
-import { Pressable } from 'react-native'
-import { Ellipsis, Undo2 } from 'lucide-react-native'
+import { Pressable, StyleSheet, Text } from 'react-native'
+import { Ellipsis, Undo2 } from 'lucide-react'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import {
   chatActionButton,
@@ -10,16 +10,18 @@ import {
   MobileSourceCopyButton
 } from '../../../../components/code-presentation/MobileSourceCopyButton'
 import { pressedStyle } from '../../../../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../../../../theme/themed-styles'
 import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
 import { useMobileTranslation } from '../../../../i18n/use-mobile-translation'
+import { MobileNativeChatBotIdentityContext } from '../../mobile-native-chat-bot-identity'
 import { MobileNativeChatRowOverlaysContext } from './mobile-native-chat-row-overlays'
 import { MobileNativeChatSessionIdContext } from './MobileNativeChatSessionContext'
 import {
   returnMobileChatReplyToDispatchGemini,
-  useMobileDispatchBindingForSession
+  useMobileDispatchBindingForChat
 } from '../../../../home/dispatch/mobile-dispatch-return-bridge'
 
-/** Copy, then ⋯ for the rest (time, select, fork), under an agent's reply. */
+/** Copy, Return to Gemini (when Dispatch has a task), then ⋯ under an agent's reply. */
 export function MobileNativeChatResponseActions({
   message,
   copyText
@@ -28,10 +30,16 @@ export function MobileNativeChatResponseActions({
   copyText: string
 }): React.JSX.Element {
   const colors = useMobileColors()
+  const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const { openActions } = useContext(MobileNativeChatRowOverlaysContext)
   const sessionId = useContext(MobileNativeChatSessionIdContext)
-  const binding = useMobileDispatchBindingForSession(sessionId)
+  const botIdentity = useContext(MobileNativeChatBotIdentityContext)
+  const binding = useMobileDispatchBindingForChat({
+    sessionId,
+    botId: botIdentity?.botId,
+    allowActiveFallback: true
+  })
   return (
     <>
       {copyText.length > 0 ? (
@@ -42,14 +50,20 @@ export function MobileNativeChatResponseActions({
           accessibilityLabel={t('chat.message.copyMessage', 'Copy message')}
         />
       ) : null}
-      {binding && sessionId && copyText.length > 0 ? (
+      {binding && copyText.length > 0 ? (
         <Pressable
-          style={({ pressed }) => [chatActionButton, pressed && pressedStyle]}
+          style={({ pressed }) => [styles.returnBtn, pressed && pressedStyle]}
           accessibilityRole="button"
           accessibilityLabel={t('dispatch.sendReplyBackToGeminiShort', 'Send back to Gemini')}
-          onPress={() => returnMobileChatReplyToDispatchGemini(sessionId, copyText)}
+          onPress={() =>
+            returnMobileChatReplyToDispatchGemini(sessionId, copyText, undefined, {
+              botId: botIdentity?.botId,
+              allowActiveFallback: true
+            })
+          }
         >
-          <Undo2 {...chatActionIcon} color={colors.textMuted} />
+          <Undo2 size={13} color={colors.textSecondary} />
+          <Text style={styles.returnText}>回传 Gemini</Text>
         </Pressable>
       ) : null}
       <Pressable
@@ -68,3 +82,22 @@ export function MobileNativeChatResponseActions({
     </>
   )
 }
+
+const stylesSheet = themedStyleSheet((colors) => ({
+  returnBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.translucentFill
+  },
+  returnText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: colors.textSecondary
+  }
+}))

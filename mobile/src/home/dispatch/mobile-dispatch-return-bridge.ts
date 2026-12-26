@@ -4,7 +4,9 @@ import {
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import {
+  findDispatchBindingForChat,
   findDispatchBindingForSession,
+  type DispatchChatMatchInput,
   type DispatchSessionBinding
 } from '../../../../src/shared/dispatch/dispatch-session-binding'
 import {
@@ -52,16 +54,33 @@ export function useMobileDispatchBindingForSession(
   return useMemo(() => findDispatchBindingForSession(state, sessionId), [state, sessionId])
 }
 
+export function useMobileDispatchBindingForChat(
+  input: DispatchChatMatchInput
+): DispatchSessionBinding | null {
+  const state = useMobileDispatchState()
+  const { sessionId, botId, worktreeId, allowActiveFallback } = input
+  return useMemo(
+    () => findDispatchBindingForChat(state, { sessionId, botId, worktreeId, allowActiveFallback }),
+    [state, sessionId, botId, worktreeId, allowActiveFallback]
+  )
+}
+
 export function returnMobileChatReplyToDispatchGemini(
-  sessionId: string,
+  sessionId: string | null | undefined,
   replyMarkdown: string,
-  windowOverride?: DispatchWindowRef
+  windowOverride?: DispatchWindowRef,
+  match?: Omit<DispatchChatMatchInput, 'sessionId'>
 ): boolean {
   const trimmed = replyMarkdown.trim()
   if (!trimmed) {
     return false
   }
-  const binding = findDispatchBindingForSession(getMobileDispatchState(), sessionId)
+  const binding = findDispatchBindingForChat(getMobileDispatchState(), {
+    sessionId,
+    botId: match?.botId,
+    worktreeId: match?.worktreeId,
+    allowActiveFallback: match?.allowActiveFallback ?? true
+  })
   if (!binding) {
     return false
   }

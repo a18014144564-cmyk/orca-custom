@@ -24,10 +24,11 @@ export function MobileDispatchTaskDrawer(props: {
   onRemoveTask: (taskId: string) => void
   onClearClosedTasks?: () => void
   onClose: () => void
+  onAfterClose?: () => void
 }) {
   const t = useMobileTranslation()
   return (
-    <BottomDrawer visible={props.visible} onClose={props.onClose}>
+    <BottomDrawer visible={props.visible} onClose={props.onClose} onAfterClose={props.onAfterClose}>
       <SheetHeader
         title={t('dispatch.taskListTitle', 'Tasks ({{count}})', { count: props.tasks.length })}
       />
@@ -39,10 +40,7 @@ export function MobileDispatchTaskDrawer(props: {
         syncError={props.syncError}
         resolveWindowLabel={props.resolveWindowLabel}
         onFilterChange={props.onFilterChange}
-        onNewTask={() => {
-          props.onClose()
-          props.onNewTask()
-        }}
+        onNewTask={props.onNewTask}
         onSelectTask={(taskId) => {
           props.onClose()
           props.onSelectTask(taskId)
@@ -51,14 +49,7 @@ export function MobileDispatchTaskDrawer(props: {
           props.onClose()
           props.onSelectWindow(taskId, idx)
         }}
-        onOpenWindow={
-          props.onOpenWindow
-            ? (taskId, idx, win) => {
-                props.onClose()
-                props.onOpenWindow!(taskId, idx, win)
-              }
-            : undefined
-        }
+        onOpenWindow={props.onOpenWindow}
         onRemoveWindow={props.onRemoveWindow}
         onRemoveTask={props.onRemoveTask}
         onClearClosedTasks={props.onClearClosedTasks}

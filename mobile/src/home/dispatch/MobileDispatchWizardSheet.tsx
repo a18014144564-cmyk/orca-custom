@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import {
   createDispatchId,
@@ -41,6 +41,7 @@ export type MobileCreateTaskPayload = {
 
 export function MobileDispatchWizardSheet(props: {
   visible: boolean
+  sessionSeq: number
   mode: MobileWizardMode
   targets: MobileDispatchTargetsResult
   notebooks: DispatchNotebook[]
@@ -91,6 +92,27 @@ export function MobileDispatchWizardSheet(props: {
   const [winMode, setWinMode] = useState<MobileWindowMode>('new')
   const [windowId, setWindowId] = useState('')
   const [agent, setAgent] = useState('antigravity')
+
+  useEffect(() => {
+    if (!props.visible) {
+      return
+    }
+    setStep(firstStep)
+    setName('')
+    setGeminiMode('notebook')
+    setNotebookId(props.notebooks[0]?.id ?? '')
+    setScanning(false)
+    setScanResult(null)
+    setHostId(defaultHostId)
+    setKind('project')
+    setQuery('')
+    setProjectKey('')
+    setBotId('')
+    setWorktreeId('')
+    setWinMode('new')
+    setWindowId('')
+    setAgent('antigravity')
+  }, [props.sessionSeq]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectedHost =
     visibleHosts.find((h) => h.id === (hostId || defaultHostId)) ?? visibleHosts[0]

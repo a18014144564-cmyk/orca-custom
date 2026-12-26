@@ -5,6 +5,7 @@ import { toSyncedWindow } from './dispatch-sync-sanitize'
 import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
+  findDispatchBindingForChat,
   findDispatchBindingForSession,
   hasDuplicateDispatchGeminiUrl,
   shouldActivateNotebookOnTaskSwitch
@@ -200,6 +201,24 @@ describe('dispatch b73 helpers', () => {
     expect(findDispatchBindingForSession(state, 'sess-pane')?.window.id).toBe('w3')
     expect(findDispatchBindingForSession(state, 'missing')).toBeNull()
     expect(findDispatchBindingForSession(state, null)).toBeNull()
+    const botState = {
+      activeTaskId: 't1',
+      tasks: [
+        {
+          ...state.tasks[0]!,
+          windows: [{ ...state.tasks[0]!.windows[1]!, botId: 'bot-1', worktreeId: 'wt-bot-1' }]
+        }
+      ]
+    }
+    expect(
+      findDispatchBindingForChat(botState, { sessionId: 'other', botId: 'bot-1' })?.task.id
+    ).toBe('t1')
+    expect(
+      findDispatchBindingForChat(botState, { sessionId: 'other', worktreeId: 'wt-bot-1' })?.task.id
+    ).toBe('t1')
+    expect(
+      findDispatchBindingForChat(botState, { sessionId: null, allowActiveFallback: true })?.task.id
+    ).toBe('t1')
   })
 
   it('detects duplicate Gemini URLs across tasks bound to different notebooks', () => {

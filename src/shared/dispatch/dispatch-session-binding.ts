@@ -61,3 +61,62 @@ export function findDispatchBindingForSession(
   }
   return null
 }
+
+export type DispatchChatMatchInput = {
+  sessionId?: string | null
+  botId?: string | null
+  worktreeId?: string | null
+  allowActiveFallback?: boolean
+}
+
+/** Matches a chat to a Dispatch task by sessionId -> botId -> worktreeId -> optional active task fallback. */
+export function findDispatchBindingForChat(
+  state: Pick<DispatchState, 'tasks' | 'activeTaskId'>,
+  input: DispatchChatMatchInput
+): DispatchSessionBinding | null {
+  const bySession = findDispatchBindingForSession(state, input.sessionId)
+  if (bySession) {
+    return bySession
+  }
+  const botId = input.botId?.trim()
+  if (botId) {
+    for (const task of state.tasks) {
+      const idx = task.windows.findIndex((win) => win.botId === botId)
+      if (idx !== -1) {
+        return { task, window: task.windows[idx]!, windowIndex: idx }
+      }
+    }
+  }
+  const worktreeId = input.worktreeId?.trim()
+  if (worktreeId) {
+    for (const task of state.tasks) {
+      const openIdx = task.windows.findIndex((win) => win.worktreeId === worktreeId && !win.closed)
+      if (openIdx !== -1) {
+        return { task, window: task.windows[openIdx]!, windowIndex: openIdx }
+      }
+      const anyIdx = task.windows.findIndex((win) => win.worktreeId === worktreeId)
+      if (anyIdx !== -1) {
+        return { task, window: task.windows[anyIdx]!, windowIndex: anyIdx }
+      }
+    }
+  }
+  if (!input.allowActiveFallback || state.tasks.length === 0) {
+    return null
+  }
+  const activeTask =
+    state.tasks.find((task) => task.id === state.activeTaskId) ?? state.tasks[0] ?? null
+  if (!activeTask) {
+    return null
+  }
+  const idx = activeTask.windows[activeTask.activeWindowIndex] ? activeTask.activeWindowIndex : 0
+  const fallbackWindow: DispatchWindowRef = activeTask.windows[idx] ?? {
+    id: 'fallback',
+    kind: 'project',
+    hostRuntimeId: 'local',
+    hostLabel: 'Orca',
+    agent: 'agent',
+    label: activeTask.title,
+    status: 'idle'
+  }
+  return { task: activeTask, window: fallbackWindow, windowIndex: idx }
+}
