@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard'
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, Text, View, Linking, Platform } from 'react-native'
 import { WebView, type WebViewMessageEvent } from 'react-native-webview'
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes'
 import { ConfirmModal } from '../../components/sheets/ConfirmModal'
@@ -18,8 +18,9 @@ import {
   parseDispatchRescanResult
 } from '../../../../src/shared/dispatch/dispatch-gemini-scripts'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
-import { useMobileTranslation } from '../../i18n/use-mobile-translation'
-import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
+import { shouldActivateNotebookOnTaskSwitch } from '../../../../src/shared/dispatch/dispatch-session-binding'
+import { useThemedStyles } from '../../theme/themed-styles'
+import { mobileDispatchGeminiStyles as stylesSheet } from './mobile-dispatch-gemini-styles'
 import {
   applyScannedMobileDispatchNotebooks,
   getMobileDispatchState
@@ -35,11 +36,15 @@ export type MobileDispatchGeminiHandle = {
   getCurrent: () => { url: string; title: string }
 }
 
+import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 type Props = {
+  taskId: string | null
   targetUrl: string
+  notebookName?: string | null
+  hasDuplicateUrl?: boolean
   visible: boolean
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
-  onConversationUrlChange: (url: string, title: string) => void
+  onConversationUrlChange: (taskId: string, url: string, title: string) => void
 }
 
 const EXTERNAL_PROMPT_COOLDOWN_MS = 3000
@@ -63,7 +68,15 @@ function parseSafeExternalUrl(rawUrl: string): { url: string; hostname: string }
 
 export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHandle, Props>(
   function MobileDispatchGeminiPane(
-    { targetUrl, visible, onActionFromGemini, onConversationUrlChange },
+    {
+      taskId,
+      targetUrl,
+      notebookName = null,
+      hasDuplicateUrl = false,
+      visible,
+      onActionFromGemini,
+      onConversationUrlChange
+    },
     ref
   ) {
     const t = useMobileTranslation()
@@ -75,6 +88,10 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
     }
     const currentUrlRef = useRef(targetUrl || DEFAULT_GEMINI_URL)
     const currentTitleRef = useRef('Google Gemini')
+    const ownerTaskIdRef = useRef<string | null>(taskId)
+    const prevTaskIdRef = useRef<string | null>(taskId)
+    const staleUrlRef = useRef<string | null>(null)
+    const switchingUntilRef = useRef(0)
     const pendingFillsRef = useRef(new Map<string, (ok: boolean) => void>())
     const pendingScansRef = useRef(new Map<string, (count: number) => void>())
     const pendingActivateRef = useRef<string | null>(null)
@@ -87,14 +104,57 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
     const [sourceUrl, setSourceUrl] = useState(targetUrl || DEFAULT_GEMINI_URL)
     const [displayUrl, setDisplayUrl] = useState(targetUrl || DEFAULT_GEMINI_URL)
 
+    const activateNotebookImpl = useCallback((name: string) => {
+      if (!isGeminiOriginUrl(currentUrlRef.current)) {
+        pendingActivateRef.current = name
+        currentUrlRef.current = DEFAULT_GEMINI_URL
+        setDisplayUrl(DEFAULT_GEMINI_URL)
+        setSourceUrl(DEFAULT_GEMINI_URL)
+        return
+      }
+      if (!webviewRef.current) {
+        pendingActivateRef.current = name
+        return
+      }
+      webviewRef.current.injectJavaScript(`${buildActivateGeminiNotebookScript(name)}; true;`)
+    }, [])
+
     useEffect(() => {
       const next = targetUrl || DEFAULT_GEMINI_URL
-      if (next !== currentUrlRef.current) {
+      const taskChanged = prevTaskIdRef.current !== taskId
+      prevTaskIdRef.current = taskId
+      if (taskChanged) {
+        staleUrlRef.current = currentUrlRef.current
+        ownerTaskIdRef.current = taskId
+        switchingUntilRef.current = Date.now() + 2500
+        if (!taskId) {
+          return
+        }
+        if (
+          shouldActivateNotebookOnTaskSwitch(next, notebookName, hasDuplicateUrl) &&
+          notebookName
+        ) {
+          activateNotebookImpl(notebookName)
+          return
+        }
+        pendingActivateRef.current = notebookName ?? null
+        if (next !== currentUrlRef.current) {
+          currentUrlRef.current = next
+          setDisplayUrl(next)
+          setSourceUrl(next)
+        } else {
+          staleUrlRef.current = null
+          switchingUntilRef.current = 0
+        }
+        return
+      }
+      ownerTaskIdRef.current = taskId
+      if (!hasDuplicateUrl && next !== currentUrlRef.current) {
         currentUrlRef.current = next
         setDisplayUrl(next)
         setSourceUrl(next)
       }
-    }, [targetUrl])
+    }, [activateNotebookImpl, hasDuplicateUrl, notebookName, targetUrl, taskId])
 
     const rescanNotebooks = useCallback(async (): Promise<{ count: number }> => {
       if (!webviewRef.current || !isGeminiOriginUrl(currentUrlRef.current)) {
@@ -169,22 +229,13 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
           }
         },
         rescanNotebooks,
-        activateNotebook: (name: string) => {
-          if (!isGeminiOriginUrl(currentUrlRef.current)) {
-            pendingActivateRef.current = name
-            currentUrlRef.current = DEFAULT_GEMINI_URL
-            setDisplayUrl(DEFAULT_GEMINI_URL)
-            setSourceUrl(DEFAULT_GEMINI_URL)
-            return
-          }
-          webviewRef.current?.injectJavaScript(`${buildActivateGeminiNotebookScript(name)}; true;`)
-        },
+        activateNotebook: activateNotebookImpl,
         goBack: () => webviewRef.current?.goBack(),
         reload: () => webviewRef.current?.reload(),
         openLoginModal: () => undefined,
         getCurrent: () => ({ url: currentUrlRef.current, title: currentTitleRef.current })
       }),
-      [rescanNotebooks]
+      [activateNotebookImpl, rescanNotebooks]
     )
 
     const handleShouldStartLoad = useCallback((req: ShouldStartLoadRequest): boolean => {
@@ -313,7 +364,16 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
               if (nav.title) {
                 currentTitleRef.current = nav.title
               }
-              onConversationUrlChange(nav.url, nav.title || currentTitleRef.current)
+              const owner = ownerTaskIdRef.current
+              const isStale =
+                staleUrlRef.current !== null &&
+                nav.url === staleUrlRef.current &&
+                switchingUntilRef.current > Date.now()
+              if (!isStale && owner) {
+                staleUrlRef.current = null
+                switchingUntilRef.current = 0
+                onConversationUrlChange(owner, nav.url, nav.title || currentTitleRef.current)
+              }
             }
           }}
         />
@@ -336,30 +396,3 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
     )
   }
 )
-
-const stylesSheet = themedStyleSheet((colors) => ({
-  container: { flex: 1, backgroundColor: colors.bgBase },
-  hidden: { display: 'none' },
-  offOriginBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderSubtle,
-    backgroundColor: colors.bgPanel
-  },
-  offOriginText: { flex: 1, fontSize: 12, color: colors.textMuted },
-  offOriginBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.bgBase
-  },
-  offOriginBtnText: { fontSize: 12, fontWeight: '500', color: colors.textPrimary },
-  webview: { flex: 1, backgroundColor: colors.bgBase }
-}))

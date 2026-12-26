@@ -1,11 +1,45 @@
 import { Linking } from 'react-native'
 import type { GeminiHubViewMode } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
-import type {
-  DispatchTask,
-  DispatchWindowRef
+import {
+  buildReturnToGeminiMessage,
+  type DispatchTask,
+  type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
+import type { MobileHomeData } from '../use-mobile-home-data'
+import { readMobileDispatchWindowResult } from './mobile-dispatch-actions'
 import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
-import { updateMobileDispatchTask, upsertMobileDispatchNotebook } from './mobile-dispatch-store'
+import {
+  selectMobileDispatchTask,
+  updateMobileDispatchTask,
+  upsertMobileDispatchNotebook
+} from './mobile-dispatch-store'
+
+export function returnMobileWindowToGemini(args: {
+  data: MobileHomeData
+  activeTask: DispatchTask | null
+  activeWindow: DispatchWindowRef | null
+  geminiRef: React.RefObject<MobileDispatchGeminiHandle | null>
+  setNotice: (notice: { tone: 'ok' | 'warn'; text: string } | null) => void
+}): void {
+  const { data, activeTask, activeWindow, geminiRef, setNotice } = args
+  if (!activeTask || !activeWindow) {
+    return
+  }
+  selectMobileDispatchTask(activeTask.id)
+  void readMobileDispatchWindowResult(data, activeWindow).then(async (summary) => {
+    const filled = await geminiRef.current?.fillInput(
+      buildReturnToGeminiMessage(activeWindow, summary)
+    )
+    setNotice({
+      tone: filled?.ok ? 'ok' : 'warn',
+      text: filled?.ok
+        ? '已填回 Gemini 输入框'
+        : filled?.usedClipboard
+          ? '未能自动填入，已复制到剪贴板'
+          : '未能自动填入或复制'
+    })
+  })
+}
 
 export function applyMobileDispatchWindow(
   activeTask: DispatchTask | null,

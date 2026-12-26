@@ -28,12 +28,14 @@ import { MobileRemoteGeminiLoginModal } from './MobileRemoteGeminiLoginModal'
 import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
 
 type Props = {
+  taskId: string | null
   hubHost: { hostId: string; label: string; client: RpcClient } | null
   targetUrl: string
   notebookLabel: string | null
+  hasDuplicateUrl?: boolean
   visible: boolean
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
-  onConversationUrlChange: (url: string, title: string) => void
+  onConversationUrlChange: (taskId: string, url: string, title: string) => void
   onSwitchToLocal: () => void
   onNotice?: (notice: { tone: 'ok' | 'warn'; text: string }) => void
   onHubLoginState?: (loggedIn: boolean) => void
@@ -45,9 +47,11 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
     const colors = useMobileColors()
     const styles = useThemedStyles(stylesSheet)
     const {
+      taskId,
       hubHost,
       targetUrl,
       notebookLabel,
+      hasDuplicateUrl = false,
       visible,
       onActionFromGemini,
       onConversationUrlChange,
@@ -59,6 +63,9 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
     const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null)
     const currentUrlRef = useRef(targetUrl || DEFAULT_GEMINI_URL)
     const currentTitleRef = useRef(notebookLabel || 'Google Gemini')
+    const ownerTaskIdRef = useRef<string | null>(taskId)
+    const loadSeqRef = useRef(0)
+    const lastLoadedKeyRef = useRef('')
     const hubHostRef = useRef(hubHost)
     const onHubLoginStateRef = useRef(onHubLoginState)
     const onNoticeRef = useRef(onNotice)
@@ -77,15 +84,17 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
     const [loginModalOpen, setLoginModalOpen] = useState(false)
 
     const loadConversation = useCallback(
-      async (urlOverride?: string, nbOverride?: string) => {
+      async (urlOverride?: string, nbOverride?: string, forceDup?: boolean) => {
         const activeHub = hubHostRef.current
         if (!activeHub) {
           return
         }
+        const seq = ++loadSeqRef.current
         setLoading(true)
         setErrorText(null)
         const nextUrl = urlOverride ?? currentUrlRef.current
-        const convUrl = isGeminiSpecificUrl(nextUrl) ? nextUrl : undefined
+        const useDup = forceDup ?? hasDuplicateUrl
+        const convUrl = !useDup && isGeminiSpecificUrl(nextUrl) ? nextUrl : undefined
         const nbName = !convUrl ? (nbOverride ?? notebookLabel ?? undefined) : undefined
         try {
           const res = await activeHub.client.sendRequest(
@@ -96,6 +105,9 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
             },
             { timeoutMs: 60_000 }
           )
+          if (seq !== loadSeqRef.current) {
+            return
+          }
           if (res.ok && res.result) {
             const payload = res.result as GeminiHubConversationResult
             setLoggedIn(payload.loggedIn)
@@ -111,23 +123,39 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
             )
           }
         } catch (err) {
+          if (seq !== loadSeqRef.current) {
+            return
+          }
           setErrorText(
             err instanceof Error
               ? err.message
               : t('dispatch.hubLoadFailed', 'Failed to load remote Gemini.')
           )
         }
-        setLoading(false)
+        if (seq === loadSeqRef.current) {
+          setLoading(false)
+        }
       },
-      [notebookLabel, t]
+      [hasDuplicateUrl, notebookLabel, t]
     )
 
     useEffect(() => {
-      if (hubHostId) {
-        currentUrlRef.current = targetUrl || DEFAULT_GEMINI_URL
-        void loadConversation(targetUrl, notebookLabel ?? undefined)
+      const prevOwner = ownerTaskIdRef.current
+      ownerTaskIdRef.current = taskId
+      if (!hubHostId) {
+        return
       }
-    }, [hubHostId, targetUrl, notebookLabel, loadConversation])
+      const nextKey = `${hubHostId}|${taskId ?? ''}|${hasDuplicateUrl ? '' : targetUrl}|${notebookLabel ?? ''}|${hasDuplicateUrl ? '1' : '0'}`
+      if (prevOwner !== taskId) {
+        setMessages([])
+      }
+      if (lastLoadedKeyRef.current === nextKey) {
+        return
+      }
+      lastLoadedKeyRef.current = nextKey
+      currentUrlRef.current = hasDuplicateUrl ? DEFAULT_GEMINI_URL : targetUrl || DEFAULT_GEMINI_URL
+      void loadConversation(targetUrl, notebookLabel ?? undefined, hasDuplicateUrl)
+    }, [hasDuplicateUrl, hubHostId, loadConversation, notebookLabel, targetUrl, taskId])
 
     const handleSend = useCallback(async () => {
       const text = draft.trim()
@@ -138,6 +166,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
       setErrorText(null)
       setDraft('')
       setMessages((prev) => [...prev, { id: `local_${Date.now()}`, role: 'user', text }])
+      const sendTaskId = ownerTaskIdRef.current
       const convUrl = isGeminiSpecificUrl(currentUrlRef.current) ? currentUrlRef.current : undefined
       const nbName = !convUrl ? (notebookLabel ?? undefined) : undefined
       try {
@@ -150,6 +179,9 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
           },
           { timeoutMs: 120_000 }
         )
+        if (sendTaskId !== ownerTaskIdRef.current) {
+          return
+        }
         if (res.ok && res.result) {
           const payload = res.result as GeminiHubSendResult
           setLoggedIn(payload.loggedIn)
@@ -158,7 +190,9 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
           if (payload.conversationUrl && isGeminiSpecificUrl(payload.conversationUrl)) {
             currentUrlRef.current = payload.conversationUrl
             currentTitleRef.current = payload.title || currentTitleRef.current
-            onConversationUrlChange(payload.conversationUrl, currentTitleRef.current)
+            if (sendTaskId) {
+              onConversationUrlChange(sendTaskId, payload.conversationUrl, currentTitleRef.current)
+            }
           }
           if (!payload.ok) {
             setDraft(text)

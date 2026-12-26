@@ -4,9 +4,42 @@ import {
   registerDispatchGeminiReturnFiller,
   type PendingDispatchReturn
 } from './dispatch-return-bridge'
+import { updateDispatchTask, type DispatchTask, type DispatchWindowRef } from './dispatch-model'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
 
 const SPLIT_RATIO_KEY = 'orca.custom.dispatch.splitRatio.v1'
+
+export function applyDesktopDispatchWindow(
+  activeTask: DispatchTask | null,
+  mode: 'replace' | 'add',
+  nextWin: DispatchWindowRef,
+  showNotice: (text: string, tone?: 'ok' | 'warn') => void
+): void {
+  if (!activeTask) {
+    return
+  }
+  updateDispatchTask(activeTask.id, (prev) => {
+    if (mode === 'add') {
+      return {
+        ...prev,
+        windows: [...prev.windows, nextWin],
+        activeWindowIndex: prev.windows.length,
+        updatedAt: Date.now()
+      }
+    }
+    const nextList =
+      prev.windows.length > 0
+        ? prev.windows.map((w, idx) => (idx === prev.activeWindowIndex ? nextWin : w))
+        : [nextWin]
+    return {
+      ...prev,
+      windows: nextList,
+      activeWindowIndex: Math.min(prev.activeWindowIndex, nextList.length - 1),
+      updatedAt: Date.now()
+    }
+  })
+  showNotice(mode === 'add' ? `已新增子窗口：${nextWin.label}` : `已切换至：${nextWin.label}`)
+}
 
 export function readDispatchSplitRatio(): number {
   try {

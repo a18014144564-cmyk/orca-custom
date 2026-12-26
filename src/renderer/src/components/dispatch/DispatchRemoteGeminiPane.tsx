@@ -28,11 +28,13 @@ import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
 import { DispatchRemoteGeminiLoginModal } from './DispatchRemoteGeminiLoginModal'
 
 type Props = {
+  taskId: string | null
   hubHost: { environmentId: string; label: string } | null
   targetUrl: string
   notebookLabel: string | null
+  hasDuplicateUrl?: boolean
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
-  onConversationUrlChange: (url: string, title: string) => void
+  onConversationUrlChange: (taskId: string, url: string, title: string) => void
   onSwitchToLocal: () => void
   onNotice?: (text: string, tone?: 'ok' | 'warn') => void
   onHubLoginState?: (loggedIn: boolean) => void
@@ -41,9 +43,11 @@ type Props = {
 export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Props>(
   function DispatchRemoteGeminiPane(
     {
+      taskId,
       hubHost,
       targetUrl,
       notebookLabel,
+      hasDuplicateUrl = false,
       onActionFromGemini,
       onConversationUrlChange,
       onSwitchToLocal,
@@ -57,6 +61,9 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
     const scrollRef = useRef<HTMLDivElement | null>(null)
     const currentUrlRef = useRef(targetUrl || DEFAULT_GEMINI_URL)
     const currentTitleRef = useRef(notebookLabel || 'Google Gemini')
+    const ownerTaskIdRef = useRef<string | null>(taskId)
+    const loadSeqRef = useRef(0)
+    const lastLoadedKeyRef = useRef('')
     const onHubLoginStateRef = useRef(onHubLoginState)
     const onNoticeRef = useRef(onNotice)
     useEffect(() => {
@@ -79,14 +86,16 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
     )
 
     const loadConversation = useCallback(
-      async (urlOverride?: string, nbOverride?: string) => {
+      async (urlOverride?: string, nbOverride?: string, forceDup?: boolean) => {
         if (!target) {
           return
         }
+        const seq = ++loadSeqRef.current
         setLoading(true)
         setErrorText(null)
         const nextUrl = urlOverride ?? currentUrlRef.current
-        const convUrl = isGeminiSpecificUrl(nextUrl) ? nextUrl : undefined
+        const useDup = forceDup ?? hasDuplicateUrl
+        const convUrl = !useDup && isGeminiSpecificUrl(nextUrl) ? nextUrl : undefined
         const nbName = !convUrl ? (nbOverride ?? notebookLabel ?? undefined) : undefined
         try {
           const res = await callRuntimeRpc<GeminiHubConversationResult>(
@@ -95,6 +104,9 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
             { conversationUrl: convUrl, notebookName: nbName },
             { timeoutMs: 60_000, responseTimeoutMs: 60_000 }
           )
+          if (seq !== loadSeqRef.current) {
+            return
+          }
           setLoggedIn(res.loggedIn)
           onHubLoginStateRef.current?.(res.loggedIn)
           setMessages(res.messages)
@@ -106,23 +118,39 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
             setErrorText(t('dispatch.hubUnavailable', 'Remote Gemini hub is unavailable.'))
           }
         } catch (err) {
+          if (seq !== loadSeqRef.current) {
+            return
+          }
           setErrorText(
             err instanceof Error
               ? err.message
               : t('dispatch.hubLoadFailed', 'Failed to load remote Gemini.')
           )
         }
-        setLoading(false)
+        if (seq === loadSeqRef.current) {
+          setLoading(false)
+        }
       },
-      [notebookLabel, t, target]
+      [hasDuplicateUrl, notebookLabel, t, target]
     )
 
     useEffect(() => {
-      if (hubEnvId) {
-        currentUrlRef.current = targetUrl || DEFAULT_GEMINI_URL
-        void loadConversation(targetUrl, notebookLabel ?? undefined)
+      const prevOwner = ownerTaskIdRef.current
+      ownerTaskIdRef.current = taskId
+      if (!hubEnvId) {
+        return
       }
-    }, [hubEnvId, targetUrl, notebookLabel, loadConversation])
+      const nextKey = `${hubEnvId}|${taskId ?? ''}|${hasDuplicateUrl ? '' : targetUrl}|${notebookLabel ?? ''}|${hasDuplicateUrl ? '1' : '0'}`
+      if (prevOwner !== taskId) {
+        setMessages([])
+      }
+      if (lastLoadedKeyRef.current === nextKey) {
+        return
+      }
+      lastLoadedKeyRef.current = nextKey
+      currentUrlRef.current = hasDuplicateUrl ? DEFAULT_GEMINI_URL : targetUrl || DEFAULT_GEMINI_URL
+      void loadConversation(targetUrl, notebookLabel ?? undefined, hasDuplicateUrl)
+    }, [hasDuplicateUrl, hubEnvId, loadConversation, notebookLabel, targetUrl, taskId])
 
     useEffect(() => {
       if (scrollRef.current) {
@@ -139,6 +167,7 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
       setErrorText(null)
       setDraft('')
       setMessages((prev) => [...prev, { id: `local_${Date.now()}`, role: 'user', text }])
+      const sendTaskId = ownerTaskIdRef.current
       const convUrl = isGeminiSpecificUrl(currentUrlRef.current) ? currentUrlRef.current : undefined
       const nbName = !convUrl ? (notebookLabel ?? undefined) : undefined
       try {
@@ -148,13 +177,18 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
           { text, conversationUrl: convUrl, notebookName: nbName },
           { timeoutMs: 120_000, responseTimeoutMs: 120_000 }
         )
+        if (sendTaskId !== ownerTaskIdRef.current) {
+          return
+        }
         setLoggedIn(res.loggedIn)
         onHubLoginStateRef.current?.(res.loggedIn)
         setMessages(res.messages)
         if (res.conversationUrl && isGeminiSpecificUrl(res.conversationUrl)) {
           currentUrlRef.current = res.conversationUrl
           currentTitleRef.current = res.title || currentTitleRef.current
-          onConversationUrlChange(res.conversationUrl, currentTitleRef.current)
+          if (sendTaskId) {
+            onConversationUrlChange(sendTaskId, res.conversationUrl, currentTitleRef.current)
+          }
         }
         if (!res.ok) {
           setDraft(text)

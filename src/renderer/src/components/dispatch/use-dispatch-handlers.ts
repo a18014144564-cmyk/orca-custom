@@ -268,24 +268,22 @@ export function useDispatchHandlers(args: {
     [activeTask, showNotice]
   )
 
-  const handleConversationUrlChange = useCallback(
-    (url: string, title: string) => {
-      if (!activeTask || !url.includes('gemini.google.com')) {
-        return
+  const handleConversationUrlChange = useCallback((taskId: string, url: string, title: string) => {
+    if (!taskId || !url.includes('gemini.google.com')) {
+      return
+    }
+    updateDispatchTask(taskId, (prev) => {
+      const shouldUpdate = isGeminiConversationUrl(url) || prev.geminiUrl === DEFAULT_GEMINI_URL
+      if (!shouldUpdate || (prev.geminiUrl === url && prev.geminiTitle === title)) {
+        return prev
       }
-      const shouldUpdate =
-        isGeminiConversationUrl(url) || activeTask.geminiUrl === DEFAULT_GEMINI_URL
-      if (!shouldUpdate || (activeTask.geminiUrl === url && activeTask.geminiTitle === title)) {
-        return
-      }
-      updateDispatchTask(activeTask.id, (prev) => ({
+      return {
         ...prev,
         geminiUrl: url,
         geminiTitle: title || prev.geminiTitle
-      }))
-    },
-    [activeTask]
-  )
+      }
+    })
+  }, [])
 
   return {
     handleDispatchPrompt,

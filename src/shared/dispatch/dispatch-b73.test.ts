@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
-import { findDispatchBindingForSession } from './dispatch-session-binding'
+import {
+  findDispatchBindingForSession,
+  hasDuplicateDispatchGeminiUrl,
+  shouldActivateNotebookOnTaskSwitch
+} from './dispatch-session-binding'
 import {
   aggregateProjectWindows,
   GEMINI_HUB_LOCAL_MODE_KEY,
@@ -161,6 +165,27 @@ describe('dispatch b73 helpers', () => {
     expect(findDispatchBindingForSession(state, 'sess-pane')?.window.id).toBe('w3')
     expect(findDispatchBindingForSession(state, 'missing')).toBeNull()
     expect(findDispatchBindingForSession(state, null)).toBeNull()
+  })
+
+  it('detects duplicate Gemini URLs across tasks bound to different notebooks', () => {
+    const sharedUrl = 'https://gemini.google.com/app/abc123'
+    const tasks = [
+      { id: 't1', geminiUrl: sharedUrl, notebookName: '大明白bot窗口修复' },
+      { id: 't2', geminiUrl: sharedUrl, notebookName: '风神·托管版 Orca（参谋室）' },
+      { id: 't3', geminiUrl: 'https://gemini.google.com/app', notebookName: '另一个' }
+    ]
+    expect(hasDuplicateDispatchGeminiUrl(tasks, tasks[0])).toBe(true)
+    expect(hasDuplicateDispatchGeminiUrl(tasks, tasks[1])).toBe(true)
+    expect(hasDuplicateDispatchGeminiUrl(tasks, tasks[2])).toBe(false)
+    expect(shouldActivateNotebookOnTaskSwitch(sharedUrl, '大明白bot窗口修复', true)).toBe(true)
+    expect(shouldActivateNotebookOnTaskSwitch(sharedUrl, '大明白bot窗口修复', false)).toBe(false)
+    expect(
+      shouldActivateNotebookOnTaskSwitch(
+        'https://gemini.google.com/app',
+        '大明白bot窗口修复',
+        false
+      )
+    ).toBe(true)
   })
 
   it('immediately picks connected remote win with projects on client win32 PC while probing or unlogged-in', () => {

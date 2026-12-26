@@ -16,7 +16,12 @@ import {
   type DispatchTask,
   type DispatchWindowRef
 } from './dispatch-model'
-import { useDispatchGeminiReturnBridge, useDispatchSplitRatio } from './dispatch-split-state'
+import {
+  applyDesktopDispatchWindow,
+  useDispatchGeminiReturnBridge,
+  useDispatchSplitRatio
+} from './dispatch-split-state'
+import { hasDuplicateDispatchGeminiUrl } from '../../../../shared/dispatch/dispatch-session-binding'
 import { useLocalDispatchHostId } from './dispatch-host-identity'
 import { useDispatchTargets } from './use-dispatch-targets'
 import { useGeminiHubTarget } from './use-gemini-hub-target'
@@ -108,6 +113,10 @@ export default function DispatchPage(): React.JSX.Element {
   const activeWindow: DispatchWindowRef | null = activeTask
     ? (activeTask.windows[activeTask.activeWindowIndex] ?? activeTask.windows[0] ?? null)
     : null
+  const hasDuplicateUrl = useMemo(
+    () => hasDuplicateDispatchGeminiUrl(state.tasks, activeTask),
+    [activeTask, state.tasks]
+  )
 
   const filteredTasks = useMemo(() => {
     return state.tasks.filter((task) => {
@@ -191,30 +200,7 @@ export default function DispatchPage(): React.JSX.Element {
   }
 
   const handleApplyWindow = (mode: 'replace' | 'add', nextWin: DispatchWindowRef) => {
-    if (!activeTask) {
-      return
-    }
-    updateDispatchTask(activeTask.id, (prev) => {
-      if (mode === 'add') {
-        return {
-          ...prev,
-          windows: [...prev.windows, nextWin],
-          activeWindowIndex: prev.windows.length,
-          updatedAt: Date.now()
-        }
-      }
-      const nextList =
-        prev.windows.length > 0
-          ? prev.windows.map((w, idx) => (idx === prev.activeWindowIndex ? nextWin : w))
-          : [nextWin]
-      return {
-        ...prev,
-        windows: nextList,
-        activeWindowIndex: Math.min(prev.activeWindowIndex, nextList.length - 1),
-        updatedAt: Date.now()
-      }
-    })
-    showNotice(mode === 'add' ? `已新增子窗口：${nextWin.label}` : `已切换至：${nextWin.label}`)
+    applyDesktopDispatchWindow(activeTask, mode, nextWin, showNotice)
   }
 
   const handleActionFromGemini = useCallback((action: 'send-bound' | 'new-tab', text: string) => {
@@ -319,9 +305,11 @@ export default function DispatchPage(): React.JSX.Element {
             {hub.hubMode === 'remote' ? (
               <DispatchRemoteGeminiPane
                 ref={geminiRef}
+                taskId={activeTask?.id ?? null}
                 hubHost={hub.remoteHubHost}
                 targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
                 notebookLabel={activeTask?.notebookName ?? null}
+                hasDuplicateUrl={hasDuplicateUrl}
                 onActionFromGemini={handleActionFromGemini}
                 onConversationUrlChange={handleConversationUrlChange}
                 onSwitchToLocal={() => hub.setManualHubSelection('local')}
@@ -335,7 +323,10 @@ export default function DispatchPage(): React.JSX.Element {
             ) : (
               <DispatchGeminiPane
                 ref={geminiRef}
+                taskId={activeTask?.id ?? null}
                 targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+                notebookName={activeTask?.notebookName ?? null}
+                hasDuplicateUrl={hasDuplicateUrl}
                 onActionFromGemini={handleActionFromGemini}
                 onConversationUrlChange={handleConversationUrlChange}
               />
@@ -357,6 +348,11 @@ export default function DispatchPage(): React.JSX.Element {
             <>
               <div className="dispatch-split-divider" onMouseDown={startSplitResize} />
               <DispatchRightChatPane
+                key={
+                  activeTask && activeWindow
+                    ? `${activeTask.id}:${activeWindow.id}`
+                    : (activeTask?.id ?? 'none')
+                }
                 activeTask={activeTask}
                 activeWindow={activeWindow}
                 localRuntimeId={localRuntimeId}

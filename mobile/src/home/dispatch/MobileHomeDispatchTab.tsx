@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View } from 'react-native'
 import {
-  buildReturnToGeminiMessage,
   createDispatchId,
   DEFAULT_GEMINI_URL,
   getDispatchAttentionCount,
@@ -11,11 +10,12 @@ import {
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
+import { hasDuplicateDispatchGeminiUrl } from '../../../../src/shared/dispatch/dispatch-session-binding'
 import { PickerModal } from '../../components/sheets/PickerModal'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useThemedStyles } from '../../theme/themed-styles'
 import type { MobileHomeData } from '../use-mobile-home-data'
-import { readMobileDispatchPeers, readMobileDispatchWindowResult } from './mobile-dispatch-actions'
+import { readMobileDispatchPeers } from './mobile-dispatch-actions'
 import {
   buildMobileSourcePickerOptions,
   buildMobileTargetPickerOptions
@@ -32,7 +32,8 @@ import {
 } from './mobile-dispatch-store'
 import {
   applyMobileDispatchWindow,
-  handleMobileDispatchSourceSelect
+  handleMobileDispatchSourceSelect,
+  returnMobileWindowToGemini
 } from './mobile-dispatch-source-action'
 import { MobileDispatchBottomComposer } from './MobileDispatchBottomComposer'
 import {
@@ -104,6 +105,10 @@ export function MobileHomeDispatchTab(props: {
   const activeWindow = activeTask
     ? (activeTask.windows[activeTask.activeWindowIndex] ?? activeTask.windows[0] ?? null)
     : null
+  const hasDuplicateUrl = useMemo(
+    () => hasDuplicateDispatchGeminiUrl(state.tasks, activeTask),
+    [activeTask, state.tasks]
+  )
   const { unreadCount } = getDispatchAttentionCount(state)
 
   const resolveWindowLabel = useCallback(
@@ -150,22 +155,20 @@ export function MobileHomeDispatchTab(props: {
     setComposerOpen(true)
   }, [])
 
-  const handleConversationUrlChange = useCallback(
-    (url: string, title: string) => {
-      if (!activeTask || !url.includes('gemini.google.com')) {
-        return
+  const handleConversationUrlChange = useCallback((taskId: string, url: string, title: string) => {
+    if (!taskId || !url.includes('gemini.google.com')) {
+      return
+    }
+    updateMobileDispatchTask(taskId, (prev) => {
+      if (!isGeminiSpecificUrl(url) && prev.geminiUrl !== DEFAULT_GEMINI_URL) {
+        return prev
       }
-      if (!isGeminiSpecificUrl(url) && activeTask.geminiUrl !== DEFAULT_GEMINI_URL) {
-        return
+      if (prev.geminiUrl === url && prev.geminiTitle === title) {
+        return prev
       }
-      updateMobileDispatchTask(activeTask.id, (prev) => ({
-        ...prev,
-        geminiUrl: url,
-        geminiTitle: title || prev.geminiTitle
-      }))
-    },
-    [activeTask]
-  )
+      return { ...prev, geminiUrl: url, geminiTitle: title || prev.geminiTitle }
+    })
+  }, [])
 
   const handleCreateTask = (payload: MobileCreateTaskPayload) => {
     const now = Date.now()
@@ -230,25 +233,15 @@ export function MobileHomeDispatchTab(props: {
         onOpenTargetPicker={() => setTargetPickerOpen(true)}
         onNewTask={() => openWizard('create')}
         onToggleRightPane={() => setRightOpen((prev) => !prev)}
-        onReturnToGemini={() => {
-          if (!activeTask || !activeWindow) {
-            return
-          }
-          selectMobileDispatchTask(activeTask.id)
-          void readMobileDispatchWindowResult(props.data, activeWindow).then(async (summary) => {
-            const filled = await geminiRef.current?.fillInput(
-              buildReturnToGeminiMessage(activeWindow, summary)
-            )
-            setNotice({
-              tone: filled?.ok ? 'ok' : 'warn',
-              text: filled?.ok
-                ? '已填回 Gemini 输入框'
-                : filled?.usedClipboard
-                  ? '未能自动填入，已复制到剪贴板'
-                  : '未能自动填入或复制'
-            })
+        onReturnToGemini={() =>
+          returnMobileWindowToGemini({
+            data: props.data,
+            activeTask,
+            activeWindow,
+            geminiRef,
+            setNotice
           })
-        }}
+        }
         onFocusWindow={() => {
           if (activeWindow && props.onOpenWindow) {
             props.onOpenWindow(activeWindow)
@@ -263,9 +256,11 @@ export function MobileHomeDispatchTab(props: {
             <MobileRemoteGeminiPane
               ref={geminiRef}
               visible
+              taskId={activeTask?.id ?? null}
               hubHost={hub.remoteHubHost}
               targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
               notebookLabel={activeTask?.notebookName ?? null}
+              hasDuplicateUrl={hasDuplicateUrl}
               onActionFromGemini={handleActionFromGemini}
               onConversationUrlChange={handleConversationUrlChange}
               onSwitchToLocal={() => hub.setManualHubSelection('local')}
@@ -280,7 +275,10 @@ export function MobileHomeDispatchTab(props: {
             <MobileDispatchGeminiPane
               ref={geminiRef}
               visible
+              taskId={activeTask?.id ?? null}
               targetUrl={activeTask?.geminiUrl ?? DEFAULT_GEMINI_URL}
+              notebookName={activeTask?.notebookName ?? null}
+              hasDuplicateUrl={hasDuplicateUrl}
               onActionFromGemini={handleActionFromGemini}
               onConversationUrlChange={handleConversationUrlChange}
             />
@@ -289,6 +287,11 @@ export function MobileHomeDispatchTab(props: {
         {props.wideLayout && rightOpen ? (
           <View style={styles.geminiWrap}>
             <MobileRightChatPane
+              key={
+                activeTask && activeWindow
+                  ? `${activeTask.id}:${activeWindow.id}`
+                  : (activeTask?.id ?? 'none')
+              }
               data={props.data}
               activeTask={activeTask}
               activeWindow={activeWindow}

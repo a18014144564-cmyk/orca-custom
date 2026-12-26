@@ -8,8 +8,10 @@ import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-s
 import {
   applyScannedDispatchNotebooks,
   DEFAULT_GEMINI_URL,
-  getDispatchState
+  getDispatchState,
+  isGeminiSpecificUrl
 } from './dispatch-model'
+import { useDispatchGeminiSwitch } from './use-dispatch-gemini-switch'
 import {
   buildActivateGeminiNotebookScript,
   buildDispatchInjectScript,
@@ -35,9 +37,12 @@ export type DispatchGeminiPaneHandle = {
 }
 
 type Props = {
+  taskId: string | null
   targetUrl: string
+  notebookName?: string | null
+  hasDuplicateUrl?: boolean
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
-  onConversationUrlChange: (url: string, title: string) => void
+  onConversationUrlChange: (taskId: string, url: string, title: string) => void
   onUrlStateChange?: (url: string) => void
 }
 
@@ -45,7 +50,15 @@ const DISPATCH_BROWSER_PAGE_ID = 'dispatch-gemini-pane'
 
 export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Props>(
   function DispatchGeminiPane(
-    { targetUrl, onActionFromGemini, onConversationUrlChange, onUrlStateChange },
+    {
+      taskId,
+      targetUrl,
+      notebookName = null,
+      hasDuplicateUrl = false,
+      onActionFromGemini,
+      onConversationUrlChange,
+      onUrlStateChange
+    },
     ref
   ): React.JSX.Element {
     const t = useTranslate()
@@ -60,6 +73,22 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
     const lastAllowedUrlRef = useRef(targetUrl || DEFAULT_GEMINI_URL)
     const currentTitleRef = useRef('Google Gemini')
     const [displayUrl, setDisplayUrl] = useState(targetUrl || DEFAULT_GEMINI_URL)
+    const {
+      ownerTaskIdRef,
+      staleUrlRef,
+      switchingUntilRef,
+      pendingNotebookOnLoadRef,
+      activateNotebookImpl
+    } = useDispatchGeminiSwitch({
+      taskId,
+      targetUrl,
+      notebookName,
+      hasDuplicateUrl,
+      webviewRef,
+      currentUrlRef,
+      setDisplayUrl,
+      onUrlStateChange
+    })
     const [loading, setLoading] = useState(true)
     const [attachError, setAttachError] = useState<string | null>(null)
     const callbacksRef = useRef({ onActionFromGemini, onConversationUrlChange, onUrlStateChange })
@@ -136,13 +165,35 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         currentUrlRef.current = nextUrl
         setDisplayUrl(nextUrl)
         callbacksRef.current.onUrlStateChange?.(nextUrl)
-        callbacksRef.current.onConversationUrlChange(nextUrl, currentTitleRef.current)
+        const owner = ownerTaskIdRef.current
+        const isStale =
+          staleUrlRef.current !== null &&
+          nextUrl === staleUrlRef.current &&
+          switchingUntilRef.current > Date.now()
+        if (!isStale) {
+          staleUrlRef.current = null
+          switchingUntilRef.current = 0
+          if (owner) {
+            callbacksRef.current.onConversationUrlChange(owner, nextUrl, currentTitleRef.current)
+          }
+        }
         injectButtons()
       }
 
       const onDomReady = () => {
         setLoading(false)
         injectButtons()
+        const pendingNb = pendingNotebookOnLoadRef.current
+        if (pendingNb && !isGeminiSpecificUrl(currentUrlRef.current)) {
+          pendingNotebookOnLoadRef.current = null
+          setTimeout(() => {
+            if (!disposed) {
+              void webview
+                .executeJavaScript(buildActivateGeminiNotebookScript(pendingNb))
+                .catch(() => undefined)
+            }
+          }, 350)
+        }
         if (getDispatchState().notebooks.length === 0) {
           setTimeout(() => {
             if (!disposed) {
@@ -169,7 +220,15 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       }
       const onTitleUpdated = (event: Electron.PageTitleUpdatedEvent) => {
         currentTitleRef.current = event.title || 'Google Gemini'
-        callbacksRef.current.onConversationUrlChange(currentUrlRef.current, currentTitleRef.current)
+        const owner = ownerTaskIdRef.current
+        if (!owner || switchingUntilRef.current > Date.now() || staleUrlRef.current !== null) {
+          return
+        }
+        callbacksRef.current.onConversationUrlChange(
+          owner,
+          currentUrlRef.current,
+          currentTitleRef.current
+        )
       }
       const onConsoleMessage = (event: Electron.ConsoleMessageEvent) => {
         if (!event.message.startsWith(DISPATCH_CONSOLE_PREFIX)) {
@@ -254,22 +313,16 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           .unregisterGuest({ browserPageId: DISPATCH_BROWSER_PAGE_ID })
           .catch(() => undefined)
       }
-    }, [injectButtons, partition, rescanNotebooks, t])
-
-    useEffect(() => {
-      const next = targetUrl || DEFAULT_GEMINI_URL
-      if (next === currentUrlRef.current) {
-        return
-      }
-      currentUrlRef.current = next
-      setDisplayUrl(next)
-      callbacksRef.current.onUrlStateChange?.(next)
-      try {
-        void webviewRef.current?.loadURL(next)
-      } catch {
-        // Guest may still be initializing.
-      }
-    }, [targetUrl])
+    }, [
+      injectButtons,
+      ownerTaskIdRef,
+      partition,
+      pendingNotebookOnLoadRef,
+      rescanNotebooks,
+      staleUrlRef,
+      switchingUntilRef,
+      t
+    ])
 
     useImperativeHandle(
       ref,
@@ -312,34 +365,11 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           webviewRef.current?.reload()
         },
         rescanNotebooks,
-        activateNotebook: (name: string) => {
-          const webview = webviewRef.current
-          if (!webview) {
-            return
-          }
-          if (!isGeminiOriginUrl(currentUrlRef.current)) {
-            const onReady = () => {
-              webview.removeEventListener('dom-ready', onReady)
-              setTimeout(() => {
-                void webview
-                  .executeJavaScript(buildActivateGeminiNotebookScript(name))
-                  .catch(() => undefined)
-              }, 350)
-            }
-            webview.addEventListener('dom-ready', onReady)
-            currentUrlRef.current = DEFAULT_GEMINI_URL
-            setDisplayUrl(DEFAULT_GEMINI_URL)
-            void webview.loadURL(DEFAULT_GEMINI_URL)
-            return
-          }
-          void webview
-            .executeJavaScript(buildActivateGeminiNotebookScript(name))
-            .catch(() => undefined)
-        },
+        activateNotebook: activateNotebookImpl,
         openLoginModal: () => undefined,
         getCurrent: () => ({ url: currentUrlRef.current, title: currentTitleRef.current })
       }),
-      [rescanNotebooks]
+      [activateNotebookImpl, rescanNotebooks]
     )
 
     const offGeminiOrigin = !isGeminiOriginUrl(displayUrl)

@@ -209,28 +209,66 @@ export function buildActivateGeminiNotebookScript(name: string): string {
   return `(() => {
     const target = ${JSON.stringify(name.trim().toLowerCase())};
     if (!target) return false;
+    if (window.__orcaDispatchActivateTimer) {
+      clearTimeout(window.__orcaDispatchActivateTimer);
+      window.__orcaDispatchActivateTimer = null;
+    }
     const ICON_SELECTOR = 'mat-icon, svg, [role="img"], .google-symbols, .material-icons, .material-symbols-outlined, [data-orca-dispatch-bar], button[aria-label*="固定"], button[aria-label*="Pin" i], button[aria-label*="更多"], button[aria-label*="More" i]';
+    const SIDEBAR_SELECTOR = 'mat-sidenav, bard-sidenav, nav, aside, [role="navigation"]';
+    const ITEM_SELECTOR = 'a, button, [role="button"], [role="listitem"], mat-list-item, li';
     function clean(el) {
       const clone = el.cloneNode(true);
       clone.querySelectorAll(ICON_SELECTOR).forEach((n) => n.remove());
       return (clone.innerText || clone.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
     }
-    function clickMatch() {
-      const nodes = document.querySelectorAll('a, button, [role="button"], [role="listitem"], mat-list-item, li');
+    function findAndClickIn(root) {
+      const nodes = root.querySelectorAll(ITEM_SELECTOR);
       for (const el of nodes) {
         if (clean(el) === target) {
-          const clickable = el.querySelector('a, button, [role="button"]') || el;
+          const clickable = el.matches('a, button, [role="button"]')
+            ? el
+            : (el.querySelector('a, button, [role="button"]') || el);
           clickable.click();
           return true;
         }
       }
       return false;
     }
+    function clickMatch() {
+      const sidebars = Array.from(document.querySelectorAll(SIDEBAR_SELECTOR));
+      for (const root of sidebars) {
+        if (findAndClickIn(root)) return true;
+      }
+      return findAndClickIn(document);
+    }
+    function closeOverlayIfOpen(btn) {
+      const hasBackdrop = Boolean(document.querySelector('.cdk-overlay-backdrop, [data-test-id*="overlay-backdrop" i]'));
+      if (hasBackdrop && btn.getAttribute('aria-expanded') === 'true') {
+        btn.click();
+      }
+    }
     if (clickMatch()) return true;
     const btn = document.querySelector(${JSON.stringify(MENU_BUTTON_SELECTOR)});
     if (btn) {
       btn.click();
-      setTimeout(() => { clickMatch(); }, 450);
+      const delays = [200, 450, 800, 1200];
+      let step = 0;
+      const attempt = () => {
+        if (clickMatch()) {
+          window.__orcaDispatchActivateTimer = setTimeout(() => {
+            window.__orcaDispatchActivateTimer = null;
+            closeOverlayIfOpen(btn);
+          }, 120);
+          return;
+        }
+        step += 1;
+        if (step < delays.length) {
+          window.__orcaDispatchActivateTimer = setTimeout(attempt, delays[step] - delays[step - 1]);
+        } else {
+          window.__orcaDispatchActivateTimer = null;
+        }
+      };
+      window.__orcaDispatchActivateTimer = setTimeout(attempt, delays[0]);
       return true;
     }
     return false;
