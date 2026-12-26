@@ -109,10 +109,10 @@ export default function FengshenModulesPage({
         { moduleId: mod.id },
         15_000
       )
-      setNotice(`已通过纯空壳脱敏扫描并分享至「本公司共享」：${shared.title}`)
+      setNotice(`已自动脱敏并分享至「本公司共享」：${shared.title}`)
       void loadModules()
     } catch (err) {
-      setNotice(sanitizeUiErrorMessage(err, '模块分享失败，请确认仅含安全只读查询。'))
+      setNotice(sanitizeUiErrorMessage(err, '模块分享失败，请确认不含敏感信息后重试。'))
     }
   }
 
@@ -191,7 +191,7 @@ export default function FengshenModulesPage({
                 </span>
               </div>
               <p className="text-xs leading-5 text-muted-foreground">
-                0-Token 秒刷模块直连您当前岗位的安全屏障只读视图，不消耗公司 AI 算力包；所有共享模块强制纯空壳脱敏且禁裸脚本。
+                汇集官方与本公司常用经营报表及分析模板，打开即查所辖商圈与站点数据。
               </p>
             </div>
           </div>
@@ -242,7 +242,7 @@ export default function FengshenModulesPage({
               </div>
             ) : activeList.length === 0 ? (
               <div className="col-span-full rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
-                当前栏目暂无模块，可在对话中沉淀常用查询或业务分析套路。
+                当前栏目暂无模块，可在对话中沉淀常用查询或业务分析模板。
               </div>
             ) : (
               activeList.map((mod) => (
@@ -256,12 +256,12 @@ export default function FengshenModulesPage({
                         {mod.tier === 'zero_token' ? (
                           <>
                             <Zap className="size-3" />
-                            <span>0-Token 直跑</span>
+                            <span>即时报表</span>
                           </>
                         ) : (
                           <>
                             <Sparkles className="size-3" />
-                            <span>AI 专员套路</span>
+                            <span>分析模板</span>
                           </>
                         )}
                       </span>
@@ -315,7 +315,7 @@ export default function FengshenModulesPage({
         {tab === 'boss_inspect' && isBoss ? (
           <section className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              仅展示本公司全体员工的私有模块空壳与自用次数，不暴露下属私密聊天记录与未分享文件。
+              仅展示本公司成员沉淀的模块名称与使用次数，个人对话与文件保持私密。
             </p>
             {employeePrivate.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
@@ -390,7 +390,7 @@ export default function FengshenModulesPage({
         {tab === 'superadmin_global' && isSuperAdmin ? (
           <section className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              平台最高总管专属：跨代理商模块热度巡检，一键执行二次强空壳脱敏（抹除来源企业名、城市站点指纹与固定阈值，统一署名「观澜官方精选」）并零重启反哺全平台。
+              平台最高总管专属：跨企业模块热度巡检，一键脱敏抹除来源企业与站点信息，统一署名「观澜官方精选」发布至全平台。
             </p>
             {globalRanking.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
@@ -406,7 +406,7 @@ export default function FengshenModulesPage({
                     <div>
                       <p className="font-medium text-foreground">{item.title}</p>
                       <p className="text-muted-foreground">
-                        热度 {item.runCount} 次 · 省流 {item.savedTokenRuns} 次
+                        热度 {item.runCount} 次
                       </p>
                     </div>
                     <Button type="button" size="sm" className="h-7 gap-1 text-xs">
@@ -425,8 +425,7 @@ export default function FengshenModulesPage({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold">{runResult.title} · 实时直跑结果</h2>
               <span className="text-xs text-muted-foreground">
-                共 {runResult.rowCount} 条 · 本次消耗 {runResult.tokensUsed} Token（大模型调用{' '}
-                {runResult.llmCalls} 次）
+                共 {runResult.rowCount} 条记录
               </span>
             </div>
             <UbCompactDataTable result={runResult} />
