@@ -262,16 +262,20 @@ export function decideDispatchGeminiUrlAutoBind(args: {
 
 export function upgradeDispatchWindowLabel(win: DispatchWindowRef, liveTitle?: string): string {
   const title = liveTitle?.trim()
-  if (!title || isGenericDispatchWindowTitle(title)) {
+  if (
+    !title ||
+    isGenericDispatchWindowTitle(title) ||
+    /^(new chat|子对话|新子对话)$/i.test(title)
+  ) {
     return win.label
   }
-  const parts = win.label
-    .split('·')
-    .map((s) => s.trim())
-    .filter(Boolean)
-  const last = parts.at(-1) ?? ''
-  if (!isGenericDispatchWindowTitle(last) && last !== win.repoName && last !== win.worktreeName) {
+  const owner = win.kind === 'bot' ? win.botName || 'Bot' : win.repoName || win.worktreeName
+  if (
+    title === owner ||
+    title === win.hostLabel ||
+    (win.botName && title === `Bot ${win.botName}`)
+  ) {
     return win.label
   }
-  return [win.hostLabel, win.repoName || win.worktreeName, title].filter(Boolean).join(' · ')
+  return [win.hostLabel, owner, title].filter(Boolean).join(' · ')
 }

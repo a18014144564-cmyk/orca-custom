@@ -2,7 +2,12 @@ import { translate } from '@/i18n/i18n'
 import { selectFolderWorkspaces } from '@/store/workspaces/catalog/workspace-record-fields'
 import type { AgentPaneThread } from '@/components/activity/threads/activity-thread-types'
 import type { AgentStatusEntry } from '../../../../../shared/agent-status/contracts/agent-status-types'
-import { chatPaneKey } from '../../../../../shared/agent-session/view/chat-pane-address'
+import { chatPaneKeySessionId } from '../../../../../shared/agent-session/view/chat-pane-address'
+import {
+  isDispatchBoundBotHome,
+  isDispatchBoundPaneOrSession,
+  type DispatchBoundWindowIndex
+} from '../../../../../shared/dispatch/dispatch-window-sync'
 import type { Bot } from '../../../../../shared/bot-types'
 import type { BotGroup } from '../../../../../shared/bots/bot-group'
 import { isHome, type BotHomeOwner } from '../../../../../shared/bots/bot-homes'
@@ -11,11 +16,7 @@ import {
   type ExecutionHostId
 } from '../../../../../shared/execution-host/execution-host'
 import type { FolderWorkspace } from '../../../../../shared/folder-workspaces/folder-workspace-types'
-import { getFolderWorkspaceHostIdentity } from '../../../../../shared/folder-workspaces/folder-workspace-worktree'
-import {
-  selectWorkspaceLastActivityAt,
-  type ActivityStamps
-} from '@/store/slices/worktrees/session/workspace-activity-stamps'
+import type { ActivityStamps } from '@/store/slices/worktrees/session/workspace-activity-stamps'
 import type { Repo } from '../../../../../shared/repository/repo-types'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../../shared/workspace/identity/floating-workspace-id'
 import { folderWorkspaceKey } from '../../../../../shared/workspace/identity/workspace-scope'
@@ -27,25 +28,19 @@ import {
 import type { HostPlatformBucket } from './sidebar-four-zone-model'
 import {
   buildDesktopTeamContext,
-  entryStatusForRunning,
   groupDesktopRunningItemsBySection,
   isDesktopBotSideChatExcluded,
-  isDesktopOrchestrationDispatchedPrompt,
   isDesktopRunningWindowDismissed,
   resolveDesktopEffectiveActivityAt,
   shouldKeepDesktopRunningWindow,
-  threadStatusForRunning,
-  type DesktopRunningWindowStatus
+  threadStatusForRunning
 } from './sidebar-running-filters'
 import {
   isDesktopRunningWindowCompletedUnseen,
   type DesktopRunningWindowsPrefs
 } from './sidebar-running-prefs'
-import { buildDesktopBotGroupItem } from './sidebar-running-group-item'
-import {
-  resolveDesktopRunningQuestion,
-  resolveDesktopThreadQuestion
-} from './sidebar-running-question'
+import { buildDesktopBotGroupItem, buildDesktopBotHomeItem } from './sidebar-running-group-item'
+import { resolveDesktopThreadQuestion } from './sidebar-running-question'
 import {
   compareRunningTreeItems,
   getDesktopAutoExpiredAt,
@@ -88,6 +83,7 @@ export function buildDesktopRunningWindows(args: {
   canonicalHostById?: ReadonlyMap<ExecutionHostId, ExecutionHostId>
   defaultHostId: ExecutionHostId
   prefs: DesktopRunningWindowsPrefs
+  dispatchBound?: DispatchBoundWindowIndex
   now?: number
 }): DesktopRunningWindowsModel {
   const now = args.now ?? Date.now()
@@ -141,6 +137,13 @@ export function buildDesktopRunningWindows(args: {
 
   for (const thread of args.allThreads) {
     if (thread.worktree.id === FLOATING_TERMINAL_WORKTREE_ID) {
+      continue
+    }
+    const threadSessionId =
+      chatPaneKeySessionId(thread.paneKey) ??
+      thread.paneEntry?.orcaSessionId ??
+      thread.currentAgentEntry?.orcaSessionId
+    if (isDispatchBoundPaneOrSession(args.dispatchBound, thread.paneKey, threadSessionId)) {
       continue
     }
     const repo = thread.repo ?? repoById.get(thread.worktree.repoId) ?? null
@@ -251,53 +254,26 @@ export function buildDesktopRunningWindows(args: {
     const canonicalHost = canonicalOf(bot.hostId)
     const botGroupKey = `bot-home:${canonicalHost}::${bot.id}`
     const sideSummary = botsWithKeptSideChats.get(botGroupKey)
-    const isTeamMember =
-      teamMemberKeys.has(`${bot.hostId}::${bot.id}`) || teamMemberKeys.has(`remote::${bot.id}`)
-    const home = folderById.get(bot.folderWorkspaceId)
-    const directEntry = bot.chatSessionId
-      ? args.agentStatusByPaneKey.get(chatPaneKey(bot.chatSessionId))
-      : undefined
-    if (
-      !sideSummary &&
-      isTeamMember &&
-      (!directEntry || isDesktopOrchestrationDispatchedPrompt(directEntry.prompt))
-    ) {
+    if (!sideSummary && isDispatchBoundBotHome(args.dispatchBound, bot.id, bot.chatSessionId)) {
       continue
     }
-    const status: DesktopRunningWindowStatus = bot.paused
-      ? 'idle'
-      : entryStatusForRunning(directEntry, now)
-    const homeStamp = home
-      ? selectWorkspaceLastActivityAt(
-          args.folderActivityStamps,
-          home,
-          getFolderWorkspaceHostIdentity(home)
-        )
-      : 0
-    const directAt = directEntry ? directEntry.updatedAt || directEntry.stateStartedAt || 0 : 0
-    const botQuestion = resolveDesktopRunningQuestion(directEntry?.prompt)
-    const item: DesktopRunningWindowItem = {
-      key: `bot:${bot.hostId}::${bot.id}`,
-      kind: 'bot',
-      status,
-      title: bot.name,
-      subtitle:
-        directEntry?.lastAssistantMessage?.trim() ||
-        directEntry?.lastCompletedAssistantMessage?.trim() ||
-        (sideSummary && sideSummary.active > 0
-          ? `${sideSummary.active} 个子标签正在运行`
-          : '单独 Bot'),
-      ...(botQuestion ? { question: botQuestion } : {}),
-      hostId: canonicalHost,
+    const item = buildDesktopBotHomeItem({
+      bot,
+      botGroupKey,
+      sideSummary,
+      isTeamMember:
+        teamMemberKeys.has(`${bot.hostId}::${bot.id}`) || teamMemberKeys.has(`remote::${bot.id}`),
+      home: folderById.get(bot.folderWorkspaceId),
+      agentStatusByPaneKey: args.agentStatusByPaneKey,
+      folderActivityStamps: args.folderActivityStamps,
+      canonicalHost,
       deviceName: labelOf(canonicalHost),
       platform: platformOf(canonicalHost),
-      lastActivityAt: isTeamMember ? directAt : Math.max(directAt, homeStamp),
-      unread: home?.isUnread === true,
-      parentGroupKey: botGroupKey,
-      isPrimaryInGroup: true,
-      bot
+      now
+    })
+    if (item) {
+      keepOrExpire(item, Boolean(sideSummary) && !isDesktopRunningWindowDismissed(item, args.prefs))
     }
-    keepOrExpire(item, Boolean(sideSummary) && !isDesktopRunningWindowDismissed(item, args.prefs))
   }
 
   rawItems.sort(compareRunningTreeItems)

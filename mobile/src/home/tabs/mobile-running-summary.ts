@@ -1,5 +1,10 @@
 import { collectMobileBotHomeSideChats } from './mobile-running-side-chats'
 import { chatPaneKey } from '../../../../src/shared/agent-session/view/chat-pane-address'
+import {
+  isDispatchBoundBotHome,
+  isDispatchBoundPaneOrSession,
+  type DispatchBoundWindowIndex
+} from '../../../../src/shared/dispatch/dispatch-window-sync'
 import { agentDotState, agentRowTimeAt } from '../../worktree/agent-lineage/agent-row-display'
 import { agentStatusGroup, hostAgents, listedAgentVerdict } from '../../agents/agent-list-rows'
 import { botHomeWorktreeId } from '../../bots/core/host-bots-read'
@@ -174,6 +179,7 @@ export function summarizeActiveMobileRunningWindows(args: {
   worktreeInfo: Readonly<Record<string, HostWorktreeInfo | undefined>>
   botRows: readonly HomeBotRow[]
   botHomeWorktreeIds: ReadonlySet<string>
+  dispatchBound?: DispatchBoundWindowIndex
   now?: number
 }): ActiveMobileRunningSummary {
   const now = args.now ?? Date.now()
@@ -212,7 +218,14 @@ export function summarizeActiveMobileRunningWindows(args: {
       now
     })) {
       seenSideChatKeys.add(agentRow.key)
-      if (agentRow.stale) {
+      if (
+        agentRow.stale ||
+        isDispatchBoundPaneOrSession(
+          args.dispatchBound,
+          agentRow.entry.agent.paneKey,
+          agentRow.entry.agent.orcaSessionId
+        )
+      ) {
         continue
       }
       const group = agentStatusGroup(agentRow.dotState)
@@ -232,7 +245,15 @@ export function summarizeActiveMobileRunningWindows(args: {
       'single-chat'
     ).roots
     for (const agentRow of agentRows) {
-      if (agentRow.stale || seenSideChatKeys.has(agentRow.key)) {
+      if (
+        agentRow.stale ||
+        seenSideChatKeys.has(agentRow.key) ||
+        isDispatchBoundPaneOrSession(
+          args.dispatchBound,
+          agentRow.entry.agent.paneKey,
+          agentRow.entry.agent.orcaSessionId
+        )
+      ) {
         continue
       }
       if (isDispatchedOrTeamWorkerRow(agentRow, info, args.botHomeWorktreeIds, botSessionIds)) {
@@ -250,6 +271,13 @@ export function summarizeActiveMobileRunningWindows(args: {
     }
   }
   for (const row of args.botRows) {
+    if (
+      row.kind === 'bot' &&
+      !activeOwners.has(row.key) &&
+      isDispatchBoundBotHome(args.dispatchBound, row.bot?.id, row.bot?.chatSessionId)
+    ) {
+      continue
+    }
     const resolved = resolveRunningHomeChat(
       activeOwners.has(row.key),
       row,

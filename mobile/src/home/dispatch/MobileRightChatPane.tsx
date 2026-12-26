@@ -1,11 +1,20 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowUpRight, PanelRightClose, Plus, Send, Undo2, X } from 'lucide-react-native'
+import {
+  ArrowUpRight,
+  Check,
+  PanelRightClose,
+  Pencil,
+  Plus,
+  Send,
+  Undo2,
+  X
+} from 'lucide-react-native'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import type {
   DispatchTask,
   DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
-import { formatDispatchWindowShortTitle } from '../../../../src/shared/dispatch/dispatch-session-binding'
+import { formatDispatchSubTabTitle } from '../../../../src/shared/dispatch/dispatch-window-sync'
 import type { AgentReadResult } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
@@ -28,6 +37,7 @@ export function MobileRightChatPane(props: {
   activeWindow: DispatchWindowRef | null
   onSelectWindowIndex: (index: number) => void
   onRemoveWindow?: (windowId: string) => void
+  onRenameWindow?: (win: DispatchWindowRef, nextName: string) => void
   onAddWindow: () => void
   onFocusWindow: () => void
   onCollapse: () => void
@@ -40,6 +50,8 @@ export function MobileRightChatPane(props: {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const [editingWinId, setEditingWinId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
 
   const loadMessages = useCallback(async () => {
     const win = props.activeWindow
@@ -112,25 +124,70 @@ export function MobileRightChatPane(props: {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs}>
           {props.activeTask?.windows.map((win, idx) => {
             const active = idx === props.activeTask?.activeWindowIndex
+            const label =
+              formatDispatchSubTabTitle(win) ||
+              t('dispatch.tabFallback', 'Tab {{index}}', { index: idx + 1 })
+            const isEditing = editingWinId === win.id
+            const commitRename = () => {
+              const trimmed = renameDraft.trim()
+              setEditingWinId(null)
+              if (trimmed && trimmed !== label) {
+                props.onRenameWindow?.(win, trimmed)
+              }
+            }
             return (
               <View key={win.id} style={[styles.pill, active && styles.pillActive]}>
-                <Pressable style={styles.pillMain} onPress={() => props.onSelectWindowIndex(idx)}>
-                  <View
-                    style={[
-                      styles.dot,
-                      { backgroundColor: mobileDispatchStatusDotColor(win.status, colors) }
-                    ]}
-                  />
-                  <Text style={styles.pillText} numberOfLines={1}>
-                    {formatDispatchWindowShortTitle(win) ||
-                      t('dispatch.tabFallback', 'Tab {{index}}', { index: idx + 1 })}
-                  </Text>
-                </Pressable>
-                {active && props.onRemoveWindow ? (
-                  <Pressable hitSlop={6} onPress={() => props.onRemoveWindow?.(win.id)}>
-                    <X size={11} color={colors.textMuted} />
-                  </Pressable>
-                ) : null}
+                {isEditing ? (
+                  <>
+                    <TextInput
+                      autoFocus
+                      value={renameDraft}
+                      onChangeText={setRenameDraft}
+                      onSubmitEditing={commitRename}
+                      returnKeyType="done"
+                      style={styles.renameInput}
+                    />
+                    <Pressable hitSlop={6} onPress={commitRename}>
+                      <Check size={12} color={colors.agentDone} />
+                    </Pressable>
+                    <Pressable hitSlop={6} onPress={() => setEditingWinId(null)}>
+                      <X size={11} color={colors.textMuted} />
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <Pressable
+                      style={styles.pillMain}
+                      onPress={() => props.onSelectWindowIndex(idx)}
+                    >
+                      <View
+                        style={[
+                          styles.dot,
+                          { backgroundColor: mobileDispatchStatusDotColor(win.status, colors) }
+                        ]}
+                      />
+                      <Text style={styles.pillText} numberOfLines={1}>
+                        {label}
+                      </Text>
+                    </Pressable>
+                    {active && props.onRenameWindow ? (
+                      <Pressable
+                        hitSlop={6}
+                        onPress={() => {
+                          setRenameDraft(label)
+                          setEditingWinId(win.id)
+                        }}
+                      >
+                        <Pencil size={10} color={colors.textMuted} />
+                      </Pressable>
+                    ) : null}
+                    {active && props.onRemoveWindow ? (
+                      <Pressable hitSlop={6} onPress={() => props.onRemoveWindow?.(win.id)}>
+                        <X size={11} color={colors.textMuted} />
+                      </Pressable>
+                    ) : null}
+                  </>
+                )}
               </View>
             )
           })}
@@ -241,6 +298,14 @@ const paneStyles = themedStyleSheet((colors) => ({
     borderColor: colors.borderSubtle
   },
   pillMain: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  renameInput: {
+    minWidth: 72,
+    maxWidth: 120,
+    fontSize: 11,
+    color: colors.textPrimary,
+    paddingVertical: 0,
+    paddingHorizontal: 2
+  },
   dot: { width: 6, height: 6, borderRadius: 3 },
   pillText: { fontSize: 11, fontWeight: '500', color: colors.textPrimary, maxWidth: 110 },
   iconBtn: {

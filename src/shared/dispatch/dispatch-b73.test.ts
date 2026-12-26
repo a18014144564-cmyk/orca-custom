@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { isChromeShapedSiteHost } from '../browser/identity/browser-site-hosts'
 import { buildReturnToGeminiMessage, isDispatchTaskClosed } from './dispatch-model'
 import { sanitizeForGeminiReturn } from './dispatch-return-sanitize'
+import {
+  collectDispatchBoundWindowIndex,
+  formatDispatchSubTabTitle,
+  isDispatchBoundBotHome,
+  isDispatchBoundPaneOrSession
+} from './dispatch-window-sync'
 import { toSyncedWindow } from './dispatch-sync-sanitize'
 import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
@@ -452,5 +458,58 @@ describe('dispatch b73 helpers', () => {
         label: 'win · Bot 大明白-观澜'
       })
     ).toBe('大明白-观澜')
+    expect(
+      formatDispatchSubTabTitle({
+        kind: 'bot',
+        hostLabel: 'win',
+        botName: '大明白-观澜',
+        agent: 'bot',
+        label: upgradeDispatchWindowLabel(
+          {
+            id: 'w-bot',
+            kind: 'bot',
+            hostRuntimeId: 'rt-1',
+            hostLabel: 'win',
+            botName: '大明白-观澜',
+            agent: 'bot',
+            label: 'win · 大明白-观澜 · 子对话',
+            status: 'idle'
+          },
+          'Gemini代码窗口'
+        )
+      })
+    ).toBe('Gemini代码窗口')
+    const bound = collectDispatchBoundWindowIndex([
+      {
+        id: 't1',
+        title: '代码执行',
+        geminiUrl: 'https://gemini.google.com/app/abc',
+        geminiTitle: '代码执行',
+        windows: [
+          {
+            id: 'w1',
+            kind: 'bot',
+            hostRuntimeId: 'rt-1',
+            hostLabel: 'win',
+            botId: 'bot-1',
+            botName: '大明白-观澜',
+            botSessionId: 'sess-side',
+            orcaSessionId: 'sess-side',
+            paneKey: chatPaneKey('sess-side'),
+            agent: 'bot',
+            label: 'win · 大明白-观澜 · Gemini代码窗口',
+            status: 'working'
+          }
+        ],
+        activeWindowIndex: 0,
+        unread: false,
+        createdAt: 1,
+        updatedAt: 1
+      }
+    ])
+    expect(isDispatchBoundPaneOrSession(bound, chatPaneKey('sess-side'), 'sess-side')).toBe(true)
+    expect(isDispatchBoundPaneOrSession(bound, chatPaneKey('sess-other'), 'sess-other')).toBe(false)
+    expect(isDispatchBoundBotHome(bound, 'bot-1', 'sess-home')).toBe(false)
+    expect(isDispatchBoundBotHome(bound, 'bot-1', 'sess-side')).toBe(true)
   })
 })

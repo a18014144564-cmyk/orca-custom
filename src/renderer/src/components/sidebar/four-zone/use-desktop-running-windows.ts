@@ -17,6 +17,8 @@ import {
   LOCAL_EXECUTION_HOST_ID,
   type ExecutionHostId
 } from '../../../../../shared/execution-host/execution-host'
+import { collectDispatchBoundWindowIndex } from '../../../../../shared/dispatch/dispatch-window-sync'
+import { useDispatchState } from '@/components/dispatch/dispatch-model'
 import { useSidebarHostInventory } from '../worktree-list/controls/use-sidebar-host-scope-options'
 import { collectExcludedBotSessionIds } from './sidebar-codex-bot-filter'
 import { resolveCodexZoneHostMeta } from './sidebar-codex-host-groups'
@@ -128,6 +130,11 @@ export function useDesktopRunningWindows(): {
   const botGroups = useBotGroups(botsEnabled)
   const { allThreads: liveAllThreads } = useAllAgentPaneThreads()
   const allThreads = useDeferredValue(liveAllThreads)
+  const dispatchState = useDispatchState()
+  const dispatchBound = useMemo(
+    () => collectDispatchBoundWindowIndex(dispatchState.tasks),
+    [dispatchState.tasks]
+  )
   const prefs = useDesktopRunningWindowsPrefs()
   const [now, setNow] = useState(() => Date.now())
 
@@ -208,6 +215,7 @@ export function useDesktopRunningWindows(): {
         canonicalHostById: hostMeta.canonicalHostById,
         defaultHostId,
         prefs,
+        dispatchBound,
         now
       }),
     [
@@ -227,6 +235,7 @@ export function useDesktopRunningWindows(): {
       hostMeta.canonicalHostById,
       defaultHostId,
       prefs,
+      dispatchBound,
       now
     ]
   )

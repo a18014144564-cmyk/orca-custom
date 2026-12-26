@@ -1,3 +1,4 @@
+import { formatMobileRelativeTime } from './mobile-codex-projects'
 import { useEffect, useRef } from 'react'
 import {
   markMobileRunningWindowSeen,
@@ -183,4 +184,21 @@ export function toggleRunningSetItem<T>(prev: ReadonlySet<T>, key: T): ReadonlyS
     next.add(key)
   }
   return next
+}
+
+export function formatRunningWindowAge(
+  item: Pick<MobileRunningWindowItem, 'status' | 'lastActivityAt' | 'completedUnseen'>,
+  now: number = Date.now()
+): string {
+  if (item.status === 'attention') {
+    return '待确认'
+  }
+  if (item.status === 'working') {
+    return '运行中'
+  }
+  if (item.completedUnseen) {
+    return '运行成功'
+  }
+  const rel = formatMobileRelativeTime(item.lastActivityAt, now)
+  return rel ? `空闲 ${rel}` : '空闲'
 }

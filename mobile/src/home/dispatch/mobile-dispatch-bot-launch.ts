@@ -13,8 +13,10 @@ import {
 } from '../../../../src/shared/agent-session/view/chat-pane-address'
 import type { AgentSendResult } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
+import { applyDispatchWindowCustomTitle } from '../../../../src/shared/dispatch/dispatch-window-sync'
 import type { MobileHomeData } from '../use-mobile-home-data'
-import { readMobileDispatchPeers } from './mobile-dispatch-actions'
+import { readMobileDispatchPeers, resolveMobileOrcaSessionId } from './mobile-dispatch-actions'
+import { updateMobileDispatchTask } from './mobile-dispatch-store'
 
 export async function openNewMobileBotTabAndDispatch(args: {
   data: MobileHomeData
@@ -88,4 +90,61 @@ export async function openNewMobileBotTabAndDispatch(args: {
     status: promptOutcome === 'journaled' ? 'working' : 'idle'
   }
   return { window: windowRef, promptOutcome, warning }
+}
+
+export async function renameMobileDispatchWindowSession(
+  data: MobileHomeData,
+  taskId: string,
+  win: DispatchWindowRef,
+  nextName: string
+): Promise<{ ok: boolean; note?: string }> {
+  const trimmed = nextName.trim()
+  if (!trimmed) {
+    return { ok: false }
+  }
+  updateMobileDispatchTask(taskId, (prev) => ({
+    ...prev,
+    windows: prev.windows.map((item) =>
+      item.id === win.id ? { ...item, label: applyDispatchWindowCustomTitle(item, trimmed) } : item
+    ),
+    updatedAt: Date.now()
+  }))
+  const resolved = resolveMobileDispatchHost(
+    win.hostRuntimeId,
+    readMobileDispatchPeers(data),
+    win.hostLabel
+  )
+  if (resolved.kind === 'unresolved') {
+    return { ok: false, note: formatDispatchUnresolvedMessage(resolved) }
+  }
+  const client = data.allClients.find((entry) => entry.hostId === resolved.hostId)?.client
+  if (!client) {
+    return { ok: false, note: `未连接到「${resolved.hostLabel}」` }
+  }
+  const sessionId = await resolveMobileOrcaSessionId(client, win)
+  if (!sessionId) {
+    return { ok: true }
+  }
+  const res = await client.sendRequest('agentSession.rename', { sessionId, name: trimmed })
+  if (!res.ok) {
+    return { ok: false, note: res.error?.message || '同步重命名到主机失败' }
+  }
+  return { ok: true }
+}
+
+export function renameMobileDispatchWindowAndNotify(
+  data: MobileHomeData,
+  taskId: string | undefined,
+  win: DispatchWindowRef,
+  nextName: string,
+  setNotice: (notice: { tone: 'ok' | 'warn'; text: string } | null) => void
+): void {
+  if (!taskId) {
+    return
+  }
+  void renameMobileDispatchWindowSession(data, taskId, win, nextName).then((res) => {
+    if (!res.ok && res.note) {
+      setNotice({ tone: 'warn', text: res.note })
+    }
+  })
 }

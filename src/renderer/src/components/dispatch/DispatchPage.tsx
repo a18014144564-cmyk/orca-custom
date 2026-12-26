@@ -28,6 +28,7 @@ import { useLocalDispatchHostId } from './dispatch-host-identity'
 import { useDispatchTargets } from './use-dispatch-targets'
 import { useGeminiHubTarget } from './use-gemini-hub-target'
 import { focusDispatchWindow } from './dispatch-actions'
+import { renameDispatchWindowAndNotify } from './dispatch-window-rename'
 import { useDispatchHandlers } from './use-dispatch-handlers'
 import { DispatchGeminiHeader } from './DispatchGeminiHeader'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
@@ -367,6 +368,9 @@ export default function DispatchPage({
                 }}
                 onRemoveWindow={(windowId) =>
                   activeTask && removeDesktopDispatchWindow(activeTask.id, windowId)
+                }
+                onRenameWindow={(win, nextName) =>
+                  renameDispatchWindowAndNotify(activeTask?.id, win, nextName, showNotice)
                 }
                 onAddWindow={() => openWizard('add')}
                 onFocusWindow={() => {

@@ -260,3 +260,25 @@ export function handleMobileDispatchSourceSelect(args: {
     }
   }
 }
+
+export function handleMobileDispatchTargetSelect(args: {
+  val: string
+  activeTask: DispatchTask | null
+  closeThen: (fn: () => void) => void
+  openWizard: (mode: 'replace' | 'add') => void
+  openComposer: () => void
+}): void {
+  const { val, activeTask, closeThen, openWizard, openComposer } = args
+  if (val.startsWith('win:') && activeTask) {
+    updateMobileDispatchTask(activeTask.id, (prev) => ({
+      ...prev,
+      activeWindowIndex: Number(val.slice(4))
+    }))
+  } else if (val === 'act:replace') {
+    closeThen(() => openWizard('replace'))
+  } else if (val === 'act:add') {
+    closeThen(() => openWizard('add'))
+  } else if (val === 'act:compose') {
+    closeThen(openComposer)
+  }
+}

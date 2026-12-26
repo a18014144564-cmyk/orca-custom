@@ -29,10 +29,7 @@ import {
   collectBotOwnedWorktreeIdentities,
   collectDispatchTargetTabs as collectTabs,
   collectLiveWindowsByHost,
-  type DispatchTargetBot,
   type DispatchTargetHost,
-  type DispatchTargetProject,
-  type DispatchTargetWindow,
   type DispatchTargetWorktree
 } from './dispatch-target-types'
 
@@ -42,7 +39,7 @@ export type {
   DispatchTargetProject,
   DispatchTargetWindow,
   DispatchTargetWorktree
-}
+} from './dispatch-target-types'
 
 export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled: boolean } {
   const botsEnabled = useBotsEnabled()
@@ -113,8 +110,7 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
   const threadsByHostWorktree = useMemo(() => {
     const map = new Map<string, AgentPaneThread[]>()
     for (const thread of allThreads) {
-      const hId = normalizeExecutionHostId(thread.worktree.hostId) ?? LOCAL_EXECUTION_HOST_ID
-      const key = `${hId}::${thread.worktree.id}`
+      const key = `${normalizeExecutionHostId(thread.worktree.hostId) ?? LOCAL_EXECUTION_HOST_ID}::${thread.worktree.id}`
       const list = map.get(key)
       if (list) {
         list.push(thread)
@@ -295,10 +291,15 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
   ])
 
   const live = useMemo(
-    () => collectLiveWindowsByHost(hosts, runtimeEnvironments, runtimeStatusByEnvironmentId),
-    [hosts, runtimeEnvironments, runtimeStatusByEnvironmentId]
+    () =>
+      collectLiveWindowsByHost(
+        hosts,
+        runtimeEnvironments,
+        runtimeStatusByEnvironmentId,
+        allThreads
+      ),
+    [allThreads, hosts, runtimeEnvironments, runtimeStatusByEnvironmentId]
   )
-
   useEffect(() => {
     updateDispatchState((prev) => {
       const next = applyLiveStatusesToTasks({
@@ -311,6 +312,5 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
       return next ? { ...prev, tasks: next } : prev
     })
   }, [agentStatusByPaneKey, live, localRuntimeId])
-
   return { hosts, botsEnabled }
 }

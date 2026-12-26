@@ -1,12 +1,16 @@
 import { collectMobileBotHomeSideChats } from './mobile-running-side-chats'
 import { splitWorktreeId } from '../../../../src/shared/worktree/id'
+import {
+  isDispatchBoundBotHome,
+  isDispatchBoundPaneOrSession,
+  type DispatchBoundWindowIndex
+} from '../../../../src/shared/dispatch/dispatch-window-sync'
 import { resolveRunningHomeChat, runningWorktreeInfo } from './mobile-running-summary'
 import { agentStatusGroup, hostAgents, type AgentListInput } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
 import type { ConnectionState } from '../../transport/connection/connection-state'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
 import type { HomeBotRow } from '../bots/home-bot-rows'
-import { formatMobileRelativeTime } from './mobile-codex-projects'
 import type { MobileArchivedCodexThread } from './mobile-codex-thread-archive'
 import { collectRecentRunningItems } from './mobile-running-recent'
 import {
@@ -44,6 +48,7 @@ export {
 } from './mobile-running-summary'
 export {
   formatMobileDisappearedAgo,
+  formatRunningWindowAge,
   type MobileExpiredRunningWindowItem
 } from './mobile-running-expired'
 export type {
@@ -68,6 +73,7 @@ export function buildMobileRunningWindows(args: {
   pendingActivity?: AgentListInput['pendingActivity']
   prefs: MobileRunningWindowsPrefs
   archivedThreads?: readonly MobileArchivedCodexThread[]
+  dispatchBound?: DispatchBoundWindowIndex
   now?: number
 }): MobileRunningWindowsModel {
   const now = args.now ?? Date.now()
@@ -113,6 +119,9 @@ export function buildMobileRunningWindows(args: {
     }
   }
 
+  const isBoundAgent = (agent: { paneKey: string; orcaSessionId?: string }) =>
+    isDispatchBoundPaneOrSession(args.dispatchBound, agent.paneKey, agent.orcaSessionId)
+
   for (const host of args.hosts) {
     const info = safeWorktreeInfo[host.id]
     const seenSideChatKeys = new Set<string>()
@@ -126,6 +135,9 @@ export function buildMobileRunningWindows(args: {
       now
     })) {
       seenSideChatKeys.add(agentRow.key)
+      if (isBoundAgent(agentRow.entry.agent)) {
+        continue
+      }
       const group = agentRow.stale ? 'done' : agentStatusGroup(agentRow.dotState)
       const status: MobileRunningWindowStatus =
         group === 'needs-you' ? 'attention' : group === 'working' ? 'working' : 'idle'
@@ -182,7 +194,8 @@ export function buildMobileRunningWindows(args: {
     for (const agentRow of agentRows) {
       if (
         seenSideChatKeys.has(agentRow.key) ||
-        isDispatchedOrTeamWorkerRow(agentRow, info, args.botHomeWorktreeIds, botSessionIds)
+        isDispatchedOrTeamWorkerRow(agentRow, info, args.botHomeWorktreeIds, botSessionIds) ||
+        isBoundAgent(agentRow.entry.agent)
       ) {
         continue
       }
@@ -223,6 +236,13 @@ export function buildMobileRunningWindows(args: {
     const botGroupKey =
       row.kind === 'bot' && row.bot?.id ? `bot-home:${row.pairedHostId}::${row.bot.id}` : undefined
     const sideSummary = botGroupKey ? botsWithKeptSideChats.get(botGroupKey) : undefined
+    if (
+      row.kind === 'bot' &&
+      !sideSummary &&
+      isDispatchBoundBotHome(args.dispatchBound, row.bot?.id, row.bot?.chatSessionId)
+    ) {
+      continue
+    }
     const resolved = resolveRunningHomeChat(
       !!sideSummary?.active,
       row,
@@ -282,21 +302,4 @@ export function buildMobileRunningWindows(args: {
     ),
     ...groupMobileRunningItemsBySection(rawItems, args.prefs.sectionOrder)
   }
-}
-
-export function formatRunningWindowAge(
-  item: Pick<MobileRunningWindowItem, 'status' | 'lastActivityAt' | 'completedUnseen'>,
-  now: number = Date.now()
-): string {
-  if (item.status === 'attention') {
-    return '待确认'
-  }
-  if (item.status === 'working') {
-    return '运行中'
-  }
-  if (item.completedUnseen) {
-    return '运行成功'
-  }
-  const rel = formatMobileRelativeTime(item.lastActivityAt, now)
-  return rel ? `空闲 ${rel}` : '空闲'
 }

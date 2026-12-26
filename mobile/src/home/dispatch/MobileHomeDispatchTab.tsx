@@ -37,6 +37,7 @@ import {
   clearClosedMobileDispatchTasks,
   createMobileDispatchTask,
   handleMobileDispatchSourceSelect,
+  handleMobileDispatchTargetSelect,
   removeMobileDispatchWindow,
   renameMobileDispatchTask,
   returnMobileWindowToGemini
@@ -48,6 +49,7 @@ import {
   type MobileDispatchGeminiHandle
 } from './MobileDispatchGeminiPane'
 import { MobileDispatchHeader } from './MobileDispatchHeader'
+import { renameMobileDispatchWindowAndNotify } from './mobile-dispatch-bot-launch'
 import { MobileRightChatPane } from './MobileRightChatPane'
 import { useMobileDispatchGeminiReturnBridge } from './use-mobile-dispatch-return-bridge'
 import { MobileDispatchTaskDrawer } from './MobileDispatchTaskDrawer'
@@ -75,11 +77,11 @@ export function MobileHomeDispatchTab(props: {
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false)
   const [targetPickerOpen, setTargetPickerOpen] = useState(false)
   const [filter, setFilter] = useState<DispatchTaskFilter>('all')
-  const [wizardState, setWizardState] = useState<{
-    open: boolean
-    mode: MobileWizardMode
-    seq: number
-  }>({ open: false, mode: 'create', seq: 0 })
+  const [wizardState, setWizardState] = useState({
+    open: false,
+    mode: 'create' as MobileWizardMode,
+    seq: 0
+  })
   const [composerOpen, setComposerOpen] = useState(false)
   const [rightOpen, setRightOpen] = useState(true)
   const [prompt, setPrompt] = useState('')
@@ -287,15 +289,18 @@ export function MobileHomeDispatchTab(props: {
               data={props.data}
               activeTask={activeTask}
               activeWindow={activeWindow}
-              onSelectWindowIndex={(idx) =>
-                activeTask &&
-                updateMobileDispatchTask(activeTask.id, (prev) => ({
-                  ...prev,
-                  activeWindowIndex: idx
-                }))
-              }
+              onSelectWindowIndex={(idx) => activeTask && selectTaskWindow(activeTask.id, idx)}
               onRemoveWindow={(windowId) =>
                 activeTask && removeMobileDispatchWindow(activeTask.id, windowId)
+              }
+              onRenameWindow={(win, nextName) =>
+                renameMobileDispatchWindowAndNotify(
+                  props.data,
+                  activeTask?.id,
+                  win,
+                  nextName,
+                  setNotice
+                )
               }
               onAddWindow={() => openWizard('add')}
               onFocusWindow={() => activeWindow && props.onOpenWindow?.(activeWindow)}
@@ -337,10 +342,9 @@ export function MobileHomeDispatchTab(props: {
           onOpenWindow={
             props.onOpenWindow
               ? (taskId, idx, win) =>
-                  taskDrawerFollowUp.closeThen(() => {
-                    selectTaskWindow(taskId, idx)
-                    props.onOpenWindow!(win)
-                  })
+                  taskDrawerFollowUp.closeThen(
+                    () => (selectTaskWindow(taskId, idx), props.onOpenWindow!(win))
+                  )
               : undefined
           }
           onRemoveWindow={removeMobileDispatchWindow}
@@ -398,20 +402,15 @@ export function MobileHomeDispatchTab(props: {
           title={t('dispatch.boundWindow', 'Bound window')}
           options={targetOptions}
           selected={activeTask ? `win:${activeTask.activeWindowIndex}` : ''}
-          onSelect={(val) => {
-            if (val.startsWith('win:') && activeTask) {
-              updateMobileDispatchTask(activeTask.id, (prev) => ({
-                ...prev,
-                activeWindowIndex: Number(val.slice(4))
-              }))
-            } else if (val === 'act:replace') {
-              targetPickerFollowUp.closeThen(() => openWizard('replace'))
-            } else if (val === 'act:add') {
-              targetPickerFollowUp.closeThen(() => openWizard('add'))
-            } else if (val === 'act:compose') {
-              targetPickerFollowUp.closeThen(() => setComposerOpen(true))
-            }
-          }}
+          onSelect={(val) =>
+            handleMobileDispatchTargetSelect({
+              val,
+              activeTask,
+              closeThen: targetPickerFollowUp.closeThen,
+              openWizard,
+              openComposer: () => setComposerOpen(true)
+            })
+          }
           {...targetPickerFollowUp.drawerProps}
         />
       </BottomDrawerModalHost>

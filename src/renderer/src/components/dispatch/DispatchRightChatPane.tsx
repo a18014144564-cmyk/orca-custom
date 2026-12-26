@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
-import { ArrowUpRight, MessageSquarePlus, PanelRightClose, Plus, X } from 'lucide-react'
+import { ArrowUpRight, MessageSquarePlus, PanelRightClose, Pencil, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
@@ -20,7 +20,7 @@ import {
   resolveDesktopDispatchHost,
   type DispatchPeerIdentity
 } from '../../../../shared/dispatch/dispatch-host-route'
-import { formatDispatchWindowShortTitle } from '../../../../shared/dispatch/dispatch-session-binding'
+import { formatDispatchSubTabTitle } from '../../../../shared/dispatch/dispatch-window-sync'
 import type { DispatchTask, DispatchWindowRef } from './dispatch-model'
 import { resolveWindowOrcaSessionId } from './dispatch-result-reader'
 import { dispatchStatusDotClass } from './DispatchTaskList'
@@ -38,6 +38,7 @@ type Props = {
   busy: boolean
   onSelectWindowIndex: (index: number) => void
   onRemoveWindow?: (windowId: string) => void
+  onRenameWindow?: (win: DispatchWindowRef, nextName: string) => void
   onAddWindow: () => void
   onFocusWindow: () => void
   onCollapse: () => void
@@ -46,7 +47,7 @@ type Props = {
 }
 
 function windowTabLabel(win: DispatchWindowRef, idx: number): string {
-  return formatDispatchWindowShortTitle(win) || `Tab ${idx + 1}`
+  return formatDispatchSubTabTitle(win) || `Tab ${idx + 1}`
 }
 
 export function DispatchRightChatPane({
@@ -60,6 +61,7 @@ export function DispatchRightChatPane({
   busy,
   onSelectWindowIndex,
   onRemoveWindow,
+  onRenameWindow,
   onAddWindow,
   onFocusWindow,
   onCollapse,
@@ -68,6 +70,8 @@ export function DispatchRightChatPane({
 }: Props): React.JSX.Element {
   const t = useTranslate()
   const [resolvedId, setResolvedId] = useState<string | null>(null)
+  const [editingWinId, setEditingWinId] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState('')
 
   const resolvedHost = useMemo(
     () =>
@@ -164,31 +168,77 @@ export function DispatchRightChatPane({
         <div className="scrollbar-sleek flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {activeTask?.windows.map((win, idx) => {
             const active = idx === activeTask.activeWindowIndex
+            const label = windowTabLabel(win, idx)
+            const isEditing = editingWinId === win.id
+            const startEdit = () => {
+              setRenameDraft(label)
+              setEditingWinId(win.id)
+            }
+            const commitEdit = () => {
+              const trimmed = renameDraft.trim()
+              setEditingWinId(null)
+              if (trimmed && trimmed !== label) {
+                onRenameWindow?.(win, trimmed)
+              }
+            }
             return (
               <div
                 key={win.id}
                 data-active={active ? 'true' : 'false'}
+                title={win.label}
                 className={cn(
-                  'dispatch-subtab-pill group flex h-6 max-w-[180px] shrink-0 items-center gap-1 rounded-md pl-2 pr-1 text-2xs transition-colors',
+                  'dispatch-subtab-pill group flex h-6 max-w-[200px] shrink-0 items-center gap-1 rounded-md pl-2 pr-1 text-2xs transition-colors',
                   active
                     ? 'font-medium text-foreground'
                     : 'text-muted-foreground hover:text-foreground'
                 )}
               >
-                <button
-                  type="button"
-                  onClick={() => onSelectWindowIndex(idx)}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                >
-                  <span
-                    className={cn(
-                      'size-1.5 shrink-0 rounded-full',
-                      dispatchStatusDotClass(win.status)
-                    )}
+                {isEditing ? (
+                  <input
+                    autoFocus
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onBlur={commitEdit}
+                    onKeyDown={(e) => {
+                      e.stopPropagation()
+                      if (e.key === 'Enter') {
+                        commitEdit()
+                      } else if (e.key === 'Escape') {
+                        setEditingWinId(null)
+                      }
+                    }}
+                    className="h-4 w-[120px] rounded border border-border bg-background px-1 text-2xs text-foreground outline-none focus:ring-1 focus:ring-ring"
                   />
-                  <span className="truncate">{windowTabLabel(win, idx)}</span>
-                </button>
-                {onRemoveWindow ? (
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onSelectWindowIndex(idx)}
+                    onDoubleClick={onRenameWindow ? startEdit : undefined}
+                    className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                  >
+                    <span
+                      className={cn(
+                        'size-1.5 shrink-0 rounded-full',
+                        dispatchStatusDotClass(win.status)
+                      )}
+                    />
+                    <span className="truncate">{label}</span>
+                  </button>
+                )}
+                {!isEditing && active && onRenameWindow ? (
+                  <button
+                    type="button"
+                    title="重命名窗口（同步到 Orca 标签页）"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      startEdit()
+                    }}
+                    className="shrink-0 rounded p-0.5 text-muted-foreground/70 opacity-75 transition-opacity hover:bg-muted hover:text-foreground hover:opacity-100"
+                  >
+                    <Pencil className="size-2.5" />
+                  </button>
+                ) : null}
+                {!isEditing && onRemoveWindow ? (
                   <button
                     type="button"
                     title="从此任务移除窗口（不删除原对话）"

@@ -25,6 +25,8 @@ import {
 } from './mobile-four-zone'
 import { syncAndroidLiveStatusCapsule } from '../../notifications/android-live-status-capsule'
 import { selectProjectAttentionRows } from './mobile-project-attention'
+import { collectDispatchBoundWindowIndex } from '../../../../src/shared/dispatch/dispatch-window-sync'
+import { useMobileDispatchState } from '../dispatch/mobile-dispatch-store'
 import { summarizeActiveMobileRunningWindows } from './mobile-running-windows'
 import { useMobileDispatchAttentionCount } from '../dispatch/mobile-dispatch-store'
 import { useMobileDispatchSync } from '../dispatch/use-mobile-dispatch-sync'
@@ -203,6 +205,11 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
   const projectsBadge = winBadge + macBadge
   projectsSwitchStateRef.current = { platform: projectsPlatform, winBadge, macBadge }
   const { sortedHostCatalog, hostStates, worktreeInfo, runningBotRows } = data
+  const dispatchState = useMobileDispatchState()
+  const dispatchBound = useMemo(
+    () => collectDispatchBoundWindowIndex(dispatchState.tasks),
+    [dispatchState.tasks]
+  )
   const runningSummary = useMemo(
     () =>
       summarizeActiveMobileRunningWindows({
@@ -210,9 +217,10 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
         hostStates,
         worktreeInfo,
         botRows: runningBotRows,
-        botHomeWorktreeIds
+        botHomeWorktreeIds,
+        dispatchBound
       }),
-    [sortedHostCatalog, hostStates, worktreeInfo, runningBotRows, botHomeWorktreeIds]
+    [sortedHostCatalog, hostStates, worktreeInfo, runningBotRows, botHomeWorktreeIds, dispatchBound]
   )
   const runningBadge = runningSummary.activeCount
   const dispatchBadge = useMobileDispatchAttentionCount()

@@ -4,6 +4,8 @@ import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useMobileArchivedCodexThreads } from './mobile-codex-thread-archive'
 import { useMobileProjectHistoryIntent } from './mobile-codex-vault-sync'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { collectDispatchBoundWindowIndex } from '../../../../src/shared/dispatch/dispatch-window-sync'
+import { useMobileDispatchState } from '../dispatch/mobile-dispatch-store'
 import { useOpenRunningBotItem } from './use-open-running-bot-item'
 import type { AgentListRow } from '../../agents/agent-list-rows'
 import type { HostCatalogEntry } from '../../host-catalog/host-profile'
@@ -102,6 +104,11 @@ export function MobileHomeRunningTab(props: {
     () => collectBotHomeWorktreeIds(props.data.bots.rows),
     [props.data.bots.rows]
   )
+  const dispatchState = useMobileDispatchState()
+  const dispatchBound = useMemo(
+    () => collectDispatchBoundWindowIndex(dispatchState.tasks),
+    [dispatchState.tasks]
+  )
 
   const model = useMemo(
     () =>
@@ -116,11 +123,13 @@ export function MobileHomeRunningTab(props: {
         botHomeWorktreeIds,
         pendingActivity: props.data.agentList.pendingActivity,
         prefs,
+        dispatchBound,
         now
       }),
     [
       archivedThreads,
       botHomeWorktreeIds,
+      dispatchBound,
       macHostIds,
       now,
       prefs,

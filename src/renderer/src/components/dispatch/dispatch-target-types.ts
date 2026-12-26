@@ -192,7 +192,8 @@ export function collectLiveWindowsByHost(
     installationId?: string | null
     runtimeId?: string | null
   }[],
-  runtimeStatusByEnvironmentId: ReadonlyMap<string, { status?: unknown }>
+  runtimeStatusByEnvironmentId: ReadonlyMap<string, { status?: unknown }>,
+  allThreads?: readonly AgentPaneThread[]
 ) {
   const panesByHost = new Map<string, Set<string>>([[LOCAL_EXECUTION_HOST_ID, new Set()]])
   const sessionsByHost = new Map<string, Set<string>>([[LOCAL_EXECUTION_HOST_ID, new Set()]])
@@ -218,18 +219,27 @@ export function collectLiveWindowsByHost(
         for (const win of wt.windows) {
           if (win.paneKey) {
             panes?.add(win.paneKey)
-            if (win.title) {
-              titlesByPaneKey.set(win.paneKey, win.title)
-            }
+            void (win.title && titlesByPaneKey.set(win.paneKey, win.title))
           }
           if (win.orcaSessionId) {
             sessions?.add(win.orcaSessionId)
-            if (win.title) {
-              titlesBySessionId.set(win.orcaSessionId, win.title)
-            }
+            void (win.title && titlesBySessionId.set(win.orcaSessionId, win.title))
           }
         }
       }
+    }
+  }
+  for (const thread of allThreads ?? []) {
+    const title = thread.paneTitle?.trim() || thread.tab.title?.trim()
+    if (!title) {
+      continue
+    }
+    titlesByPaneKey.set(thread.paneKey, title)
+    const sid =
+      extractOrcaSessionId(thread.tab.id, thread.paneEntry ?? undefined) ??
+      extractOrcaSessionId(thread.tab.id, thread.currentAgentEntry ?? undefined)
+    if (sid) {
+      titlesBySessionId.set(sid, title)
     }
   }
   return { panesByHost, sessionsByHost, titlesByPaneKey, titlesBySessionId, peers }
@@ -266,11 +276,10 @@ export function applyLiveStatusesToTasks(args: {
       const entry = win.paneKey ? args.agentStatusByPaneKey.get(win.paneKey) : undefined
       const hostId = resolved.kind === 'local' ? LOCAL_EXECUTION_HOST_ID : resolved.hostId
       const hostPanes = panesByHost.get(hostId)
-      const hostSessions = sessionsByHost.get(hostId)
       const isLive =
         Boolean(entry) ||
         Boolean(win.paneKey && hostPanes?.has(win.paneKey)) ||
-        Boolean(win.orcaSessionId && hostSessions?.has(win.orcaSessionId))
+        Boolean(win.orcaSessionId && sessionsByHost.get(hostId)?.has(win.orcaSessionId))
       const nextClosed = win.kind === 'project' && Boolean(hostPanes) && !isLive ? true : undefined
       const nextStatus = entry
         ? mapTargetAgentStatus(entry.state)
