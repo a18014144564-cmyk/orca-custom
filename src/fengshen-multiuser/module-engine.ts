@@ -18,7 +18,7 @@ import { dirname, extname, join, resolve } from 'node:path'
 import { assertPathInsideRoot } from './tenant-directory-router'
 import type { FengshenUserContext } from './types'
 
-export const OFFICIAL_AUTHOR_LABEL = '风神官方精选'
+export const OFFICIAL_AUTHOR_LABEL = '观澜官方精选'
 export const MISSING_OFFLINE_COST_NOTICE = '财务那边暂未提供'
 export const MAX_ZERO_TOKEN_ROWS = 2000
 
@@ -1948,7 +1948,7 @@ export class ThreeTierModuleEngine {
     if (args.reviewConfirmed !== true) {
       throw new ModulePolicyError(
         'review_confirmation_required',
-        '晋升为风神官方精选前，必须先预览审阅二次强脱敏全文并显式传入 reviewConfirmed=true 确认。'
+        '晋升为观澜官方精选前，必须先预览审阅二次强脱敏全文并显式传入 reviewConfirmed=true 确认。'
       )
     }
     const official = this.superadminPreviewOfficial({

@@ -390,7 +390,7 @@ export default function FengshenModulesPage({
         {tab === 'superadmin_global' && isSuperAdmin ? (
           <section className="space-y-3">
             <p className="text-xs text-muted-foreground">
-              平台最高总管专属：跨代理商模块热度巡检，一键执行二次强空壳脱敏（抹除来源企业名、城市站点指纹与固定阈值，统一署名「风神官方精选」）并零重启反哺全平台。
+              平台最高总管专属：跨代理商模块热度巡检，一键执行二次强空壳脱敏（抹除来源企业名、城市站点指纹与固定阈值，统一署名「观澜官方精选」）并零重启反哺全平台。
             </p>
             {globalRanking.length === 0 ? (
               <div className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
