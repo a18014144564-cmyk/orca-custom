@@ -294,7 +294,11 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'fengshen.dingtalk.startBind': { kind: 'fengshen_custom' },
     'fengshen.dingtalk.cancelBind': { kind: 'fengshen_custom' },
     'fengshen.cron.validateInterval': { kind: 'fengshen_custom' },
-    'fengshen.costLedger.commit': { kind: 'fengshen_custom' }
+    'fengshen.costLedger.commit': { kind: 'fengshen_custom' },
+    'fengshen.collection.status': { kind: 'fengshen_custom' },
+    'fengshen.collection.diagnose': { kind: 'fengshen_custom' },
+    'fengshen.collection.action': { kind: 'fengshen_custom' },
+    'fengshen.collection.advisorContext': { kind: 'fengshen_custom' }
   })
 
 export function lookupManagedRpcPolicy(method: string): ManagedRpcPolicyRule | null {
@@ -453,7 +457,10 @@ export function validateAndRewriteFileRpcParams(args: {
     const relPosix = relative(canonicalRoot, canonicalTarget).replace(/\\/g, '/')
     if (relPosix === '') {
       if (!args.rule.allowEmptyPath) {
-        throw new MultiUserAccessError('path_escape', `Path resolves to workspace root: ${spec.field}`)
+        throw new MultiUserAccessError(
+          'path_escape',
+          `Path resolves to workspace root: ${spec.field}`
+        )
       }
       args.params[spec.field] = ''
       continue
@@ -726,9 +733,15 @@ export function validateResolveSessionTitlesParams(args: {
     }
     const rec = item as Record<string, unknown>
     if (rec.transcriptPath !== undefined) {
-      throw new MultiUserAccessError('forbidden', '托管模式下禁止通过 transcriptPath 读取会话标题。')
+      throw new MultiUserAccessError(
+        'forbidden',
+        '托管模式下禁止通过 transcriptPath 读取会话标题。'
+      )
     }
-    if (typeof rec.sessionId === 'string' && args.ownershipStore.ownerOfSession(rec.sessionId) === args.user.userId) {
+    if (
+      typeof rec.sessionId === 'string' &&
+      args.ownershipStore.ownerOfSession(rec.sessionId) === args.user.userId
+    ) {
       safeRequests.push(rec)
     }
   }
@@ -953,8 +966,7 @@ const SAFE_MANAGED_UI_KEYS = new Set([
 ])
 
 export function sanitizeManagedSettingsResult(result: unknown): Record<string, unknown> {
-  const rawSettings =
-    isPlainObject(result) && isPlainObject(result.settings) ? result.settings : {}
+  const rawSettings = isPlainObject(result) && isPlainObject(result.settings) ? result.settings : {}
   const safeSettings: Record<string, unknown> = {}
   for (const key of SAFE_MANAGED_SETTINGS_KEYS) {
     if (key in rawSettings) {

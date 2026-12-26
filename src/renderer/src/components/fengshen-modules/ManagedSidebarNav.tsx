@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import {
   CalendarClock,
+  Database,
   Layers,
   Link2,
   LogOut,
@@ -31,11 +32,9 @@ export function ManagedSidebarNav(): React.JSX.Element {
   const modulesActive = activeView === 'skills'
   const cronActive = activeView === 'automations'
   const dingtalkActive = activeView === 'plugins'
+  const collectionActive = activeView === 'artifacts'
   const user = React.useMemo(() => readStoredManagedUserSummary(), [])
-  const branding = React.useMemo(
-    () => resolveGuanlanCoBranding(user.tenantName),
-    [user.tenantName]
-  )
+  const branding = React.useMemo(() => resolveGuanlanCoBranding(user.tenantName), [user.tenantName])
   const isBoss = Boolean(user.is_boss) || user.role === 'owner'
   const roleLabel = isBoss ? '老板席位' : '成员席位'
   const chatStore = useManagedChatStore()
@@ -156,7 +155,10 @@ export function ManagedSidebarNav(): React.JSX.Element {
             />
           ) : null}
           <Link2
-            className={cn('size-4 shrink-0', dingtalkActive && 'text-[#ea580c] dark:text-[#fb923c]')}
+            className={cn(
+              'size-4 shrink-0',
+              dingtalkActive && 'text-[#ea580c] dark:text-[#fb923c]'
+            )}
             strokeWidth={dingtalkActive ? 2.1 : 1.75}
           />
           <span className="flex-1">钉钉协同</span>
@@ -170,6 +172,34 @@ export function ManagedSidebarNav(): React.JSX.Element {
                 : 'animate-pulse bg-[#ea580c] shadow-[0_0_0_3px_rgba(234,88,12,0.22)]'
             )}
           />
+        </button>
+
+        <button
+          type="button"
+          data-workspace-board-dismiss=""
+          onClick={() => appStoreActions.setActiveView('artifacts')}
+          aria-current={collectionActive ? 'page' : undefined}
+          className={cn(
+            'relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium tracking-tight transition-colors',
+            collectionActive
+              ? 'bg-worktree-sidebar-accent font-semibold text-worktree-sidebar-accent-foreground shadow-2xs'
+              : 'text-worktree-sidebar-foreground/75 hover:bg-worktree-sidebar-foreground/8'
+          )}
+        >
+          {collectionActive ? (
+            <span
+              aria-hidden
+              className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-r bg-[#ea580c]"
+            />
+          ) : null}
+          <Database
+            className={cn(
+              'size-4 shrink-0',
+              collectionActive && 'text-[#ea580c] dark:text-[#fb923c]'
+            )}
+            strokeWidth={collectionActive ? 2.1 : 1.75}
+          />
+          <span className="flex-1">数据采集</span>
         </button>
       </nav>
 

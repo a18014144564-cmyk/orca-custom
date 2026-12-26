@@ -16,11 +16,7 @@ import { NativeChatComposerEditorOwner } from '../native-chat/composer/editor/na
 import { NativeChatHostOutageOwner } from '../native-chat/host-access/native-chat-host-outage-owner'
 import { NativeChatPaneLifetime } from '../native-chat/pane/ownership/native-chat-pane-lifetime'
 import { NativeChatViewTabContext } from '../native-chat/pane/ownership/native-chat-view-memory'
-import {
-  GUANLAN_ENGLISH_SUB,
-  GuanlanSealLogo,
-  resolveGuanlanCoBranding
-} from './GuanlanBrand'
+import { GUANLAN_ENGLISH_SUB, GuanlanSealLogo, resolveGuanlanCoBranding } from './GuanlanBrand'
 import { getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
 import {
   refreshManagedChatHistory,
@@ -65,9 +61,7 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
             <GuanlanSealLogo size={26} className="rounded-md shadow-2xs" />
             <div className="min-w-0">
               <h1 className="truncate text-sm font-semibold tracking-tight">{activeEntry.title}</h1>
-              <p className="truncate text-[11px] text-muted-foreground">
-                {branding.documentTitle}
-              </p>
+              <p className="truncate text-[11px] text-muted-foreground">{branding.documentTitle}</p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -185,7 +179,13 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
           <button
             type="button"
             disabled={chatStore.creating}
-            onClick={() => void startNewManagedAdvisorChat()}
+            onClick={() =>
+              void startNewManagedAdvisorChat({
+                title: '三档分片盈亏穿透诊断',
+                prompt:
+                  '请从整体经营、商圈片、异常站点三个层级分析最近一周的盈亏，和上一周比较，找出波动最大的站点、主要原因与优先改进建议。缺少数据时请注明。'
+              })
+            }
             className="group flex flex-col gap-1.5 rounded-xl border border-border bg-card/85 p-4 text-left transition-all hover:border-[#ea580c]/45 hover:bg-accent/40 hover:shadow-xs disabled:opacity-60"
           >
             <div className="flex w-full items-center justify-between gap-2">
@@ -206,7 +206,13 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
           <button
             type="button"
             disabled={chatStore.creating}
-            onClick={() => void startNewManagedAdvisorChat()}
+            onClick={() =>
+              void startNewManagedAdvisorChat({
+                title: '费用台账与成本偏差核验',
+                prompt:
+                  '请核对最近一个已结算月份的账单、线下成本和报销记录，按站点和费用类别找出重复、漏记或金额不一致的条目，列出差额、核对依据和建议处理顺序。缺少凭据的条目请单独列出。'
+              })
+            }
             className="group flex flex-col gap-1.5 rounded-xl border border-border bg-card/85 p-4 text-left transition-all hover:border-[#ea580c]/45 hover:bg-accent/40 hover:shadow-xs disabled:opacity-60"
           >
             <div className="flex w-full items-center justify-between gap-2">

@@ -44,15 +44,16 @@ const AutomationsPage = lazy(() => import('../components/automations/Automations
 const ActivityPrototypePage = lazy(() => import('../components/activity/ActivityPrototypePage'))
 const Settings = lazy(() => import('../components/settings/Settings'))
 const SkillsPage = lazy(() => import('../components/skills/SkillsPage'))
-const FengshenModulesPage = lazy(
-  () => import('../components/fengshen-modules/FengshenModulesPage')
-)
+const FengshenModulesPage = lazy(() => import('../components/fengshen-modules/FengshenModulesPage'))
 const FengshenCronPage = lazy(() => import('../components/fengshen-modules/FengshenCronPage'))
 const FengshenDingTalkPage = lazy(
   () => import('../components/fengshen-modules/FengshenDingTalkPage')
 )
 const ManagedAdvisorChatSurface = lazy(
   () => import('../components/fengshen-modules/ManagedAdvisorChatSurface')
+)
+const FengshenCollectionPage = lazy(
+  () => import('../components/fengshen-modules/FengshenCollectionPage')
 )
 const ArtifactsPage = lazy(() => import('../components/artifacts/ArtifactsPage'))
 const WorkspaceSpacePage = lazy(() => import('../components/workspace-space/WorkspaceSpacePage'))
@@ -139,7 +140,13 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
     <>
       {activeView === 'settings' ? <Settings /> : null}
       {activeView === 'skills' ? <SkillsPageRoute /> : null}
-      {activeView === 'artifacts' ? <ArtifactsPage /> : null}
+      {activeView === 'artifacts' ? (
+        managedWeb ? (
+          <FengshenCollectionPage />
+        ) : (
+          <ArtifactsPage />
+        )
+      ) : null}
       {activeView === 'tasks' ? <TaskPage /> : null}
       {activeView === 'automations' ? (
         managedWeb ? (
@@ -151,16 +158,13 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
       {activeView === 'activity' ? <ActivityPrototypePage /> : null}
       {activeView === 'space' ? <WorkspaceSpacePage /> : null}
       {activeView === 'mobile' ? <MobilePage /> : null}
-      {activeView === 'plugins' ? (
-        managedWeb ? (
-          <FengshenDingTalkPage />
-        ) : (
-          <PluginsPage />
-        )
-      ) : null}
+      {activeView === 'plugins' ? managedWeb ? <FengshenDingTalkPage /> : <PluginsPage /> : null}
       {!managedWeb ? <BotDialogMounts /> : null}
       {managedWeb && activeView === 'terminal' ? <ManagedAdvisorChatSurface /> : null}
-      {!managedWeb && activeView === 'terminal' && creationLayoutActive && activePendingCreationId ? (
+      {!managedWeb &&
+      activeView === 'terminal' &&
+      creationLayoutActive &&
+      activePendingCreationId ? (
         <PendingCreationSurface
           creationId={activePendingCreationId}
           reserveCollapsedSidebarHeaderSpace={layout.leftTitlebarChromeLayout.isFloating}

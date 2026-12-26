@@ -15,6 +15,64 @@ import {
 import { syncManagedWebDocumentTitle } from '@/web/pwa/managed-web-pwa'
 import { sanitizeUiErrorMessage } from './types'
 
+export type UiCollectionOverallStatus =
+  | 'normal'
+  | 'collecting'
+  | 'paused_login_expired'
+  | 'paused_company_mismatch'
+  | 'locked'
+  | 'disabled'
+  | 'unknown'
+
+export type UiCollectionMode = 'cloud' | 'local_extension'
+
+export type UiCollectionSuggestedAction =
+  | 'relogin_required'
+  | 'company_mismatch'
+  | 'unlock_and_retry'
+  | 'switch_to_cloud'
+  | 'escalate_to_ops'
+  | 'none'
+
+export type UiCollectionTaskStatus =
+  | 'success'
+  | 'running'
+  | 'pending'
+  | 'failed'
+  | 'paused'
+  | 'disabled'
+  | 'unknown'
+
+export type UiCollectionTaskItem = {
+  taskKey: string
+  name: string
+  status: UiCollectionTaskStatus
+  lastSuccessAt: string | null
+  failureSummary: string | null
+}
+
+export type UiCollectionDiagnosis = {
+  reason: string | null
+  suggestion: string | null
+  suggestedAction: UiCollectionSuggestedAction
+}
+
+export type UiCollectionStatus = {
+  overallStatus: UiCollectionOverallStatus
+  mode: UiCollectionMode | null
+  lastSuccessAt: string | null
+  canManage: boolean
+  diagnosis: UiCollectionDiagnosis
+  tasks: UiCollectionTaskItem[]
+}
+
+export type UiCollectionActionInput =
+  | { action: 'unlock_and_retry' }
+  | { action: 'trigger'; taskKey?: string }
+  | { action: 'switch_mode'; mode: UiCollectionMode }
+
+export type UiCollectionActionResult = { ok: true; message?: string }
+
 export type ManagedRuntimeBinding = {
   environment: StoredWebRuntimeEnvironment
   target: RuntimeClientTarget
@@ -45,11 +103,23 @@ export async function callFengshenRpc<TResult>(
   const client = getClientForEnvironment(binding.environment)
   const response = await client.call(method, params, { timeoutMs })
   if (!response.ok) {
-    throw new Error(
-      sanitizeUiErrorMessage(response.error?.message, '服务处理失败，请稍后重试。')
-    )
+    throw new Error(sanitizeUiErrorMessage(response.error?.message, '服务处理失败，请稍后重试。'))
   }
   return response.result as TResult
+}
+
+export function fetchFengshenCollectionStatus(): Promise<UiCollectionStatus> {
+  return callFengshenRpc('fengshen.collection.status')
+}
+
+export function diagnoseFengshenCollection(): Promise<UiCollectionDiagnosis> {
+  return callFengshenRpc('fengshen.collection.diagnose')
+}
+
+export function performFengshenCollectionAction(
+  input: UiCollectionActionInput
+): Promise<UiCollectionActionResult> {
+  return callFengshenRpc('fengshen.collection.action', input)
 }
 
 export function logoutManagedWebSession(): void {
