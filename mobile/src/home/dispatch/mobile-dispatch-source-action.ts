@@ -56,6 +56,16 @@ export function removeMobileDispatchWindow(taskId: string, windowId: string): vo
   })
 }
 
+export function renameMobileDispatchTask(taskId: string, nextTitle: string): void {
+  const trimmed = nextTitle.trim()
+  if (!trimmed) {
+    return
+  }
+  updateMobileDispatchTask(taskId, (prev) =>
+    prev.title === trimmed ? prev : { ...prev, title: trimmed, updatedAt: Date.now() }
+  )
+}
+
 export function clearClosedMobileDispatchTasks(tasks: readonly DispatchTask[]): void {
   for (const task of tasks) {
     if (isDispatchTaskClosed(task)) {

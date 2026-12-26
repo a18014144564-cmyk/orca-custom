@@ -120,6 +120,16 @@ export function removeDesktopDispatchWindow(taskId: string, windowId: string): v
   })
 }
 
+export function renameDesktopDispatchTask(taskId: string, nextTitle: string): void {
+  const trimmed = nextTitle.trim()
+  if (!trimmed) {
+    return
+  }
+  updateDispatchTask(taskId, (prev) =>
+    prev.title === trimmed ? prev : { ...prev, title: trimmed, updatedAt: Date.now() }
+  )
+}
+
 export function clearClosedDesktopDispatchTasks(tasks: readonly DispatchTask[]): void {
   for (const task of tasks) {
     if (isDispatchTaskClosed(task)) {

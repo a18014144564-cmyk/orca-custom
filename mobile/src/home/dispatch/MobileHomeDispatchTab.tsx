@@ -37,6 +37,7 @@ import {
   createMobileDispatchTask,
   handleMobileDispatchSourceSelect,
   removeMobileDispatchWindow,
+  renameMobileDispatchTask,
   returnMobileWindowToGemini
 } from './mobile-dispatch-source-action'
 import { MobileDispatchBottomComposer } from './MobileDispatchBottomComposer'
@@ -234,11 +235,7 @@ export function MobileHomeDispatchTab(props: {
             setNotice
           })
         }
-        onFocusWindow={() => {
-          if (activeWindow && props.onOpenWindow) {
-            props.onOpenWindow(activeWindow)
-          }
-        }}
+        onFocusWindow={() => activeWindow && props.onOpenWindow?.(activeWindow)}
         onDismissNotice={() => setNotice(null)}
       />
 
@@ -349,6 +346,7 @@ export function MobileHomeDispatchTab(props: {
               : undefined
           }
           onRemoveWindow={removeMobileDispatchWindow}
+          onRenameTask={renameMobileDispatchTask}
           onRemoveTask={removeMobileDispatchTask}
           onClearClosedTasks={() => clearClosedMobileDispatchTasks(liveTasks)}
           {...taskDrawerFollowUp.drawerProps}

@@ -18,6 +18,7 @@ import {
   clearClosedDesktopDispatchTasks,
   createDesktopDispatchTask,
   removeDesktopDispatchWindow,
+  renameDesktopDispatchTask,
   resolveDesktopDispatchWindowLabel,
   useDispatchGeminiReturnBridge,
   useDispatchSplitRatio
@@ -204,6 +205,7 @@ export default function DispatchPage({
         onSelectWindow={(taskId, idx) => selectTaskWindow(taskId, idx)}
         onOpenWindow={(taskId, idx, win) => selectTaskWindow(taskId, idx, win)}
         onRemoveWindow={removeDesktopDispatchWindow}
+        onRenameTask={renameDesktopDispatchTask}
         onRemoveTask={removeDispatchTask}
         onClearClosedTasks={() => clearClosedDesktopDispatchTasks(state.tasks)}
         onToggleCollapsed={(collapsed) => setDispatchLayout({ leftCollapsed: collapsed })}
