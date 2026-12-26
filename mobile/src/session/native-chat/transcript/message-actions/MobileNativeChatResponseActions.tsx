@@ -1,6 +1,6 @@
 import { useContext } from 'react'
 import { Pressable, StyleSheet, Text } from 'react-native'
-import { Ellipsis, Undo2 } from 'lucide-react'
+import { Ellipsis, Undo2 } from 'lucide-react-native'
 import type { NativeChatMessage } from '../../../../../../src/shared/native-chat/native-chat-types'
 import {
   chatActionButton,
