@@ -6,6 +6,58 @@ export type ManagedUserSummary = {
   is_superadmin?: boolean
   scope_mode?: string
   tenantName?: string
+  displayName?: string
+  collectUrl?: string
+  collectStatus?: 'ok' | 'paused' | 'expired'
+  lastSyncLabel?: string
+}
+
+export type DataSyncBadgeState = {
+  tone: 'normal' | 'warning'
+  label: string
+  detail: string
+  actionHref: string
+  actionLabel: string
+}
+
+function isSafeCollectionPath(path: unknown): path is string {
+  if (
+    typeof path !== 'string' ||
+    !path.startsWith('/') ||
+    path.startsWith('//') ||
+    path.includes('\\')
+  ) {
+    return false
+  }
+  for (const character of path) {
+    const code = character.charCodeAt(0)
+    if (code < 32 || (code >= 127 && code <= 159)) {
+      return false
+    }
+  }
+  return true
+}
+
+export function resolveDataSyncBadgeState(user: ManagedUserSummary): DataSyncBadgeState {
+  const actionHref = isSafeCollectionPath(user.collectUrl) ? user.collectUrl : undefined
+  if (user.collectStatus === 'expired' || user.collectStatus === 'paused') {
+    const expired = user.collectStatus === 'expired'
+    return {
+      tone: 'warning',
+      label: expired ? '登录已过期，去老风神续签' : '数据采集已暂停，去老风神查看',
+      detail: expired ? '请在老风神续签登录，恢复经营数据同步' : '请在老风神查看采集暂停原因',
+      actionHref: actionHref ?? '/hosted/viewer',
+      actionLabel: '前往老风神续签'
+    }
+  }
+  const lastSyncLabel = typeof user.lastSyncLabel === 'string' ? user.lastSyncLabel.trim() : ''
+  return {
+    tone: 'normal',
+    label: lastSyncLabel || '数据已更新',
+    detail: '经营数据与老风神同步中，点击可前往查看同步记录',
+    actionHref: actionHref ?? '/updates',
+    actionLabel: '查看采集状态'
+  }
 }
 
 export type UiModuleTier = 'zero_token' | 'skill'
@@ -54,7 +106,7 @@ export type UiUbDistrictGroup = {
   districtName: string
   business: string
   summary: Record<string, unknown> | null
-  stations: Array<Record<string, unknown>>
+  stations: Record<string, unknown>[]
 }
 
 export type UiZeroTokenRunResult = {
@@ -65,7 +117,7 @@ export type UiZeroTokenRunResult = {
   rowCount: number
   grouping: 'ub_district_expandable' | 'flat_station'
   groups: UiUbDistrictGroup[]
-  rows: Array<Record<string, unknown>>
+  rows: Record<string, unknown>[]
   offlineCostNotice: string | null
 }
 
@@ -75,17 +127,19 @@ const RAW_LEAK_RE =
 /**
  * Ensures NO SQL statements, internal table names, or English stack traces ever appear in UI.
  */
-export function sanitizeUiErrorMessage(raw: unknown, fallback = '系统正在处理中，请稍后重试。'): string {
-  const text =
-    typeof raw === 'string'
-      ? raw.trim()
-      : raw instanceof Error
-        ? raw.message.trim()
-        : ''
+export function sanitizeUiErrorMessage(
+  raw: unknown,
+  fallback = '系统正在处理中，请稍后重试。'
+): string {
+  const text = typeof raw === 'string' ? raw.trim() : raw instanceof Error ? raw.message.trim() : ''
   if (!text) {
     return fallback
   }
-  if (RAW_LEAK_RE.test(text) || /postgresql:\/\//i.test(text) || /\bsk-[A-Za-z0-9]{8,}/.test(text)) {
+  if (
+    RAW_LEAK_RE.test(text) ||
+    /postgresql:\/\//i.test(text) ||
+    /\bsk-[A-Za-z0-9]{8,}/.test(text)
+  ) {
     return fallback
   }
   const firstLine = text.split(/\r?\n/)[0].trim()

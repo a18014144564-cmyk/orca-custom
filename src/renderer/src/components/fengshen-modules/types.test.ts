@@ -1,11 +1,134 @@
 import { describe, expect, it } from 'vitest'
 import { resolveGuanlanCoBranding } from './GuanlanBrand'
+import { resolveFriendlySeatDisplay } from './ManagedSidebarNav'
+import { groupChatSessionsByRecency } from './managed-chat-store'
 import {
   buildBossPromoteConfirmPayload,
   buildCronExpressionFromPreset,
   formatScheduleLabel,
+  resolveDataSyncBadgeState,
   sanitizeUiErrorMessage
 } from './types'
+
+describe('resolveFriendlySeatDisplay', () => {
+  it.each(['jiuteng', 'admin_01', '12345'])(
+    'does not display the account identifier %s',
+    (username) => {
+      const memberSeat = { label: '经营成员', roleTag: '成员席位', avatarChar: '经' }
+      expect(resolveFriendlySeatDisplay({ username })).toEqual(memberSeat)
+      expect(resolveFriendlySeatDisplay({ username, displayName: username })).toEqual(memberSeat)
+    }
+  )
+
+  it('prefers the trimmed Chinese display name and retains the seat role', () => {
+    expect(
+      resolveFriendlySeatDisplay({ username: 'admin_01', displayName: '  王小明  ', role: 'ops' })
+    ).toEqual({
+      label: '王小明',
+      roleTag: '运营席位',
+      avatarChar: '王'
+    })
+  })
+
+  it('uses a Chinese role label and a single-character avatar', () => {
+    const owner = { label: '老板', roleTag: '企业主', avatarChar: '老' }
+    expect(resolveFriendlySeatDisplay({ role: 'owner' })).toEqual(owner)
+    expect(resolveFriendlySeatDisplay({ is_boss: true, role: 'finance' })).toEqual(owner)
+    expect(resolveFriendlySeatDisplay({ role: 'finance' })).toEqual({
+      label: '财务',
+      roleTag: '财务席位',
+      avatarChar: '财'
+    })
+    expect(resolveFriendlySeatDisplay({ role: 'station_manager' })).toEqual({
+      label: '站长',
+      roleTag: '站点管理',
+      avatarChar: '站'
+    })
+    expect(resolveFriendlySeatDisplay({ role: 'member' })).toEqual({
+      label: '经营成员',
+      roleTag: '成员席位',
+      avatarChar: '经'
+    })
+  })
+})
+
+describe('groupChatSessionsByRecency', () => {
+  const today = new Date(2026, 0, 1).getTime()
+  const yesterday = new Date(2025, 11, 31).getTime()
+  const now = new Date(2026, 0, 1, 12).getTime()
+
+  it('groups at local midnight and sorts newest first without disturbing ties', () => {
+    const todayStart = { id: 'today-start', createdAt: today }
+    const todayLater = { id: 'today-later', createdAt: now }
+    const sameTime = { id: 'same-time', createdAt: now }
+    const yesterdayStart = { id: 'yesterday-start', createdAt: yesterday }
+    const yesterdayEnd = { id: 'yesterday-end', createdAt: today - 1 }
+    const earlier = { id: 'earlier', createdAt: yesterday - 1 }
+    const input = [todayStart, yesterdayStart, earlier, todayLater, sameTime, yesterdayEnd]
+    expect(groupChatSessionsByRecency(input, now)).toEqual([
+      { key: 'today', label: '今天', items: [todayLater, sameTime, todayStart] },
+      { key: 'yesterday', label: '昨天', items: [yesterdayEnd, yesterdayStart] },
+      { key: 'earlier', label: '更早', items: [earlier] }
+    ])
+    expect(input).toEqual([todayStart, yesterdayStart, earlier, todayLater, sameTime, yesterdayEnd])
+  })
+
+  it('omits empty groups', () => {
+    const session = { createdAt: yesterday }
+    expect(groupChatSessionsByRecency([session], now)).toEqual([
+      { key: 'yesterday', label: '昨天', items: [session] }
+    ])
+    expect(groupChatSessionsByRecency([], now)).toEqual([])
+  })
+})
+
+describe('resolveDataSyncBadgeState', () => {
+  it('defaults to a normal status and honors a safe path and trimmed sync label', () => {
+    expect(resolveDataSyncBadgeState({})).toEqual({
+      tone: 'normal',
+      label: '数据已更新',
+      detail: '经营数据与老风神同步中，点击可前往查看同步记录',
+      actionHref: '/updates',
+      actionLabel: '查看采集状态'
+    })
+    expect(
+      resolveDataSyncBadgeState({
+        collectUrl: '/updates?tab=sync#latest',
+        lastSyncLabel: '  刚刚更新  '
+      })
+    ).toMatchObject({
+      label: '刚刚更新',
+      actionHref: '/updates?tab=sync#latest'
+    })
+  })
+
+  it('warns about expired and paused collection with the renewal entry point', () => {
+    expect(resolveDataSyncBadgeState({ collectStatus: 'expired' })).toMatchObject({
+      tone: 'warning',
+      label: '登录已过期，去老风神续签',
+      actionHref: '/hosted/viewer',
+      actionLabel: '前往老风神续签'
+    })
+    expect(
+      resolveDataSyncBadgeState({ collectStatus: 'paused', collectUrl: '/hosted/viewer?tab=sync' })
+    ).toMatchObject({
+      tone: 'warning',
+      label: '数据采集已暂停，去老风神查看',
+      actionHref: '/hosted/viewer?tab=sync',
+      actionLabel: '前往老风神续签'
+    })
+  })
+
+  it.each(['//evil.com', 'javascript:alert(1)', '/\\evil.com', '/\t/evil.com', '/updates\u007f'])(
+    'rejects unsafe collection path %j',
+    (collectUrl) => {
+      expect(resolveDataSyncBadgeState({ collectUrl }).actionHref).toBe('/updates')
+      expect(resolveDataSyncBadgeState({ collectUrl, collectStatus: 'expired' }).actionHref).toBe(
+        '/hosted/viewer'
+      )
+    }
+  )
+})
 
 describe('sanitizeUiErrorMessage', () => {
   it('blocks raw SQL, internal schema/table names, connection URLs, and stack traces', () => {
@@ -115,8 +238,8 @@ describe('buildCronExpressionFromPreset', () => {
     }
     expect(buildCronExpressionFromPreset(preset)).toBe('*/30 8-20 * * *')
     expect(formatScheduleLabel(preset)).toBe('工作时段（08:00–21:00）每 30 分钟')
-    expect(
-      buildCronExpressionFromPreset({ ...preset, intervalMinutes: 120 })
-    ).toBe('0 8-20/2 * * *')
+    expect(buildCronExpressionFromPreset({ ...preset, intervalMinutes: 120 })).toBe(
+      '0 8-20/2 * * *'
+    )
   })
 })

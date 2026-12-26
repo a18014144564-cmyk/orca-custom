@@ -44,16 +44,7 @@ const AutomationsPage = lazy(() => import('../components/automations/Automations
 const ActivityPrototypePage = lazy(() => import('../components/activity/ActivityPrototypePage'))
 const Settings = lazy(() => import('../components/settings/Settings'))
 const SkillsPage = lazy(() => import('../components/skills/SkillsPage'))
-const FengshenModulesPage = lazy(
-  () => import('../components/fengshen-modules/FengshenModulesPage')
-)
-const FengshenCronPage = lazy(() => import('../components/fengshen-modules/FengshenCronPage'))
-const FengshenDingTalkPage = lazy(
-  () => import('../components/fengshen-modules/FengshenDingTalkPage')
-)
-const ManagedAdvisorChatSurface = lazy(
-  () => import('../components/fengshen-modules/ManagedAdvisorChatSurface')
-)
+const ManagedGuanlanShell = lazy(() => import('../components/fengshen-modules/ManagedGuanlanShell'))
 const ArtifactsPage = lazy(() => import('../components/artifacts/ArtifactsPage'))
 const WorkspaceSpacePage = lazy(() => import('../components/workspace-space/WorkspaceSpacePage'))
 const MobilePage = lazy(() => import('../components/mobile/MobilePage'))
@@ -118,63 +109,75 @@ function PendingCreationSurface(props: {
 }
 
 function SkillsPageRoute(): React.JSX.Element | null {
-  const managedWeb = isManagedWebClient()
   const available = useAppStoreKey('settings', (settings) => settings?.skillsPageAvailable)
   // A paired browser can change hosts while the page is open or in navigation history.
   useEffect(() => {
-    if (!managedWeb && available === false) {
+    if (available === false) {
       appStoreActions.closeSkillsPage()
     }
-  }, [available, managedWeb])
-  if (managedWeb) {
-    return <FengshenModulesPage />
-  }
+  }, [available])
   return available ? <SkillsPage /> : null
 }
 
 function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element {
   const { activeView, activePendingCreationId, creationLayoutActive } = layout
-  const managedWeb = isManagedWebClient()
   return (
     <>
       {activeView === 'settings' ? <Settings /> : null}
       {activeView === 'skills' ? <SkillsPageRoute /> : null}
       {activeView === 'artifacts' ? <ArtifactsPage /> : null}
       {activeView === 'tasks' ? <TaskPage /> : null}
-      {activeView === 'automations' ? (
-        managedWeb ? (
-          <FengshenCronPage />
-        ) : (
-          <AutomationsPage />
-        )
-      ) : null}
+      {activeView === 'automations' ? <AutomationsPage /> : null}
       {activeView === 'activity' ? <ActivityPrototypePage /> : null}
       {activeView === 'space' ? <WorkspaceSpacePage /> : null}
       {activeView === 'mobile' ? <MobilePage /> : null}
-      {activeView === 'plugins' ? (
-        managedWeb ? (
-          <FengshenDingTalkPage />
-        ) : (
-          <PluginsPage />
-        )
-      ) : null}
-      {!managedWeb ? <BotDialogMounts /> : null}
-      {managedWeb && activeView === 'terminal' ? <ManagedAdvisorChatSurface /> : null}
-      {!managedWeb && activeView === 'terminal' && creationLayoutActive && activePendingCreationId ? (
+      {activeView === 'plugins' ? <PluginsPage /> : null}
+      <BotDialogMounts />
+      {activeView === 'terminal' && creationLayoutActive && activePendingCreationId ? (
         <PendingCreationSurface
           creationId={activePendingCreationId}
           reserveCollapsedSidebarHeaderSpace={layout.leftTitlebarChromeLayout.isFloating}
         />
       ) : null}
-      {!managedWeb && layout.showLanding ? <Landing /> : null}
+      {layout.showLanding ? <Landing /> : null}
     </>
   )
 }
 
-export function AppWorkspaceShell(props: {
+type AppWorkspaceShellProps = {
   layout: AppChromeLayout
   floatingWorkspace: FloatingWorkspacePanelState
-}): React.JSX.Element {
+}
+
+export function AppWorkspaceShell(props: AppWorkspaceShellProps): React.JSX.Element {
+  if (isManagedWebClient()) {
+    return (
+      <RecoverableRenderErrorBoundary
+        boundaryId="managed.workspace-shell"
+        surface="workspace-shell"
+        resetKey="guanlan"
+        title="暂时无法打开观澜"
+        description="请重试，或刷新页面。"
+      >
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              className="flex h-dvh w-full items-center justify-center bg-white text-xs text-[#666666]"
+            >
+              正在打开观澜…
+            </div>
+          }
+        >
+          <ManagedGuanlanShell />
+        </Suspense>
+      </RecoverableRenderErrorBoundary>
+    )
+  }
+  return <DesktopAppWorkspaceShell {...props} />
+}
+
+function DesktopAppWorkspaceShell(props: AppWorkspaceShellProps): React.JSX.Element {
   const t = useTranslate()
   const { layout, floatingWorkspace } = props
   const titlebarLeftControls = <TitlebarLeftControls layout={layout} />
@@ -367,8 +370,7 @@ export function AppWorkspaceShell(props: {
           </RightSidebarLazyHost>
         ) : null}
         {/* Why: outside the content column so the parked launcher stays above the right sidebar too; hide while Settings is shown (unless open) so it never covers Settings switches. */}
-        {!isManagedWebClient() &&
-        floatingWorkspace.showToggleButton &&
+        {floatingWorkspace.showToggleButton &&
         !capturingPluginShot &&
         (layout.activeView !== 'settings' || floatingWorkspace.open) ? (
           <MemoFloatingTerminalToggleButton
