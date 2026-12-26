@@ -10,11 +10,33 @@ import {
   validateGeminiHubUrl,
   type GeminiHubPartitionResult
 } from '../../shared/dispatch/dispatch-gemini-hub'
+import { isChromeShapedSiteHost } from '../../shared/browser/identity/browser-site-hosts'
 import {
   buildActivateGeminiNotebookScript,
   isAllowedGoogleUrl
 } from '../../shared/dispatch/dispatch-gemini-scripts'
 import { buildHubCheckLoginScript } from './gemini-hub-dom-scripts'
+
+const GOOGLE_AUTH_HOSTS = new Set(['accounts.google.com', 'accounts.youtube.com'])
+const hubBaseUserAgents = new WeakMap<ElectronBrowserWindow, string>()
+
+function applyHubUserAgentForUrl(win: ElectronBrowserWindow, rawUrl: string): void {
+  try {
+    const baseUa = hubBaseUserAgents.get(win) ?? win.webContents.getUserAgent()
+    hubBaseUserAgents.set(win, baseUa)
+    const stripped = baseUa.includes('(KHTML, like Gecko)')
+      ? baseUa.replace(/(\)\s+)(?:[^)\s]+\s+)*?(Chrome\/)/, '$1$2')
+      : baseUa
+    const host = new URL(rawUrl).hostname.toLowerCase()
+    if (GOOGLE_AUTH_HOSTS.has(host)) {
+      win.webContents.setUserAgent(stripped)
+    } else if (isChromeShapedSiteHost(host)) {
+      win.webContents.setUserAgent(stripped.replace(/\s+Electron\/\S+/, ''))
+    }
+  } catch {
+    // Keep existing UA when URL parsing or test mocks omit getUserAgent/setUserAgent.
+  }
+}
 
 const IDLE_DESTROY_MS = 15 * 60 * 1000
 const LOAD_READY_TIMEOUT_MS = 12_000
@@ -214,10 +236,13 @@ export async function ensureHubWindow(): Promise<ElectronBrowserWindow> {
     }
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  applyHubUserAgentForUrl(win, DEFAULT_GEMINI_URL)
   win.webContents.on('will-navigate', (event, url) => {
     if (!isAllowedGoogleUrl(url)) {
       event.preventDefault()
+      return
     }
+    applyHubUserAgentForUrl(win, url)
   })
   win.on('closed', () => {
     if (hubWindow === win) {
@@ -279,6 +304,7 @@ export async function navigateHubToTarget(
     (conversationUrl && current !== targetUrl) ||
     !current.includes('gemini.google.com')
   ) {
+    applyHubUserAgentForUrl(win, targetUrl)
     await win.loadURL(targetUrl).catch(() => undefined)
   }
   const ready = await waitForGeminiReady(win)

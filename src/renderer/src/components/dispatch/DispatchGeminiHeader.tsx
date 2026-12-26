@@ -7,7 +7,8 @@ import {
   ChevronDown,
   ExternalLink,
   RotateCw,
-  Sparkles
+  Sparkles,
+  SquarePen
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -37,6 +38,7 @@ type Props = {
   onSelectHub: (mode: GeminiHubViewMode, hostId?: string) => void
   onGoBack: () => void
   onReload: () => void
+  onNewChat?: () => void
   onBookmarkCurrent: () => void
   onOpenExternal: () => void
   onOpenRemoteLogin: () => void
@@ -51,6 +53,7 @@ export function DispatchGeminiHeader({
   onSelectHub,
   onGoBack,
   onReload,
+  onNewChat,
   onBookmarkCurrent,
   onOpenExternal,
   onOpenRemoteLogin
@@ -166,14 +169,26 @@ export function DispatchGeminiHeader({
 
       <div className="flex shrink-0 items-center gap-0.5">
         {hubMode === 'local' ? (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            title={t('dispatch.geminiBack', 'Back')}
-            onClick={onGoBack}
-          >
-            <ArrowLeft className="size-3.5" />
-          </Button>
+          <>
+            {onNewChat ? (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title={t('dispatch.geminiNewChat', 'New Gemini chat / task')}
+                onClick={onNewChat}
+              >
+                <SquarePen className="size-3.5" />
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title={t('dispatch.geminiBack', 'Back')}
+              onClick={onGoBack}
+            >
+              <ArrowLeft className="size-3.5" />
+            </Button>
+          </>
         ) : null}
         <Button
           variant="ghost"

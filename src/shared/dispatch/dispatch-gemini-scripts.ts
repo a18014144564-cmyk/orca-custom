@@ -168,8 +168,14 @@ ${buildDispatchActionBarJsSnippet()}
       return;
     }
     ensureStyle();
+    const isGenerating = Boolean(
+      document.querySelector('button[aria-label*="停止"], button[aria-label*="Stop" i]')
+    );
     const nodes = document.querySelectorAll('model-response, [data-message-author-role="model"]');
-    nodes.forEach((node) => {
+    nodes.forEach((node, idx) => {
+      if (isGenerating && idx === nodes.length - 1) {
+        return;
+      }
       const actionsRow = node.querySelector(ACTIONS_SELECTOR);
       const existing = node.querySelector('[' + MARK + ']');
       if (existing) {
@@ -185,12 +191,14 @@ ${buildDispatchActionBarJsSnippet()}
       }
       if (actionsRow) {
         actionsRow.appendChild(buildBar(true));
-      } else {
+      } else if (!isGenerating) {
         const host = node.querySelector('message-content') || node;
         host.appendChild(buildBar(false));
       }
     });
-    scanNotebooks(false);
+    if (!isGenerating) {
+      scanNotebooks(false);
+    }
   }
 
   let timer = null;

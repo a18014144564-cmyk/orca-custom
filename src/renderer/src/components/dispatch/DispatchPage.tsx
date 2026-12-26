@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import './dispatch-split-theme.css'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
-import { resolveDesktopDispatchHost } from '../../../../shared/dispatch/dispatch-host-route'
 import {
   addDispatchTask,
   createDispatchId,
@@ -18,6 +17,7 @@ import {
 } from './dispatch-model'
 import {
   applyDesktopDispatchWindow,
+  resolveDesktopDispatchWindowLabel,
   useDispatchGeminiReturnBridge,
   useDispatchSplitRatio
 } from './dispatch-split-state'
@@ -63,27 +63,7 @@ export default function DispatchPage({
   )
 
   const resolveWindowLabel = useCallback(
-    (task: DispatchTask) => {
-      const win = task.windows[task.activeWindowIndex] ?? task.windows[0]
-      if (!win) {
-        return '未绑定窗口'
-      }
-      const resolved = resolveDesktopDispatchHost(
-        win.hostRuntimeId,
-        localRuntimeId,
-        peers,
-        win.hostLabel
-      )
-      const tail = win.repoName || win.worktreeName || win.botName || win.label
-      const hostTag =
-        resolved.kind === 'unresolved'
-          ? resolved.reason === 'legacy'
-            ? `${resolved.hostLabel}(旧版)`
-            : `${resolved.hostLabel}(未连接)`
-          : resolved.hostLabel
-      const extra = task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''
-      return `${hostTag} / ${tail}${extra}`
-    },
+    (task: DispatchTask) => resolveDesktopDispatchWindowLabel(task, localRuntimeId, peers),
     [localRuntimeId, peers]
   )
 
@@ -97,6 +77,7 @@ export default function DispatchPage({
   const [prompt, setPrompt] = useState('')
   const [suggestedAction, setSuggestedAction] = useState<'send-bound' | 'new-tab' | null>(null)
   const [busy, setBusy] = useState(false)
+  const [focusedPane, setFocusedPane] = useState<'gemini' | 'chat'>('gemini')
   const { splitRatio, stageRef, startSplitResize } = useDispatchSplitRatio()
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null)
 
@@ -137,7 +118,9 @@ export default function DispatchPage({
   const showNotice = useCallback((text: string, tone: 'ok' | 'warn' = 'ok') => {
     setNotice({ tone, text })
   }, [])
-  useDispatchGeminiReturnBridge(geminiRef, showNotice)
+  const focusGeminiPane = useCallback(() => setFocusedPane('gemini'), [])
+  const focusChatPane = useCallback(() => setFocusedPane('chat'), [])
+  useDispatchGeminiReturnBridge(geminiRef, showNotice, focusGeminiPane)
 
   const openWizard = useCallback((mode: WizardMode) => {
     setWizardState((prev) => ({ open: true, mode, seq: prev.seq + 1 }))
@@ -278,6 +261,8 @@ export default function DispatchPage({
           <section
             className="dispatch-col-gemini"
             style={rightOpen ? { width: `${splitRatio * 100}%`, flexShrink: 0 } : { flex: 1 }}
+            onPointerDownCapture={focusGeminiPane}
+            onFocusCapture={focusGeminiPane}
           >
             <div className="dispatch-accent-gemini" />
             <DispatchGeminiHeader
@@ -289,6 +274,10 @@ export default function DispatchPage({
               onSelectHub={hub.setManualHubSelection}
               onGoBack={() => geminiRef.current?.goBack()}
               onReload={() => geminiRef.current?.reload()}
+              onNewChat={() => {
+                focusGeminiPane()
+                geminiRef.current?.navigate(DEFAULT_GEMINI_URL)
+              }}
               onBookmarkCurrent={() => {
                 const cur = geminiRef.current?.getCurrent()
                 if (cur) {
@@ -332,6 +321,7 @@ export default function DispatchPage({
                 hasDuplicateUrl={hasDuplicateUrl}
                 onActionFromGemini={handleActionFromGemini}
                 onConversationUrlChange={handleConversationUrlChange}
+                onFocus={focusGeminiPane}
               />
             )}
 
@@ -359,6 +349,8 @@ export default function DispatchPage({
                 activeTask={activeTask}
                 activeWindow={activeWindow}
                 pageVisible={isVisible}
+                isChatFocused={focusedPane === 'chat'}
+                onActivateChatFocus={focusChatPane}
                 localRuntimeId={localRuntimeId}
                 peers={peers}
                 busy={busy}

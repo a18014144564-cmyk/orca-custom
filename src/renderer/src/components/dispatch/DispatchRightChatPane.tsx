@@ -30,6 +30,8 @@ type Props = {
   activeTask: DispatchTask | null
   activeWindow: DispatchWindowRef | null
   pageVisible?: boolean
+  isChatFocused?: boolean
+  onActivateChatFocus?: () => void
   localRuntimeId: string | null
   peers: readonly DispatchPeerIdentity[]
   busy: boolean
@@ -54,6 +56,8 @@ export function DispatchRightChatPane({
   activeTask,
   activeWindow,
   pageVisible = true,
+  isChatFocused = true,
+  onActivateChatFocus,
   localRuntimeId,
   peers,
   busy,
@@ -152,7 +156,11 @@ export function DispatchRightChatPane({
       : 'antigravity'
 
   return (
-    <section className="dispatch-col-chat min-w-0 flex-1">
+    <section
+      className="dispatch-col-chat min-w-0 flex-1"
+      onPointerDownCapture={onActivateChatFocus}
+      onFocusCapture={onActivateChatFocus}
+    >
       <div className="dispatch-accent-chat" />
       <div className="dispatch-col-head-chat">
         <div className="scrollbar-sleek flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
@@ -237,7 +245,7 @@ export function DispatchRightChatPane({
                       sessionId={sessionId}
                       agent={agent}
                       isVisible={pageVisible}
-                      isFocusedGroup={pageVisible}
+                      isFocusedGroup={pageVisible && isChatFocused}
                       target={target}
                     />
                   </Suspense>

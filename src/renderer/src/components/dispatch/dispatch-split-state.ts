@@ -4,8 +4,38 @@ import {
   registerDispatchGeminiReturnFiller,
   type PendingDispatchReturn
 } from './dispatch-return-bridge'
+import {
+  resolveDesktopDispatchHost,
+  type DispatchPeerIdentity
+} from '../../../../shared/dispatch/dispatch-host-route'
 import { updateDispatchTask, type DispatchTask, type DispatchWindowRef } from './dispatch-model'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
+
+export function resolveDesktopDispatchWindowLabel(
+  task: DispatchTask,
+  localRuntimeId: string | null,
+  peers: readonly DispatchPeerIdentity[]
+): string {
+  const win = task.windows[task.activeWindowIndex] ?? task.windows[0]
+  if (!win) {
+    return '未绑定窗口'
+  }
+  const resolved = resolveDesktopDispatchHost(
+    win.hostRuntimeId,
+    localRuntimeId,
+    peers,
+    win.hostLabel
+  )
+  const tail = win.repoName || win.worktreeName || win.botName || win.label
+  const hostTag =
+    resolved.kind === 'unresolved'
+      ? resolved.reason === 'legacy'
+        ? `${resolved.hostLabel}(旧版)`
+        : `${resolved.hostLabel}(未连接)`
+      : resolved.hostLabel
+  const extra = task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''
+  return `${hostTag} / ${tail}${extra}`
+}
 
 const SPLIT_RATIO_KEY = 'orca.custom.dispatch.splitRatio.v1'
 
@@ -86,10 +116,12 @@ export function useDispatchSplitRatio() {
 
 export function useDispatchGeminiReturnBridge(
   geminiRef: React.RefObject<DispatchGeminiPaneHandle | null>,
-  showNotice: (text: string, tone?: 'ok' | 'warn') => void
+  showNotice: (text: string, tone?: 'ok' | 'warn') => void,
+  onFocusGemini?: () => void
 ): void {
   const applyReturnPayload = useCallback(
     (payload: PendingDispatchReturn) => {
+      onFocusGemini?.()
       geminiRef.current?.navigate(payload.geminiUrl)
       let attempt = 0
       const tryFill = () => {
@@ -106,7 +138,7 @@ export function useDispatchGeminiReturnBridge(
       }
       setTimeout(tryFill, 80)
     },
-    [geminiRef, showNotice]
+    [geminiRef, onFocusGemini, showNotice]
   )
 
   useEffect(() => {

@@ -25,12 +25,8 @@ export function buildDispatchActionBarJsSnippet(): string {
       '.orca-dispatch-icon-btn[data-orca-tip]::after{content:attr(data-orca-tip);position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);padding:3px 7px;border-radius:5px;background:rgba(24,24,27,0.92);color:#fafafa;font:500 11px/1.3 system-ui,-apple-system,"PingFang SC",sans-serif;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s ease;z-index:9999;}',
       '.orca-dispatch-icon-btn[data-orca-tip]:hover::after{opacity:1;}',
       '}',
-      'body:not(.dark-theme),body:not(.dark-theme) chat-window,body:not(.dark-theme) infinite-scroller{background:linear-gradient(165deg,#eaf2ff 0%,#f1ecff 56%,#faf0f4 100%)!important;}',
-      'body:not(.dark-theme) .user-query-bubble-with-background,body:not(.dark-theme) user-query .query-content{background:#dce8ff!important;border:1px solid rgba(66,133,244,0.24)!important;border-radius:12px!important;}',
-      'body:not(.dark-theme) model-response{background:rgba(255,255,255,0.92)!important;border:1px solid rgba(15,23,42,0.08)!important;border-radius:12px!important;padding:10px 14px!important;margin-bottom:10px!important;box-shadow:0 2px 6px rgba(15,23,42,0.04)!important;}',
-      'body.dark-theme,body.dark-theme chat-window,body.dark-theme infinite-scroller{background:linear-gradient(165deg,#151b2b 0%,#1b1829 58%,#211822 100%)!important;}',
-      'body.dark-theme .user-query-bubble-with-background,body.dark-theme user-query .query-content{background:rgba(66,133,244,0.22)!important;border:1px solid rgba(96,155,255,0.3)!important;border-radius:12px!important;}',
-      'body.dark-theme model-response{background:rgba(30,32,40,0.92)!important;border:1px solid rgba(255,255,255,0.1)!important;border-radius:12px!important;padding:10px 14px!important;margin-bottom:10px!important;}'
+      'body:not(.dark-theme){background:linear-gradient(165deg,#eaf2ff 0%,#f1ecff 56%,#faf0f4 100%);}',
+      'body.dark-theme{background:linear-gradient(165deg,#151b2b 0%,#1b1829 58%,#211822 100%);}'
     ].join('');
     (document.head || document.documentElement).appendChild(style);
   }

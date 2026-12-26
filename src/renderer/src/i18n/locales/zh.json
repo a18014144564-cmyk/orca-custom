@@ -36600,6 +36600,7 @@
     "geminiBack": "后退",
     "geminiForward": "前进",
     "geminiReload": "刷新",
+    "geminiNewChat": "发起新对话 / 任务",
     "bookmark": "收藏",
     "bookmarkNotebookTitle": "把当前 Gemini 笔记本收藏到常用列表",
     "collapseSplitShort": "收起分栏",

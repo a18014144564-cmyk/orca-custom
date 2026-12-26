@@ -1,7 +1,32 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { shouldActivateNotebookOnTaskSwitch } from '../../../../shared/dispatch/dispatch-session-binding'
-import { buildActivateGeminiNotebookScript, isGeminiOriginUrl } from './dispatch-gemini-scripts'
-import { DEFAULT_GEMINI_URL } from './dispatch-model'
+import {
+  buildActivateGeminiNotebookScript,
+  buildRescanGeminiNotebooksScript,
+  isGeminiOriginUrl,
+  toScannedNotebookList
+} from './dispatch-gemini-scripts'
+import { applyScannedDispatchNotebooks, DEFAULT_GEMINI_URL } from './dispatch-model'
+
+export async function rescanDispatchWebviewNotebooks(
+  webview: Electron.WebviewTag | null
+): Promise<{ count: number }> {
+  if (!webview) {
+    return { count: 0 }
+  }
+  try {
+    const resPromise = webview.executeJavaScript(buildRescanGeminiNotebooksScript(true))
+    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4500))
+    const raw = await Promise.race([resPromise, timeoutPromise])
+    const parsed = toScannedNotebookList(raw)
+    if (parsed.notebooks.length > 0 || parsed.activeNotebook) {
+      applyScannedDispatchNotebooks(parsed.notebooks, parsed.activeNotebook)
+    }
+    return { count: parsed.notebooks.length }
+  } catch {
+    return { count: 0 }
+  }
+}
 
 export function useDispatchGeminiSwitch(args: {
   taskId: string | null

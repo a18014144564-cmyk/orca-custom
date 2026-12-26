@@ -36711,6 +36711,7 @@
     "geminiBack": "Back",
     "geminiForward": "Forward",
     "geminiReload": "Reload",
+    "geminiNewChat": "New Gemini chat / task",
     "bookmark": "Save",
     "bookmarkNotebookTitle": "Save current Gemini notebook",
     "collapseSplitShort": "Hide split",

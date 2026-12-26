@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { isChromeShapedSiteHost } from '../browser/identity/browser-site-hosts'
 import { buildDispatchInjectScript, isAllowedGoogleUrl } from './dispatch-gemini-scripts'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
@@ -111,6 +112,16 @@ describe('dispatch b73 helpers', () => {
     expect(script).toContain('新开聊天窗口派发')
     expect(script).not.toContain('#1a73e8')
     expect(script).not.toContain('.innerHTML')
+  })
+
+  it('presents Chrome-shaped identity only on gemini.google.com and skips DOM writes while streaming', () => {
+    expect(isChromeShapedSiteHost('gemini.google.com')).toBe(true)
+    expect(isChromeShapedSiteHost('accounts.google.com')).toBe(false)
+    expect(isChromeShapedSiteHost('accounts.youtube.com')).toBe(false)
+    const script = buildDispatchInjectScript('tok-stream', 'console')
+    expect(script).toContain('isGenerating')
+    expect(script).toContain('idx === nodes.length - 1')
+    expect(script).not.toContain('infinite-scroller{background:')
   })
 
   it('matches dispatch bindings by orcaSessionId, botSessionId, and chatPaneKey', () => {

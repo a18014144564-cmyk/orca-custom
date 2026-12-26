@@ -11,18 +11,19 @@ import {
   getDispatchState,
   isGeminiSpecificUrl
 } from './dispatch-model'
-import { useDispatchGeminiSwitch } from './use-dispatch-gemini-switch'
+import {
+  rescanDispatchWebviewNotebooks,
+  useDispatchGeminiSwitch
+} from './use-dispatch-gemini-switch'
 import {
   buildActivateGeminiNotebookScript,
   buildDispatchInjectScript,
   buildFillGeminiInputScript,
-  buildRescanGeminiNotebooksScript,
   DISPATCH_CONSOLE_PREFIX,
   isAllowedGoogleUrl,
   isGeminiOriginUrl,
   parseDispatchBridgePayload,
-  parseDispatchNotebookSyncPayload,
-  toScannedNotebookList as toScannedList
+  parseDispatchNotebookSyncPayload
 } from './dispatch-gemini-scripts'
 
 export type DispatchGeminiPaneHandle = {
@@ -44,6 +45,7 @@ type Props = {
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
   onConversationUrlChange: (taskId: string, url: string, title: string) => void
   onUrlStateChange?: (url: string) => void
+  onFocus?: () => void
 }
 
 const DISPATCH_BROWSER_PAGE_ID = 'dispatch-gemini-pane'
@@ -57,7 +59,8 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       hasDuplicateUrl = false,
       onActionFromGemini,
       onConversationUrlChange,
-      onUrlStateChange
+      onUrlStateChange,
+      onFocus
     },
     ref
   ): React.JSX.Element {
@@ -91,11 +94,21 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
     })
     const [loading, setLoading] = useState(true)
     const [attachError, setAttachError] = useState<string | null>(null)
-    const callbacksRef = useRef({ onActionFromGemini, onConversationUrlChange, onUrlStateChange })
+    const callbacksRef = useRef({
+      onActionFromGemini,
+      onConversationUrlChange,
+      onUrlStateChange,
+      onFocus
+    })
 
     useEffect(() => {
-      callbacksRef.current = { onActionFromGemini, onConversationUrlChange, onUrlStateChange }
-    }, [onActionFromGemini, onConversationUrlChange, onUrlStateChange])
+      callbacksRef.current = {
+        onActionFromGemini,
+        onConversationUrlChange,
+        onUrlStateChange,
+        onFocus
+      }
+    }, [onActionFromGemini, onConversationUrlChange, onUrlStateChange, onFocus])
 
     useEffect(() => {
       void callRuntimeRpc(
@@ -123,24 +136,10 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         .catch(() => undefined)
     }, [])
 
-    const rescanNotebooks = useCallback(async (): Promise<{ count: number }> => {
-      const webview = webviewRef.current
-      if (!webview) {
-        return { count: 0 }
-      }
-      try {
-        const resPromise = webview.executeJavaScript(buildRescanGeminiNotebooksScript(true))
-        const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 4500))
-        const raw = await Promise.race([resPromise, timeoutPromise])
-        const parsed = toScannedList(raw)
-        if (parsed.notebooks.length > 0 || parsed.activeNotebook) {
-          applyScannedDispatchNotebooks(parsed.notebooks, parsed.activeNotebook)
-        }
-        return { count: parsed.notebooks.length }
-      } catch {
-        return { count: 0 }
-      }
-    }, [])
+    const rescanNotebooks = useCallback(
+      () => rescanDispatchWebviewNotebooks(webviewRef.current),
+      []
+    )
 
     useEffect(() => {
       const container = containerRef.current
@@ -255,11 +254,13 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         }
       }
 
+      const onWebviewFocus = () => callbacksRef.current.onFocus?.()
       webview.addEventListener('dom-ready', onDomReady)
       webview.addEventListener('did-navigate', onDidNavigate)
       webview.addEventListener('did-navigate-in-page', onDidNavigateInPage)
       webview.addEventListener('page-title-updated', onTitleUpdated)
       webview.addEventListener('console-message', onConsoleMessage)
+      webview.addEventListener('focus', onWebviewFocus)
 
       void (async () => {
         try {
@@ -307,6 +308,7 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         webview.removeEventListener('did-navigate-in-page', onDidNavigateInPage)
         webview.removeEventListener('page-title-updated', onTitleUpdated)
         webview.removeEventListener('console-message', onConsoleMessage)
+        webview.removeEventListener('focus', onWebviewFocus)
         webview.remove()
         webviewRef.current = null
         void window.api.browser
