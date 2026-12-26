@@ -140,6 +140,11 @@ export function buildDispatchActionBarJsSnippet(): string {
       if (!header) {
         return;
       }
+      const buttonsRow = header.querySelector('.buttons, .action-buttons');
+      if (buttonsRow) {
+        buttonsRow.insertBefore(buildCodeBar(), buttonsRow.firstChild);
+        return;
+      }
       const firstBtn = header.querySelector('button');
       const btnGroup = firstBtn && firstBtn.parentElement ? firstBtn.parentElement : header;
       if (firstBtn && btnGroup === firstBtn.parentElement) {

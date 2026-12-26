@@ -1,4 +1,7 @@
-import { isOrchestrationMutation } from '../../../../shared/orchestration/orchestration-rpc-contract'
+import {
+  isDurableMutation,
+  isOrchestrationMutation
+} from '../../../../shared/orchestration/orchestration-rpc-contract'
 import { ORCHESTRATION_CONTRACT_VERSION } from '../../../../shared/orchestration/orchestration-runtime-capabilities'
 import type { RuntimeOrchestrationEnvelope } from '../../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 
@@ -26,7 +29,7 @@ export function rendererOrchestrationEnvelope(
   params: unknown,
   requestId?: string
 ): RuntimeOrchestrationEnvelope | undefined {
-  if (!isOrchestrationMutation(method, params)) {
+  if (!isDurableMutation(method, params)) {
     return undefined
   }
   return {
