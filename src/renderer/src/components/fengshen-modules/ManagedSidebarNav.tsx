@@ -24,7 +24,7 @@ import { readStoredManagedUserSummary } from './types'
 /**
  * 「观澜 · 经营参谋」东方印信账册风侧边栏（VITE_ORCA_MANAGED=1）.
  * 采用「主品牌 + 客户企业组合冠名」，仅保留纯粹经营决策入口：
- *   「参谋对话 (+ 新建参谋问询)」、「模块部 (0消耗)」、「定时任务」、私密历史会话与「退出登录」.
+ *   「参谋对话 (+ 新建参谋问询)」、「模块部」、「定时任务」、私密历史会话与「退出登录」.
  */
 export function ManagedSidebarNav(): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
@@ -136,9 +136,6 @@ export function ManagedSidebarNav(): React.JSX.Element {
             strokeWidth={modulesActive ? 2.1 : 1.75}
           />
           <span className="flex-1">模块部</span>
-          <span className="rounded-full bg-[#ea580c]/12 px-1.5 py-px text-[10px] font-semibold text-[#c2410c] dark:bg-[#ea580c]/20 dark:text-[#fb923c]">
-            0消耗
-          </span>
         </button>
 
         <button

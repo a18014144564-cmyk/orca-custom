@@ -61,7 +61,7 @@ export type MultiUserRuntimeConfig = {
 }
 
 export const COMPANY_QUOTA_EXHAUSTED_MESSAGE =
-  '本公司当月 AI 参谋算力包已用尽（已置顶的 0 消耗秒刷模块仍可正常使用），请联系企业管理员补充算力包'
+  '本公司当月参谋对话额度已用尽（模块部常用报表仍可正常查询），请联系企业管理员补充额度'
 
 export const SANDBOX_AI_PORT = 18080
 export const SANDBOX_EGRESS_PORT = 18081

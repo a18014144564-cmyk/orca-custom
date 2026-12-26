@@ -66,7 +66,7 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
             <div className="min-w-0">
               <h1 className="truncate text-sm font-semibold tracking-tight">{activeEntry.title}</h1>
               <p className="truncate text-[11px] text-muted-foreground">
-                {branding.documentTitle} · 数据已按当前岗位只读视图安全缩圈
+                {branding.documentTitle}
               </p>
             </div>
           </div>
@@ -150,7 +150,7 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
             {branding.heroHeadline}
           </h1>
           <p className="mt-2 max-w-lg text-xs leading-6 text-muted-foreground sm:text-[13px]">
-            观全局经营之波澜，掌站点盈亏之脉络。已连接当前席位授权只读数据视图，您可立即发起私密参谋问询或 0-Token 秒刷经营报表。
+            观全局经营波澜，掌站点盈亏脉络。随时发起经营问询，或一键直查常用业务报表。
           </p>
         </div>
 
@@ -173,12 +173,12 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
                 <span>商圈片与站点日经营速览</span>
               </span>
               <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-[#c2410c] dark:text-[#fb923c]">
-                0消耗秒刷
+                常用报表
                 <ArrowUpRight className="size-3 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </span>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              直跑官方与本公司精选模块，按岗位权限一键汇总完单、出勤与站点明细
+              一键查看官方与本公司常用报表，快速汇总完单、出勤与站点明细
             </p>
           </button>
 
@@ -240,7 +240,7 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
               </span>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              绑定 0-Token 直跑模块与钉钉协同轮询，错峰自动送达每日经营摘要
+              按需设置每日经营早报与钉钉协同提醒，定时自动汇总关键指标
             </p>
           </button>
         </div>
@@ -263,7 +263,7 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
             onClick={() => appStoreActions.openSkillsPage()}
           >
             <Layers className="size-4" />
-            <span>进入模块部（0-Token 秒刷）</span>
+            <span>进入模块部</span>
           </Button>
         </div>
       </div>

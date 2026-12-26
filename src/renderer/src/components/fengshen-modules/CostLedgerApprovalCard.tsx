@@ -146,7 +146,7 @@ export function CostLedgerApprovalCard({
       {done ? (
         <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
           <CheckCircle2 className="size-4" />
-          <span>已通过受控写库桥接完成留痕入账。</span>
+          <span>已完成入账并记录留痕。</span>
         </div>
       ) : (
         <div className="flex justify-end">

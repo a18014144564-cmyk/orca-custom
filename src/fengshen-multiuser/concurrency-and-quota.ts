@@ -216,7 +216,7 @@ export class DailyTokenQuotaGuard {
         allowed: false,
         usedToday,
         cap,
-        message: `您今日 AI 对话额度已达防呆上限（${usedToday.toLocaleString()}/${cap.toLocaleString()} Tokens），请联系企业管理员临时调高或解锁今日额度。`
+        message: '您今日参谋对话额度已达上限，请联系企业管理员调整今日额度。'
       }
     }
     return { allowed: true, usedToday, cap }

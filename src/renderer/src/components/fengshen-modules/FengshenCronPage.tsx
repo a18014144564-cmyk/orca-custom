@@ -42,11 +42,11 @@ export default function FengshenCronPage(): React.JSX.Element {
   const [jobs, setJobs] = useState<ManagedCronJob[]>([
     {
       id: 'cron_morning_0tok',
-      name: '早 8 点经营日盘 0-Token 秒刷',
+      name: '早 8 点经营日盘速览',
       cronExpr: '0 8 * * *',
       mode: 'zero_token',
       intervalMinutes: 1440,
-      jitterNote: '整点自动错峰 0–180 秒'
+      jitterNote: '每日定时执行'
     }
   ])
   const [name, setName] = useState('')
@@ -79,16 +79,16 @@ export default function FengshenCronPage(): React.JSX.Element {
       return
     }
     if (mode === 'dws_poll' && !isBoss && intervalMinutes < MIN_EMPLOYEE_DWS_MINUTES) {
-      setError('为保护本公司钉钉月度 10,000 次免费配额，员工钉钉轮询任务最小间隔不得低于 30 分钟。')
+      setError('为保护本公司钉钉月度 10,000 次免费配额，钉钉协同同步任务最小间隔不得低于 30 分钟。')
       return
     }
     setError(null)
     setSubmitting(true)
     const jobId = `cron_${Date.now()}`
     try {
-      let jitterNote = /^(?:0|00)\s+/.test(cronExpr.trim()) ? '整点自动错峰 0–180 秒' : '按计划触发'
+      const jitterNote = /^(?:0|00)\s+/.test(cronExpr.trim()) ? '每日定时执行' : '按计划自动执行'
       if (mode === 'dws_poll') {
-        const res = await callFengshenRpc<{ valid: boolean; jitterMs?: number }>(
+        await callFengshenRpc<{ valid: boolean; jitterMs?: number }>(
           'fengshen.cron.validateInterval',
           {
             jobId,
@@ -97,9 +97,6 @@ export default function FengshenCronPage(): React.JSX.Element {
           },
           10_000
         )
-        if (typeof res?.jitterMs === 'number' && res.jitterMs > 0) {
-          jitterNote = `服务端自动错峰 ${Math.round(res.jitterMs / 1000)} 秒`
-        }
       }
       setJobs((prev) => [
         {
@@ -137,7 +134,7 @@ export default function FengshenCronPage(): React.JSX.Element {
               </span>
             </div>
             <p className="text-xs leading-5 text-muted-foreground">
-              优先绑定 0-Token 直跑模块实现全天定时出表（0 算力消耗）；整点任务自动注入 0–180 秒错峰，员工钉钉轮询间隔不低于 30 分钟以保护公司月度 10,000 次配额。
+              定时自动生成经营报表或同步钉钉协同动态（钉钉同步间隔不少于 30 分钟）。
             </p>
           </div>
         </header>
@@ -146,7 +143,7 @@ export default function FengshenCronPage(): React.JSX.Element {
           <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3 text-xs">
             <div className="space-y-0.5">
               <p className="font-medium text-foreground">
-                本公司本月钉钉开放平台免费配额水位（{quota.month || '当月'}）
+                本月钉钉协同接口用量（{quota.month || '当月'}）
               </p>
               <p className="text-muted-foreground">
                 已用 {quotaUsed.toLocaleString('zh-CN')} / {quotaLimit.toLocaleString('zh-CN')} 次 ·
@@ -154,7 +151,7 @@ export default function FengshenCronPage(): React.JSX.Element {
               </p>
             </div>
             <span className="rounded-md bg-muted px-2 py-1 text-[11px] font-medium text-foreground">
-              {quota.employeePollingPaused ? '90% 保护中（仅保底老板热窗口）' : '配额充裕'}
+              {quota.employeePollingPaused ? '配额保护中（优先保障管理层查询）' : '配额充裕'}
             </span>
           </section>
         ) : null}
@@ -197,7 +194,7 @@ export default function FengshenCronPage(): React.JSX.Element {
                 onClick={() => setMode('zero_token')}
               >
                 <Zap className="size-3" />
-                <span>0-Token 模块直跑</span>
+                <span>定时报表</span>
               </Button>
               <Button
                 type="button"
@@ -207,7 +204,7 @@ export default function FengshenCronPage(): React.JSX.Element {
                 onClick={() => setMode('dws_poll')}
               >
                 <CalendarClock className="size-3" />
-                <span>钉钉协同轮询</span>
+                <span>钉钉协同同步</span>
               </Button>
               {mode === 'dws_poll' ? (
                 <div className="flex items-center gap-1.5 text-xs">
@@ -256,7 +253,7 @@ export default function FengshenCronPage(): React.JSX.Element {
                 </p>
               </div>
               <span className="rounded-md bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                {job.mode === 'zero_token' ? '0 Token' : `每 ${job.intervalMinutes} 分钟`}
+                {job.mode === 'zero_token' ? '定时报表' : `每 ${job.intervalMinutes} 分钟`}
               </span>
             </div>
           ))}

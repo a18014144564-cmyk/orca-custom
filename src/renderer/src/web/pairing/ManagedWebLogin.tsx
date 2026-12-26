@@ -102,7 +102,7 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
         | null
       if (response.status === 402) {
         throw new Error(
-          '本公司当月 AI 参谋算力包已用尽（已置顶的 0 消耗秒刷模块仍可正常使用），请联系企业管理员补充算力包'
+          '本公司当月参谋对话额度已用尽（模块部常用报表仍可正常查询），请联系企业管理员补充额度'
         )
       }
       if (!response.ok || !payload || payload.ok !== true || typeof payload.pairingUrl !== 'string') {
@@ -299,10 +299,7 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
             </Button>
           </form>
 
-          <div className="flex items-center justify-between border-t border-[#ece8df] pt-4 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-            <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
-              岗位级数据隔离 · 0 缓存安全会话
-            </span>
+          <div className="flex items-center justify-end border-t border-[#ece8df] pt-4 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
             <a
               href={collectUrl}
               target="_blank"
