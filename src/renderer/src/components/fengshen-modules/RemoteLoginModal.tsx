@@ -34,7 +34,7 @@ export function RemoteLoginModal({
   const headingId = useId()
   const guideId = useId()
   const dialogRef = useRef<HTMLDialogElement>(null)
-  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
   const displayRef = useRef<RemoteDisplayClient | null>(null)
   const closing = useRef(false)
   const checking = useRef(false)
@@ -55,8 +55,8 @@ export function RemoteLoginModal({
   }, [])
 
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) {
+    const stage = stageRef.current
+    if (!stage) {
       return
     }
     let cancelled = false
@@ -77,7 +77,7 @@ export function RemoteLoginModal({
           return
         }
         try {
-          display = new RemoteDisplayClient(canvas, credential, {
+          display = new RemoteDisplayClient(stage, credential, {
             onReady: () => {
               if (!cancelled && !closing.current) {
                 setHasSeenDisplay(true)
@@ -156,7 +156,7 @@ export function RemoteLoginModal({
     }
   }
 
-  const showCanvas = connection.phase === 'ready' && !rechecking && !recheckError
+  const showStage = connection.phase === 'ready' && !rechecking && !recheckError
   const overlay = rechecking
     ? '正在确认风神登录和采集状态，请稍候…'
     : recheckError || (connection.phase === 'disconnected' ? connection.message : OPENING_MESSAGE)
@@ -181,16 +181,15 @@ export function RemoteLoginModal({
         {READY_MESSAGE}
       </p>
       <div className="relative mt-4 flex h-[clamp(12rem,58dvh,46rem)] items-center justify-center overflow-hidden rounded-xl border border-border bg-[#171412]">
-        <canvas
-          ref={canvasRef}
-          tabIndex={showCanvas ? 0 : -1}
-          aria-label="风神登录画面（按 Shift 和 Tab 键可移出画面）"
+        <div
+          ref={stageRef}
+          aria-label="风神登录画面"
           className={cn(
-            'block max-h-full max-w-full touch-none focus-visible:outline-[#fb923c]',
-            !showCanvas && 'invisible'
+            'h-full w-full overflow-hidden [&>div]:h-full [&>div]:w-full [&_canvas]:outline-none [&_canvas:focus]:outline-none [&_canvas:focus-visible]:outline-none',
+            !showStage && 'invisible'
           )}
         />
-        {!showCanvas ? (
+        {!showStage ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center text-sm text-white">
             <p role="status">{overlay}</p>
             {!rechecking && (connection.phase === 'disconnected' || recheckError) ? (
