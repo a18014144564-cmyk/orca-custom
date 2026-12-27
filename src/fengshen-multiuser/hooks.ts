@@ -49,6 +49,16 @@ import {
   validateEmployeeDwsInterval,
   type CostLedgerCommitInput
 } from './dingtalk-and-incident'
+import {
+  CollectionBridgeError,
+  buildCollectionAdvisorContext,
+  diagnoseCollectionLoopback,
+  fetchCollectionStatusLoopback,
+  isCollectionTroubleshootingQuery,
+  performCollectionActionLoopback,
+  syncUserCollectionAdvisorContextFile,
+  type CollectionAdvisorContext
+} from './collection-bridge'
 import { LocalPgUdsBridge, SandboxEgressWhitelistProxy } from './egress-whitelist-proxy'
 import { GlobalSlotSemaphore } from './global-slot-semaphore'
 import { FengshenInternalHmacServer } from './internal-hmac-server'
@@ -113,6 +123,7 @@ export class FengshenMultiUserController {
   readonly egressProxy: SandboxEgressWhitelistProxy
   readonly pgUdsBridge: LocalPgUdsBridge
   readonly activeProcessesByUser = new Map<number, Set<TrackableProcessHandle>>()
+  private readonly advisorCollectionRefreshes = new Set<number>()
   private internalServer: FengshenInternalHmacServer | null = null
   private activeHost: FengshenRpcServerBridgeHost | null = null
 
@@ -139,7 +150,9 @@ export class FengshenMultiUserController {
     const defaultFetcher: LiveStatusFetcher | null =
       options && 'statusFetcher' in options
         ? (options.statusFetcher ?? null)
-        : config.enabled && config.internalHmacSecret && config.authGateUrl.startsWith('http://127.0.0.1:')
+        : config.enabled &&
+            config.internalHmacSecret &&
+            config.authGateUrl.startsWith('http://127.0.0.1:')
           ? createAuthGateStatusFetcher({
               authGateUrl: config.authGateUrl,
               hmacSecret: config.internalHmacSecret
@@ -214,7 +227,10 @@ export class FengshenMultiUserController {
    * metering proxy tokens, persists paused state for ALL cron jobs owned by `userId`, and
    * terminates every active sandboxed subprocess for `userId`.
    */
-  deactivateUserImmediately(userId: number, reason = 'user_deactivated'): {
+  deactivateUserImmediately(
+    userId: number,
+    reason = 'user_deactivated'
+  ): {
     revokedDeviceIds: string[]
     revokedProxyTokens: number
     pausedCronJobIds: string[]
@@ -363,7 +379,9 @@ export class FengshenMultiUserController {
     deviceId: string
     parentDeviceId?: string | null
     deviceToken?: string | null
-  }): Promise<{ ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string }> {
+  }): Promise<
+    { ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string }
+  > {
     const binding = this.resolveBinding(args.deviceId, args.deviceToken, args.parentDeviceId)
     if (!binding) {
       return {
@@ -393,7 +411,9 @@ export class FengshenMultiUserController {
     deviceToken?: string | null
     method: string
     params: unknown
-  }): Promise<{ ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string }> {
+  }): Promise<
+    { ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string }
+  > {
     const auth = await this.authenticateAndRevalidateDevice(args)
     if (!auth.ok) {
       return auth
@@ -543,6 +563,9 @@ export class FengshenMultiUserController {
       return { ok: false, code: 'forbidden', message: '访问被拒绝。' }
     }
 
+    if (policy.kind === 'session_scoped' && policy.validatesSendBody === 'send') {
+      this.refreshAdvisorCollectionContextInBackground(user, params)
+    }
     return { ok: true, binding }
   }
 
@@ -559,7 +582,10 @@ export class FengshenMultiUserController {
     if (!policy) {
       return DROP_FILTERED_FRAME
     }
-    if (policy.kind === 'list_filtered' || (policy.kind === 'bootstrap_readonly' && policy.sanitizeResponse)) {
+    if (
+      policy.kind === 'list_filtered' ||
+      (policy.kind === 'bootstrap_readonly' && policy.sanitizeResponse)
+    ) {
       return filterManagedRpcResult({
         method,
         result,
@@ -668,7 +694,11 @@ export class FengshenMultiUserController {
    * Executes a heavy workload gated by BOTH tenant-level concurrency (2-3) AND host-level
    * cross-tenant `flock` global semaphore (<=9).
    */
-  async runHeavyWithTwoLevelGate<T>(tenantSlug: string, fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  async runHeavyWithTwoLevelGate<T>(
+    tenantSlug: string,
+    fn: () => Promise<T>,
+    signal?: AbortSignal
+  ): Promise<T> {
     return this.heavyQueue.run(
       () => this.globalSemaphore.run(tenantSlug, () => fn(), signal),
       signal
@@ -695,6 +725,76 @@ export class FengshenMultiUserController {
     return computeOnTheHourJitterMs(jobId, cronExpr, this.config.cronHourlyMaxJitterSec)
   }
 
+  private async requireActiveCollectionUser(user: FengshenUserContext): Promise<void> {
+    const active = await this.revalidator.ensureActive(user)
+    if (!active.active) {
+      throw new CollectionBridgeError(
+        'unauthorized',
+        '当前账号无法使用数据采集，请重新登录或联系企业管理员。'
+      )
+    }
+  }
+
+  private collectionLoopbackOptions(user: FengshenUserContext) {
+    return {
+      actor: user,
+      authGateUrl: this.config.authGateUrl,
+      hmacSecret: this.config.internalHmacSecret
+    }
+  }
+
+  async getAdvisorCollectionContext(
+    user: FengshenUserContext,
+    queryText?: string
+  ): Promise<CollectionAdvisorContext | null> {
+    if (queryText !== undefined && !isCollectionTroubleshootingQuery(queryText)) {
+      return null
+    }
+    await this.requireActiveCollectionUser(user)
+    const status = await fetchCollectionStatusLoopback(this.collectionLoopbackOptions(user))
+    return buildCollectionAdvisorContext(status)
+  }
+
+  private refreshAdvisorCollectionContextInBackground(
+    user: FengshenUserContext,
+    params: Record<string, unknown>
+  ): void {
+    if (this.advisorCollectionRefreshes.has(user.userId)) {
+      return
+    }
+    const body = params.body as { blocks?: unknown } | null | undefined
+    if (!Array.isArray(body?.blocks)) {
+      return
+    }
+    let text = ''
+    const blocks: unknown[] = body.blocks
+    for (const block of blocks) {
+      if (!block || typeof block !== 'object') {
+        continue
+      }
+      const { type, text: blockText } = block as Record<string, unknown>
+      if (type === 'text' && typeof blockText === 'string') {
+        text += `${blockText.slice(0, 4096 - text.length)} `
+        if (text.length >= 4096) {
+          break
+        }
+      }
+    }
+    if (!isCollectionTroubleshootingQuery(text)) {
+      return
+    }
+    this.advisorCollectionRefreshes.add(user.userId)
+    void Promise.resolve()
+      .then(() => this.getAdvisorCollectionContext(user))
+      .then((context) => {
+        if (context) {
+          syncUserCollectionAdvisorContextFile(this.config.tenantRoot, user.userId, context)
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => this.advisorCollectionRefreshes.delete(user.userId))
+  }
+
   /**
    * Handles built-in `fengshen.*` RPCs directly without touching official RPC registries.
    */
@@ -715,6 +815,24 @@ export class FengshenMultiUserController {
         : {}
     const user = binding.userContext
     try {
+      if (request.method === 'fengshen.collection.advisorContext') {
+        return { handled: true, ok: true, result: await this.getAdvisorCollectionContext(user) }
+      }
+      if (
+        request.method === 'fengshen.collection.status' ||
+        request.method === 'fengshen.collection.diagnose' ||
+        request.method === 'fengshen.collection.action'
+      ) {
+        await this.requireActiveCollectionUser(user)
+        const options = this.collectionLoopbackOptions(user)
+        const result =
+          request.method === 'fengshen.collection.status'
+            ? await fetchCollectionStatusLoopback(options)
+            : request.method === 'fengshen.collection.diagnose'
+              ? await diagnoseCollectionLoopback(options)
+              : await performCollectionActionLoopback({ ...options, input: p })
+        return { handled: true, ok: true, result }
+      }
       if (request.method === 'fengshen.modules.list') {
         return { handled: true, ok: true, result: this.moduleEngine.listForActor(user) }
       }
@@ -791,7 +909,9 @@ export class FengshenMultiUserController {
           }
         }
         const blockedRoles = new Set(['ops_readonly', 'ops_support', 'auditor_readonly'])
-        const roleKey = String(user.role || '').trim().toLowerCase()
+        const roleKey = String(user.role || '')
+          .trim()
+          .toLowerCase()
         const isOpsReadonly =
           blockedRoles.has(roleKey) ||
           (Array.isArray(user.roleCodes) &&
@@ -861,6 +981,17 @@ export class FengshenMultiUserController {
       }
       return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
     } catch (error) {
+      if (error instanceof CollectionBridgeError) {
+        return { handled: true, ok: false, code: error.code, message: error.message }
+      }
+      if (request.method.startsWith('fengshen.collection.')) {
+        return {
+          handled: true,
+          ok: false,
+          code: 'collection_unavailable',
+          message: '数据采集暂时无法查看，请稍后重试。'
+        }
+      }
       if (error instanceof ModulePolicyError) {
         return { handled: true, ok: false, code: error.code, message: error.message }
       }

@@ -25,6 +25,7 @@ import {
 const FengshenModulesPage = lazy(() => import('./FengshenModulesPage'))
 const FengshenCronPage = lazy(() => import('./FengshenCronPage'))
 const FengshenDingTalkPage = lazy(() => import('./FengshenDingTalkPage'))
+const FengshenCollectionPage = lazy(() => import('./FengshenCollectionPage'))
 const ManagedAdvisorChatSurface = lazy(() => import('./ManagedAdvisorChatSurface'))
 
 const DESKTOP_QUERY = '(min-width: 768px)'
@@ -184,6 +185,9 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
       break
     case 'plugins':
       page = <FengshenDingTalkPage />
+      break
+    case 'artifacts':
+      page = <FengshenCollectionPage />
       break
   }
 

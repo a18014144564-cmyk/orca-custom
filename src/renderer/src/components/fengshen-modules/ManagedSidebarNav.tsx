@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import {
   CalendarClock,
+  Database,
   Layers,
   Link2,
   LogOut,
@@ -93,6 +94,12 @@ export function ManagedSidebarNav({
       icon: CalendarClock,
       selected: activeView === 'automations',
       action: () => appStoreActions.openAutomationsPage()
+    },
+    {
+      label: '数据采集',
+      icon: Database,
+      selected: activeView === 'artifacts',
+      action: () => appStoreActions.setActiveView('artifacts')
     },
     {
       label: '钉钉协同',
