@@ -517,7 +517,9 @@ describe('dispatch b73 helpers', () => {
     expect(isDispatchBoundPaneOrSession(bound, chatPaneKey('sess-side'), 'sess-side')).toBe(true)
     expect(isDispatchBoundPaneOrSession(bound, chatPaneKey('sess-other'), 'sess-other')).toBe(false)
     expect(isDispatchBoundBotHome(bound, 'bot-1', 'sess-home')).toBe(false)
+    expect(isDispatchBoundBotHome(bound, 'bot-1', 'sess-home', true)).toBe(true)
     expect(isDispatchBoundBotHome(bound, 'bot-1', 'sess-side')).toBe(true)
+    expect(bound.boundBotIds.has('bot-1')).toBe(true)
     const decisionPrompt = buildAskGeminiForDecisionMessage({
       botName: '大明白-观澜',
       title: '确认 PR #13 合并',

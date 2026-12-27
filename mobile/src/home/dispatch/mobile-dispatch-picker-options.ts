@@ -12,6 +12,7 @@ import {
   formatDispatchWindowShortTitle,
   upgradeDispatchWindowLabel
 } from '../../../../src/shared/dispatch/dispatch-session-binding'
+import { formatDispatchSubTabTitle } from '../../../../src/shared/dispatch/dispatch-window-sync'
 import type { GeminiHubViewMode } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
 import type { PickerOption } from '../../components/sheets/PickerModal'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
@@ -93,7 +94,8 @@ export function resolveMobileDispatchWindowLabel(
     return t('dispatch.noBoundWindow', 'No window bound yet')
   }
   const r = resolveMobileDispatchHost(win.hostRuntimeId, peers, win.hostLabel)
-  const tail = win.repoName || win.worktreeName || win.botName || win.label
+  const tail =
+    formatDispatchSubTabTitle(win) || win.repoName || win.worktreeName || win.botName || win.label
   const hostTag =
     r.kind === 'unresolved'
       ? `${r.hostLabel}(${r.reason === 'legacy' ? '旧版' : '未连接'})`

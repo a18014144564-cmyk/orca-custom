@@ -223,7 +223,17 @@ export function useMobileFourZoneHome(data: MobileHomeData) {
     [sortedHostCatalog, hostStates, worktreeInfo, runningBotRows, botHomeWorktreeIds, dispatchBound]
   )
   const runningBadge = runningSummary.activeCount
-  const dispatchBadge = useMobileDispatchAttentionCount()
+  const baseDispatchBadge = useMobileDispatchAttentionCount()
+  const boundBotPendingCount = useMemo(() => {
+    let total = 0
+    for (const row of runningBotRows) {
+      if (row.kind === 'bot' && row.bot?.id && dispatchBound.boundBotIds.has(row.bot.id)) {
+        total += row.pendingItemCount ?? 0
+      }
+    }
+    return total
+  }, [dispatchBound.boundBotIds, runningBotRows])
+  const dispatchBadge = baseDispatchBadge + boundBotPendingCount
 
   useEffect(() => {
     void syncAndroidLiveStatusCapsule(runningSummary)

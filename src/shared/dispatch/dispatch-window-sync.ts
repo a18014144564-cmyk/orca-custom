@@ -9,6 +9,7 @@ export type DispatchBoundWindowIndex = {
   paneKeys: ReadonlySet<string>
   sessionIds: ReadonlySet<string>
   legacyBotHomeIds: ReadonlySet<string>
+  boundBotIds: ReadonlySet<string>
 }
 
 export function collectDispatchBoundWindowIndex(
@@ -17,10 +18,14 @@ export function collectDispatchBoundWindowIndex(
   const paneKeys = new Set<string>()
   const sessionIds = new Set<string>()
   const legacyBotHomeIds = new Set<string>()
+  const boundBotIds = new Set<string>()
   for (const task of tasks) {
     for (const win of task.windows) {
       if (win.closed) {
         continue
+      }
+      if (win.kind === 'bot' && win.botId) {
+        boundBotIds.add(win.botId)
       }
       if (win.paneKey) {
         paneKeys.add(win.paneKey)
@@ -42,7 +47,7 @@ export function collectDispatchBoundWindowIndex(
       }
     }
   }
-  return { paneKeys, sessionIds, legacyBotHomeIds }
+  return { paneKeys, sessionIds, legacyBotHomeIds, boundBotIds }
 }
 
 export function isDispatchBoundPaneOrSession(
@@ -63,7 +68,8 @@ export function isDispatchBoundPaneOrSession(
 export function isDispatchBoundBotHome(
   bound: DispatchBoundWindowIndex | undefined,
   botId?: string | null,
-  chatSessionId?: string | null
+  chatSessionId?: string | null,
+  matchAnyBoundBot = false
 ): boolean {
   if (!bound) {
     return false
@@ -72,6 +78,9 @@ export function isDispatchBoundBotHome(
     chatSessionId &&
     (bound.sessionIds.has(chatSessionId) || bound.paneKeys.has(chatPaneKey(chatSessionId)))
   ) {
+    return true
+  }
+  if (matchAnyBoundBot && botId && bound.boundBotIds.has(botId)) {
     return true
   }
   return Boolean(botId && bound.legacyBotHomeIds.has(botId))

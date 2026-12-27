@@ -274,7 +274,7 @@ export function summarizeActiveMobileRunningWindows(args: {
     if (
       row.kind === 'bot' &&
       !activeOwners.has(row.key) &&
-      isDispatchBoundBotHome(args.dispatchBound, row.bot?.id, row.bot?.chatSessionId)
+      isDispatchBoundBotHome(args.dispatchBound, row.bot?.id, row.bot?.chatSessionId, true)
     ) {
       continue
     }

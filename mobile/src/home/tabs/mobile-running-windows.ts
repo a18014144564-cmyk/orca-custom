@@ -239,7 +239,7 @@ export function buildMobileRunningWindows(args: {
     if (
       row.kind === 'bot' &&
       !sideSummary &&
-      isDispatchBoundBotHome(args.dispatchBound, row.bot?.id, row.bot?.chatSessionId)
+      isDispatchBoundBotHome(args.dispatchBound, row.bot?.id, row.bot?.chatSessionId, true)
     ) {
       continue
     }

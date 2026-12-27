@@ -254,7 +254,10 @@ export function buildDesktopRunningWindows(args: {
     const canonicalHost = canonicalOf(bot.hostId)
     const botGroupKey = `bot-home:${canonicalHost}::${bot.id}`
     const sideSummary = botsWithKeptSideChats.get(botGroupKey)
-    if (!sideSummary && isDispatchBoundBotHome(args.dispatchBound, bot.id, bot.chatSessionId)) {
+    if (
+      !sideSummary &&
+      isDispatchBoundBotHome(args.dispatchBound, bot.id, bot.chatSessionId, true)
+    ) {
       continue
     }
     const item = buildDesktopBotHomeItem({
