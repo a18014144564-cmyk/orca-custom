@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronUp, Send, Sparkles } from 'lucide-react-native'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { chatPaneKeySessionId } from '../../../../src/shared/agent-session/view/chat-pane-address'
 import { botItemQuestionLine, type BotItemDecision } from '../../../../src/shared/bots/bot-item-ask'
 import type { BotItem } from '../../../../src/shared/bots/bot-items'
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
@@ -9,6 +10,7 @@ import type {
   DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { buildAskGeminiForDecisionMessage } from '../../../../src/shared/dispatch/dispatch-return-sanitize'
+import { filterDispatchBotNeedsYouItems } from '../../../../src/shared/dispatch/dispatch-window-sync'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
 import { commentOnBotItem, readBotItems } from '../../bots/items/bot-item-operations'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
@@ -27,14 +29,10 @@ export function MobileDispatchNeedsYouDock(props: {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
 
-  const botWindow = useMemo(() => {
-    if (props.activeWindow?.kind === 'bot' && props.activeWindow.botId) {
-      return props.activeWindow
-    }
-    return props.activeTask?.windows.find((w) => w.kind === 'bot' && Boolean(w.botId)) ?? null
-  }, [props.activeTask?.windows, props.activeWindow])
+  const botWindow =
+    props.activeWindow?.kind === 'bot' && props.activeWindow.botId ? props.activeWindow : null
 
-  const targetClient = useMemo(() => {
+  const targetHostId = useMemo(() => {
     if (!botWindow) {
       return null
     }
@@ -43,24 +41,37 @@ export function MobileDispatchNeedsYouDock(props: {
       readMobileDispatchPeers(props.data),
       botWindow.hostLabel
     )
-    if (resolved.kind === 'unresolved') {
-      return null
-    }
-    return props.data.allClients.find((entry) => entry.hostId === resolved.hostId)?.client ?? null
+    return resolved.kind === 'unresolved' ? null : resolved.hostId
   }, [botWindow, props.data])
 
-  const pendingHint = useMemo(() => {
+  const targetClient = useMemo(
+    () =>
+      targetHostId
+        ? (props.data.allClients.find((entry) => entry.hostId === targetHostId)?.client ?? null)
+        : null,
+    [props.data.allClients, targetHostId]
+  )
+
+  const { pendingHint, botHomeSessionId } = useMemo(() => {
     if (!botWindow?.botId) {
-      return 0
+      return { pendingHint: 0, botHomeSessionId: null as string | null }
     }
     let total = 0
+    let homeSessionId: string | null = null
     for (const row of props.data.runningBotRows) {
-      if (row.kind === 'bot' && row.bot?.id === botWindow.botId) {
-        total += row.pendingItemCount ?? 0
+      if (row.kind !== 'bot' || row.bot?.id !== botWindow.botId) {
+        continue
+      }
+      if (targetHostId && row.pairedHostId && row.pairedHostId !== targetHostId) {
+        continue
+      }
+      total += row.pendingItemCount ?? 0
+      if (!homeSessionId && row.bot.chatSessionId) {
+        homeSessionId = row.bot.chatSessionId
       }
     }
-    return total
-  }, [botWindow?.botId, props.data.runningBotRows])
+    return { pendingHint: total, botHomeSessionId: homeSessionId }
+  }, [botWindow?.botId, props.data.runningBotRows, targetHostId])
 
   const [items, setItems] = useState<BotItem[]>([])
   const [selectedUid, setSelectedUid] = useState<string | null>(null)
@@ -68,23 +79,32 @@ export function MobileDispatchNeedsYouDock(props: {
   const [picks, setPicks] = useState<Record<number, string>>({})
   const [customReply, setCustomReply] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const reqSeqRef = useRef(0)
 
-  const sessionId = botWindow?.botSessionId ?? botWindow?.orcaSessionId ?? null
+  const sessionId =
+    botWindow?.orcaSessionId ??
+    botWindow?.botSessionId ??
+    (botWindow?.paneKey ? chatPaneKeySessionId(botWindow.paneKey) : null) ??
+    botHomeSessionId
   const botId = botWindow?.botId ?? null
 
   const refresh = useCallback(async () => {
+    const seq = ++reqSeqRef.current
     if (!targetClient || !botId) {
       setItems([])
       return
     }
     const res = await readBotItems(targetClient, botId, { needsYouOnly: true })
-    if (res.kind !== 'read') {
+    if (reqSeqRef.current !== seq || res.kind !== 'read') {
       return
     }
-    const list = res.value.items.filter((item) => item.status === 'needs_you')
-    list.sort((a, b) => Number(b.chat.id === sessionId) - Number(a.chat.id === sessionId))
-    setItems(list)
-  }, [botId, sessionId, targetClient])
+    setItems(filterDispatchBotNeedsYouItems(res.value.items, { sessionId, botHomeSessionId }))
+  }, [botHomeSessionId, botId, sessionId, targetClient])
+
+  useEffect(() => {
+    setItems([])
+    setSelectedUid(null)
+  }, [botId, sessionId, targetHostId])
 
   useEffect(() => {
     void refresh()

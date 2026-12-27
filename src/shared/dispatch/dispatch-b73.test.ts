@@ -3,6 +3,7 @@ import { isChromeShapedSiteHost } from '../browser/identity/browser-site-hosts'
 import { buildReturnToGeminiMessage, isDispatchTaskClosed } from './dispatch-model'
 import {
   collectDispatchBoundWindowIndex,
+  filterDispatchBotNeedsYouItems,
   formatDispatchSubTabTitle,
   isDispatchBoundBotHome,
   isDispatchBoundPaneOrSession
@@ -547,5 +548,35 @@ describe('dispatch b73 helpers', () => {
     expect(scrollScript).toContain('infinite-scroller.chat-history')
     expect(scrollScript).toContain('__orcaDispatchScrollSeq')
     expect(scrollScript).toContain('wheel')
+    const botItems = [
+      { uid: 'i-code', status: 'needs_you', chat: { id: 'sess-code', kind: 'chat' } },
+      { uid: 'i-ui', status: 'needs_you', chat: { id: 'sess-ui', kind: 'chat' } },
+      { uid: 'i-home', status: 'needs_you', chat: { id: 'sess-home', kind: 'home' } },
+      { uid: 'i-done', status: 'done', chat: { id: 'sess-code', kind: 'chat' } }
+    ]
+    expect(
+      filterDispatchBotNeedsYouItems(botItems, {
+        sessionId: 'sess-code',
+        botHomeSessionId: 'sess-home'
+      }).map((item) => item.uid)
+    ).toEqual(['i-code'])
+    expect(
+      filterDispatchBotNeedsYouItems(botItems, {
+        sessionId: 'sess-other',
+        botHomeSessionId: 'sess-home'
+      }).map((item) => item.uid)
+    ).toEqual([])
+    expect(
+      filterDispatchBotNeedsYouItems(botItems, {
+        sessionId: 'sess-home',
+        botHomeSessionId: 'sess-home'
+      }).map((item) => item.uid)
+    ).toEqual(['i-home'])
+    expect(
+      filterDispatchBotNeedsYouItems(botItems, {
+        sessionId: null,
+        botHomeSessionId: 'sess-home'
+      }).map((item) => item.uid)
+    ).toEqual(['i-home'])
   })
 })

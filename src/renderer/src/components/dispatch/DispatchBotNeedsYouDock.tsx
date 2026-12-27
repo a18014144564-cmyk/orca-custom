@@ -6,6 +6,7 @@ import { commentOnBotItem, useBotItems } from '@/components/bots/items/use-bot-i
 import type { Bot } from '../../../../shared/bot-types'
 import { botItemQuestionLine, type BotItemDecision } from '../../../../shared/bots/bot-item-ask'
 import { buildAskGeminiForDecisionMessage } from '../../../../shared/dispatch/dispatch-return-sanitize'
+import { filterDispatchBotNeedsYouItems } from '../../../../shared/dispatch/dispatch-window-sync'
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import type { DispatchTask } from './dispatch-model'
 import { sendPromptToDispatchGemini } from './dispatch-return-bridge'
@@ -24,23 +25,24 @@ export function DispatchBotNeedsYouDock({
   onNotice
 }: Props): React.JSX.Element | null {
   const { read } = useBotItems(bot)
-  const needsYouItems = useMemo(() => {
-    const list = (read?.items ?? []).filter((item) => item.status === 'needs_you')
-    if (!sessionId) {
-      return list
-    }
-    return [...list].sort((a, b) => {
-      const aMatch = a.chat.id === sessionId ? 1 : 0
-      const bMatch = b.chat.id === sessionId ? 1 : 0
-      return bMatch - aMatch
-    })
-  }, [read?.items, sessionId])
+  const needsYouItems = useMemo(
+    () =>
+      filterDispatchBotNeedsYouItems(read?.items ?? [], {
+        sessionId,
+        botHomeSessionId: bot?.chatSessionId ?? null
+      }),
+    [bot?.chatSessionId, read?.items, sessionId]
+  )
 
   const [selectedUid, setSelectedUid] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [picks, setPicks] = useState<Record<number, string>>({})
   const [customReply, setCustomReply] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    setSelectedUid(null)
+  }, [bot?.id, sessionId])
 
   const activeItem =
     needsYouItems.find((item) => item.uid === selectedUid) ?? needsYouItems[0] ?? null

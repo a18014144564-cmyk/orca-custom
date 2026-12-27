@@ -122,3 +122,27 @@ export function formatDispatchSubTabTitle(
   }
   return formatDispatchWindowShortTitle(win)
 }
+
+export type DispatchNeedsYouItemLike = {
+  status: string
+  chat: { id: string; kind: string }
+}
+
+/** Keeps only `needs_you` Bot items belonging to the currently bound Dispatch chat session. */
+export function filterDispatchBotNeedsYouItems<T extends DispatchNeedsYouItemLike>(
+  items: readonly T[],
+  scope: { sessionId?: string | null; botHomeSessionId?: string | null }
+): T[] {
+  const sessionId = scope.sessionId?.trim() || null
+  const botHomeSessionId = scope.botHomeSessionId?.trim() || null
+  const isHomeScope = Boolean(!sessionId || (botHomeSessionId && sessionId === botHomeSessionId))
+  return items.filter((item) => {
+    if (item.status !== 'needs_you') {
+      return false
+    }
+    if (sessionId && item.chat.id === sessionId) {
+      return true
+    }
+    return isHomeScope && item.chat.kind === 'home'
+  })
+}
