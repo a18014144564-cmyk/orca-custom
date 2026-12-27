@@ -8,6 +8,7 @@ import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { openNewMobileTabAndDispatch, sendToMobileDispatchWindow } from './mobile-dispatch-actions'
 import { openNewMobileBotTabAndDispatch } from './mobile-dispatch-bot-launch'
+import { tryAnswerActiveMobileDispatchNeedsYou } from './mobile-dispatch-needs-you-state'
 import { updateMobileDispatchTask } from './mobile-dispatch-store'
 
 export function useMobileDispatchHandler(args: {
@@ -132,6 +133,23 @@ export function useMobileDispatchHandler(args: {
           }
           setNotice({ tone: launched.warning ? 'warn' : 'ok', text: launched.warning || '已派发' })
           return
+        }
+        if (activeWindow.kind === 'bot' && activeWindow.botId) {
+          const answered = await tryAnswerActiveMobileDispatchNeedsYou({
+            botId: activeWindow.botId,
+            sessionId: activeWindow.orcaSessionId ?? activeWindow.botSessionId ?? null,
+            text: content
+          })
+          if (answered.answered) {
+            setPrompt('')
+            setSuggestedAction(null)
+            onDispatchSuccess?.()
+            setNotice({
+              tone: 'ok',
+              text: `已作为审批回复提交给「${answered.botName ?? activeWindow.botName ?? 'Bot'}」，审批已关闭并开始执行`
+            })
+            return
+          }
         }
         const res = await sendToMobileDispatchWindow(data, activeWindow, content)
         if (

@@ -16,9 +16,13 @@ import {
   isAllowedGoogleUrl
 } from './dispatch-gemini-scripts'
 import {
+  buildApprovalSyncToGeminiMessage,
   buildAskGeminiForDecisionMessage,
+  consumeDispatchApprovalDecision,
+  recordDispatchApprovalDecision,
   sanitizeForGeminiReturn
 } from './dispatch-return-sanitize'
+import { splitTaskGoalSegments } from './dispatch-task-goal-highlight'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
   decideDispatchGeminiUrlAutoBind,
@@ -578,5 +582,47 @@ describe('dispatch b73 helpers', () => {
         botHomeSessionId: 'sess-home'
       }).map((item) => item.uid)
     ).toEqual(['i-home'])
+    const goalSegs = splitTaskGoalSegments(
+      '【任务目标】解决 PR #28 合并冲突\n\n【处理要求】\n1. 保留现有样式\n```\n【任务目标】代码块内不拆\n```'
+    )
+    expect(goalSegs[0]).toEqual({ kind: 'goal', text: '【任务目标】解决 PR #28 合并冲突' })
+    expect(goalSegs[1]?.kind).toBe('text')
+    expect(goalSegs[1]?.text).toContain('【任务目标】代码块内不拆')
+    expect(buildDispatchInjectScript('tok')).toContain('orca-task-goal-code')
+    recordDispatchApprovalDecision({
+      taskId: 't-merge',
+      sessionId: 'sess-merge',
+      botName: '大明白-观澜',
+      title: 'PR #28 合并并发布',
+      decision: '确认合并并发布'
+    })
+    const consumed = consumeDispatchApprovalDecision({ taskId: 't-merge', sessionId: 'sess-merge' })
+    expect(consumed?.decision).toBe('确认合并并发布')
+    expect(
+      consumeDispatchApprovalDecision({ taskId: 't-merge', sessionId: 'sess-merge' })
+    ).toBeNull()
+    const mergedReturn = buildReturnToGeminiMessage(
+      {
+        id: 'w-merge',
+        kind: 'bot',
+        hostRuntimeId: 'rt-1',
+        hostLabel: 'win',
+        agent: 'bot',
+        label: 'win · 大明白-观澜 · ui设计2',
+        status: 'done'
+      },
+      'PR #28 已合并并发布 b78。',
+      consumed
+    )
+    expect(mergedReturn).toContain(
+      '已按你刚才的建议确认了「PR #28 合并并发布」（选择：确认合并并发布）'
+    )
+    expect(mergedReturn).toContain('下一步怎么推进')
+    const syncPrompt = buildApprovalSyncToGeminiMessage({
+      botName: '大明白-观澜',
+      title: 'PR #28 合并并发布',
+      decision: '确认合并并发布'
+    })
+    expect(syncPrompt).toContain('确认了「PR #28 合并并发布」')
   })
 })

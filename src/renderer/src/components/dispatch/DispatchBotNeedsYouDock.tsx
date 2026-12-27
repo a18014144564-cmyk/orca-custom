@@ -1,18 +1,78 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronUp, Send, Sparkles } from 'lucide-react'
+import { CheckCircle2, ChevronDown, ChevronUp, CornerUpLeft, Send, Sparkles, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import { commentOnBotItem, useBotItems } from '@/components/bots/items/use-bot-items'
 import type { Bot } from '../../../../shared/bot-types'
 import { botItemQuestionLine, type BotItemDecision } from '../../../../shared/bots/bot-item-ask'
-import { buildAskGeminiForDecisionMessage } from '../../../../shared/dispatch/dispatch-return-sanitize'
+import {
+  buildApprovalSyncToGeminiMessage,
+  buildAskGeminiForDecisionMessage,
+  consumeDispatchApprovalDecision,
+  recordDispatchApprovalDecision
+} from '../../../../shared/dispatch/dispatch-return-sanitize'
 import { filterDispatchBotNeedsYouItems } from '../../../../shared/dispatch/dispatch-window-sync'
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
-import type { DispatchTask } from './dispatch-model'
+import type { DispatchTask, DispatchWindowRef } from './dispatch-model'
+import { readDispatchWindowResult } from './dispatch-actions'
 import { sendPromptToDispatchGemini } from './dispatch-return-bridge'
+
+type ActiveNeedsYouEntry = {
+  bot: Bot
+  taskId: string | null
+  sessionId: string | null
+  itemUid: string
+  itemTitle: string
+  questionId?: string
+}
+
+const activeNeedsYouByScope = new Map<string, ActiveNeedsYouEntry>()
+
+function needsYouScopeKey(botId: string, sessionId?: string | null): string {
+  return `${botId}:${sessionId || 'home'}`
+}
+
+/** If the bound Bot window currently has an open `needs_you` item, submits Gemini's reply directly to close & execute it. */
+export async function tryAnswerActiveDispatchNeedsYou(args: {
+  botId?: string | null
+  sessionId?: string | null
+  text: string
+}): Promise<{ answered: boolean; title?: string; botName?: string }> {
+  if (!args.botId) {
+    return { answered: false }
+  }
+  const entry =
+    activeNeedsYouByScope.get(needsYouScopeKey(args.botId, args.sessionId)) ??
+    (args.sessionId ? undefined : activeNeedsYouByScope.get(needsYouScopeKey(args.botId, null)))
+  if (!entry) {
+    return { answered: false }
+  }
+  try {
+    await commentOnBotItem(
+      entry.bot,
+      entry.itemUid,
+      args.text,
+      [],
+      createNonSecureContextUuid(),
+      entry.questionId
+    )
+    activeNeedsYouByScope.delete(needsYouScopeKey(args.botId, entry.sessionId))
+    recordDispatchApprovalDecision({
+      taskId: entry.taskId,
+      sessionId: entry.sessionId,
+      botName: entry.bot.name,
+      title: entry.itemTitle,
+      decision: args.text.length > 80 ? `${args.text.slice(0, 80)}…` : args.text
+    })
+    return { answered: true, title: entry.itemTitle, botName: entry.bot.name }
+  } catch {
+    return { answered: false }
+  }
+}
 
 type Props = {
   task: DispatchTask | null
+  windowRef?: DispatchWindowRef | null
   bot: Bot | null
   sessionId: string | null
   onNotice?: (text: string, tone?: 'ok' | 'warn') => void
@@ -20,6 +80,7 @@ type Props = {
 
 export function DispatchBotNeedsYouDock({
   task,
+  windowRef,
   bot,
   sessionId,
   onNotice
@@ -39,9 +100,14 @@ export function DispatchBotNeedsYouDock({
   const [picks, setPicks] = useState<Record<number, string>>({})
   const [customReply, setCustomReply] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [recentApproval, setRecentApproval] = useState<{
+    title: string
+    decision: string
+  } | null>(null)
 
   useEffect(() => {
     setSelectedUid(null)
+    setRecentApproval(null)
   }, [bot?.id, sessionId])
 
   const activeItem =
@@ -54,8 +120,77 @@ export function DispatchBotNeedsYouDock({
     setCustomReply('')
   }, [activeKey])
 
-  if (!bot || !activeItem) {
+  useEffect(() => {
+    if (!bot) {
+      return undefined
+    }
+    const key = needsYouScopeKey(bot.id, sessionId)
+    if (activeItem) {
+      activeNeedsYouByScope.set(key, {
+        bot,
+        taskId: task?.id ?? null,
+        sessionId,
+        itemUid: activeItem.uid,
+        itemTitle: activeItem.title,
+        questionId: activeItem.question?.eventId
+      })
+    } else {
+      activeNeedsYouByScope.delete(key)
+    }
+    return () => {
+      activeNeedsYouByScope.delete(key)
+    }
+  }, [activeItem, bot, sessionId, task?.id])
+
+  if (!bot) {
     return null
+  }
+  if (!activeItem) {
+    if (!recentApproval || !task) {
+      return null
+    }
+    return (
+      <div className="flex shrink-0 items-center gap-2 border-b border-border bg-emerald-500/5 px-3 py-1.5 text-2xs">
+        <CheckCircle2 className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">
+          {`已确认「${recentApproval.title}」→ ${recentApproval.decision}`}
+        </span>
+        <Button
+          variant="outline"
+          size="xs"
+          className="h-6 shrink-0 gap-1 px-2 text-2xs"
+          onClick={() => {
+            const approved = recentApproval
+            setRecentApproval(null)
+            consumeDispatchApprovalDecision({ taskId: task.id, sessionId })
+            void (windowRef ? readDispatchWindowResult(windowRef) : Promise.resolve(''))
+              .catch(() => '')
+              .then((summary) => {
+                sendPromptToDispatchGemini(
+                  task,
+                  buildApprovalSyncToGeminiMessage({
+                    botName: bot.name,
+                    title: approved.title,
+                    decision: approved.decision,
+                    resultSummary: summary.trim() || null
+                  })
+                )
+                onNotice?.('已把本次确认与最新执行情况同步填入 Gemini，点发送即可推进下一步')
+              })
+          }}
+        >
+          <CornerUpLeft className="size-3" />
+          <span>同步给 Gemini</span>
+        </Button>
+        <button
+          type="button"
+          onClick={() => setRecentApproval(null)}
+          className="text-muted-foreground hover:text-foreground"
+        >
+          <X className="size-3.5" />
+        </button>
+      </div>
+    )
   }
 
   const decisions: readonly BotItemDecision[] = activeItem.question?.decisions ?? []
@@ -78,7 +213,15 @@ export function DispatchBotNeedsYouDock({
       )
       setCustomReply('')
       setPicks({})
-      onNotice?.(`已提交确认给「${bot.name}」，Bot 将继续执行`)
+      recordDispatchApprovalDecision({
+        taskId: task?.id ?? null,
+        sessionId,
+        botName: bot.name,
+        title: activeItem.title,
+        decision: trimmed
+      })
+      setRecentApproval({ title: activeItem.title, decision: trimmed })
+      onNotice?.(`已提交确认给「${bot.name}」，执行完点 ↩ 发回 Gemini 会自动带入本次决策`)
     } catch (err) {
       onNotice?.(
         err instanceof Error ? `提交失败：${err.message}` : '提交确认失败，请稍后重试',

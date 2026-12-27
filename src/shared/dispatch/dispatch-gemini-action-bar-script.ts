@@ -1,3 +1,5 @@
+import { buildGeminiTaskGoalHighlightJsSnippet } from './dispatch-task-goal-highlight'
+
 /**
  * Trusted-Types-safe monochrome icon action overlay for Gemini WebView injection.
  * Renders all buttons in a detached fixed overlay directly under documentElement (outside <body>)
@@ -34,7 +36,10 @@ export function buildDispatchActionBarJsSnippet(): string {
       '@media (hover: hover){',
       '.orca-dispatch-icon-btn[data-orca-tip]::after{content:attr(data-orca-tip);position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);padding:3px 7px;border-radius:5px;background:rgba(24,24,27,0.92);color:#fafafa;font:500 11px/1.3 system-ui,-apple-system,"PingFang SC",sans-serif;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s ease;z-index:9999;}',
       '.orca-dispatch-icon-btn[data-orca-tip]:hover::after{opacity:1;}',
-      '}'
+      '}',
+      '::highlight(orca-task-goal){color:#c2410c;background-color:rgba(245,158,11,0.14);}',
+      'body.dark-theme ::highlight(orca-task-goal){color:#fbbf24;background-color:rgba(251,191,36,0.16);}',
+      '::highlight(orca-task-goal-code){color:#fbbf24;background-color:rgba(251,191,36,0.16);}'
     ].join('');
     (document.head || document.documentElement).appendChild(style);
   }
@@ -169,5 +174,6 @@ export function buildDispatchActionBarJsSnippet(): string {
       const top = rect.top + (rect.height - 26) / 2;
       placeBar(getOrCreateCodeBar(block), left, top, minTop, maxBottom);
     });
-  }`
+  }
+${buildGeminiTaskGoalHighlightJsSnippet()}`
 }

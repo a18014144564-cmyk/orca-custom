@@ -179,6 +179,7 @@ ${buildDispatchActionBarJsSnippet()}
     rafId = 0;
     if (location.hostname !== 'gemini.google.com' || document.hidden) return;
     ensureStyle();
+    syncTaskGoalHighlights();
     const root = ensureOverlayRoot();
     const drawerOpen = Boolean(document.querySelector('mat-sidenav.mat-drawer-opened, .mat-drawer-backdrop-shown'));
     if (drawerOpen) {

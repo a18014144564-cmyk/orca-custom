@@ -1,5 +1,7 @@
-import { View } from 'react-native'
+import { Text, View } from 'react-native'
 import * as Chat from '../../../../../../src/shared/native-chat/native-chat-types'
+import { splitTaskGoalSegments } from '../../../../../../src/shared/dispatch/dispatch-task-goal-highlight'
+import { useMobileColors } from '../../../../theme/use-mobile-color-scheme'
 import type { MobileNativeChatVisualRender } from '../../visual/mobile-native-chat-visual-context'
 import { MobileNativeChatSubagentGroup } from './MobileNativeChatSubagentGroup'
 import { MobileNativeChatTurnStatus } from './MobileNativeChatTurnStatus'
@@ -10,6 +12,24 @@ import { Prose, userProseText } from '../message-content/MobileNativeChatProse'
 import { TextAttachmentActions } from '../message-actions/MobileNativeChatTextAttachmentActions'
 
 const ASK_PROMPT_TARGET = { kind: 'ask' } as const
+
+function MobileTaskGoalLine(props: { text: string; fontScale: number }) {
+  const colors = useMobileColors()
+  return (
+    <Text
+      selectable
+      style={{
+        color: colors.agentQuestion,
+        fontWeight: '700',
+        fontSize: Math.round(14 * props.fontScale),
+        lineHeight: Math.round(21 * props.fontScale),
+        marginBottom: 4
+      }}
+    >
+      {props.text}
+    </Text>
+  )
+}
 
 export function renderMobileNativeChatAskRow(
   asks: Parameters<typeof nativeChatAskRunSubject>[0],
@@ -106,13 +126,21 @@ export function createMobileNativeChatProseRow({
       />
     ) : isSystem ? null : isUser && structuredActivityUi && Chat.isTextBlock(block) ? (
       <View key={textKey}>
-        <Prose
-          block={block}
-          userMessage
-          fontScale={fontScale}
-          onLongPress={onLongPress}
-          {...userProseText(message, text)}
-        />
+        {splitTaskGoalSegments(userProseText(message, text).text).map((seg, idx) =>
+          seg.kind === 'goal' ? (
+            <MobileTaskGoalLine key={`${textKey}:g:${idx}`} text={seg.text} fontScale={fontScale} />
+          ) : (
+            <Prose
+              key={`${textKey}:t:${idx}`}
+              block={block}
+              userMessage
+              fontScale={fontScale}
+              onLongPress={onLongPress}
+              {...userProseText(message, text)}
+              text={seg.text}
+            />
+          )
+        )}
         <TextAttachmentActions text={text} pastedText={pastedText} />
       </View>
     ) : (

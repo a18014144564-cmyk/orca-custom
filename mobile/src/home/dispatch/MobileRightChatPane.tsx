@@ -17,6 +17,7 @@ import type {
 import { formatDispatchSubTabTitle } from '../../../../src/shared/dispatch/dispatch-window-sync'
 import type { AgentReadResult } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
+import { splitTaskGoalSegments } from '../../../../src/shared/dispatch/dispatch-task-goal-highlight'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
@@ -220,9 +221,25 @@ export function MobileRightChatPane(props: {
               key={msg.id}
               style={[styles.bubble, msg.role === 'user' ? styles.userBubble : styles.agentBubble]}
             >
-              <Text selectable style={styles.msgText}>
-                {msg.text}
-              </Text>
+              {msg.role === 'user' ? (
+                splitTaskGoalSegments(msg.text).map((seg, idx) => (
+                  <Text
+                    key={idx}
+                    selectable
+                    style={
+                      seg.kind === 'goal'
+                        ? [styles.msgText, { color: colors.agentQuestion, fontWeight: '700' }]
+                        : styles.msgText
+                    }
+                  >
+                    {seg.text}
+                  </Text>
+                ))
+              ) : (
+                <Text selectable style={styles.msgText}>
+                  {msg.text}
+                </Text>
+              )}
               {msg.role === 'assistant' && sessionId ? (
                 <View style={styles.actionRow}>
                   <Pressable

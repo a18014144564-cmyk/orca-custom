@@ -1,19 +1,60 @@
 import { useMemo } from 'react'
 import { useAppStore } from '@/store'
 import {
+  cleanGeminiPageTitle,
   findDispatchBindingForChat,
   findDispatchBindingForSession,
   type DispatchChatMatchInput,
   type DispatchSessionBinding
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import type { DispatchGeminiImageAttachment } from '../../../../shared/dispatch/dispatch-gemini-fill-script'
+import { consumeDispatchApprovalDecision } from '../../../../shared/dispatch/dispatch-return-sanitize'
 import {
   buildReturnToGeminiMessage,
   getDispatchState,
   selectDispatchTask,
+  updateDispatchTask,
+  upsertDispatchNotebook,
   useDispatchState,
   type DispatchTask
 } from './dispatch-model'
+
+export function bookmarkDesktopDispatchNotebook(
+  activeTask: DispatchTask | null,
+  url: string,
+  title: string,
+  showNotice: (text: string, tone?: 'ok' | 'warn') => void
+): void {
+  const cleanName = title.replace(/\s*[-|·]\s*Google Gemini$/i, '').trim() || '常用笔记本'
+  const entry = upsertDispatchNotebook(cleanName, url)
+  if (activeTask) {
+    updateDispatchTask(activeTask.id, (prev) => ({
+      ...prev,
+      notebookId: entry.id,
+      notebookName: entry.name
+    }))
+  }
+  showNotice(`已收藏笔记本「${entry.name}」，下次新建任务可直接选它。`)
+}
+
+export function bindDesktopDispatchGeminiUrl(
+  taskId: string,
+  url: string,
+  title: string,
+  showNotice: (text: string, tone?: 'ok' | 'warn') => void
+): void {
+  if (!taskId || !url.includes('gemini.google.com')) {
+    return
+  }
+  const cleanTitle = cleanGeminiPageTitle(title)
+  updateDispatchTask(taskId, (prev) => ({
+    ...prev,
+    geminiUrl: url,
+    geminiTitle: cleanTitle || prev.geminiTitle,
+    updatedAt: Date.now()
+  }))
+  showNotice(cleanTitle ? `已绑定当前对话「${cleanTitle}」` : '已绑定当前 Gemini 对话')
+}
 
 export { findDispatchBindingForSession, type DispatchSessionBinding }
 
@@ -86,10 +127,14 @@ export function returnChatReplyToDispatchGemini(
   }
   const summary =
     trimmed || `（已附 ${images?.length ?? 1} 张执行效果图截图，请结合我们的需求帮我验收是否合格）`
+  const approval = consumeDispatchApprovalDecision({
+    taskId: binding.task.id,
+    sessionId: sessionId ?? binding.window.orcaSessionId ?? binding.window.botSessionId ?? null
+  })
   const payload: PendingDispatchReturn = {
     taskId: binding.task.id,
     geminiUrl: binding.task.geminiUrl,
-    message: buildReturnToGeminiMessage(binding.window, summary),
+    message: buildReturnToGeminiMessage(binding.window, summary, approval),
     ...(images ? { images } : {}),
     createdAt: Date.now()
   }

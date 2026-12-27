@@ -62,6 +62,87 @@ export function buildAskGeminiForDecisionMessage(args: {
   } else if (args.questionText?.trim()) {
     lines.push('', sanitizeForGeminiReturn(args.questionText))
   }
-  lines.push('', '请直接给结论：选哪一项？如果要补充一句话回复，请顺便写好给我。')
+  lines.push(
+    '',
+    '请直接给结论：选哪一项（或给出下一步具体指令）？我会在 Orca 里按你的建议执行，执行完后把结果发回给你继续推进。'
+  )
   return lines.join('\n')
+}
+
+export type DispatchApprovalDecision = {
+  taskId?: string | null
+  sessionId?: string | null
+  botName: string
+  title: string
+  decision: string
+  at: number
+}
+
+const APPROVAL_CONTEXT_TTL_MS = 2 * 60 * 60 * 1000
+const approvalByKey = new Map<string, DispatchApprovalDecision>()
+
+function approvalKeys(scope: { taskId?: string | null; sessionId?: string | null }): string[] {
+  const keys: string[] = []
+  if (scope.sessionId) {
+    keys.push(`s:${scope.sessionId}`)
+  }
+  if (scope.taskId) {
+    keys.push(`t:${scope.taskId}`)
+  }
+  return keys
+}
+
+export function recordDispatchApprovalDecision(
+  entry: Omit<DispatchApprovalDecision, 'at'> & { at?: number }
+): void {
+  const record: DispatchApprovalDecision = { ...entry, at: entry.at ?? Date.now() }
+  for (const key of approvalKeys(record)) {
+    approvalByKey.set(key, record)
+  }
+}
+
+export function consumeDispatchApprovalDecision(scope: {
+  taskId?: string | null
+  sessionId?: string | null
+}): DispatchApprovalDecision | null {
+  const now = Date.now()
+  for (const key of approvalKeys(scope)) {
+    const found = approvalByKey.get(key)
+    if (!found) {
+      continue
+    }
+    for (const k of approvalKeys(found)) {
+      approvalByKey.delete(k)
+    }
+    if (now - found.at <= APPROVAL_CONTEXT_TTL_MS) {
+      return found
+    }
+  }
+  return null
+}
+
+export function buildApprovalSyncToGeminiMessage(args: {
+  botName: string
+  title: string
+  decision: string
+  resultSummary?: string | null
+}): string {
+  const safeBot = sanitizeForGeminiReturn(args.botName)
+  const safeTitle = sanitizeForGeminiReturn(args.title)
+  const safeDecision = sanitizeForGeminiReturn(args.decision)
+  const safeSummary = args.resultSummary ? sanitizeForGeminiReturn(args.resultSummary) : ''
+  if (safeSummary) {
+    return [
+      `已按你刚才的建议确认了「${safeTitle}」（选择：${safeDecision}），Orca 窗口（${safeBot}）已执行完成，结果如下（仅做方案评审，不需要你执行外部操作）：`,
+      '',
+      safeSummary,
+      '',
+      '这一步已经收口，请结合当前进度直接告诉我下一步怎么推进（如需继续派发任务，请直接给出下一份执行指令）。'
+    ].join('\n')
+  }
+  return [
+    `我已按你的建议在 Orca（${safeBot}）确认了「${safeTitle}」（选择：${safeDecision}），Orca 正在执行/已执行这一步。`,
+    '',
+    '这一步已同步给你保持上下文连贯：如果你需要等执行结果再继续，或者现在就可以规划下一步，请直接告诉我接下来怎么推进。'
+  ].join('\n')
 }

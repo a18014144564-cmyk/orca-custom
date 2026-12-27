@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Send, Sparkles } from 'lucide-react-native'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  CornerUpLeft,
+  Send,
+  Sparkles,
+  X
+} from 'lucide-react-native'
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { chatPaneKeySessionId } from '../../../../src/shared/agent-session/view/chat-pane-address'
 import { botItemQuestionLine, type BotItemDecision } from '../../../../src/shared/bots/bot-item-ask'
 import type { BotItem } from '../../../../src/shared/bots/bot-items'
@@ -9,14 +17,23 @@ import type {
   DispatchTask,
   DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
-import { buildAskGeminiForDecisionMessage } from '../../../../src/shared/dispatch/dispatch-return-sanitize'
+import {
+  buildApprovalSyncToGeminiMessage,
+  buildAskGeminiForDecisionMessage,
+  consumeDispatchApprovalDecision,
+  recordDispatchApprovalDecision
+} from '../../../../src/shared/dispatch/dispatch-return-sanitize'
 import { filterDispatchBotNeedsYouItems } from '../../../../src/shared/dispatch/dispatch-window-sync'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
 import { commentOnBotItem, readBotItems } from '../../bots/items/bot-item-operations'
-import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
+import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { MobileHomeData } from '../use-mobile-home-data'
-import { readMobileDispatchPeers } from './mobile-dispatch-actions'
+import { readMobileDispatchPeers, readMobileDispatchWindowResult } from './mobile-dispatch-actions'
+import {
+  mobileDispatchNeedsYouStyles as stylesSheet,
+  setActiveMobileNeedsYou
+} from './mobile-dispatch-needs-you-state'
 import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
 
 export function MobileDispatchNeedsYouDock(props: {
@@ -79,6 +96,9 @@ export function MobileDispatchNeedsYouDock(props: {
   const [picks, setPicks] = useState<Record<number, string>>({})
   const [customReply, setCustomReply] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [recentApproval, setRecentApproval] = useState<{ title: string; decision: string } | null>(
+    null
+  )
   const reqSeqRef = useRef(0)
 
   const sessionId =
@@ -104,6 +124,7 @@ export function MobileDispatchNeedsYouDock(props: {
   useEffect(() => {
     setItems([])
     setSelectedUid(null)
+    setRecentApproval(null)
   }, [botId, sessionId, targetHostId])
 
   useEffect(() => {
@@ -124,11 +145,76 @@ export function MobileDispatchNeedsYouDock(props: {
     setCustomReply('')
   }, [activeKey])
 
-  if (!botWindow || !targetClient || !activeItem) {
+  useEffect(() => {
+    if (!botId || !targetClient) {
+      return undefined
+    }
+    setActiveMobileNeedsYou(
+      botId,
+      sessionId,
+      activeItem
+        ? {
+            client: targetClient,
+            taskId: props.activeTask?.id ?? null,
+            sessionId,
+            botName: botWindow?.botName || 'Bot',
+            itemUid: activeItem.uid,
+            itemTitle: activeItem.title,
+            questionId: activeItem.question?.eventId
+          }
+        : null
+    )
+    return () => setActiveMobileNeedsYou(botId, sessionId, null)
+  }, [activeItem, botId, botWindow?.botName, props.activeTask?.id, sessionId, targetClient])
+
+  if (!botWindow || !targetClient) {
     return null
   }
-
   const botName = botWindow.botName || 'Bot'
+  if (!activeItem) {
+    if (!recentApproval) {
+      return null
+    }
+    return (
+      <View style={[styles.root, styles.header]}>
+        <CheckCircle2 size={13} color={colors.textPrimary} />
+        <Text style={styles.title} numberOfLines={1}>
+          {`已确认「${recentApproval.title}」→ ${recentApproval.decision}`}
+        </Text>
+        <Pressable
+          style={styles.askBtn}
+          onPress={() => {
+            const approved = recentApproval
+            setRecentApproval(null)
+            consumeDispatchApprovalDecision({ taskId: props.activeTask?.id ?? null, sessionId })
+            void readMobileDispatchWindowResult(props.data, botWindow)
+              .catch(() => '')
+              .then(async (summary) => {
+                const msg = buildApprovalSyncToGeminiMessage({
+                  botName,
+                  title: approved.title,
+                  decision: approved.decision,
+                  resultSummary: summary.trim() || null
+                })
+                const res = await props.geminiRef.current?.fillInput(msg)
+                props.onNotice({
+                  tone: res?.ok ? 'ok' : 'warn',
+                  text: res?.ok
+                    ? '已把本次确认与最新执行情况同步填入 Gemini，点发送即可推进下一步'
+                    : '未能自动填入，已复制到剪贴板'
+                })
+              })
+          }}
+        >
+          <CornerUpLeft size={11} color={colors.textPrimary} />
+          <Text style={styles.askText}>同步给 Gemini</Text>
+        </Pressable>
+        <Pressable hitSlop={8} onPress={() => setRecentApproval(null)}>
+          <X size={14} color={colors.textMuted} />
+        </Pressable>
+      </View>
+    )
+  }
   const decisions: readonly BotItemDecision[] = activeItem.question?.decisions ?? []
   const questionText = activeItem.question?.text?.trim() || activeItem.question?.gist?.trim() || ''
 
@@ -147,7 +233,18 @@ export function MobileDispatchNeedsYouDock(props: {
       setCustomReply('')
       setPicks({})
       setItems((prev) => prev.filter((item) => item.uid !== activeItem.uid))
-      props.onNotice({ tone: 'ok', text: `已提交确认给「${botName}」，Bot 将继续执行` })
+      recordDispatchApprovalDecision({
+        taskId: props.activeTask?.id ?? null,
+        sessionId,
+        botName,
+        title: activeItem.title,
+        decision: trimmed
+      })
+      setRecentApproval({ title: activeItem.title, decision: trimmed })
+      props.onNotice({
+        tone: 'ok',
+        text: `已提交确认给「${botName}」，点填回结果会自动带入本次决策`
+      })
       void refresh()
     } else {
       props.onNotice({
@@ -291,77 +388,3 @@ export function MobileDispatchNeedsYouDock(props: {
     </View>
   )
 }
-
-const stylesSheet = themedStyleSheet((colors) => ({
-  root: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderSubtle,
-    backgroundColor: colors.bgPanel,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    gap: 6
-  },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dot: { width: 7, height: 7, borderRadius: 4 },
-  badge: { fontSize: 11, fontWeight: '700' },
-  pager: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  pageChip: { paddingHorizontal: 5, paddingVertical: 1, borderRadius: 4 },
-  pageChipOn: { backgroundColor: colors.translucentFill },
-  pageText: { fontSize: 10, fontWeight: '600', color: colors.textPrimary },
-  title: { flex: 1, fontSize: 12, fontWeight: '600', color: colors.textPrimary },
-  askBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.bgBase
-  },
-  askText: { fontSize: 11, fontWeight: '600', color: colors.textPrimary },
-  body: { maxHeight: 190 },
-  decisionBlock: { gap: 6, marginBottom: 8 },
-  prompt: { fontSize: 12, fontWeight: '500', color: colors.textPrimary, lineHeight: 17 },
-  optionsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  optionBtn: {
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.bgBase,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    gap: 2
-  },
-  optionRec: { borderColor: colors.agentQuestion },
-  optionPicked: { backgroundColor: colors.translucentFill },
-  optionHead: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  optionLabel: { fontSize: 12, fontWeight: '600', color: colors.textPrimary },
-  recTag: { fontSize: 10, fontWeight: '600', color: colors.agentQuestion },
-  optionDetail: { fontSize: 10, color: colors.textMuted, maxWidth: 240 },
-  questionText: { fontSize: 12, color: colors.textMuted, lineHeight: 17, marginBottom: 8 },
-  replyRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 2 },
-  replyInput: {
-    flex: 1,
-    height: 32,
-    borderRadius: 7,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.bgBase,
-    paddingHorizontal: 8,
-    fontSize: 12,
-    color: colors.textPrimary
-  },
-  sendBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: 7,
-    backgroundColor: colors.textPrimary
-  },
-  sendBtnDisabled: { opacity: 0.4 },
-  sendText: { fontSize: 11, fontWeight: '600', color: colors.bgBase }
-}))

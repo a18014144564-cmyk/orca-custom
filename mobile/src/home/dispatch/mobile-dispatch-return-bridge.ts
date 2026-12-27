@@ -3,6 +3,7 @@ import {
   buildReturnToGeminiMessage,
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
+import { consumeDispatchApprovalDecision } from '../../../../src/shared/dispatch/dispatch-return-sanitize'
 import {
   findDispatchBindingForChat,
   findDispatchBindingForSession,
@@ -84,10 +85,15 @@ export function returnMobileChatReplyToDispatchGemini(
   if (!binding) {
     return false
   }
+  const targetWin = windowOverride ?? binding.window
+  const approval = consumeDispatchApprovalDecision({
+    taskId: binding.task.id,
+    sessionId: sessionId ?? targetWin.orcaSessionId ?? targetWin.botSessionId ?? null
+  })
   const payload: PendingMobileDispatchReturn = {
     taskId: binding.task.id,
     geminiUrl: binding.task.geminiUrl,
-    message: buildReturnToGeminiMessage(windowOverride ?? binding.window, trimmed),
+    message: buildReturnToGeminiMessage(targetWin, trimmed, approval),
     createdAt: Date.now()
   }
   selectMobileDispatchTask(binding.task.id)

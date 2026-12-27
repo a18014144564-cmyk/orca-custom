@@ -1,16 +1,20 @@
 import { useCallback } from 'react'
 import { translate } from '@/i18n/i18n'
 import {
-  cleanGeminiPageTitle,
   isGeminiChatConversationUrl,
   isSameGeminiUrl
 } from '../../../../shared/dispatch/dispatch-session-binding'
+import { consumeDispatchApprovalDecision } from '../../../../shared/dispatch/dispatch-return-sanitize'
+import { tryAnswerActiveDispatchNeedsYou } from './DispatchBotNeedsYouDock'
+import {
+  bindDesktopDispatchGeminiUrl,
+  bookmarkDesktopDispatchNotebook
+} from './dispatch-return-bridge'
 import {
   buildReturnToGeminiMessage,
   formatGeminiShortLabel,
   summarizePromptTitle,
   updateDispatchTask,
-  upsertDispatchNotebook,
   type DispatchTask,
   type DispatchWindowRef
 } from './dispatch-model'
@@ -166,16 +170,33 @@ export function useDispatchHandlers(args: {
 
         const isPendingNew =
           activeWindow.kind === 'project' &&
-          !activeWindow.tabId &&
-          !activeWindow.paneKey &&
-          !activeWindow.terminalHandle &&
-          !activeWindow.orcaSessionId &&
-          Boolean(activeWindow.worktreeId)
+          Boolean(activeWindow.worktreeId) &&
+          !(
+            activeWindow.tabId ||
+            activeWindow.paneKey ||
+            activeWindow.terminalHandle ||
+            activeWindow.orcaSessionId
+          )
         if (isPendingNew && activeWindow.worktreeId) {
           await launchMainWindow(activeWindow, '已启动主窗口')
           return
         }
-
+        if (activeWindow.kind === 'bot' && activeWindow.botId) {
+          const answered = await tryAnswerActiveDispatchNeedsYou({
+            botId: activeWindow.botId,
+            sessionId: activeWindow.orcaSessionId ?? activeWindow.botSessionId ?? null,
+            text: content
+          })
+          if (answered.answered) {
+            setPrompt('')
+            setSuggestedAction(null)
+            onDispatchSuccess?.()
+            showNotice(
+              `已作为审批回复提交给「${answered.botName ?? activeWindow.botName ?? 'Bot'}」，审批已关闭并开始执行`
+            )
+            return
+          }
+        }
         const res = await sendToDispatchWindow(activeWindow, content)
         if (
           !res.ok &&
@@ -236,49 +257,35 @@ export function useDispatchHandlers(args: {
         geminiRef.current?.navigate(task.geminiUrl, { taskId: task.id })
       }
       const summary = await readDispatchWindowResult(win)
-      const message = buildReturnToGeminiMessage(win, summary)
-      const filled = await geminiRef.current?.fillInput(message, { taskId: task.id })
-      if (filled?.ok) {
-        showNotice('已直接填回此任务绑定的 Gemini 输入框，确认后按回车发送。')
-      } else if (filled?.usedClipboard) {
-        showNotice('未找到 Gemini 输入框，已复制到剪贴板，按 Ctrl+V 粘贴即可。', 'warn')
-      } else {
-        showNotice('未能自动填入或复制，请点「看窗口」手动复制结果。', 'warn')
-      }
+      const approval = consumeDispatchApprovalDecision({
+        taskId: task.id,
+        sessionId: win.orcaSessionId ?? win.botSessionId ?? null
+      })
+      const filled = await geminiRef.current?.fillInput(
+        buildReturnToGeminiMessage(win, summary, approval),
+        { taskId: task.id }
+      )
+      showNotice(
+        filled?.ok
+          ? '已直接填回此任务绑定的 Gemini 输入框，确认后按回车发送。'
+          : filled?.usedClipboard
+            ? '未找到 Gemini 输入框，已复制到剪贴板，按 Ctrl+V 粘贴即可。'
+            : '未能自动填入或复制，请点「看窗口」手动复制结果。',
+        filled?.ok ? 'ok' : 'warn'
+      )
     },
     [geminiRef, showNotice]
   )
 
   const handleBookmarkCurrent = useCallback(
-    (url: string, title: string) => {
-      const cleanName = title.replace(/\s*[-|·]\s*Google Gemini$/i, '').trim() || '常用笔记本'
-      const entry = upsertDispatchNotebook(cleanName, url)
-      if (activeTask) {
-        updateDispatchTask(activeTask.id, (prev) => ({
-          ...prev,
-          notebookId: entry.id,
-          notebookName: entry.name
-        }))
-      }
-      showNotice(`已收藏笔记本「${entry.name}」，下次新建任务可直接选它。`)
-    },
+    (url: string, title: string) =>
+      bookmarkDesktopDispatchNotebook(activeTask, url, title, showNotice),
     [activeTask, showNotice]
   )
 
   const handleBindCurrentToTask = useCallback(
-    (taskId: string, url: string, title: string) => {
-      if (!taskId || !url.includes('gemini.google.com')) {
-        return
-      }
-      const cleanTitle = cleanGeminiPageTitle(title)
-      updateDispatchTask(taskId, (prev) => ({
-        ...prev,
-        geminiUrl: url,
-        geminiTitle: cleanTitle || prev.geminiTitle,
-        updatedAt: Date.now()
-      }))
-      showNotice(cleanTitle ? `已绑定当前对话「${cleanTitle}」` : '已绑定当前 Gemini 对话')
-    },
+    (taskId: string, url: string, title: string) =>
+      bindDesktopDispatchGeminiUrl(taskId, url, title, showNotice),
     [showNotice]
   )
 

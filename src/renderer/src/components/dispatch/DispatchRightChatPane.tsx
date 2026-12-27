@@ -309,6 +309,7 @@ export function DispatchRightChatPane({
         {activeBot ? (
           <DispatchBotNeedsYouDock
             task={activeTask}
+            windowRef={activeWindow}
             bot={activeBot}
             sessionId={sessionId}
             onNotice={onNotice}

@@ -11,6 +11,7 @@ import {
   type DispatchTask,
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
+import { consumeDispatchApprovalDecision } from '../../../../src/shared/dispatch/dispatch-return-sanitize'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { readMobileDispatchWindowResult } from './mobile-dispatch-actions'
 import { openNewMobileBotTabAndDispatch } from './mobile-dispatch-bot-launch'
@@ -182,8 +183,12 @@ export function returnMobileWindowToGemini(args: {
   }
   selectMobileDispatchTask(activeTask.id)
   void readMobileDispatchWindowResult(data, activeWindow).then(async (summary) => {
+    const approval = consumeDispatchApprovalDecision({
+      taskId: activeTask.id,
+      sessionId: activeWindow.orcaSessionId ?? activeWindow.botSessionId ?? null
+    })
     const filled = await geminiRef.current?.fillInput(
-      buildReturnToGeminiMessage(activeWindow, summary)
+      buildReturnToGeminiMessage(activeWindow, summary, approval)
     )
     setNotice({
       tone: filled?.ok ? 'ok' : 'warn',

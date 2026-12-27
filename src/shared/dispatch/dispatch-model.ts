@@ -275,15 +275,22 @@ export function summarizePromptTitle(prompt: string, fallback = '新任务'): st
   return line.length > 22 ? `${line.slice(0, 22)}…` : line
 }
 
-export function buildReturnToGeminiMessage(win: DispatchWindowRef, summary: string): string {
+export function buildReturnToGeminiMessage(
+  win: DispatchWindowRef,
+  summary: string,
+  approval?: { title: string; decision: string } | null
+): string {
   const safeLabel = sanitizeForGeminiReturn(win.label)
   const safeSummary = sanitizeForGeminiReturn(summary)
+  const header = approval
+    ? `已按你刚才的建议确认了「${sanitizeForGeminiReturn(approval.title)}」（选择：${sanitizeForGeminiReturn(approval.decision)}），本地开发窗口（${safeLabel}）已执行完毕（状态：${dispatchStatusLabel(win.status)}，仅做方案评审，不需要你执行外部操作）：`
+    : `以下是本地开发窗口（${safeLabel}）刚整理的文字进展（状态：${dispatchStatusLabel(win.status)}，仅做方案评审，不需要你执行外部操作）：`
   return [
-    `以下是本地开发窗口（${safeLabel}）刚整理的文字进展（状态：${dispatchStatusLabel(win.status)}，仅做方案评审，不需要你执行外部操作）：`,
+    header,
     '',
     safeSummary,
     '',
-    '请帮我评审一下这个进展是否合理，以及下一步建议怎么推进？'
+    '请确认这一步是否已经收口，并直接告诉我下一步怎么推进（如需继续派发任务，请直接给出下一份执行指令）。'
   ].join('\n')
 }
 
