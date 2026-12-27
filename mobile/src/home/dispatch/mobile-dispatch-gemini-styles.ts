@@ -3,7 +3,6 @@ import { themedStyleSheet } from '../../theme/themed-styles'
 
 export const mobileDispatchGeminiStyles = themedStyleSheet((colors) => ({
   container: { flex: 1, backgroundColor: colors.bgBase },
-  hidden: { display: 'none' },
   offOriginBar: {
     flexDirection: 'row',
     alignItems: 'center',

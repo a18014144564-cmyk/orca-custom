@@ -31,6 +31,7 @@ import {
   isMarkedReturnedToGemini,
   markReturnedToGemini
 } from './dispatch-sent-marks'
+import { parseDispatchAgentRead } from './dispatch-chat-read'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
   decideDispatchGeminiUrlAutoBind,
@@ -685,5 +686,66 @@ describe('dispatch b73 helpers', () => {
     expect(itemStates.get('s-1')).toBe('working')
     expect(itemStates.get('s-2')).toBe('waiting-open')
     expect(itemStates.get('s-3')).toBe('needs_you')
+  })
+
+  it('parses agent.read live state, background activity, alerts, and tail digest accurately', () => {
+    const workingBg = parseDispatchAgentRead(
+      'sess-bg',
+      {
+        orcaSessionId: 'sess-bg',
+        kind: 'chat',
+        agent: 'antigravity',
+        source: 'chat',
+        state: 'working',
+        limited: true,
+        entries: [
+          { kind: 'tool', name: 'read_file', state: 'completed' },
+          { kind: 'message', role: 'system', text: 'Started background command orca-worker.ps1' },
+          { kind: 'message', role: 'assistant', text: '任务 1 已恢复，任务 2 后台开工中' }
+        ]
+      },
+      'working'
+    )
+    expect(workingBg.liveStatus).toBe('working')
+    expect(workingBg.activityDetail).toBe('后台任务运行中')
+    expect(workingBg.messages).toHaveLength(1)
+
+    const doneAfterReply = parseDispatchAgentRead(
+      'sess-done',
+      {
+        orcaSessionId: 'sess-done',
+        kind: 'chat',
+        agent: 'antigravity',
+        source: 'chat',
+        state: 'done',
+        limited: false,
+        entries: [
+          { kind: 'message', role: 'user', text: '开始执行' },
+          { kind: 'message', role: 'assistant', text: '已全部完成' }
+        ]
+      },
+      'working'
+    )
+    expect(doneAfterReply.liveStatus).toBe('done')
+    expect(doneAfterReply.activityDetail).toContain('本轮已回复')
+
+    const waitingPrompt = parseDispatchAgentRead(
+      'sess-wait',
+      {
+        orcaSessionId: 'sess-wait',
+        kind: 'chat',
+        agent: 'antigravity',
+        source: 'chat',
+        state: 'working',
+        limited: false,
+        entries: [
+          { kind: 'message', role: 'assistant', text: '准备合并' },
+          { kind: 'approval', text: '是否允许合并 PR？', pending: true }
+        ]
+      },
+      'working'
+    )
+    expect(waitingPrompt.liveStatus).toBe('waiting')
+    expect(waitingPrompt.alerts).toHaveLength(1)
   })
 })

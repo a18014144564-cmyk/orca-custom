@@ -98,7 +98,8 @@ export function MobileHomeDispatchTab(props: {
     return () => clearTimeout(timer)
   }, [notice])
 
-  useMobileDispatchGeminiReturnBridge(geminiRef, setNotice)
+  const switchToGemini = useCallback(() => setPhonePane('gemini'), [])
+  useMobileDispatchGeminiReturnBridge(geminiRef, setNotice, switchToGemini)
 
   const selectTaskWindow = useCallback((taskId: string, idx: number) => {
     setSuggestedAction(null)
@@ -286,8 +287,15 @@ export function MobileHomeDispatchTab(props: {
             />
           )}
         </View>
-        {showChat ? (
-          <View style={[styles.geminiWrap, !props.wideLayout && { zIndex: 3 }]}>
+        {(props.wideLayout ? showChat : Boolean(activeTask)) ? (
+          <View
+            style={
+              showChat
+                ? [styles.geminiWrap, !props.wideLayout && { zIndex: 3 }]
+                : [StyleSheet.absoluteFill, { opacity: 0, zIndex: 0 }]
+            }
+            pointerEvents={showChat ? 'auto' : 'none'}
+          >
             <MobileRightChatPane
               key={
                 activeTask && activeWindow
@@ -308,7 +316,7 @@ export function MobileHomeDispatchTab(props: {
               onAddWindow={() => openWizard('add')}
               onFocusWindow={() => activeWindow && props.onOpenWindow?.(activeWindow)}
               onCollapse={() => setRightOpen(false)}
-              onSwitchToGemini={() => setPhonePane('gemini')}
+              onSwitchToGemini={switchToGemini}
               onNotice={setNotice}
             />
           </View>

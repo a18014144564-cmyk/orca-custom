@@ -5,6 +5,7 @@ import {
   PanelRightClose,
   Pencil,
   Plus,
+  RefreshCw,
   Send,
   Undo2,
   X
@@ -23,7 +24,17 @@ import type {
   DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { formatDispatchSubTabTitle } from '../../../../src/shared/dispatch/dispatch-window-sync'
-import type { AgentReadResult } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
+import {
+  AGENT_READ_MAX_LIMIT,
+  type AgentReadResult,
+  type AgentShowResult
+} from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
+import {
+  parseDispatchAgentRead,
+  type DispatchChatAlertItem,
+  type DispatchChatLiveStatus,
+  type DispatchChatMessageItem
+} from '../../../../src/shared/dispatch/dispatch-chat-read'
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
 import { splitTaskGoalSegments } from '../../../../src/shared/dispatch/dispatch-task-goal-highlight'
 import {
@@ -41,9 +52,8 @@ import {
   sendToMobileDispatchWindow
 } from './mobile-dispatch-actions'
 import { returnMobileChatReplyToDispatchGemini } from './mobile-dispatch-return-bridge'
+import { MobileRightChatFooter } from './MobileRightChatFooter'
 import { mobileDispatchStatusDotColor } from './MobileDispatchTaskList'
-
-type MsgItem = { id: string; role: 'user' | 'assistant'; text: string }
 
 export function MobileRightChatPane(props: {
   data: MobileHomeData
@@ -66,55 +76,92 @@ export function MobileRightChatPane(props: {
   const styles = useThemedStyles(paneStyles)
   useDispatchSentMarksVersion()
   const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null)
+  const sidCacheRef = useRef(new Map<string, string>())
   const isVisible = props.visible ?? true
-  const [messages, setMessages] = useState<MsgItem[]>([])
+  const [messages, setMessages] = useState<DispatchChatMessageItem[]>([])
+  const [alerts, setAlerts] = useState<DispatchChatAlertItem[]>([])
+  const [liveStatus, setLiveStatus] = useState<DispatchChatLiveStatus>('idle')
+  const [activityDetail, setActivityDetail] = useState<string | null>(null)
+  const [tailDigest, setTailDigest] = useState('')
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const [editingWinId, setEditingWinId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
 
-  const loadMessages = useCallback(async () => {
-    const win = props.activeWindow
-    if (!win) {
-      setMessages([])
-      setSessionId(null)
-      return
-    }
-    const route = resolveMobileDispatchHost(
-      win.hostRuntimeId,
-      readMobileDispatchPeers(props.data),
-      win.hostLabel
-    )
-    if (route.kind === 'unresolved') {
-      return
-    }
-    const client = props.data.allClients.find((c) => c.hostId === route.hostId)?.client
-    if (!client) {
-      return
-    }
-    const sid = await resolveMobileOrcaSessionId(client, win)
-    setSessionId(sid)
-    if (!sid) {
-      setMessages([])
-      return
-    }
-    const res = await client.sendRequest('agent.read', { id: sid, limit: 24 })
-    if (res.ok && res.result) {
-      const payload = res.result as AgentReadResult
-      const next: MsgItem[] = []
-      for (let idx = 0; idx < payload.entries.length; idx += 1) {
-        const entry = payload.entries[idx]
-        if (entry.kind === 'message' && (entry.role === 'user' || entry.role === 'assistant')) {
-          const text = entry.text.trim()
-          if (text.length > 0) {
-            next.push({ id: `${sid}_${idx}`, role: entry.role, text })
+  const loadMessages = useCallback(
+    async (manual = false) => {
+      const win = props.activeWindow
+      if (!win) {
+        setMessages([])
+        setAlerts([])
+        setSessionId(null)
+        return
+      }
+      const route = resolveMobileDispatchHost(
+        win.hostRuntimeId,
+        readMobileDispatchPeers(props.data),
+        win.hostLabel
+      )
+      if (route.kind === 'unresolved') {
+        return
+      }
+      const client = props.data.allClients.find((c) => c.hostId === route.hostId)?.client
+      if (!client) {
+        return
+      }
+      if (manual) {
+        setRefreshing(true)
+      }
+      try {
+        const cachedSid = win.orcaSessionId ?? sidCacheRef.current.get(win.id) ?? null
+        const sid = cachedSid ?? (await resolveMobileOrcaSessionId(client, win))
+        if (sid) {
+          sidCacheRef.current.set(win.id, sid)
+        }
+        setSessionId(sid)
+        if (!sid) {
+          setMessages([])
+          setAlerts([])
+          return
+        }
+        const res = await client.sendRequest('agent.read', {
+          id: sid,
+          limit: AGENT_READ_MAX_LIMIT
+        })
+        if (res.ok && res.result) {
+          const payload = res.result as AgentReadResult
+          const parsed = parseDispatchAgentRead(sid, payload, win.status)
+          let nextMsgs = parsed.messages
+          if (nextMsgs.length === 0 && payload.limited) {
+            const shown = await client.sendRequest('agent.show', { id: sid })
+            if (shown.ok && shown.result) {
+              const showPayload = shown.result as AgentShowResult
+              const lastReply = showPayload.places?.find((p) =>
+                p.lastAssistantMessage?.trim()
+              )?.lastAssistantMessage
+              if (lastReply?.trim()) {
+                nextMsgs = [{ id: `${sid}_fallback_0`, role: 'assistant', text: lastReply.trim() }]
+              }
+            }
           }
+          setMessages(nextMsgs)
+          setAlerts(parsed.alerts)
+          setLiveStatus(parsed.liveStatus)
+          setActivityDetail(parsed.activityDetail)
+          setTailDigest(parsed.tailDigest)
+          setLastSyncedAt(Date.now())
+        }
+      } finally {
+        if (manual) {
+          setRefreshing(false)
         }
       }
-      setMessages(next)
-    }
-  }, [props.activeWindow, props.data])
+    },
+    [props.activeWindow, props.data]
+  )
 
   useEffect(() => {
     if (!isVisible) {
@@ -125,14 +172,13 @@ export function MobileRightChatPane(props: {
     return () => clearInterval(timer)
   }, [isVisible, loadMessages])
 
-  const lastMsgId = messages.at(-1)?.id ?? ''
   useEffect(() => {
-    if (isVisible && messages.length > 0) {
+    if (isVisible && (messages.length > 0 || alerts.length > 0)) {
       const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 60)
       return () => clearTimeout(timer)
     }
     return undefined
-  }, [isVisible, lastMsgId, messages.length])
+  }, [alerts.length, isVisible, messages.length, tailDigest])
 
   const handleSend = async () => {
     const text = draft.trim()
@@ -234,6 +280,14 @@ export function MobileRightChatPane(props: {
         </ScrollView>
         <Pressable
           style={styles.iconBtn}
+          disabled={!props.activeWindow || refreshing}
+          accessibilityLabel={t('dispatch.refreshChatPane', 'Refresh chat')}
+          onPress={() => void loadMessages(true)}
+        >
+          <RefreshCw size={13} color={refreshing ? colors.agentWorking : colors.textMuted} />
+        </Pressable>
+        <Pressable
+          style={styles.iconBtn}
           disabled={!props.activeWindow}
           onPress={props.onFocusWindow}
         >
@@ -310,9 +364,13 @@ export function MobileRightChatPane(props: {
             </View>
           ))
         )}
-        {props.activeWindow?.status === 'working' ? (
-          <Text style={styles.workingHint}>正在处理中…</Text>
-        ) : null}
+        <MobileRightChatFooter
+          sessionId={sessionId}
+          alerts={alerts}
+          liveStatus={liveStatus}
+          activityDetail={activityDetail}
+          lastSyncedAt={lastSyncedAt}
+        />
       </ScrollView>
 
       <View

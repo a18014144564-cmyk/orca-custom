@@ -228,14 +228,6 @@ export const mobileRightChatPaneStyles = themedStyleSheet((colors) => ({
   body: { flex: 1 },
   bodyContent: { padding: 10, gap: 8 },
   emptyText: { marginTop: 32, textAlign: 'center', fontSize: 12, color: colors.textMuted },
-  workingHint: {
-    alignSelf: 'flex-start',
-    fontSize: 11,
-    fontWeight: '600',
-    color: colors.agentWorking,
-    paddingHorizontal: 4,
-    paddingVertical: 2
-  },
   bubble: {
     padding: 10,
     borderRadius: 10,

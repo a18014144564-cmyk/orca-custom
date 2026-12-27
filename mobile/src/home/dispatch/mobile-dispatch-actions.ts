@@ -13,10 +13,12 @@ import {
   chatPaneKey,
   structuredAgentSessionTabId
 } from '../../../../src/shared/agent-session/view/chat-pane-address'
-import type {
-  AgentListResult,
-  AgentReadResult,
-  AgentSendResult
+import {
+  AGENT_READ_MAX_LIMIT,
+  type AgentListResult,
+  type AgentReadResult,
+  type AgentSendResult,
+  type AgentShowResult
 } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
@@ -236,7 +238,7 @@ export async function readMobileDispatchWindowResult(
     try {
       const res = await rpcCall<AgentReadResult>(route.client, 'agent.read', {
         id: sessionId,
-        limit: 20
+        limit: AGENT_READ_MAX_LIMIT
       })
       const tail = res.entries
         .filter(
@@ -251,6 +253,14 @@ export async function readMobileDispatchWindowResult(
         const prefix = res.state === 'working' ? '（agent 还在干活，结果可能不完整）\n\n' : ''
         const body = tail.length > 2000 ? `…\n${tail.slice(-2000)}` : tail
         return `${prefix}${body}`
+      }
+      const shown = await rpcCall<AgentShowResult>(route.client, 'agent.show', { id: sessionId })
+      const fallbackMsg = shown.places?.find((p) =>
+        p.lastAssistantMessage?.trim()
+      )?.lastAssistantMessage
+      if (fallbackMsg?.trim()) {
+        const body = fallbackMsg.trim()
+        return body.length > 2000 ? `…\n${body.slice(-2000)}` : body
       }
     } catch {
       // Fall through to read-only terminal.read below.

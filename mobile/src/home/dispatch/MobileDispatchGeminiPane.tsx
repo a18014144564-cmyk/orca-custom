@@ -1,4 +1,3 @@
-import * as Clipboard from 'expo-clipboard'
 import React, {
   useCallback,
   useEffect,
@@ -18,13 +17,15 @@ import {
 import {
   buildActivateGeminiNotebookScript,
   buildDispatchInjectScript,
-  buildFillGeminiInputScript,
   buildRescanGeminiNotebooksBridgeScript,
   buildScrollGeminiToBottomScript,
   isAllowedGoogleUrl,
   isGeminiOriginUrl
 } from '../../../../src/shared/dispatch/dispatch-gemini-scripts'
-import { handleMobileGeminiBridgeMessage } from './mobile-dispatch-gemini-bridge'
+import {
+  fillMobileGeminiWebViewInput,
+  handleMobileGeminiBridgeMessage
+} from './mobile-dispatch-gemini-bridge'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
 import { buildMarkGeminiSentScript } from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import {
@@ -36,8 +37,16 @@ import { mobileDispatchGeminiStyles as stylesSheet } from './mobile-dispatch-gem
 import { getMobileDispatchState } from './mobile-dispatch-store'
 import { parseSafeExternalUrl } from './mobile-dispatch-picker-options'
 
+export type MobileDispatchGeminiFillOptions = {
+  taskId?: string
+  skipClipboardFallback?: boolean
+}
+
 export type MobileDispatchGeminiHandle = {
-  fillInput: (text: string) => Promise<{ ok: boolean; usedClipboard: boolean }>
+  fillInput: (
+    text: string,
+    options?: MobileDispatchGeminiFillOptions
+  ) => Promise<{ ok: boolean; usedClipboard: boolean }>
   markSent?: (text: string) => void
   rescanNotebooks: () => Promise<{ count: number }>
   activateNotebook: (name: string) => void
@@ -222,33 +231,15 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
     useImperativeHandle(
       ref,
       () => ({
-        fillInput: async (text: string) => {
-          if (webviewRef.current && isGeminiOriginUrl(currentUrlRef.current)) {
-            const replyId = createNonSecureContextUuid()
-            const ok = await new Promise<boolean>((resolve) => {
-              const timer = setTimeout(
-                () => (pendingFillsRef.current.delete(replyId), resolve(false)),
-                800
-              )
-              pendingFillsRef.current.set(
-                replyId,
-                (success) => (clearTimeout(timer), resolve(success))
-              )
-              webviewRef.current?.injectJavaScript(
-                `${buildFillGeminiInputScript(text, { token: tokenRef.current, replyId })}; true;`
-              )
-            })
-            if (ok) {
-              return { ok: true, usedClipboard: false }
-            }
-          }
-          try {
-            await Clipboard.setStringAsync(text)
-            return { ok: false, usedClipboard: true }
-          } catch {
-            return { ok: false, usedClipboard: false }
-          }
-        },
+        fillInput: (text: string, options?: MobileDispatchGeminiFillOptions) =>
+          fillMobileGeminiWebViewInput({
+            webview: webviewRef.current,
+            currentUrl: currentUrlRef.current,
+            token: tokenRef.current,
+            pendingFills: pendingFillsRef.current,
+            text,
+            skipClipboardFallback: options?.skipClipboardFallback
+          }),
         markSent: (text: string) => {
           if (webviewRef.current && isGeminiOriginUrl(currentUrlRef.current)) {
             webviewRef.current.injectJavaScript(`${buildMarkGeminiSentScript(text)}; true;`)
@@ -328,7 +319,7 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
     )
 
     return (
-      <View style={[styles.container, !visible && styles.hidden]}>
+      <View style={styles.container}>
         {offGeminiOrigin ? (
           <View style={styles.offOriginBar}>
             <Text style={styles.offOriginText} numberOfLines={1}>

@@ -1,10 +1,46 @@
+import * as Clipboard from 'expo-clipboard'
+import type { WebView } from 'react-native-webview'
 import {
+  buildFillGeminiInputScript,
+  isGeminiOriginUrl,
   parseDispatchBridgePayload,
   parseDispatchFillResult,
   parseDispatchNotebookSyncPayload,
   parseDispatchRescanResult
 } from '../../../../src/shared/dispatch/dispatch-gemini-scripts'
+import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
 import { applyScannedMobileDispatchNotebooks } from './mobile-dispatch-store'
+
+export async function fillMobileGeminiWebViewInput(args: {
+  webview: WebView | null
+  currentUrl: string
+  token: string
+  pendingFills: Map<string, (ok: boolean) => void>
+  text: string
+  skipClipboardFallback?: boolean
+}): Promise<{ ok: boolean; usedClipboard: boolean }> {
+  const { webview, currentUrl, token, pendingFills, text, skipClipboardFallback } = args
+  if (webview && isGeminiOriginUrl(currentUrl)) {
+    const replyId = createNonSecureContextUuid()
+    const ok = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => (pendingFills.delete(replyId), resolve(false)), 800)
+      pendingFills.set(replyId, (okRes) => (clearTimeout(timer), resolve(okRes)))
+      webview.injectJavaScript(`${buildFillGeminiInputScript(text, { token, replyId })}; true;`)
+    })
+    if (ok) {
+      return { ok: true, usedClipboard: false }
+    }
+  }
+  if (skipClipboardFallback) {
+    return { ok: false, usedClipboard: false }
+  }
+  try {
+    await Clipboard.setStringAsync(text)
+    return { ok: false, usedClipboard: true }
+  } catch {
+    return { ok: false, usedClipboard: false }
+  }
+}
 
 export function handleMobileGeminiBridgeMessage(args: {
   data: string

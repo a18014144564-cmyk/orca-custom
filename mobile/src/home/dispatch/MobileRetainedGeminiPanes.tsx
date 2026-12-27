@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from
 import { StyleSheet, View } from 'react-native'
 import {
   DEFAULT_GEMINI_URL,
+  isGeminiSpecificUrl,
   type DispatchTask
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { hasDuplicateDispatchGeminiUrl } from '../../../../src/shared/dispatch/dispatch-session-binding'
@@ -55,11 +56,45 @@ export const MobileRetainedGeminiPanes = React.forwardRef<MobileDispatchGeminiHa
       })
     }, [activeId, tasks])
 
+    // Stagger pre-warming other open tasks so switching tasks on phone is instant without cold-loading Gemini.
+    useEffect(() => {
+      const candidates = tasks
+        .filter((t) => t.id !== activeId && !retainedIds.includes(t.id))
+        .sort(
+          (a, b) =>
+            Number(isGeminiSpecificUrl(b.geminiUrl)) - Number(isGeminiSpecificUrl(a.geminiUrl))
+        )
+        .slice(0, Math.max(0, MAX_RETAINED_MOBILE_GEMINI - retainedIds.length))
+      if (candidates.length === 0) {
+        return undefined
+      }
+      const timers = candidates.map((task, idx) =>
+        setTimeout(
+          () => {
+            setRetainedIds((prev) => {
+              if (prev.includes(task.id) || prev.length >= MAX_RETAINED_MOBILE_GEMINI) {
+                return prev
+              }
+              return [...prev, task.id]
+            })
+          },
+          (idx + 1) * 700
+        )
+      )
+      return () => timers.forEach(clearTimeout)
+    }, [activeId, retainedIds, tasks])
+
     useImperativeHandle(ref, () => {
-      const getActive = () => handlesRef.current.get(activeId) ?? null
+      const getActive = (taskId?: string) =>
+        (taskId ? handlesRef.current.get(taskId) : undefined) ??
+        handlesRef.current.get(activeId) ??
+        null
       return {
-        fillInput: async (text) =>
-          (await getActive()?.fillInput(text)) ?? { ok: false, usedClipboard: false },
+        fillInput: async (text, options) =>
+          (await getActive(options?.taskId)?.fillInput(text, options)) ?? {
+            ok: false,
+            usedClipboard: false
+          },
         markSent: (text) => getActive()?.markSent?.(text),
         rescanNotebooks: async () => (await getActive()?.rescanNotebooks()) ?? { count: 0 },
         activateNotebook: (name) => getActive()?.activateNotebook(name),
