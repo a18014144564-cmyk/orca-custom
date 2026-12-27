@@ -3,7 +3,6 @@ import {
   CalendarClock,
   Database,
   Layers,
-  Link2,
   LogOut,
   MessageSquarePlus,
   PanelLeftClose,
@@ -12,6 +11,7 @@ import {
 import { cn } from '@/lib/class-names'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions } from '@/store/actions'
+import { DingTalkIcon } from './DingTalkIcon'
 import { refreshDingTalkStatus, useDingTalkStore } from './dingtalk-status-store'
 import { logoutManagedWebSession } from './fengshen-rpc-client'
 import {
@@ -102,8 +102,8 @@ export function ManagedSidebarNav({
       action: () => appStoreActions.setActiveView('artifacts')
     },
     {
-      label: '钉钉协同',
-      icon: Link2,
+      label: '钉钉连接',
+      icon: DingTalkIcon,
       selected: activeView === 'plugins',
       action: () => appStoreActions.openPluginsPage(),
       status: dtConnected ? '已连接' : '未绑定'

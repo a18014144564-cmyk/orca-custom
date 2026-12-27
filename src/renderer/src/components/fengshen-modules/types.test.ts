@@ -5,10 +5,28 @@ import { groupChatSessionsByRecency } from './managed-chat-store'
 import {
   buildBossPromoteConfirmPayload,
   buildCronExpressionFromPreset,
+  DEFAULT_DINGTALK_CAPABILITIES,
   formatScheduleLabel,
   resolveDataSyncBadgeState,
   sanitizeUiErrorMessage
 } from './types'
+
+it('lists all five DingTalk capabilities in display order with distinct, friendly copy', () => {
+  expect(DEFAULT_DINGTALK_CAPABILITIES.map(({ id }) => id)).toEqual([
+    'im',
+    'contact',
+    'todo',
+    'oa',
+    'drive'
+  ])
+  expect(new Set(DEFAULT_DINGTALK_CAPABILITIES.map(({ hint }) => hint)).size).toBe(5)
+  for (const { label, hint } of DEFAULT_DINGTALK_CAPABILITIES) {
+    expect(hint.trim()).not.toBe('')
+    expect(`${label} ${hint}`).not.toMatch(
+      /扫码绑定后启用|dws|OAuth|Device[\s_-]+Flow|接口用量|90%\s*水位|配额/i
+    )
+  }
+})
 
 describe('resolveFriendlySeatDisplay', () => {
   it.each(['jiuteng', 'admin_01', '12345'])(
