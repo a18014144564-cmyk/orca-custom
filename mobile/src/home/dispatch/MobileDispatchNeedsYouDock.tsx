@@ -41,6 +41,7 @@ export function MobileDispatchNeedsYouDock(props: {
   activeTask: DispatchTask | null
   activeWindow: DispatchWindowRef | null
   geminiRef: React.RefObject<MobileDispatchGeminiHandle | null>
+  onSwitchToGemini?: () => void
   onNotice: (notice: { tone: 'ok' | 'warn'; text: string }) => void
 }) {
   const colors = useMobileColors()
@@ -197,6 +198,7 @@ export function MobileDispatchNeedsYouDock(props: {
                   resultSummary: summary.trim() || null
                 })
                 const res = await props.geminiRef.current?.fillInput(msg)
+                props.onSwitchToGemini?.()
                 props.onNotice({
                   tone: res?.ok ? 'ok' : 'warn',
                   text: res?.ok
@@ -277,6 +279,7 @@ export function MobileDispatchNeedsYouDock(props: {
       decisions
     })
     void props.geminiRef.current?.fillInput(prompt).then((res) => {
+      props.onSwitchToGemini?.()
       if (res?.ok) {
         setCollapsed(true)
         props.onNotice({ tone: 'ok', text: '已填入下方 Gemini 输入框，点发送让 Gemini 帮你决定' })

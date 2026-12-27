@@ -146,7 +146,7 @@ export function MobileFoldableWorkbench(props: {
   )
 
   const handleOpenBotInStage = useCallback(
-    (row: HomeBotRow) => {
+    (row: HomeBotRow, paneKey?: string) => {
       if (row.offline) {
         return
       }
@@ -175,6 +175,7 @@ export function MobileFoldableWorkbench(props: {
         hostId: row.pairedHostId,
         worktreeId: botHomeWorktreeId(row.bot),
         name: row.bot.name,
+        ...(paneKey ? { paneKey } : {}),
         ...(row.executionHost !== LOCAL_EXECUTION_HOST_ID
           ? { executionHost: row.executionHost }
           : {})

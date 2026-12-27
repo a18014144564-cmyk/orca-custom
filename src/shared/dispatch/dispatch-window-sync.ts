@@ -1,5 +1,5 @@
 import { chatPaneKey, chatPaneKeySessionId } from '../agent-session/view/chat-pane-address'
-import type { DispatchTask, DispatchWindowRef } from './dispatch-model'
+import type { DispatchTask, DispatchWindowRef, DispatchWindowStatus } from './dispatch-model'
 import {
   formatDispatchWindowShortTitle,
   isGenericDispatchWindowTitle
@@ -145,4 +145,68 @@ export function filterDispatchBotNeedsYouItems<T extends DispatchNeedsYouItemLik
     }
     return isHomeScope && item.chat.kind === 'home'
   })
+}
+
+export function hasLiveDispatchChildWork(
+  children?: readonly { state?: string }[] | null,
+  subagents?: readonly { state?: string }[] | null
+): { running: boolean; waiting: boolean } {
+  let running = false
+  let waiting = false
+  for (const child of children ?? []) {
+    if (child.state === 'waiting' || child.state === 'blocked' || child.state === 'permission') {
+      waiting = true
+    } else if (child.state === 'working' || child.state === 'monitoring') {
+      running = true
+    }
+  }
+  for (const sub of subagents ?? []) {
+    if (sub.state === 'waiting' || sub.state === 'blocked' || sub.state === 'permission') {
+      waiting = true
+    } else if (sub.state === 'working' || sub.state === 'monitoring') {
+      running = true
+    }
+  }
+  return { running, waiting }
+}
+
+/**
+ * Resolves accurate Dispatch window status by prioritizing live sub-workers/orchestration
+ * and distinguishing newly finished unread turns (`done`) from already-read turns (`idle`).
+ */
+export function resolveDispatchLiveWindowStatus(args: {
+  rawState?: string | null
+  hasRunningWorkers?: boolean
+  hasWaitingWorkers?: boolean
+  unread?: boolean | null
+  activityStatus?: string | null
+}): DispatchWindowStatus {
+  const { rawState, hasRunningWorkers, hasWaitingWorkers, unread, activityStatus } = args
+  if (
+    hasWaitingWorkers ||
+    rawState === 'waiting' ||
+    rawState === 'blocked' ||
+    rawState === 'permission' ||
+    activityStatus === 'waiting' ||
+    activityStatus === 'blocked' ||
+    activityStatus === 'permission'
+  ) {
+    return 'waiting'
+  }
+  if (
+    hasRunningWorkers ||
+    rawState === 'working' ||
+    rawState === 'monitoring' ||
+    activityStatus === 'working' ||
+    activityStatus === 'monitoring'
+  ) {
+    return 'working'
+  }
+  if (rawState === 'done') {
+    if (unread === false || activityStatus === 'idle') {
+      return 'idle'
+    }
+    return 'done'
+  }
+  return 'idle'
 }

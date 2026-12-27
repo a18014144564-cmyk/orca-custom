@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
   Check,
@@ -9,7 +9,15 @@ import {
   Undo2,
   X
 } from 'lucide-react-native'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View
+} from 'react-native'
 import type {
   DispatchTask,
   DispatchWindowRef
@@ -19,9 +27,10 @@ import type { AgentReadResult } from '../../../../src/shared/agent-conversations
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
 import { splitTaskGoalSegments } from '../../../../src/shared/dispatch/dispatch-task-goal-highlight'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
-import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
+import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { MobileHomeData } from '../use-mobile-home-data'
+import { mobileRightChatPaneStyles as paneStyles } from './mobile-dispatch-tab-styles'
 import {
   readMobileDispatchPeers,
   resolveMobileOrcaSessionId,
@@ -36,17 +45,23 @@ export function MobileRightChatPane(props: {
   data: MobileHomeData
   activeTask: DispatchTask | null
   activeWindow: DispatchWindowRef | null
+  visible?: boolean
+  bottomInset?: number
+  hideCollapse?: boolean
   onSelectWindowIndex: (index: number) => void
   onRemoveWindow?: (windowId: string) => void
   onRenameWindow?: (win: DispatchWindowRef, nextName: string) => void
   onAddWindow: () => void
   onFocusWindow: () => void
   onCollapse: () => void
+  onSwitchToGemini?: () => void
   onNotice: (notice: { tone: 'ok' | 'warn'; text: string }) => void
 }) {
   const t = useMobileTranslation()
   const colors = useMobileColors()
   const styles = useThemedStyles(paneStyles)
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null)
+  const isVisible = props.visible ?? true
   const [messages, setMessages] = useState<MsgItem[]>([])
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -97,10 +112,22 @@ export function MobileRightChatPane(props: {
   }, [props.activeWindow, props.data])
 
   useEffect(() => {
+    if (!isVisible) {
+      return undefined
+    }
     void loadMessages()
-    const timer = setInterval(() => void loadMessages(), 4000)
+    const timer = setInterval(() => void loadMessages(), 2500)
     return () => clearInterval(timer)
-  }, [loadMessages])
+  }, [isVisible, loadMessages])
+
+  const lastMsgId = messages.at(-1)?.id ?? ''
+  useEffect(() => {
+    if (isVisible && messages.length > 0) {
+      const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 60)
+      return () => clearTimeout(timer)
+    }
+    return undefined
+  }, [isVisible, lastMsgId, messages.length])
 
   const handleSend = async () => {
     const text = draft.trim()
@@ -119,7 +146,11 @@ export function MobileRightChatPane(props: {
   }
 
   return (
-    <View style={styles.root}>
+    <KeyboardAvoidingView
+      style={styles.root}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 96 : 0}
+    >
       <View style={styles.accent} />
       <View style={styles.head}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs}>
@@ -203,12 +234,19 @@ export function MobileRightChatPane(props: {
         >
           <ArrowUpRight size={14} color={colors.textMuted} />
         </Pressable>
-        <Pressable style={styles.iconBtn} onPress={props.onCollapse}>
-          <PanelRightClose size={14} color={colors.textMuted} />
-        </Pressable>
+        {!props.hideCollapse ? (
+          <Pressable style={styles.iconBtn} onPress={props.onCollapse}>
+            <PanelRightClose size={14} color={colors.textMuted} />
+          </Pressable>
+        ) : null}
       </View>
 
-      <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
+      <ScrollView
+        ref={scrollRef}
+        style={styles.body}
+        contentContainerStyle={styles.bodyContent}
+        keyboardShouldPersistTaps="handled"
+      >
         {messages.length === 0 ? (
           <Text style={styles.emptyText}>
             {sessionId
@@ -248,13 +286,14 @@ export function MobileRightChatPane(props: {
                       'dispatch.sendReplyBackToGeminiShort',
                       'Send back to Gemini'
                     )}
-                    onPress={() =>
+                    onPress={() => {
                       returnMobileChatReplyToDispatchGemini(
                         sessionId,
                         msg.text,
                         props.activeWindow ?? undefined
                       )
-                    }
+                      props.onSwitchToGemini?.()
+                    }}
                   >
                     <Undo2 size={14} color={colors.textMuted} />
                   </Pressable>
@@ -263,9 +302,17 @@ export function MobileRightChatPane(props: {
             </View>
           ))
         )}
+        {props.activeWindow?.status === 'working' ? (
+          <Text style={styles.workingHint}>正在处理中…</Text>
+        ) : null}
       </ScrollView>
 
-      <View style={styles.composer}>
+      <View
+        style={[
+          styles.composer,
+          props.bottomInset ? { paddingBottom: Math.max(8, props.bottomInset * 0.15) } : null
+        ]}
+      >
         <TextInput
           style={styles.input}
           value={draft}
@@ -282,97 +329,6 @@ export function MobileRightChatPane(props: {
           <Send size={14} color={colors.bgBase} />
         </Pressable>
       </View>
-    </View>
+    </KeyboardAvoidingView>
   )
 }
-
-const paneStyles = themedStyleSheet((colors) => ({
-  root: { flex: 1, backgroundColor: colors.bgBase },
-  accent: { height: 2, backgroundColor: '#26a69a', opacity: 0.7 },
-  head: {
-    height: 38,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    backgroundColor: colors.bgPanel,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.borderSubtle
-  },
-  tabs: { flex: 1 },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 24,
-    paddingHorizontal: 8,
-    marginRight: 4,
-    borderRadius: 6
-  },
-  pillActive: {
-    backgroundColor: colors.bgBase,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle
-  },
-  pillMain: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  renameInput: {
-    minWidth: 72,
-    maxWidth: 120,
-    fontSize: 11,
-    color: colors.textPrimary,
-    paddingVertical: 0,
-    paddingHorizontal: 2
-  },
-  dot: { width: 6, height: 6, borderRadius: 3 },
-  pillText: { fontSize: 11, fontWeight: '500', color: colors.textPrimary, maxWidth: 110 },
-  iconBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  body: { flex: 1 },
-  bodyContent: { padding: 10, gap: 8 },
-  emptyText: { marginTop: 32, textAlign: 'center', fontSize: 12, color: colors.textMuted },
-  bubble: {
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle,
-    gap: 4
-  },
-  userBubble: { alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: colors.translucentFill },
-  agentBubble: { alignSelf: 'flex-start', maxWidth: '94%', backgroundColor: colors.bgPanel },
-  msgText: { fontSize: 13, lineHeight: 19, color: colors.textPrimary },
-  actionRow: { flexDirection: 'row', alignItems: 'center', marginLeft: -4 },
-  composer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    padding: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.borderSubtle,
-    backgroundColor: colors.bgPanel
-  },
-  input: {
-    flex: 1,
-    height: 34,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderSubtle,
-    backgroundColor: colors.bgBase,
-    color: colors.textPrimary,
-    fontSize: 13
-  },
-  sendBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 8,
-    backgroundColor: colors.textPrimary,
-    alignItems: 'center',
-    justifyContent: 'center'
-  },
-  sendDisabled: { opacity: 0.4 }
-}))

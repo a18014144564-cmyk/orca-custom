@@ -28,10 +28,10 @@ export const mobileDispatchTabStyles = themedStyleSheet((colors) => ({
     backgroundColor: colors.translucentFill
   },
   sourcePill: {
-    maxWidth: 132,
+    maxWidth: 92,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
     height: 30,
     paddingHorizontal: 8,
     borderRadius: 7,
@@ -51,13 +51,60 @@ export const mobileDispatchTabStyles = themedStyleSheet((colors) => ({
   newBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 3,
     height: 30,
-    paddingHorizontal: 9,
+    minWidth: 30,
+    paddingHorizontal: 8,
     borderRadius: 7,
     backgroundColor: colors.textPrimary
   },
   newBtnText: { fontSize: 12, fontWeight: '600', color: colors.bgBase },
+  segmentWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 30,
+    padding: 2,
+    borderRadius: 8,
+    backgroundColor: colors.translucentFill,
+    gap: 2
+  },
+  segmentBtn: {
+    flex: 1,
+    minWidth: 0,
+    height: 26,
+    borderRadius: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingHorizontal: 8
+  },
+  segmentBtnActive: {
+    backgroundColor: colors.bgBase
+  },
+  segmentText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: colors.textMuted,
+    flexShrink: 1
+  },
+  segmentTextActive: {
+    fontWeight: '700',
+    color: colors.textPrimary
+  },
+  compactIconBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.bgBase,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
   targetPill: {
     flex: 1,
     minWidth: 0,
@@ -144,4 +191,103 @@ export const mobileDispatchPanelExtraStyles = themedStyleSheet((colors) => ({
   },
   switchBtnText: { fontSize: 11, fontWeight: '600', color: colors.textPrimary },
   tabRow: { flexDirection: 'row', gap: 6 }
+}))
+
+export const mobileRightChatPaneStyles = themedStyleSheet((colors) => ({
+  root: { flex: 1, backgroundColor: colors.bgBase },
+  accent: { height: 2, backgroundColor: '#26a69a', opacity: 0.7 },
+  head: {
+    height: 38,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    backgroundColor: colors.bgPanel,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.borderSubtle
+  },
+  tabs: { flex: 1 },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 24,
+    paddingHorizontal: 8,
+    marginRight: 4,
+    borderRadius: 6
+  },
+  pillActive: {
+    backgroundColor: colors.bgBase,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle
+  },
+  pillMain: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  renameInput: {
+    minWidth: 72,
+    maxWidth: 120,
+    fontSize: 11,
+    color: colors.textPrimary,
+    paddingVertical: 0,
+    paddingHorizontal: 2
+  },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  pillText: { fontSize: 11, fontWeight: '500', color: colors.textPrimary, maxWidth: 110 },
+  iconBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  body: { flex: 1 },
+  bodyContent: { padding: 10, gap: 8 },
+  emptyText: { marginTop: 32, textAlign: 'center', fontSize: 12, color: colors.textMuted },
+  workingHint: {
+    alignSelf: 'flex-start',
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.agentWorking,
+    paddingHorizontal: 4,
+    paddingVertical: 2
+  },
+  bubble: {
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
+    gap: 4
+  },
+  userBubble: { alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: colors.translucentFill },
+  agentBubble: { alignSelf: 'flex-start', maxWidth: '94%', backgroundColor: colors.bgPanel },
+  msgText: { fontSize: 13, lineHeight: 19, color: colors.textPrimary },
+  actionRow: { flexDirection: 'row', alignItems: 'center', marginLeft: -4 },
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    padding: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderSubtle,
+    backgroundColor: colors.bgPanel
+  },
+  input: {
+    flex: 1,
+    height: 34,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.borderSubtle,
+    backgroundColor: colors.bgBase,
+    color: colors.textPrimary,
+    fontSize: 13
+  },
+  sendBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: colors.textPrimary,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  sendDisabled: { opacity: 0.4 }
 }))

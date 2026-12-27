@@ -26,6 +26,7 @@ import { MobileHomeProjectsTab } from './tabs/MobileHomeProjectsTab'
 import { MobileHomeRunningTab } from './tabs/MobileHomeRunningTab'
 import { MobileHomeDispatchTab } from './dispatch/MobileHomeDispatchTab'
 import { readMobileDispatchPeers } from './dispatch/mobile-dispatch-actions'
+import { chatPaneKey } from '../../../src/shared/agent-session/view/chat-pane-address'
 import { resolveMobileDispatchHost } from '../../../src/shared/dispatch/dispatch-host-route'
 import { MobileHomeTabHeaderButton } from './tabs/MobileHomeTabHeader'
 import type { useHomeActivityHost } from './tabs/use-home-activity-host'
@@ -56,7 +57,7 @@ export function MobileHomeTabContent(props: {
   onSeeAllAgents: () => void
   onOpenFeed: () => void
   onSeeAllBots: () => void
-  onOpenBot: (row: HomeBotRow) => void
+  onOpenBot: (row: HomeBotRow, paneKey?: string) => void
   onOpenHost: (host: HostCatalogEntry) => void
   onOpenHostActions: (host: HostCatalogEntry) => void
   onRemoveHost: (host: { id: string; name: string }) => void
@@ -96,6 +97,7 @@ export function MobileHomeTabContent(props: {
     return (
       <MobileHomeDispatchTab
         data={data}
+        active={active}
         bottomInset={contentBottom}
         onOpenWindow={(win) => {
           const resolved = resolveMobileDispatchHost(
@@ -112,7 +114,9 @@ export function MobileHomeTabContent(props: {
                 r.kind === 'bot' && r.bot.id === win.botId && r.pairedHostId === resolved.hostId
             )
             if (botRow) {
-              props.onOpenBot(botRow)
+              const sid = win.botSessionId || win.orcaSessionId
+              const targetPaneKey = win.paneKey || (sid ? chatPaneKey(sid) : undefined)
+              props.onOpenBot(botRow, targetPaneKey)
               return
             }
           }

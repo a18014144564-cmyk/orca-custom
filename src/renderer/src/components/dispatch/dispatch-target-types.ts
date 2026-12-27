@@ -12,12 +12,8 @@ import type { ExecutionHostHealth } from '../../../../shared/execution-host/exec
 import type { HostPlatformBucket } from '@/components/sidebar/four-zone/sidebar-four-zone-model'
 import { isExcludedProjectSession } from '@/components/sidebar/four-zone/sidebar-codex-bot-filter'
 import type { AgentPaneThread } from '@/components/activity/threads/activity-thread-types'
-import type { DispatchTask, DispatchWindowStatus } from './dispatch-model'
-import {
-  resolveDesktopDispatchHost,
-  type DispatchPeerIdentity
-} from '../../../../shared/dispatch/dispatch-host-route'
-import { upgradeDispatchWindowLabel } from '../../../../shared/dispatch/dispatch-session-binding'
+import type { DispatchWindowStatus } from './dispatch-model'
+export { applyLiveStatusesToTasks, collectLiveWindowsByHost } from './dispatch-target-status'
 
 export function collectBotOwnedWorktreeIdentities(
   bots: readonly { folderWorkspaceId?: string; hostId?: string | null }[],
@@ -98,7 +94,7 @@ export function mapTargetAgentStatus(raw: string | undefined): DispatchWindowSta
   return 'idle'
 }
 
-function extractOrcaSessionId(
+export function extractOrcaSessionId(
   tabId: string | undefined,
   entry: { orcaSessionId?: string | null } | undefined
 ): string | undefined {
@@ -182,136 +178,4 @@ export function collectDispatchTargetTabs(
   }
 
   return Array.from(byPaneKey.values())
-}
-
-export function collectLiveWindowsByHost(
-  hosts: readonly DispatchTargetHost[],
-  runtimeEnvironments: readonly {
-    id: string
-    name: string
-    installationId?: string | null
-    runtimeId?: string | null
-  }[],
-  runtimeStatusByEnvironmentId: ReadonlyMap<string, { status?: unknown }>,
-  allThreads?: readonly AgentPaneThread[]
-) {
-  const panesByHost = new Map<string, Set<string>>([[LOCAL_EXECUTION_HOST_ID, new Set()]])
-  const sessionsByHost = new Map<string, Set<string>>([[LOCAL_EXECUTION_HOST_ID, new Set()]])
-  const titlesByPaneKey = new Map<string, string>()
-  const titlesBySessionId = new Map<string, string>()
-  const peers: DispatchPeerIdentity[] = runtimeEnvironments.map((env) => {
-    if (runtimeStatusByEnvironmentId.get(env.id)?.status) {
-      panesByHost.set(`runtime:${env.id}`, new Set())
-      sessionsByHost.set(`runtime:${env.id}`, new Set())
-    }
-    return {
-      id: env.id,
-      name: env.name,
-      installationId: env.installationId ?? null,
-      runtimeId: env.runtimeId ?? null
-    }
-  })
-  for (const host of hosts) {
-    const panes = panesByHost.get(host.id)
-    const sessions = sessionsByHost.get(host.id)
-    for (const proj of host.projects) {
-      for (const wt of proj.worktrees) {
-        for (const win of wt.windows) {
-          if (win.paneKey) {
-            panes?.add(win.paneKey)
-            void (win.title && titlesByPaneKey.set(win.paneKey, win.title))
-          }
-          if (win.orcaSessionId) {
-            sessions?.add(win.orcaSessionId)
-            void (win.title && titlesBySessionId.set(win.orcaSessionId, win.title))
-          }
-        }
-      }
-    }
-  }
-  for (const thread of allThreads ?? []) {
-    const title = thread.paneTitle?.trim() || thread.tab.title?.trim()
-    if (!title) {
-      continue
-    }
-    titlesByPaneKey.set(thread.paneKey, title)
-    const sid =
-      extractOrcaSessionId(thread.tab.id, thread.paneEntry ?? undefined) ??
-      extractOrcaSessionId(thread.tab.id, thread.currentAgentEntry ?? undefined)
-    if (sid) {
-      titlesBySessionId.set(sid, title)
-    }
-  }
-  return { panesByHost, sessionsByHost, titlesByPaneKey, titlesBySessionId, peers }
-}
-
-export function applyLiveStatusesToTasks(args: {
-  tasks: DispatchTask[]
-  activeTaskId: string | null
-  localRuntimeId: string | null
-  agentStatusByPaneKey: ReadonlyMap<string, StatusLike>
-  live: ReturnType<typeof collectLiveWindowsByHost>
-}): DispatchTask[] | null {
-  if (args.tasks.length === 0) {
-    return null
-  }
-  const { peers, panesByHost, sessionsByHost, titlesByPaneKey, titlesBySessionId } = args.live
-  let changed = false
-  const nextTasks = args.tasks.map((task) => {
-    let taskChanged = false
-    let becameAttention = false
-    const nextWindows = task.windows.map((win) => {
-      if (!win.paneKey && !win.orcaSessionId) {
-        return win
-      }
-      const resolved = resolveDesktopDispatchHost(
-        win.hostRuntimeId,
-        args.localRuntimeId,
-        peers,
-        win.hostLabel
-      )
-      if (resolved.kind === 'unresolved') {
-        return win
-      }
-      const entry = win.paneKey ? args.agentStatusByPaneKey.get(win.paneKey) : undefined
-      const hostId = resolved.kind === 'local' ? LOCAL_EXECUTION_HOST_ID : resolved.hostId
-      const hostPanes = panesByHost.get(hostId)
-      const isLive =
-        Boolean(entry) ||
-        Boolean(win.paneKey && hostPanes?.has(win.paneKey)) ||
-        Boolean(win.orcaSessionId && sessionsByHost.get(hostId)?.has(win.orcaSessionId))
-      const nextClosed = win.kind === 'project' && Boolean(hostPanes) && !isLive ? true : undefined
-      const nextStatus = entry
-        ? mapTargetAgentStatus(entry.state)
-        : nextClosed
-          ? 'idle'
-          : win.status
-      const liveTitle =
-        (win.paneKey ? titlesByPaneKey.get(win.paneKey) : undefined) ??
-        (win.orcaSessionId ? titlesBySessionId.get(win.orcaSessionId) : undefined)
-      const nextLabel = upgradeDispatchWindowLabel(win, liveTitle)
-      if (
-        nextStatus === win.status &&
-        Boolean(nextClosed) === Boolean(win.closed) &&
-        nextLabel === win.label
-      ) {
-        return win
-      }
-      taskChanged = true
-      if (!nextClosed && (nextStatus === 'waiting' || nextStatus === 'done')) {
-        becameAttention = true
-      }
-      return { ...win, status: nextStatus, closed: nextClosed, label: nextLabel }
-    })
-    if (!taskChanged) {
-      return task
-    }
-    changed = true
-    return {
-      ...task,
-      windows: nextWindows,
-      unread: task.unread || (becameAttention && task.id !== args.activeTaskId)
-    }
-  })
-  return changed ? nextTasks : null
 }

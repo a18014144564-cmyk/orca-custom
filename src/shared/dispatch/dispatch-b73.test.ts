@@ -6,7 +6,8 @@ import {
   filterDispatchBotNeedsYouItems,
   formatDispatchSubTabTitle,
   isDispatchBoundBotHome,
-  isDispatchBoundPaneOrSession
+  isDispatchBoundPaneOrSession,
+  resolveDispatchLiveWindowStatus
 } from './dispatch-window-sync'
 import { toSyncedWindow } from './dispatch-sync-sanitize'
 import {
@@ -635,5 +636,13 @@ describe('dispatch b73 helpers', () => {
       decision: '确认合并并发布'
     })
     expect(syncPrompt).toContain('确认了「PR #28 合并并发布」')
+    expect(
+      resolveDispatchLiveWindowStatus({ rawState: 'done', hasRunningWorkers: true, unread: true })
+    ).toBe('working')
+    expect(
+      resolveDispatchLiveWindowStatus({ rawState: 'done', hasWaitingWorkers: true, unread: false })
+    ).toBe('waiting')
+    expect(resolveDispatchLiveWindowStatus({ rawState: 'done', unread: false })).toBe('idle')
+    expect(resolveDispatchLiveWindowStatus({ rawState: 'done', unread: true })).toBe('done')
   })
 })

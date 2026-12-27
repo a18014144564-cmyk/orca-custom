@@ -1,4 +1,5 @@
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../src/shared/execution-host/execution-host'
+import { chatPaneKey } from '../../../../src/shared/agent-session/view/chat-pane-address'
 import { botHomeWorktreeId } from '../../bots/core/host-bots-read'
 import { collectBotHomeWorktreeIds } from '../tabs/mobile-four-zone'
 import { isExcludedMobileBotOrWorkerRow } from '../tabs/mobile-codex-projects'
@@ -14,7 +15,7 @@ import { readMobileDispatchPeers } from '../dispatch/mobile-dispatch-actions'
 export function openMobileDispatchWindowInStage(args: {
   win: DispatchWindowRef
   data: MobileHomeData
-  onOpenBot: (row: HomeBotRow) => void
+  onOpenBot: (row: HomeBotRow, paneKey?: string) => void
   onOpenWorktree: (host: HostCatalogEntry, row: Worktree, paneKey?: string) => void
 }): void {
   const { win, data, onOpenBot, onOpenWorktree } = args
@@ -31,7 +32,8 @@ export function openMobileDispatchWindowInStage(args: {
       (r) => r.kind === 'bot' && r.bot.id === win.botId && r.pairedHostId === resolved.hostId
     )
     if (botRow) {
-      onOpenBot(botRow)
+      const sid = win.botSessionId || win.orcaSessionId
+      onOpenBot(botRow, win.paneKey || (sid ? chatPaneKey(sid) : undefined))
       return
     }
   }

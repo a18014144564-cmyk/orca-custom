@@ -2,19 +2,24 @@ import {
   resolveMobileDispatchHost,
   type DispatchPeerIdentity
 } from '../../../../src/shared/dispatch/dispatch-host-route'
-import {
-  mapRawAgentStatus,
-  type DispatchTask,
-  type DispatchWindowRef,
-  type DispatchWindowStatus
+import type {
+  DispatchTask,
+  DispatchWindowRef,
+  DispatchWindowStatus
 } from '../../../../src/shared/dispatch/dispatch-model'
 import {
   formatDispatchWindowShortTitle,
   upgradeDispatchWindowLabel
 } from '../../../../src/shared/dispatch/dispatch-session-binding'
-import { formatDispatchSubTabTitle } from '../../../../src/shared/dispatch/dispatch-window-sync'
+import {
+  formatDispatchSubTabTitle,
+  hasLiveDispatchChildWork,
+  resolveDispatchLiveWindowStatus
+} from '../../../../src/shared/dispatch/dispatch-window-sync'
+import { chatPaneKeySessionId } from '../../../../src/shared/agent-session/view/chat-pane-address'
 import type { GeminiHubViewMode } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
 import type { PickerOption } from '../../components/sheets/PickerModal'
+import type { HomeBotRow } from '../bots/home-bot-rows'
 import type { HostWorktreeInfo } from '../../worktree/catalog/home-worktree-info'
 import type { MobileDispatchTargetHost } from './use-mobile-dispatch-targets'
 import type { MobileHubProbeStatus } from './use-mobile-gemini-hub-target'
@@ -84,6 +89,18 @@ export function buildMobileTargetPickerOptions(
   return items
 }
 
+function compactMobileHostLabel(rawHostLabel: string, fallbackWinHost: string): string {
+  const shortFallback = fallbackWinHost.trim()
+  if (shortFallback && shortFallback.length <= 8 && !/^desktop-/i.test(shortFallback)) {
+    return shortFallback
+  }
+  const clean = rawHostLabel.trim()
+  if (/^desktop-/i.test(clean) || /^win/i.test(clean)) {
+    return 'win'
+  }
+  return clean || shortFallback || 'host'
+}
+
 export function resolveMobileDispatchWindowLabel(
   task: DispatchTask,
   peers: readonly DispatchPeerIdentity[],
@@ -98,10 +115,23 @@ export function resolveMobileDispatchWindowLabel(
     formatDispatchSubTabTitle(win) || win.repoName || win.worktreeName || win.botName || win.label
   const hostTag =
     r.kind === 'unresolved'
-      ? `${r.hostLabel}(${r.reason === 'legacy' ? '旧版' : '未连接'})`
-      : r.hostLabel
+      ? `${compactMobileHostLabel(r.hostLabel, win.hostLabel)}(${r.reason === 'legacy' ? '旧版' : '未连接'})`
+      : compactMobileHostLabel(r.hostLabel, win.hostLabel)
   const closedTag = win.closed ? ' (已关闭)' : ''
-  return `${hostTag} / ${tail}${task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''}${closedTag}`
+  return `${hostTag} · ${tail}${task.windows.length > 1 ? ` (+${task.windows.length - 1})` : ''}${closedTag}`
+}
+
+export function resolveMobileDispatchWindowShortPill(
+  task: DispatchTask | null,
+  t: Translate
+): string {
+  const win = task ? (task.windows[task.activeWindowIndex] ?? task.windows[0]) : null
+  if (!win) {
+    return t('dispatch.chatTabShort', '聊天窗口')
+  }
+  const tail =
+    formatDispatchSubTabTitle(win) || win.repoName || win.worktreeName || win.botName || '聊天'
+  return task && task.windows.length > 1 ? `${tail} +${task.windows.length - 1}` : tail
 }
 
 const MAX_DISPLAY_HOSTNAME_LENGTH = 64
@@ -130,10 +160,36 @@ export function enrichMobileDispatchTasksWithLiveAgents(
   tasks: readonly DispatchTask[],
   worktreeInfo: Readonly<Record<string, HostWorktreeInfo>>,
   hostStates?: Readonly<Record<string, string>>,
-  peers?: readonly DispatchPeerIdentity[]
+  peers?: readonly DispatchPeerIdentity[],
+  botRows?: readonly HomeBotRow[]
 ): DispatchTask[] {
-  const byPaneKey = new Map<string, { status: DispatchWindowStatus; title: string }>()
-  const bySessionId = new Map<string, { status: DispatchWindowStatus; title: string }>()
+  const byPaneKey = new Map<
+    string,
+    {
+      rawState: string
+      title: string
+      runningChildren: boolean
+      waitingChildren: boolean
+      unread: boolean | null
+      activityStatus: string | null
+    }
+  >()
+  const bySessionId = new Map<string, typeof byPaneKey extends Map<string, infer V> ? V : never>()
+  const childRunningByParent = new Set<string>()
+  const childWaitingByParent = new Set<string>()
+  const botWorkersBySession = new Map<string, { count: number; waiting: boolean }>()
+  for (const row of botRows ?? []) {
+    if (row.kind !== 'bot' || !row.chatWorkers) {
+      continue
+    }
+    for (const [sid, w] of row.chatWorkers.entries()) {
+      const prev = botWorkersBySession.get(sid)
+      botWorkersBySession.set(sid, {
+        count: (prev?.count ?? 0) + w.count,
+        waiting: Boolean(prev?.waiting || w.waiting)
+      })
+    }
+  }
   const authoritativeHosts = new Set<string>()
   for (const [hostId, info] of Object.entries(worktreeInfo)) {
     if (
@@ -145,30 +201,57 @@ export function enrichMobileDispatchTasksWithLiveAgents(
       authoritativeHosts.add(hostId)
     }
     for (const entry of info.agents ?? []) {
-      const status = mapRawAgentStatus(entry.agent.state)
+      const parent = entry.agent.parentPaneKey
+      if (parent) {
+        if (entry.agent.state === 'working') {
+          childRunningByParent.add(parent)
+        } else if (entry.agent.state === 'waiting' || entry.agent.state === 'blocked') {
+          childWaitingByParent.add(parent)
+        }
+      }
+      const childWork = hasLiveDispatchChildWork(entry.agent.children, entry.agent.subagents)
+      const act = entry.agent.activity
+      const unread = act ? (act.listed ? act.unread : Boolean(act.unread)) : null
+      const activityStatus = act && act.listed ? act.status : null
       const title =
         entry.agent.conversationName || entry.agent.displayName || entry.agent.taskTitle || ''
-      const item = { status, title }
+      const item = {
+        rawState: entry.agent.state,
+        title,
+        runningChildren: childWork.running,
+        waitingChildren: childWork.waiting,
+        unread,
+        activityStatus
+      }
       byPaneKey.set(entry.agent.paneKey, item)
-      const prefix = 'structured-agent-session-'
-      if (entry.agent.paneKey.startsWith(prefix)) {
-        const rest = entry.agent.paneKey.slice(prefix.length)
-        const sid = rest.split(':')[0]
-        if (sid) {
-          bySessionId.set(sid, item)
-        }
+      const sid = entry.agent.orcaSessionId || chatPaneKeySessionId(entry.agent.paneKey)
+      if (sid) {
+        bySessionId.set(sid, item)
       }
     }
   }
-  if (byPaneKey.size === 0 && authoritativeHosts.size === 0) {
+  if (byPaneKey.size === 0 && authoritativeHosts.size === 0 && botWorkersBySession.size === 0) {
     return [...tasks]
   }
   return tasks.map((task) => {
     let changed = false
     const windows = task.windows.map((win) => {
+      const sid =
+        win.orcaSessionId ||
+        win.botSessionId ||
+        (win.paneKey ? chatPaneKeySessionId(win.paneKey) : null)
       const live =
         (win.paneKey ? byPaneKey.get(win.paneKey) : undefined) ??
-        (win.orcaSessionId ? bySessionId.get(win.orcaSessionId) : undefined)
+        (sid ? bySessionId.get(sid) : undefined)
+      const botWorkers = sid ? botWorkersBySession.get(sid) : undefined
+      const hasRunningWorkers =
+        Boolean(live?.runningChildren) ||
+        Boolean(win.paneKey && childRunningByParent.has(win.paneKey)) ||
+        Boolean(botWorkers && botWorkers.count > 0)
+      const hasWaitingWorkers =
+        Boolean(live?.waitingChildren) ||
+        Boolean(win.paneKey && childWaitingByParent.has(win.paneKey)) ||
+        Boolean(botWorkers?.waiting)
       if (!live) {
         let nextClosed = win.closed
         if (win.kind === 'project' && (win.paneKey || win.orcaSessionId) && peers) {
@@ -177,14 +260,26 @@ export function enrichMobileDispatchTasksWithLiveAgents(
             nextClosed = true
           }
         }
-        const nextStatus: DispatchWindowStatus = nextClosed ? 'idle' : win.status
+        const nextStatus: DispatchWindowStatus = hasWaitingWorkers
+          ? 'waiting'
+          : hasRunningWorkers
+            ? 'working'
+            : nextClosed
+              ? 'idle'
+              : win.status
         if (Boolean(nextClosed) === Boolean(win.closed) && nextStatus === win.status) {
           return win
         }
         changed = true
         return { ...win, status: nextStatus, closed: nextClosed }
       }
-      const nextStatus = live.status
+      const nextStatus = resolveDispatchLiveWindowStatus({
+        rawState: live.rawState,
+        hasRunningWorkers,
+        hasWaitingWorkers,
+        unread: live.unread,
+        activityStatus: live.activityStatus
+      })
       const nextLabel = upgradeDispatchWindowLabel(win, live.title)
       if (nextStatus === win.status && nextLabel === win.label && !win.closed) {
         return win
