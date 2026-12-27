@@ -8,6 +8,7 @@ import {
   buildAttachGeminiImagesScript,
   buildFillGeminiInputScript,
   buildRescanGeminiNotebooksScript,
+  buildScrollGeminiToBottomScript,
   isGeminiOriginUrl,
   toScannedNotebookList,
   type DispatchGeminiImageAttachment
@@ -17,6 +18,25 @@ import {
   DEFAULT_GEMINI_URL,
   isGeminiSpecificUrl
 } from './dispatch-model'
+
+export function scrollDispatchWebviewToBottom(
+  webview: Electron.WebviewTag | null,
+  waitForContent = false
+): void {
+  if (!webview) {
+    return
+  }
+  try {
+    if (!isGeminiOriginUrl(webview.getURL())) {
+      return
+    }
+  } catch {
+    return
+  }
+  void webview
+    .executeJavaScript(buildScrollGeminiToBottomScript({ waitForContent }))
+    .catch(() => undefined)
+}
 
 export function getDispatchWebviewLiveUrl(
   webview: Electron.WebviewTag | null,
@@ -122,6 +142,7 @@ export async function rescanDispatchWebviewNotebooks(
 }
 
 export function useDispatchGeminiSwitch(args: {
+  visible?: boolean
   taskId: string | null
   targetUrl: string
   notebookName: string | null
@@ -132,6 +153,7 @@ export function useDispatchGeminiSwitch(args: {
   onUrlStateChange?: (url: string) => void
 }) {
   const {
+    visible = true,
     taskId,
     targetUrl,
     notebookName,
@@ -141,6 +163,13 @@ export function useDispatchGeminiSwitch(args: {
     setDisplayUrl,
     onUrlStateChange
   } = args
+  const wasVisibleRef = useRef(visible)
+  useEffect(() => {
+    if (visible && !wasVisibleRef.current) {
+      scrollDispatchWebviewToBottom(webviewRef.current, false)
+    }
+    wasVisibleRef.current = visible
+  }, [visible, webviewRef])
   const ownerTaskIdRef = useRef<string | null>(taskId)
   const prevTaskIdRef = useRef<string | null>(taskId)
   const staleUrlRef = useRef<string | null>(null)

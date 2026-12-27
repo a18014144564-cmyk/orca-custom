@@ -2,6 +2,7 @@ import { buildDispatchActionBarJsSnippet } from './dispatch-gemini-action-bar-sc
 import {
   buildAttachGeminiImagesScript,
   buildFillGeminiInputScript,
+  buildScrollGeminiToBottomScript,
   type DispatchGeminiImageAttachment
 } from './dispatch-gemini-fill-script'
 import {
@@ -17,6 +18,7 @@ export {
   buildActivateGeminiNotebookScript,
   buildAttachGeminiImagesScript,
   buildFillGeminiInputScript,
+  buildScrollGeminiToBottomScript,
   buildRescanGeminiNotebooksBridgeScript,
   buildRescanGeminiNotebooksScript,
   type DispatchGeminiImageAttachment,

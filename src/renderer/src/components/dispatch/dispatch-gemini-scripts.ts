@@ -1,10 +1,39 @@
-import type { ScannedGeminiNotebook } from '../../../../shared/dispatch/dispatch-gemini-scripts'
+import {
+  parseDispatchBridgePayload,
+  parseDispatchNotebookSyncPayload,
+  type ScannedGeminiNotebook
+} from '../../../../shared/dispatch/dispatch-gemini-scripts'
+import { applyScannedDispatchNotebooks } from './dispatch-model'
+
+export function handleDispatchWebviewConsoleMessage(args: {
+  message: string
+  token: string
+  getUrl: () => string
+  onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
+}): void {
+  let currentHostUrl = ''
+  try {
+    currentHostUrl = args.getUrl()
+  } catch {
+    return
+  }
+  const nbSync = parseDispatchNotebookSyncPayload(args.message, args.token, currentHostUrl)
+  if (nbSync) {
+    applyScannedDispatchNotebooks(nbSync.notebooks, nbSync.activeNotebook)
+    return
+  }
+  const parsed = parseDispatchBridgePayload(args.message, args.token, currentHostUrl)
+  if (parsed) {
+    args.onActionFromGemini(parsed.action, parsed.text)
+  }
+}
 
 export {
   buildActivateGeminiNotebookScript,
   buildAttachGeminiImagesScript,
   buildDispatchInjectScript,
   buildFillGeminiInputScript,
+  buildScrollGeminiToBottomScript,
   buildRescanGeminiNotebooksBridgeScript,
   buildRescanGeminiNotebooksScript,
   DISPATCH_CONSOLE_PREFIX,

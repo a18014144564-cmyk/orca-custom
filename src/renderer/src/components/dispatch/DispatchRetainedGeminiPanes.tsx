@@ -13,6 +13,7 @@ import { DispatchGeminiPane, type DispatchGeminiPaneHandle } from './DispatchGem
 const MAX_RETAINED_GEMINI_PANES = 6
 
 type Props = {
+  pageVisible?: boolean
   tasks: readonly DispatchTask[]
   activeTask: DispatchTask | null
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
@@ -26,6 +27,7 @@ type Props = {
 export const DispatchRetainedGeminiPanes = React.forwardRef<DispatchGeminiPaneHandle, Props>(
   function DispatchRetainedGeminiPanes(
     {
+      pageVisible = true,
       tasks,
       activeTask,
       onActionFromGemini,
@@ -186,6 +188,7 @@ export const DispatchRetainedGeminiPanes = React.forwardRef<DispatchGeminiPaneHa
                   browserPageId={
                     id === '__default__' ? 'dispatch-gemini-pane' : `dispatch-gemini-${id}`
                   }
+                  visible={pageVisible && isActive}
                   taskId={task?.id ?? null}
                   targetUrl={task?.geminiUrl ?? DEFAULT_GEMINI_URL}
                   notebookName={task?.notebookName ?? null}

@@ -6,27 +6,22 @@ import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import { useBrowserPageWebviewPartition } from '@/components/browser-pane/host-guest/lifecycle/use-browser-page-webview-partition'
 import { ORCA_BROWSER_PAGE_GUEST_WEB_PREFERENCES_ATTRIBUTE } from '../../../../shared/browser/guest-lifecycle/browser-guest-web-preferences'
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
-import {
-  applyScannedDispatchNotebooks,
-  DEFAULT_GEMINI_URL,
-  getDispatchState,
-  isGeminiSpecificUrl
-} from './dispatch-model'
+import { DEFAULT_GEMINI_URL, getDispatchState, isGeminiSpecificUrl } from './dispatch-model'
 import {
   fillDispatchWebviewInput,
   getDispatchWebviewLiveUrl,
   navigateDispatchWebview,
   rescanDispatchWebviewNotebooks,
+  scrollDispatchWebviewToBottom,
   useDispatchGeminiSwitch
 } from './use-dispatch-gemini-switch'
 import {
   buildActivateGeminiNotebookScript,
   buildDispatchInjectScript,
   DISPATCH_CONSOLE_PREFIX,
+  handleDispatchWebviewConsoleMessage,
   isAllowedGoogleUrl,
   isGeminiOriginUrl,
-  parseDispatchBridgePayload,
-  parseDispatchNotebookSyncPayload,
   type DispatchGeminiImageAttachment
 } from './dispatch-gemini-scripts'
 
@@ -50,6 +45,7 @@ export type DispatchGeminiPaneHandle = {
 
 type Props = {
   browserPageId?: string
+  visible?: boolean
   taskId: string | null
   targetUrl: string
   notebookName?: string | null
@@ -66,6 +62,7 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
   function DispatchGeminiPane(
     {
       browserPageId = DEFAULT_DISPATCH_BROWSER_PAGE_ID,
+      visible = true,
       taskId,
       targetUrl,
       notebookName = null,
@@ -96,6 +93,7 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       pendingNotebookOnLoadRef,
       activateNotebookImpl
     } = useDispatchGeminiSwitch({
+      visible,
       taskId,
       targetUrl,
       notebookName,
@@ -113,15 +111,12 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       onUrlStateChange,
       onFocus
     })
-
-    useEffect(() => {
-      callbacksRef.current = {
-        onActionFromGemini,
-        onConversationUrlChange,
-        onUrlStateChange,
-        onFocus
-      }
-    }, [onActionFromGemini, onConversationUrlChange, onUrlStateChange, onFocus])
+    callbacksRef.current = {
+      onActionFromGemini,
+      onConversationUrlChange,
+      onUrlStateChange,
+      onFocus
+    }
 
     useEffect(() => {
       void callRuntimeRpc(
@@ -194,11 +189,13 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         if (shouldInject) {
           injectButtons()
         }
+        scrollDispatchWebviewToBottom(webview, true)
       }
 
       const onDomReady = () => {
         setLoading(false)
         injectButtons()
+        scrollDispatchWebviewToBottom(webview, true)
         const pendingNb = pendingNotebookOnLoadRef.current
         if (pendingNb && !isGeminiSpecificUrl(currentUrlRef.current)) {
           pendingNotebookOnLoadRef.current = null
@@ -246,25 +243,12 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         if (!event.message.startsWith(DISPATCH_CONSOLE_PREFIX)) {
           return
         }
-        let currentHostUrl = ''
-        try {
-          currentHostUrl = webview.getURL()
-        } catch {
-          return
-        }
-        const nbSync = parseDispatchNotebookSyncPayload(
-          event.message,
-          tokenRef.current,
-          currentHostUrl
-        )
-        if (nbSync) {
-          applyScannedDispatchNotebooks(nbSync.notebooks, nbSync.activeNotebook)
-          return
-        }
-        const parsed = parseDispatchBridgePayload(event.message, tokenRef.current, currentHostUrl)
-        if (parsed) {
-          callbacksRef.current.onActionFromGemini(parsed.action, parsed.text)
-        }
+        handleDispatchWebviewConsoleMessage({
+          message: event.message,
+          token: tokenRef.current,
+          getUrl: () => webview.getURL(),
+          onActionFromGemini: callbacksRef.current.onActionFromGemini
+        })
       }
 
       const onWebviewFocus = () => callbacksRef.current.onFocus?.()
@@ -286,9 +270,11 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
           if (disposed) {
             return
           }
-          if (typeof marker !== 'string') {
-            const ready = await window.api.browser.waitForPageRestore(marker.pendingRestore)
-            if (disposed || !ready) {
+          if (
+            typeof marker !== 'string' &&
+            !(await window.api.browser.waitForPageRestore(marker.pendingRestore))
+          ) {
+            if (!disposed) {
               setAttachError(
                 t(
                   'dispatch.webviewRestoreFailed',
@@ -296,21 +282,23 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
                 )
               )
               setLoading(false)
-              return
             }
+            return
+          }
+          if (disposed) {
+            return
           }
           webview.setAttribute('src', typeof marker === 'string' ? marker : initialUrl)
           container.appendChild(webview)
         } catch (error) {
-          if (disposed) {
-            return
+          if (!disposed) {
+            setAttachError(
+              error instanceof Error
+                ? error.message
+                : t('dispatch.webviewLoadFailed', 'Failed to load Gemini.')
+            )
+            setLoading(false)
           }
-          setAttachError(
-            error instanceof Error
-              ? error.message
-              : t('dispatch.webviewLoadFailed', 'Failed to load Gemini.')
-          )
-          setLoading(false)
         }
       })()
 

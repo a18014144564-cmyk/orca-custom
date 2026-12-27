@@ -11,6 +11,7 @@ import { toSyncedWindow } from './dispatch-sync-sanitize'
 import {
   buildAttachGeminiImagesScript,
   buildDispatchInjectScript,
+  buildScrollGeminiToBottomScript,
   isAllowedGoogleUrl
 } from './dispatch-gemini-scripts'
 import {
@@ -542,5 +543,9 @@ describe('dispatch b73 helpers', () => {
     ])
     expect(attachScript).toContain('ClipboardEvent')
     expect(attachScript).toContain('shot-1.png')
+    const scrollScript = buildScrollGeminiToBottomScript({ waitForContent: true })
+    expect(scrollScript).toContain('infinite-scroller.chat-history')
+    expect(scrollScript).toContain('__orcaDispatchScrollSeq')
+    expect(scrollScript).toContain('wheel')
   })
 })

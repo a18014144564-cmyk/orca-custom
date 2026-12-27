@@ -89,17 +89,12 @@ export default function DispatchPage({
     return () => clearTimeout(timer)
   }, [notice])
 
-  const activeTask: DispatchTask | null = useMemo(
-    () => state.tasks.find((t) => t.id === state.activeTaskId) ?? state.tasks[0] ?? null,
-    [state.activeTaskId, state.tasks]
-  )
+  const activeTask: DispatchTask | null =
+    state.tasks.find((t) => t.id === state.activeTaskId) ?? state.tasks[0] ?? null
   const activeWindow: DispatchWindowRef | null = activeTask
     ? (activeTask.windows[activeTask.activeWindowIndex] ?? activeTask.windows[0] ?? null)
     : null
-  const hasDuplicateUrl = useMemo(
-    () => hasDuplicateDispatchGeminiUrl(state.tasks, activeTask),
-    [activeTask, state.tasks]
-  )
+  const hasDuplicateUrl = hasDuplicateDispatchGeminiUrl(state.tasks, activeTask)
 
   const filteredTasks = useMemo(() => {
     return state.tasks.filter((task) => {
@@ -316,6 +311,7 @@ export default function DispatchPage({
             ) : (
               <DispatchRetainedGeminiPanes
                 ref={geminiRef}
+                pageVisible={isVisible}
                 tasks={state.tasks}
                 activeTask={activeTask}
                 onActionFromGemini={handleActionFromGemini}

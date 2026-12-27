@@ -20,13 +20,11 @@ import {
   buildDispatchInjectScript,
   buildFillGeminiInputScript,
   buildRescanGeminiNotebooksBridgeScript,
+  buildScrollGeminiToBottomScript,
   isAllowedGoogleUrl,
-  isGeminiOriginUrl,
-  parseDispatchBridgePayload,
-  parseDispatchFillResult,
-  parseDispatchNotebookSyncPayload,
-  parseDispatchRescanResult
+  isGeminiOriginUrl
 } from '../../../../src/shared/dispatch/dispatch-gemini-scripts'
+import { handleMobileGeminiBridgeMessage } from './mobile-dispatch-gemini-bridge'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
 import {
   isSameGeminiUrl,
@@ -34,10 +32,7 @@ import {
 } from '../../../../src/shared/dispatch/dispatch-session-binding'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { mobileDispatchGeminiStyles as stylesSheet } from './mobile-dispatch-gemini-styles'
-import {
-  applyScannedMobileDispatchNotebooks,
-  getMobileDispatchState
-} from './mobile-dispatch-store'
+import { getMobileDispatchState } from './mobile-dispatch-store'
 import { parseSafeExternalUrl } from './mobile-dispatch-picker-options'
 
 export type MobileDispatchGeminiHandle = {
@@ -103,6 +98,21 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
     } | null>(null)
     const [sourceUrl, setSourceUrl] = useState(targetUrl || DEFAULT_GEMINI_URL)
     const [displayUrl, setDisplayUrl] = useState(targetUrl || DEFAULT_GEMINI_URL)
+    const wasVisibleRef = useRef(visible)
+    const lastScrolledUrlRef = useRef('')
+    const scrollToBottom = useCallback((waitForContent: boolean) => {
+      if (webviewRef.current && isGeminiOriginUrl(currentUrlRef.current)) {
+        webviewRef.current.injectJavaScript(
+          `${buildScrollGeminiToBottomScript({ waitForContent })}; true;`
+        )
+      }
+    }, [])
+    useEffect(() => {
+      if (visible && !wasVisibleRef.current) {
+        scrollToBottom(false)
+      }
+      wasVisibleRef.current = visible
+    }, [scrollToBottom, visible])
 
     const activateNotebookImpl = useCallback((name: string) => {
       if (!isGeminiOriginUrl(currentUrlRef.current)) {
@@ -189,19 +199,23 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
       webviewRef.current?.injectJavaScript(
         `${buildDispatchInjectScript(tokenRef.current, 'rn-webview')}; true;`
       )
-      if (pendingActivateRef.current) {
-        const name = pendingActivateRef.current
+      lastScrolledUrlRef.current = currentUrlRef.current
+      scrollToBottom(true)
+      const pendingName = pendingActivateRef.current
+      if (pendingName) {
         pendingActivateRef.current = null
-        setTimeout(() => {
-          webviewRef.current?.injectJavaScript(`${buildActivateGeminiNotebookScript(name)}; true;`)
-        }, 350)
+        setTimeout(
+          () =>
+            webviewRef.current?.injectJavaScript(
+              `${buildActivateGeminiNotebookScript(pendingName)}; true;`
+            ),
+          350
+        )
       }
       if (getMobileDispatchState().notebooks.length === 0) {
-        setTimeout(() => {
-          void rescanNotebooks()
-        }, 1500)
+        setTimeout(() => void rescanNotebooks(), 1500)
       }
-    }, [rescanNotebooks])
+    }, [rescanNotebooks, scrollToBottom])
 
     useImperativeHandle(
       ref,
@@ -210,14 +224,14 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
           if (webviewRef.current && isGeminiOriginUrl(currentUrlRef.current)) {
             const replyId = createNonSecureContextUuid()
             const ok = await new Promise<boolean>((resolve) => {
-              const timer = setTimeout(() => {
-                pendingFillsRef.current.delete(replyId)
-                resolve(false)
-              }, 800)
-              pendingFillsRef.current.set(replyId, (success) => {
-                clearTimeout(timer)
-                resolve(success)
-              })
+              const timer = setTimeout(
+                () => (pendingFillsRef.current.delete(replyId), resolve(false)),
+                800
+              )
+              pendingFillsRef.current.set(
+                replyId,
+                (success) => (clearTimeout(timer), resolve(success))
+              )
               webviewRef.current?.injectJavaScript(
                 `${buildFillGeminiInputScript(text, { token: tokenRef.current, replyId })}; true;`
               )
@@ -287,35 +301,15 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
     }, [])
 
     const handleMessage = useCallback(
-      (event: WebViewMessageEvent) => {
-        const data = event.nativeEvent.data
-        const token = tokenRef.current
-        const curUrl = currentUrlRef.current
-        const scanRes = parseDispatchRescanResult(data, token, curUrl)
-        if (scanRes) {
-          if (scanRes.notebooks.length > 0 || scanRes.activeNotebook) {
-            applyScannedMobileDispatchNotebooks(scanRes.notebooks, scanRes.activeNotebook)
-          }
-          pendingScansRef.current.get(scanRes.replyId)?.(scanRes.notebooks.length)
-          pendingScansRef.current.delete(scanRes.replyId)
-          return
-        }
-        const fillResult = parseDispatchFillResult(data, token, curUrl)
-        if (fillResult) {
-          pendingFillsRef.current.get(fillResult.replyId)?.(fillResult.ok)
-          pendingFillsRef.current.delete(fillResult.replyId)
-          return
-        }
-        const nbSync = parseDispatchNotebookSyncPayload(data, token, curUrl)
-        if (nbSync) {
-          applyScannedMobileDispatchNotebooks(nbSync.notebooks, nbSync.activeNotebook)
-          return
-        }
-        const parsed = parseDispatchBridgePayload(data, token, curUrl)
-        if (parsed) {
-          onActionFromGemini(parsed.action, parsed.text)
-        }
-      },
+      (event: WebViewMessageEvent) =>
+        handleMobileGeminiBridgeMessage({
+          data: event.nativeEvent.data,
+          token: tokenRef.current,
+          curUrl: currentUrlRef.current,
+          pendingScans: pendingScansRef.current,
+          pendingFills: pendingFillsRef.current,
+          onActionFromGemini
+        }),
       [onActionFromGemini]
     )
 
@@ -366,6 +360,13 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
             currentUrlRef.current = nav.url
             setDisplayUrl(nav.url)
             onLiveUrlChange?.(nav.url)
+            if (
+              isGeminiOriginUrl(nav.url) &&
+              !isSameGeminiUrl(lastScrolledUrlRef.current, nav.url)
+            ) {
+              lastScrolledUrlRef.current = nav.url
+              scrollToBottom(true)
+            }
             if (nav.title) {
               currentTitleRef.current = nav.title
             }

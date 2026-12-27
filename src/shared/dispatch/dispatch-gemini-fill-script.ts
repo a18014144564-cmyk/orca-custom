@@ -44,6 +44,77 @@ export function buildAttachGeminiImagesScript(
   })();`
 }
 
+export function buildScrollGeminiToBottomScript(options?: { waitForContent?: boolean }): string {
+  const delays = options?.waitForContent ? [0, 250, 700, 1400, 2400] : [0, 120, 420]
+  return `(() => {
+    const seq = (window.__orcaDispatchScrollSeq = (window.__orcaDispatchScrollSeq || 0) + 1);
+    const delays = ${JSON.stringify(delays)};
+    let cancelled = false;
+    const timers = [];
+    function cleanup() {
+      window.removeEventListener('wheel', onUserInteract, true);
+      window.removeEventListener('touchstart', onUserInteract, true);
+      window.removeEventListener('pointerdown', onUserInteract, true);
+    }
+    function onUserInteract() {
+      cancelled = true;
+      for (const id of timers) clearTimeout(id);
+      cleanup();
+    }
+    function findChatScroller(lastMsg) {
+      const direct = document.querySelector(
+        'infinite-scroller.chat-history, chat-window-content infinite-scroller, [data-test-id="chat-history-container"], .chat-history-scroll-container'
+      );
+      if (direct && direct.scrollHeight > direct.clientHeight + 4) {
+        return direct;
+      }
+      let cur = lastMsg ? lastMsg.parentElement : null;
+      while (cur && cur !== document.body && cur !== document.documentElement) {
+        if (cur.scrollHeight > cur.clientHeight + 8) {
+          const oy = getComputedStyle(cur).overflowY;
+          if (cur.tagName === 'INFINITE-SCROLLER' || oy === 'auto' || oy === 'scroll') {
+            return cur;
+          }
+        }
+        cur = cur.parentElement;
+      }
+      return direct;
+    }
+    function scrollOnce() {
+      if (cancelled || window.__orcaDispatchScrollSeq !== seq) {
+        cleanup();
+        return;
+      }
+      const msgs = document.querySelectorAll('model-response, user-query, .conversation-container');
+      const lastMsg = msgs.length > 0 ? msgs[msgs.length - 1] : null;
+      const scroller = findChatScroller(lastMsg);
+      if (scroller && scroller.scrollHeight > scroller.clientHeight + 4) {
+        scroller.scrollTop = scroller.scrollHeight;
+      } else if (lastMsg) {
+        try {
+          lastMsg.scrollIntoView({ block: 'end', behavior: 'auto' });
+        } catch {}
+        const docEl = document.scrollingElement;
+        if (docEl && docEl.scrollHeight > docEl.clientHeight + 8) {
+          docEl.scrollTop = docEl.scrollHeight;
+        }
+      }
+    }
+    window.addEventListener('wheel', onUserInteract, { passive: true, capture: true });
+    window.addEventListener('touchstart', onUserInteract, { passive: true, capture: true });
+    window.addEventListener('pointerdown', onUserInteract, { passive: true, capture: true });
+    delays.forEach((delay, idx) => {
+      timers.push(
+        setTimeout(() => {
+          scrollOnce();
+          if (idx === delays.length - 1) cleanup();
+        }, delay)
+      );
+    });
+    return true;
+  })();`
+}
+
 export function buildFillGeminiInputScript(
   text: string,
   bridge?: { token: string; replyId: string }
