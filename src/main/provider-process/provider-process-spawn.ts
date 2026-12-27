@@ -28,7 +28,8 @@ import { OWNERSHIP_PROOF_WINDOW_MS } from './provider-ownership-launch-proof'
 import { spawnWorkerReadyNow } from '../worker-thread-child-process/worker-thread-child-process'
 import {
   applyFengshenSandboxToProviderSpec,
-  registerFengshenChildProcess
+  registerFengshenChildProcess,
+  tryTakeWarmStandbyProviderChild
 } from '../../fengshen-multiuser/hooks'
 
 const WORKER_START_BUDGET_MS = PROVIDER_BOOTSTRAP_DEADLINE_MS - OWNERSHIP_PROOF_WINDOW_MS - 1_000
@@ -89,6 +90,12 @@ export function spawnProviderProcess(
   allowHost = true
 ): ProviderChild {
   assertProviderSpawnAllowed()
+  const standby = tryTakeWarmStandbyProviderChild(spec)
+  if (standby) {
+    registerFengshenChildProcess(standby.child, standby.timeoutMs)
+    bindClaudeRefreshWait(standby.child, spec)
+    return standby.child
+  }
   const { spec: effectiveSpec, timeoutMs, tracked } = applyFengshenSandboxToProviderSpec(spec)
   const bootId = effectiveSpec.supervised ? providerOwnershipBootId() : null
   const child = spawnChild(effectiveSpec, spawnImpl, allowHost, bootId)

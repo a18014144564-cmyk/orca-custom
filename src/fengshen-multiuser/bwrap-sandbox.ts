@@ -70,16 +70,96 @@ const FORBIDDEN_ENV_PREFIXES = [
   'GH_TOKEN'
 ]
 
+export const WORKSPACE_QUOTA_CACHE_TTL_MS = 30_000
+const WORKSPACE_QUOTA_CACHE_LIMIT = 256
+
+type WorkspaceQuotaCacheOptions = { bypassCache?: boolean; ttlMs?: number; nowMs?: number }
+type WorkspaceQuotaCacheEntry = {
+  dirMtimeMs: number
+  dirCtimeMs: number
+  dirIno: number
+  dirDev: number
+  dirSize: number
+  dirLinks: number
+  measuredAt: number
+  maxFiles: number
+  usedBytes: number
+  expiresAt: number
+}
+
+const workspaceQuotaCache = new Map<string, WorkspaceQuotaCacheEntry>()
+
+export function invalidateWorkspaceQuotaCache(dirPath?: string): void {
+  if (dirPath === undefined) {
+    workspaceQuotaCache.clear()
+  } else {
+    workspaceQuotaCache.delete(resolve(dirPath))
+  }
+}
+
 /**
  * Recursively computes workspace byte size (bounded walk) to enforce per-employee disk quota.
  */
-export function measureDirectoryBytes(dirPath: string, maxFiles = 20_000): number {
-  if (!existsSync(dirPath)) {
+export function measureDirectoryBytes(
+  dirPath: string,
+  maxFiles = 20_000,
+  options?: WorkspaceQuotaCacheOptions
+): number {
+  const dir = resolve(dirPath)
+  const now = options?.nowMs ?? Date.now()
+  const ttlMs = options?.ttlMs ?? WORKSPACE_QUOTA_CACHE_TTL_MS
+  let before
+  try {
+    before = statSync(dir)
+  } catch {
+    workspaceQuotaCache.delete(dir)
     return 0
   }
+  const entry = workspaceQuotaCache.get(dir)
+  const cacheable = !options?.bypassCache && ttlMs > 0
+  if (
+    cacheable &&
+    entry &&
+    now >= entry.measuredAt &&
+    now < Math.min(entry.expiresAt, entry.measuredAt + ttlMs) &&
+    entry.dirMtimeMs === before.mtimeMs &&
+    entry.dirCtimeMs === before.ctimeMs &&
+    entry.dirIno === before.ino &&
+    entry.dirDev === before.dev &&
+    entry.dirSize === before.size &&
+    entry.dirLinks === before.nlink &&
+    entry.maxFiles === maxFiles
+  ) {
+    workspaceQuotaCache.delete(dir)
+    workspaceQuotaCache.set(dir, entry)
+    return entry.usedBytes
+  }
+  workspaceQuotaCache.delete(dir)
+  const usedBytes = scanDirectoryBytes(dir, maxFiles)
+  if (cacheable && before.isDirectory()) {
+    workspaceQuotaCache.set(dir, {
+      dirMtimeMs: before.mtimeMs,
+      dirCtimeMs: before.ctimeMs,
+      dirIno: before.ino,
+      dirDev: before.dev,
+      dirSize: before.size,
+      dirLinks: before.nlink,
+      measuredAt: now,
+      maxFiles,
+      usedBytes,
+      expiresAt: now + ttlMs
+    })
+    if (workspaceQuotaCache.size > WORKSPACE_QUOTA_CACHE_LIMIT) {
+      workspaceQuotaCache.delete(workspaceQuotaCache.keys().next().value!)
+    }
+  }
+  return usedBytes
+}
+
+function scanDirectoryBytes(dir: string, maxFiles: number): number {
   let total = 0
   let visited = 0
-  const stack = [dirPath]
+  const stack = [dir]
   while (stack.length > 0 && visited < maxFiles) {
     const current = stack.pop()!
     let entries
@@ -113,10 +193,11 @@ export function measureDirectoryBytes(dirPath: string, maxFiles = 20_000): numbe
 
 export function assertUserWorkspaceWithinQuota(
   workspaceDir: string,
-  quotaMb: number
+  quotaMb: number,
+  options?: WorkspaceQuotaCacheOptions
 ): { usedBytes: number; limitBytes: number } {
   const limitBytes = quotaMb * 1024 * 1024
-  const usedBytes = measureDirectoryBytes(workspaceDir)
+  const usedBytes = measureDirectoryBytes(workspaceDir, undefined, options)
   if (usedBytes > limitBytes) {
     throw new Error(
       `个人工作区磁盘占用已超过上限（${Math.ceil(usedBytes / (1024 * 1024))}MB / ${quotaMb}MB），请先清理旧文件后再执行。`

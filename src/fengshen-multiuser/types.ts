@@ -46,6 +46,9 @@ export type MultiUserRuntimeConfig = {
   maxHeavyConcurrency: number
   globalSlotsDir: string
   globalMaxSlots: number
+  warmStandbyEnabled: boolean
+  warmStandbyIdleMs: number
+  warmStandbyOpencodeBin: string
   cronHourlyMaxJitterSec: number
   dailyTokenSoftCap: number
   subprocessTimeoutMs: number
@@ -202,6 +205,9 @@ export function readMultiUserRuntimeConfig(
     maxHeavyConcurrency: parseIntEnv(env.ORCA_MAX_HEAVY_CONCURRENCY, 3, 1, 4),
     globalSlotsDir: (env.ORCA_GLOBAL_SLOTS_DIR || '/run/orca-global-slots').trim(),
     globalMaxSlots: parseIntEnv(env.ORCA_GLOBAL_MAX_SLOTS, 9, 1, 64),
+    warmStandbyEnabled: env.ORCA_WARM_STANDBY_ENABLED !== '0',
+    warmStandbyIdleMs: parseIntEnv(env.ORCA_WARM_STANDBY_IDLE_MS, 180_000, 5_000, 600_000),
+    warmStandbyOpencodeBin: (env.ORCA_WARM_STANDBY_OPENCODE_BIN || '/usr/local/bin/opencode').trim(),
     cronHourlyMaxJitterSec: parseIntEnv(env.ORCA_CRON_HOURLY_JITTER_SEC, 180, 0, 600),
     dailyTokenSoftCap: parseIntEnv(env.ORCA_DAILY_TOKEN_SOFT_CAP, 200_000, 1_000, 100_000_000),
     subprocessTimeoutMs: parseIntEnv(env.ORCA_SUBPROCESS_TIMEOUT_MS, 180_000, 5_000, 600_000),

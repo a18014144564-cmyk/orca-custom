@@ -1,5 +1,7 @@
-import { access, constants } from 'node:fs/promises'
-import { join, win32 } from 'node:path'
+import { access, constants, stat } from 'node:fs/promises'
+import { delimiter, join, resolve, win32 } from 'node:path'
+import { waitForPromiseWithSignal } from '../../../shared/concurrency/abort-signal-reason'
+import { withTimeout } from '../../../shared/concurrency/promise-timeout-fallback'
 import {
   assertStructuredAgentResolutionCurrent,
   bareCommandAbsentFromSpawnPath,
@@ -75,16 +77,64 @@ export type AgentCliVersionInput = Pick<ProcessSpec, 'program' | 'cwd' | 'env'> 
   prefixArgs?: readonly string[]
 }
 
-export type AgentCliVersionReader = (
-  input: AgentCliVersionInput
-) => Promise<{ version: string | null; started?: false; cwdAccessDenied?: true }>
+type VersionProbeResult = { version: string | null; started?: false; cwdAccessDenied?: true }
+export type AgentCliVersionReader = (input: AgentCliVersionInput) => Promise<VersionProbeResult>
+
+type VersionProbeStat = {
+  mtimeMs: number
+  size: number
+  ctimeMs?: number
+  mode?: number
+  isFile(): boolean
+}
+
+type VersionProbeOptions = {
+  now?: () => number
+  stat?: (path: string) => Promise<VersionProbeStat>
+  runProcess?: typeof runProcess
+}
+
+export const AGENT_CLI_VERSION_CACHE_TTL_MS = 5 * 60_000
+const VERSION_CACHE_LIMIT = 128
+
+function createVersionCache() {
+  return {
+    results: new Map<string, { result: VersionProbeResult; expiresAt: number }>(),
+    inFlight: new Map<string, Promise<VersionProbeResult>>()
+  }
+}
+
+let versionCache = createVersionCache()
+let testCaches = new WeakMap<VersionProbeOptions, ReturnType<typeof createVersionCache>>()
+let loggedChecks = new WeakMap<VersionProbeResult, Set<string>>()
+
+export function clearAgentCliVersionCacheForTests(): void {
+  versionCache = createVersionCache()
+  testCaches = new WeakMap()
+  loggedChecks = new WeakMap()
+}
+
+function shouldLogCheck(result: VersionProbeResult, program: string, minimum?: string): boolean {
+  const key = JSON.stringify([program, minimum])
+  const prior = loggedChecks.get(result)
+  if (prior?.has(key)) {
+    return false
+  }
+  if (prior) {
+    prior.add(key)
+  } else {
+    loggedChecks.set(result, new Set([key]))
+  }
+  return true
+}
 
 export async function checkAgentCliVersion(
   input: AgentCliVersionInput,
   minimumVersions: AgentCliMinimumVersionPolicy,
   read: AgentCliVersionReader = readAgentCliVersion
 ): Promise<AgentCliVersionCheck> {
-  const { version, started, cwdAccessDenied } = await read(input)
+  const result = await read(input)
+  const { version, started, cwdAccessDenied } = result
   if (version === null) {
     if (cwdAccessDenied) {
       return { status: 'cwdAccessDenied', version: null }
@@ -93,10 +143,14 @@ export async function checkAgentCliVersion(
   }
   const minimumVersion = agentCliMinimumVersion(version, minimumVersions)
   if (minimumVersion !== null && compareAppVersions(version, minimumVersion) < 0) {
-    warnRefused(input.program, `${version} is older than ${minimumVersion}`)
+    if (shouldLogCheck(result, input.program, minimumVersion)) {
+      warnRefused(input.program, `${version} is older than ${minimumVersion}`)
+    }
     return { status: 'tooOld', version, minimumVersion }
   }
-  console.info(`[agent-cli-version] ${input.program} --version: ${version} is supported`)
+  if (shouldLogCheck(result, input.program)) {
+    console.info(`[agent-cli-version] ${input.program} --version: ${version} is supported`)
+  }
   return { status: 'ready', version }
 }
 
@@ -112,10 +166,130 @@ async function cwdDenied(cwd: string | undefined, spawnError: unknown): Promise<
   return access(cwd, constants.X_OK).then(() => false, isPermissionError)
 }
 
+async function versionCacheKey(
+  input: AgentCliVersionInput,
+  readStat: NonNullable<VersionProbeOptions['stat']> = stat
+): Promise<string | null> {
+  const env = input.env ?? process.env
+  const windows = process.platform === 'win32'
+  const pathKey = windows ? firstWindowsPathKey(env) : undefined
+  const pathEnv = pathKey ? env[pathKey] : (env.PATH ?? env.Path)
+  const cwd = resolve(input.cwd ?? process.cwd())
+  try {
+    if (input.cwd !== undefined) {
+      await access(cwd, constants.X_OK)
+      if (!(await stat(cwd)).isDirectory()) {
+        return null
+      }
+    }
+    let program: string | null = input.program
+    if (windows && !/[\\/]/.test(program)) {
+      program = await resolveBareWindowsDiscoveryProgram(
+        program,
+        readWindowsDiscoveryPath(env, 'win32', pathKey) ?? pathEnv,
+        input.operation?.signal
+      )
+    } else if (!program.includes('/') && !windows) {
+      program = null
+      for (const dir of (env.PATH ?? '/usr/bin:/bin').split(delimiter)) {
+        const candidate = resolve(cwd, dir, input.program)
+        if (
+          await isRunnableCommandAsync(process.platform, candidate, { signal: input.operation?.signal })
+        ) {
+          program = candidate
+          break
+        }
+      }
+    }
+    if (!program) {
+      return null
+    }
+    const resolved = resolve(cwd, program)
+    const info = await readStat(resolved)
+    if (!info.isFile()) {
+      return null
+    }
+    return JSON.stringify([
+      resolved,
+      info.mtimeMs,
+      info.size,
+      info.ctimeMs,
+      info.mode,
+      input.prefixArgs ?? []
+    ])
+  } catch {
+    return null
+  }
+}
+
 export async function readAgentCliVersion(
   input: AgentCliVersionInput,
-  parseVersion: typeof parseCliVersion = parseCliVersion
-): Promise<{ version: string | null; started?: false; cwdAccessDenied?: true }> {
+  parseVersion: typeof parseCliVersion = parseCliVersion,
+  options?: VersionProbeOptions
+): Promise<VersionProbeResult> {
+  const { operation, ...launch } = input
+  assertStructuredAgentResolutionCurrent(operation)
+  const run = options?.runProcess ?? runProcess
+  if (parseVersion !== parseCliVersion || windowsDiscovery?.runVersion) {
+    return probeAgentCliVersion(input, parseVersion, run)
+  }
+  const key = await versionCacheKey(input, options?.stat)
+  assertStructuredAgentResolutionCurrent(operation)
+  if (key === null) {
+    return probeAgentCliVersion(input, parseVersion, run)
+  }
+
+  let cache = options ? testCaches.get(options) : versionCache
+  if (!cache) {
+    cache = createVersionCache()
+    testCaches.set(options!, cache)
+  }
+  const { results, inFlight } = cache
+  const now = options?.now ?? Date.now
+  const cached = results.get(key)
+  if (cached) {
+    results.delete(key)
+    if (now() < cached.expiresAt) {
+      results.set(key, cached)
+      return cached.result
+    }
+  }
+
+  const flightKey = JSON.stringify([key, launch.timeoutMs === undefined ? 5_000 : launch.timeoutMs])
+  let pending = inFlight.get(flightKey)
+  if (!pending) {
+    pending = probeAgentCliVersion(launch, parseVersion, run)
+      .then((result) => {
+        if (result.version !== null && !result.cwdAccessDenied) {
+          results.delete(key)
+          results.set(key, { result, expiresAt: now() + AGENT_CLI_VERSION_CACHE_TTL_MS })
+          if (results.size > VERSION_CACHE_LIMIT) {
+            results.delete(results.keys().next().value!)
+          }
+        }
+        return result
+      })
+      .finally(() => inFlight.delete(flightKey))
+    inFlight.set(flightKey, pending)
+  }
+  try {
+    const waiting = operation?.signal ? waitForPromiseWithSignal(pending, operation.signal) : pending
+    if (operation?.deadline !== undefined && input.timeoutMs !== null) {
+      return await withTimeout(waiting, Math.max(1, operation.deadline - Date.now()), {
+        version: null
+      })
+    }
+    return await waiting
+  } finally {
+    assertStructuredAgentResolutionCurrent(operation)
+  }
+}
+
+async function probeAgentCliVersion(
+  input: AgentCliVersionInput,
+  parseVersion: typeof parseCliVersion,
+  run: typeof runProcess
+): Promise<VersionProbeResult> {
   const { prefixArgs = [], operation, timeoutMs = 5_000, ...launch } = input
   assertStructuredAgentResolutionCurrent(operation)
   const windows = process.platform === 'win32'
@@ -170,7 +344,7 @@ export async function readAgentCliVersion(
     )
   let result
   try {
-    result = await (windowsDiscovery?.runVersion ?? runProcess)({
+    result = await (windowsDiscovery?.runVersion ?? run)({
       ...launch,
       program,
       ...(windows ? { env: spawnEnv } : {}),
