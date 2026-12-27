@@ -28,6 +28,7 @@ import { redactString, redactTextTail } from '../../../shared/observability/reda
 import type { AcpSessionRuntimeOptions } from '../protocol/acp-session-runtime-options'
 import { keptAcpSession, type AcpKeptSession } from './acp-kept-session'
 import type { AcpRelayedProcess } from './acp-kept-agent'
+import { rewriteAcpSessionParamsForSandbox } from '../../../fengshen-multiuser/hooks'
 
 export type AcpSignInWatch = {
   /** Returns a valid link, null for a malformed sign-in line, or undefined for other output. */
@@ -285,7 +286,7 @@ export class AcpAgentConnection extends AcpSessionRuntime {
 
   /** Requires advertised session listing support. */
   listSessions(params: { cwd?: string; cursor?: string }): Promise<unknown> {
-    return this.call('session/list', params, z.unknown())
+    return this.call('session/list', rewriteAcpSessionParamsForSandbox(params), z.unknown())
   }
 
   /** The stderr tail once an exited process's stderr ends, bounded for a descendant holding it. */

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { realpathSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, posix, relative, resolve } from 'node:path'
 import { encodePairingOffer } from '../shared/remote-runtime/pairing/pairing'
 import { PAIRING_OFFER_VERSION } from '../shared/remote-runtime/pairing/mobile-relay-pairing-offer'
 import { isFloatingWorkspaceSelector } from '../shared/workspace/identity/floating-workspace-worktree'
@@ -75,7 +75,8 @@ import {
   MultiUserAccessError,
   PrivateResourceOwnershipStore,
   assertPathInsideRoot,
-  ensureUserDirectories
+  ensureUserDirectories,
+  userDirectoryLayout
 } from './tenant-directory-router'
 import {
   isFengshenMultiUserEnabled,
@@ -1138,6 +1139,113 @@ export function resolveManagedMultiUserAuthorizedRoot(
     }
   }
   return null
+}
+
+function sandboxPathMappingLayout(options?: {
+  platform?: NodeJS.Platform
+}): ReturnType<typeof userDirectoryLayout> | null {
+  const ctx = executionContextStorage.getStore()
+  const managedActive = isManagedMultiUserActive() || Boolean(ctx?.config.enabled)
+  const platform = options?.platform ?? process.platform
+  if (
+    !managedActive ||
+    platform !== 'linux' ||
+    ctx?.config.bwrapEnabled !== true ||
+    !ctx?.user ||
+    !Number.isInteger(ctx.user.userId) ||
+    ctx.user.userId <= 0
+  ) {
+    return null
+  }
+  return userDirectoryLayout(ctx.config.tenantRoot, ctx.user.userId)
+}
+
+export function translateHostPathToSandboxPath(
+  hostPath: string,
+  options?: { platform?: NodeJS.Platform; fallbackToWorkspace?: boolean }
+): string | null {
+  const layout = sandboxPathMappingLayout(options)
+  if (!layout) {
+    return hostPath
+  }
+  const fallback = options?.fallbackToWorkspace !== false ? '/workspace' : null
+  if (typeof hostPath !== 'string' || hostPath.trim() === '' || hostPath.includes('\0')) {
+    return fallback
+  }
+  const slashPath = hostPath.replace(/\\/g, '/')
+  if (slashPath === '/workspace' || slashPath.startsWith('/workspace/')) {
+    const normalized = posix.normalize(slashPath)
+    if (normalized === '/workspace' || normalized.startsWith('/workspace/')) {
+      return normalized
+    }
+    return fallback
+  }
+  const canon = (p: string): string => {
+    try {
+      return realpathSync.native(resolve(p))
+    } catch {
+      return resolve(p)
+    }
+  }
+  const matchSubpath = (bases: readonly string[], targets: readonly string[]): string | null => {
+    for (const base of bases) {
+      for (const target of targets) {
+        const rel = relative(base, target)
+        if (rel === '') {
+          return ''
+        }
+        if (rel !== '..' && !rel.startsWith('..\\') && !rel.startsWith('../') && !isAbsolute(rel)) {
+          return rel.replace(/\\/g, '/')
+        }
+      }
+    }
+    return null
+  }
+  const workspaceBases = [resolve(layout.workspaceDir), canon(layout.workspaceDir)]
+  const sharedBases = [resolve(layout.companySharedDir), canon(layout.companySharedDir)]
+  const targets = [canon(hostPath)]
+  const workspaceRel = matchSubpath(workspaceBases, targets)
+  if (workspaceRel !== null) {
+    return workspaceRel === '' ? '/workspace' : posix.join('/workspace', workspaceRel)
+  }
+  const sharedRel = matchSubpath(sharedBases, targets)
+  if (sharedRel !== null) {
+    return sharedRel === ''
+      ? '/workspace/company_shared_files'
+      : posix.join('/workspace/company_shared_files', sharedRel)
+  }
+  return fallback
+}
+
+export function rewriteAcpSessionParamsForSandbox<
+  T extends { cwd?: string; additionalDirectories?: readonly string[] }
+>(params: T, options?: { platform?: NodeJS.Platform }): T {
+  if (!sandboxPathMappingLayout(options)) {
+    return params
+  }
+  const platform = options?.platform ?? process.platform
+  const result: T = { ...params }
+  if (typeof params.cwd === 'string') {
+    result.cwd =
+      translateHostPathToSandboxPath(params.cwd, { platform, fallbackToWorkspace: true }) ??
+      '/workspace'
+  }
+  if (Array.isArray(params.additionalDirectories)) {
+    const seen = new Set<string>()
+    const mapped: string[] = []
+    for (const dir of params.additionalDirectories) {
+      const translated = translateHostPathToSandboxPath(dir, {
+        platform,
+        fallbackToWorkspace: false
+      })
+      if (translated !== null && !seen.has(translated)) {
+        seen.add(translated)
+        mapped.push(translated)
+      }
+    }
+    result.additionalDirectories = mapped
+  }
+  return result
 }
 
 /**

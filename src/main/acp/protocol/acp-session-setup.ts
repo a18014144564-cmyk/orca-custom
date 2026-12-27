@@ -22,6 +22,7 @@ import {
   type NewSessionRequest
 } from '../generated/acp-protocol.generated'
 import { isStdioMcpServer } from '../launch/acp-mcp-server'
+import { rewriteAcpSessionParamsForSandbox } from '../../../fengshen-multiuser/hooks'
 
 const newSessionSchema = lazyZodSchema(() =>
   NewSessionResponseSchema.extend({
@@ -169,11 +170,11 @@ export async function setupAcpSession(
     requestedAdditionalDirectories,
     initialized
   )
-  const params = {
+  const params = rewriteAcpSessionParamsForSandbox({
     ...rest,
     ...(additionalDirectories ? { additionalDirectories } : {}),
     mcpServers: advertisedMcpServers(rest.mcpServers, initialized)
-  }
+  })
   const setup = async (): Promise<AcpSessionStarted> => {
     if (sessionId === undefined) {
       const response = await request('session/new', params, newSessionSchema, (response) =>
