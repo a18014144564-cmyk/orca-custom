@@ -58,6 +58,7 @@ export type MultiUserRuntimeConfig = {
   egressAllowlist: string[]
   activeRevalidateTtlMs: number
   authGateUrl: string
+  modelTierRoutes: Record<string, string[]>
 }
 
 export const COMPANY_QUOTA_EXHAUSTED_MESSAGE =
@@ -73,6 +74,62 @@ export const DEFAULT_EGRESS_ALLOWLIST_HOSTS = [
   'login.dingtalk.com',
   'gw.dingtalk.com'
 ]
+
+export const DEFAULT_MODEL_TIER_ROUTES: Readonly<Record<string, readonly string[]>> = {
+  'guanlan-simple': ['Deepseek-V4.1-Flash-1214', 'Deepseek-v4.1-flash-1017'],
+  'guanlan-pro': ['Qwen4-Max', 'DeepSeek-V4-Pro'],
+  'guanlan-ultra': ['TokenSwitch-Ultra']
+}
+
+export function cloneDefaultModelTierRoutes(): Record<string, string[]> {
+  const cloned: Record<string, string[]> = {}
+  for (const [tier, models] of Object.entries(DEFAULT_MODEL_TIER_ROUTES)) {
+    cloned[tier] = [...models]
+  }
+  return cloned
+}
+
+export function parseModelTierRoutes(raw: string | undefined): Record<string, string[]> {
+  if (!raw || raw.trim().length === 0) {
+    return cloneDefaultModelTierRoutes()
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw.trim())
+  } catch {
+    return cloneDefaultModelTierRoutes()
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return cloneDefaultModelTierRoutes()
+  }
+  const overrides: Record<string, string[]> = {}
+  for (const [rawKey, rawValue] of Object.entries(parsed)) {
+    const key = rawKey.trim()
+    if (!key || !Array.isArray(rawValue)) {
+      continue
+    }
+    const seen = new Set<string>()
+    const deduped: string[] = []
+    for (const item of rawValue) {
+      if (typeof item !== 'string') {
+        continue
+      }
+      const trimmed = item.trim()
+      if (trimmed.length === 0 || seen.has(trimmed)) {
+        continue
+      }
+      seen.add(trimmed)
+      deduped.push(trimmed)
+    }
+    if (deduped.length > 0) {
+      overrides[key] = deduped
+    }
+  }
+  if (Object.keys(overrides).length === 0) {
+    return cloneDefaultModelTierRoutes()
+  }
+  return { ...cloneDefaultModelTierRoutes(), ...overrides }
+}
 
 export function isFengshenMultiUserEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.ORCA_MANAGED_MULTI_USER === '1'
@@ -166,7 +223,8 @@ export function readMultiUserRuntimeConfig(
     upstreamAiBaseUrl: (env.ORCA_UPSTREAM_AI_BASE_URL || 'http://127.0.0.1:3010/v1').trim(),
     egressAllowlist,
     activeRevalidateTtlMs: parseIntEnv(env.ORCA_ACTIVE_REVALIDATE_TTL_MS, 30_000, 100, 30_000),
-    authGateUrl: (env.ORCA_AUTH_GATE_URL || 'http://127.0.0.1:6790').trim()
+    authGateUrl: (env.ORCA_AUTH_GATE_URL || 'http://127.0.0.1:6790').trim(),
+    modelTierRoutes: parseModelTierRoutes(env.ORCA_MODEL_TIER_ROUTES)
   }
 }
 

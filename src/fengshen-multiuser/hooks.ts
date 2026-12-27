@@ -175,6 +175,7 @@ export class FengshenMultiUserController {
       tenantAiKey: config.tenantAiKey,
       upstreamBaseUrl: config.upstreamAiBaseUrl,
       quotaGuard: this.quotaGuard,
+      modelTierRoutes: config.modelTierRoutes,
       checkUserActive: async (user) => {
         const res = await this.revalidator.ensureActive(user)
         return res.active ? { active: true } : { active: false, reason: res.reason }
