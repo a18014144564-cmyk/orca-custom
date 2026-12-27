@@ -10,6 +10,7 @@ import { DEFAULT_GEMINI_URL, getDispatchState, isGeminiSpecificUrl } from './dis
 import {
   fillDispatchWebviewInput,
   getDispatchWebviewLiveUrl,
+  injectDispatchWebviewButtons,
   navigateDispatchWebview,
   rescanDispatchWebviewNotebooks,
   scrollDispatchWebviewToBottom,
@@ -17,7 +18,7 @@ import {
 } from './use-dispatch-gemini-switch'
 import {
   buildActivateGeminiNotebookScript,
-  buildDispatchInjectScript,
+  decideDisallowedDispatchNavigation,
   DISPATCH_CONSOLE_PREFIX,
   handleDispatchWebviewConsoleMessage,
   isAllowedGoogleUrl,
@@ -105,6 +106,8 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
     })
     const [loading, setLoading] = useState(true)
     const [attachError, setAttachError] = useState<string | null>(null)
+    const visibleRef = useRef(visible)
+    visibleRef.current = visible
     const callbacksRef = useRef({
       onActionFromGemini,
       onConversationUrlChange,
@@ -127,22 +130,10 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
       ).catch(() => undefined)
     }, [partition])
 
-    const injectButtons = useCallback(() => {
-      const webview = webviewRef.current
-      if (!webview) {
-        return
-      }
-      try {
-        if (!isGeminiOriginUrl(webview.getURL())) {
-          return
-        }
-      } catch {
-        return
-      }
-      void webview
-        .executeJavaScript(buildDispatchInjectScript(tokenRef.current))
-        .catch(() => undefined)
-    }, [])
+    const injectButtons = useCallback(
+      () => injectDispatchWebviewButtons(webviewRef.current, tokenRef.current),
+      []
+    )
 
     const rescanNotebooks = useCallback(
       () => rescanDispatchWebviewNotebooks(webviewRef.current),
@@ -199,27 +190,39 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         const pendingNb = pendingNotebookOnLoadRef.current
         if (pendingNb && !isGeminiSpecificUrl(currentUrlRef.current)) {
           pendingNotebookOnLoadRef.current = null
-          setTimeout(() => {
-            if (!disposed) {
+          setTimeout(
+            () =>
+              !disposed &&
               void webview
                 .executeJavaScript(buildActivateGeminiNotebookScript(pendingNb))
-                .catch(() => undefined)
-            }
-          }, 350)
+                .catch(() => undefined),
+            350
+          )
         }
         if (getDispatchState().notebooks.length === 0) {
           setTimeout(() => !disposed && void rescanNotebooks(), 1500)
         }
       }
+      const navGuard = { lastBlockedAt: 0, lastExternalUrl: '', lastExternalAt: 0 }
       const onDidNavigate = (event: Electron.DidNavigateEvent) => {
-        if (!isAllowedGoogleUrl(event.url)) {
-          if (event.url !== lastAllowedUrlRef.current) {
-            openAppHttpLink(event.url, { destination: 'system' })
-          }
-          void webview.loadURL(lastAllowedUrlRef.current)
+        if (isAllowedGoogleUrl(event.url)) {
+          syncUrl(event.url, true)
           return
         }
-        syncUrl(event.url, true)
+        const { openExternal, reloadLastAllowed } = decideDisallowedDispatchNavigation({
+          url: event.url,
+          lastAllowedUrl: lastAllowedUrlRef.current,
+          isVisible: visibleRef.current,
+          guard: navGuard
+        })
+        if (openExternal) {
+          openAppHttpLink(event.url, { destination: 'system' })
+        }
+        if (reloadLastAllowed) {
+          void webview.loadURL(lastAllowedUrlRef.current)
+        } else {
+          setDisplayUrl(event.url)
+        }
       }
       const onDidNavigateInPage = (event: Electron.DidNavigateInPageEvent) => {
         if (!event.isMainFrame || !isAllowedGoogleUrl(event.url)) {

@@ -37,10 +37,15 @@ const ALLOWED_EXACT_GOOGLE_HOSTS = new Set([
   'myaccount.google.com',
   'gds.google.com',
   'consent.google.com',
-  'ogs.google.com'
+  'ogs.google.com',
+  'recaptcha.net',
+  'www.recaptcha.net'
 ])
 
-/** Restrict in-pane navigation to Gemini and Google sign-in/asset hosts; other apps open externally. */
+const GOOGLE_APEX_HOST_RE = /^(?:www\.)?google\.(?:[a-z]{2,3}|co\.[a-z]{2}|com\.[a-z]{2})$/
+const GOOGLE_AUTH_OR_SORRY_PATH_RE = /^\/(?:sorry|recaptcha|signin|accounts|ServiceLogin)(?:\/|$)/i
+
+/** Restrict in-pane navigation to Gemini and Google sign-in/verification/asset hosts; other apps open externally. */
 export function isAllowedGoogleUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl)
@@ -48,10 +53,30 @@ export function isAllowedGoogleUrl(rawUrl: string): boolean {
       return false
     }
     const host = parsed.hostname.toLowerCase()
-    return (
+    if (
       ALLOWED_EXACT_GOOGLE_HOSTS.has(host) ||
       host.endsWith('.gstatic.com') ||
       host.endsWith('.googleusercontent.com')
+    ) {
+      return true
+    }
+    return GOOGLE_APEX_HOST_RE.test(host) && GOOGLE_AUTH_OR_SORRY_PATH_RE.test(parsed.pathname)
+  } catch {
+    return false
+  }
+}
+
+/** True for Google/reCAPTCHA hosts that should never be bounced out to the system browser on redirects. */
+export function isGoogleInternalRedirectHost(rawUrl: string): boolean {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase()
+    return (
+      ALLOWED_EXACT_GOOGLE_HOSTS.has(host) ||
+      GOOGLE_APEX_HOST_RE.test(host) ||
+      host.endsWith('.google.com') ||
+      host.endsWith('.gstatic.com') ||
+      host.endsWith('.googleusercontent.com') ||
+      host.endsWith('.recaptcha.net')
     )
   } catch {
     return false

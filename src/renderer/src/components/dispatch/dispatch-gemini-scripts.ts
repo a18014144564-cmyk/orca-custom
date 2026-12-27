@@ -1,9 +1,40 @@
 import {
+  isGoogleInternalRedirectHost,
   parseDispatchBridgePayload,
   parseDispatchNotebookSyncPayload,
   type ScannedGeminiNotebook
 } from '../../../../shared/dispatch/dispatch-gemini-scripts'
 import { applyScannedDispatchNotebooks } from './dispatch-model'
+
+export type DisallowedNavGuardState = {
+  lastBlockedAt: number
+  lastExternalUrl: string
+  lastExternalAt: number
+}
+
+/** Prevents background tabs or server redirect loops from repeatedly popping open the system browser. */
+export function decideDisallowedDispatchNavigation(args: {
+  url: string
+  lastAllowedUrl: string
+  isVisible: boolean
+  guard: DisallowedNavGuardState
+  now?: number
+}): { openExternal: boolean; reloadLastAllowed: boolean } {
+  const now = args.now ?? Date.now()
+  const inRedirectLoop = now - args.guard.lastBlockedAt < 10_000
+  args.guard.lastBlockedAt = now
+  const openExternal =
+    args.isVisible &&
+    !inRedirectLoop &&
+    !isGoogleInternalRedirectHost(args.url) &&
+    args.url !== args.lastAllowedUrl &&
+    (args.url !== args.guard.lastExternalUrl || now - args.guard.lastExternalAt > 15_000)
+  if (openExternal) {
+    args.guard.lastExternalUrl = args.url
+    args.guard.lastExternalAt = now
+  }
+  return { openExternal, reloadLastAllowed: !inRedirectLoop }
+}
 
 export function handleDispatchWebviewConsoleMessage(args: {
   message: string

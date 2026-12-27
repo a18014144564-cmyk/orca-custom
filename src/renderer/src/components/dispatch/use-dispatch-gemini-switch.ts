@@ -6,6 +6,7 @@ import {
 import {
   buildActivateGeminiNotebookScript,
   buildAttachGeminiImagesScript,
+  buildDispatchInjectScript,
   buildFillGeminiInputScript,
   buildRescanGeminiNotebooksScript,
   buildScrollGeminiToBottomScript,
@@ -13,6 +14,23 @@ import {
   toScannedNotebookList,
   type DispatchGeminiImageAttachment
 } from './dispatch-gemini-scripts'
+
+export function injectDispatchWebviewButtons(
+  webview: Electron.WebviewTag | null,
+  token: string
+): void {
+  if (!webview) {
+    return
+  }
+  try {
+    if (!isGeminiOriginUrl(webview.getURL())) {
+      return
+    }
+  } catch {
+    return
+  }
+  void webview.executeJavaScript(buildDispatchInjectScript(token)).catch(() => undefined)
+}
 import {
   applyScannedDispatchNotebooks,
   DEFAULT_GEMINI_URL,

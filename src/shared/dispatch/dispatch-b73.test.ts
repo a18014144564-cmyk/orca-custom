@@ -45,6 +45,17 @@ import {
 describe('dispatch b73 helpers', () => {
   it('allows Gemini/auth/static hosts and blocks other Google apps', () => {
     expect(isAllowedGoogleUrl('https://gemini.google.com/app')).toBe(true)
+    expect(
+      isAllowedGoogleUrl(
+        'https://www.google.com/sorry/index?continue=https://gemini.google.com/app/55253ef81dd73565'
+      )
+    ).toBe(true)
+    expect(
+      isAllowedGoogleUrl(
+        'https://www.google.com.hk/sorry/index?continue=https://gemini.google.com/app/123'
+      )
+    ).toBe(true)
+    expect(isAllowedGoogleUrl('https://www.google.com/search?q=test')).toBe(false)
     expect(isAllowedGoogleUrl('https://accounts.google.com/ServiceLogin')).toBe(true)
     expect(isAllowedGoogleUrl('https://accounts.youtube.com/accounts/SetSID')).toBe(true)
     expect(isAllowedGoogleUrl('https://myaccount.google.com/')).toBe(true)
