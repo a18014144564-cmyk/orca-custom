@@ -210,40 +210,80 @@ describe('FengshenCollectionPage', () => {
     expect(screen.queryByTestId('remote-login-modal')).toBeNull()
   })
 
+  const loginExpiredReason = '风神登录已过期，暂时无法更新数据。'
+
   it.each([
-    ['rechecking', '正在复检'],
-    ['needs_attention', '仍需处理']
-  ] as [UiRemoteLoginRecheckResult['outcome'], string][])(
-    '登录过期时复检 %s 内嵌在唯一状态卡中，结果轻提示不占文档流',
-    async (outcome, label) => {
-      const reason = '风神登录已过期，暂时无法更新数据。'
-      fetchMock.mockResolvedValue(
-        makeStatus({
-          overallStatus: 'paused_login_expired',
-          diagnosis: { ...NONE_DIAGNOSIS, reason, suggestion: reason },
-          tasks: makeTasks('paused', reason)
-        })
-      )
-      renderPage()
-      const regionName = '采集已暂停 · 登录已过期'
-      const mainCard = await screen.findByRole('region', { name: regionName })
-      expect(screen.queryByText('一键解除保护并重试')).toBeNull()
-      expect(orangeButtons()).toHaveLength(1)
+    {
+      outcome: 'rechecking',
+      message: '正在核查登录情况。',
+      expected: '登录复检：正在复检 · 正在核查登录情况。',
+      role: 'status',
+      tone: 'bg-white'
+    },
+    {
+      outcome: 'recovered',
+      message: RECOVERED.message,
+      expected: '登录复检：已恢复 · 登录已恢复，采集将自动继续。',
+      role: 'status',
+      tone: 'bg-[#F3FBF6]'
+    },
+    {
+      outcome: 'needs_attention',
+      message: loginExpiredReason,
+      expected: '登录复检：仍需处理',
+      role: 'alert',
+      tone: 'bg-[#FFF8F4]'
+    }
+  ] as const)(
+    '登录复检 $outcome 仅显示右上角浮层，四秒后消失',
+    async ({ outcome, message, expected, role, tone }) => {
+      const blocked = makeStatus({
+        overallStatus: 'paused_login_expired',
+        diagnosis: {
+          ...NONE_DIAGNOSIS,
+          reason: loginExpiredReason,
+          suggestedAction: 'unlock_and_retry'
+        },
+        tasks: makeTasks('paused', loginExpiredReason)
+      })
+      fetchMock.mockResolvedValueOnce(blocked)
+      const { container } = renderPage()
       await waitIdle('远程登录风神')
+      expect(screen.queryByRole('button', { name: '一键解除保护并重试' })).toBeNull()
+      expect(orangeButtons()).toHaveLength(1)
       fireEvent.click(screen.getByRole('button', { name: '远程登录风神' }))
       expect(screen.getByTestId('remote-login-modal')).toBeTruthy()
-      const message = '更新还没有恢复，请稍后查看。'
-      finishRemoteLogin({ ...RECOVERED, outcome, message })
-      expect(await within(mainCard).findByText(`登录复检：${label} · ${message}`)).toBeTruthy()
-      const toast = await screen.findByText(`登录复检进度：${label}`)
-      expect(toast.className).toContain('fixed')
-      expect(mainCard.contains(toast)).toBe(false)
-      expect(mainCard.parentElement?.firstElementChild).toBe(mainCard)
-      expect(screen.getAllByRole('region', { name: regionName })).toHaveLength(1)
-      expect(screen.getAllByText(reason)).toHaveLength(1)
-      expect(getCollectionStatusSnapshot().recheckResult?.outcome).toBe(outcome)
+
+      vi.useFakeTimers()
+      const recovered = outcome === 'recovered'
+      const latest = recovered ? makeStatus() : blocked
+      fetchMock.mockResolvedValueOnce(latest)
+      const result = { ...RECOVERED, outcome, message }
+      await act(async () => finishRemoteLogin(result))
       fireEvent.click(screen.getByRole('button', { name: '关闭远程登录' }))
       expect(screen.queryByTestId('remote-login-modal')).toBeNull()
+
+      const toast = screen.getByRole(role)
+      expect(toast.textContent).toBe(expected)
+      expect(Array.from(toast.classList)).toEqual(
+        expect.arrayContaining(['fixed', 'right-4', 'top-16', 'z-40', tone])
+      )
+      const regionName = recovered ? '数据采集运行正常' : '采集已暂停 · 登录已过期'
+      const mainCard = screen.getByRole('region', { name: regionName })
+      expect(mainCard.parentElement?.firstElementChild).toBe(mainCard)
+      expect(container.firstElementChild?.firstElementChild).toBe(mainCard.parentElement)
+      expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
+      expect(mainCard.querySelectorAll('p')).toHaveLength(1)
+      expect(mainCard.textContent).not.toContain('登录复检')
+      expect(screen.getAllByText(/登录复检/)).toEqual([toast])
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(getCollectionStatusSnapshot()).toMatchObject({ status: latest, recheckResult: result })
+
+      act(() => vi.advanceTimersByTime(3999))
+      expect(screen.getByRole(role)).toBe(toast)
+      act(() => vi.advanceTimersByTime(1))
+      expect(screen.queryByText(/登录复检/)).toBeNull()
+      expect(getCollectionStatusSnapshot().recheckResult).toEqual(result)
     }
   )
 
@@ -370,22 +410,30 @@ describe('FengshenCollectionPage', () => {
     )
   })
 
-  it('escalate_to_ops：展示运维安抚提示且不显示重试按钮', async () => {
+  const opsReason = '连续更新失败，已自动通知运维团队排查，无需重复扫码，请稍候查看。'
+  const opsFallback = '已自动通知运维团队排查，您无需重复扫码，稍后回来查看即可。'
+
+  it.each([
+    ['后端原因已包含运维提示', opsReason, opsReason],
+    ['后端未提供原因', null, opsFallback],
+    ['后端原因未提及运维或排查', '连续更新失败', opsFallback]
+  ])('保护锁定：%s 时主卡仅展示一句说明', async (_scenario, reason, expected) => {
     fetchMock.mockResolvedValue(
       makeStatus({
         overallStatus: 'locked',
-        diagnosis: {
-          reason: '这次异常需要进一步排查。',
-          suggestion: null,
-          suggestedAction: 'escalate_to_ops'
-        },
-        tasks: makeTasks('paused')
+        diagnosis: { reason, suggestion: opsReason, suggestedAction: 'escalate_to_ops' },
+        tasks: makeTasks('failed', opsReason)
       })
     )
-    renderPage()
-    await screen.findByText('已自动通知运维团队排查，您可以稍后回来查看，无需重复扫码。')
-    expect(screen.queryByText('一键解除保护并重试')).toBeNull()
-    expect(screen.queryByText('远程登录风神')).toBeNull()
+    const { container } = renderPage()
+    const mainCard = await screen.findByRole('region', { name: '采集已暂停 · 保护锁定' })
+    expect(
+      Array.from(mainCard.querySelectorAll('p'), (paragraph) => paragraph.textContent)
+    ).toEqual([expected])
+    expect(container.textContent?.match(/运维/g)).toHaveLength(1)
+    expect(container.textContent?.match(/无需重复扫码/g)).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '一键解除保护并重试' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '远程登录风神' })).toBeNull()
     expect(orangeButtons()).toHaveLength(0)
     expect(screen.getByRole('button', { name: '智能诊断' })).toBeTruthy()
   })

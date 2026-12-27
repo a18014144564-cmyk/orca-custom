@@ -23,6 +23,7 @@ import {
   MODE_LABELS,
   PRIMARY_BUTTON,
   RECHECK_LABELS,
+  RECHECK_TOAST_TONES,
   SECONDARY_BUTTON,
   TASK_BADGE_CLASSES,
   TASK_LABELS,
@@ -36,6 +37,7 @@ import {
   matchDailyTask,
   resolveCollectionPrimaryAction,
   resolveDistinctCollectionDetail,
+  resolveMainCardReason,
   resolveTaskProgress,
   type CollectionToastTone
 } from './collection-status-view-model'
@@ -65,12 +67,12 @@ export default function FengshenCollectionPage({
   onOpenRemoteLoginModal
 }: FengshenCollectionPageProps): React.JSX.Element {
   const data = useCollectionStatusStore((state) => state.status)
-  const recheckResult = useCollectionStatusStore((state) => state.recheckResult)
   const loading = useCollectionStatusStore((state) => state.loading)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
   const [showRemoteLogin, setShowRemoteLogin] = useState(false)
   const inFlight = useRef(false)
+  const latestRecheck = useRef(0)
 
   const run = useCallback(async (operation: () => Promise<void>) => {
     if (inFlight.current) {
@@ -142,24 +144,31 @@ export default function FengshenCollectionPage({
     }
   }
 
-  const handleRecheckFinished = (result: UiRemoteLoginRecheckResult) => {
-    setCollectionRecheckSnapshot(result)
-    void run(async () => {
-      setCollectionStatusSnapshot(await fetchFengshenCollectionStatus())
-      setToast({
-        tone: result.outcome === 'recovered' ? 'success' : 'info',
-        message: `登录复检进度：${RECHECK_LABELS[result.outcome]}`
-      })
-    })
-  }
-
   const diagnosis = data?.diagnosis
   const suggestedAction = diagnosis?.suggestedAction ?? 'none'
   const overallStatus = data?.overallStatus ?? 'unknown'
   const mainCard = buildMainCardCopy(overallStatus, suggestedAction)
-  const mainReason = mainCard.healthy
-    ? mainCard.reason
-    : (friendlyCollectionText(diagnosis?.reason) ?? mainCard.reason)
+  const mainReason = resolveMainCardReason(overallStatus, diagnosis, mainCard)
+
+  const handleRecheckFinished = (result: UiRemoteLoginRecheckResult) => {
+    setCollectionRecheckSnapshot(result)
+    const requestId = ++latestRecheck.current
+    const statusRequest = fetchFengshenCollectionStatus().catch(() => null)
+    const refresh = statusRequest.then((status) => {
+      if (status && requestId === latestRecheck.current) {
+        setCollectionStatusSnapshot(status)
+      }
+    })
+    void run(() => refresh)
+    const label = `登录复检：${RECHECK_LABELS[result.outcome]}`
+    const detail = resolveDistinctCollectionDetail(
+      resolveDistinctCollectionDetail(result.message, mainReason),
+      label
+    )
+    const tone = RECHECK_TOAST_TONES[result.outcome]
+    setToast({ tone, message: detail ? `${label} · ${detail}` : label })
+  }
+
   const nextMode = data?.mode === 'cloud' ? 'local_extension' : 'cloud'
   const action = resolveCollectionPrimaryAction(data)
   const triggerPrimaryAction = () => {
@@ -176,22 +185,10 @@ export default function FengshenCollectionPage({
     task: data ? matchDailyTask(data.tasks, entry) : undefined
   }))
   const progress = buildTaskSectionSummary(taskEntries, overallStatus, mainCard.collecting)
-  const recheckDetail = resolveDistinctCollectionDetail(recheckResult?.message, mainReason)
   const controlsBusy = busy || loading
 
   return (
     <div className="scrollbar-sleek flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-[#FFFFFF] text-[#0D0D0D]">
-      {toast ? (
-        <p
-          role={toast.tone === 'error' ? 'alert' : 'status'}
-          className={cn(
-            'fixed right-4 top-16 z-40 max-w-sm rounded-xl border px-3.5 py-2.5 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.1)]',
-            COLLECTION_TOAST_CLASSES[toast.tone]
-          )}
-        >
-          {toast.message}
-        </p>
-      ) : null}
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-5 sm:px-6">
         <section
           className={cn('rounded-2xl border p-4 sm:p-5', mainCard.cardClass)}
@@ -220,29 +217,6 @@ export default function FengshenCollectionPage({
               ) : data || !controlsBusy ? (
                 <p className={cn('mt-1.5 text-sm leading-relaxed', mainCard.reasonClass)}>
                   {mainReason}
-                </p>
-              ) : null}
-              {recheckResult ? (
-                <p
-                  role="status"
-                  className="mt-2 flex items-baseline gap-1.5 text-xs leading-relaxed text-[#555555]"
-                >
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'size-1.5 shrink-0 rounded-full',
-                      recheckResult.outcome === 'recovered' ? 'bg-[#10B981]' : 'bg-[#EA580C]'
-                    )}
-                  />
-                  <span>
-                    登录复检：{RECHECK_LABELS[recheckResult.outcome]}
-                    {recheckDetail ? ` · ${recheckDetail}` : ''}
-                  </span>
-                </p>
-              ) : null}
-              {suggestedAction === 'escalate_to_ops' ? (
-                <p className="mt-2 text-xs text-[#7C5B46]">
-                  已自动通知运维团队排查，您可以稍后回来查看，无需重复扫码。
                 </p>
               ) : null}
             </div>
@@ -399,6 +373,17 @@ export default function FengshenCollectionPage({
           </section>
         ) : null}
       </div>
+      {toast ? (
+        <p
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          className={cn(
+            'fixed right-4 top-16 z-40 max-w-sm rounded-xl border px-3.5 py-2.5 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.1)]',
+            COLLECTION_TOAST_CLASSES[toast.tone]
+          )}
+        >
+          {toast.message}
+        </p>
+      ) : null}
       {showRemoteLogin ? (
         <RemoteLoginModal
           onRecheckFinished={handleRecheckFinished}

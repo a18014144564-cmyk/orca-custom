@@ -1,4 +1,5 @@
 import type {
+  UiCollectionDiagnosis,
   UiCollectionMode,
   UiCollectionOverallStatus,
   UiCollectionStatus,
@@ -74,6 +75,12 @@ export const RECHECK_LABELS: Record<UiRemoteLoginRecheckResult['outcome'], strin
   needs_attention: '仍需处理'
 }
 
+export const RECHECK_TOAST_TONES: Record<keyof typeof RECHECK_LABELS, CollectionToastTone> = {
+  recovered: 'success',
+  rechecking: 'info',
+  needs_attention: 'error'
+}
+
 const ATTENTION_COPY: Record<
   UiCollectionOverallStatus,
   { title: string; badge: string; reason: string }
@@ -104,7 +111,7 @@ const ACTION_REASONS: Record<Exclude<UiCollectionSuggestedAction, 'none'>, strin
   company_mismatch: '风神登录的企业与当前企业不一致。',
   unlock_and_retry: '采集已暂停并开启保护。',
   switch_to_cloud: '当前采集方式未能正常更新数据。',
-  escalate_to_ops: '这次异常需要进一步排查。'
+  escalate_to_ops: '已自动通知运维团队排查，您无需重复扫码，稍后回来查看即可。'
 }
 
 export function isCollectionPaused(status: UiCollectionOverallStatus): boolean {
@@ -182,6 +189,21 @@ export function friendlyCollectionText(value: string | null | undefined): string
     !/\d{4}|错误码/.test(message)
     ? message
     : null
+}
+
+export function resolveMainCardReason(
+  _overallStatus: UiCollectionOverallStatus,
+  diagnosis: UiCollectionDiagnosis | undefined,
+  mainCard: ReturnType<typeof buildMainCardCopy>
+): string {
+  if (mainCard.healthy) {
+    return mainCard.reason
+  }
+  const reason = friendlyCollectionText(diagnosis?.reason)
+  if (diagnosis?.suggestedAction === 'escalate_to_ops') {
+    return reason && /(运维|排查)/.test(reason) ? reason : ACTION_REASONS.escalate_to_ops
+  }
+  return reason ?? mainCard.reason
 }
 
 export function friendlyError(error: unknown): string {
