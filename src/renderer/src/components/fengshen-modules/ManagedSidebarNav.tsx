@@ -5,13 +5,14 @@ import {
   Layers,
   LogOut,
   MessageSquarePlus,
-  PanelLeftClose,
-  SquarePen
+  PanelLeftClose
 } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { appStoreActions } from '@/store/actions'
+import { resolveLiveDataSyncBadgeState, useCollectionStatusStore } from './collection-status-store'
 import { DingTalkIcon } from './DingTalkIcon'
+import { GuanlanSealLogo } from './GuanlanBrand'
 import { refreshDingTalkStatus, useDingTalkStore } from './dingtalk-status-store'
 import { logoutManagedWebSession } from './fengshen-rpc-client'
 import {
@@ -59,7 +60,12 @@ export function ManagedSidebarNav({
 }: ManagedSidebarNavProps): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
   const chatActive = activeView === 'terminal'
-  const seat = React.useMemo(() => resolveFriendlySeatDisplay(readStoredManagedUserSummary()), [])
+  const userSummary = React.useMemo(() => readStoredManagedUserSummary(), [])
+  const seat = resolveFriendlySeatDisplay(userSummary)
+  const liveStatus = useCollectionStatusStore((state) => state.status)
+  const syncBadge = resolveLiveDataSyncBadgeState(userSummary, liveStatus)
+  const syncing = syncBadge.tone === 'normal' && liveStatus?.overallStatus === 'collecting'
+  const showOrange = syncBadge.tone === 'warning' || syncing
   const chatStore = useManagedChatStore()
   const dingtalkStore = useDingTalkStore()
   const dtConnected = dingtalkStore.connection.status === 'connected'
@@ -112,7 +118,48 @@ export function ManagedSidebarNav({
 
   return (
     <div className="flex h-full min-h-0 w-[260px] flex-col bg-[#F9F9F9] text-[#0D0D0D]">
-      <div className="flex h-14 shrink-0 items-center justify-between px-3">
+      <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <GuanlanSealLogo size={30} className="shrink-0 rounded-[8px]" />
+          <div className="flex min-w-0 flex-col">
+            <button
+              type="button"
+              data-workspace-board-dismiss=""
+              onClick={() => navigate(resetToNewManagedChat)}
+              className="flex items-baseline gap-1.5 text-left"
+            >
+              <span className="text-[14px] font-semibold leading-tight tracking-tight text-[#0D0D0D]">
+                观澜
+              </span>
+              <span className="text-[12px] font-normal leading-tight text-[#666666]">经营参谋</span>
+            </button>
+            <button
+              type="button"
+              data-testid="sidebar-collection-status"
+              data-workspace-board-dismiss=""
+              title={syncBadge.detail}
+              onClick={() => navigate(() => appStoreActions.setActiveView('artifacts'))}
+              className="flex min-w-0 items-center gap-1.5 text-left"
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  'size-1.5 shrink-0 rounded-full',
+                  showOrange ? 'bg-[#EA580C]' : 'bg-[#059669]',
+                  syncing && 'animate-pulse motion-reduce:animate-none'
+                )}
+              />
+              <span
+                className={cn(
+                  'truncate text-[11px] leading-4',
+                  showOrange ? 'font-medium text-[#C2410C]' : 'text-[#059669]'
+                )}
+              >
+                {syncing ? '数据同步中' : syncBadge.label}
+              </span>
+            </button>
+          </div>
+        </div>
         {onCollapse ? (
           <button
             type="button"
@@ -124,16 +171,6 @@ export function ManagedSidebarNav({
             <PanelLeftClose className="size-[18px]" />
           </button>
         ) : null}
-        <button
-          type="button"
-          aria-label="新建对话"
-          title="新建对话"
-          data-workspace-board-dismiss=""
-          onClick={() => navigate(resetToNewManagedChat)}
-          className={cn(iconButtonClass, 'ml-auto')}
-        >
-          <SquarePen className="size-[18px]" />
-        </button>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2">
