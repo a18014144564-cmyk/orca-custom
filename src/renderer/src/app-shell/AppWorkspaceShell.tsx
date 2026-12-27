@@ -125,13 +125,7 @@ function ActivePage({ layout }: { layout: AppChromeLayout }): React.JSX.Element 
     <>
       {activeView === 'settings' ? <Settings /> : null}
       {activeView === 'skills' ? <SkillsPageRoute /> : null}
-      {activeView === 'artifacts' ? (
-        managedWeb ? (
-          <FengshenCollectionPage />
-        ) : (
-          <ArtifactsPage />
-        )
-      ) : null}
+      {activeView === 'artifacts' ? <ArtifactsPage /> : null}
       {activeView === 'tasks' ? <TaskPage /> : null}
       {activeView === 'automations' ? <AutomationsPage /> : null}
       {activeView === 'activity' ? <ActivityPrototypePage /> : null}

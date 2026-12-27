@@ -96,6 +96,12 @@ export function ManagedSidebarNav({
       action: () => appStoreActions.openAutomationsPage()
     },
     {
+      label: '数据采集',
+      icon: Database,
+      selected: activeView === 'artifacts',
+      action: () => appStoreActions.setActiveView('artifacts')
+    },
+    {
       label: '钉钉协同',
       icon: Link2,
       selected: activeView === 'plugins',
