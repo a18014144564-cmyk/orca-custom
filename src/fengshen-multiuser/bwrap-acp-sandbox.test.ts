@@ -11,9 +11,11 @@ import {
 import {
   SANDBOX_OPENCODE_CONFIG_DIR,
   SANDBOX_OPENCODE_CONFIG_PATH,
+  WORKSPACE_AGENTS_MD_PATH,
   WORKSPACE_OPENCODE_CONFIG_PATH,
   buildBwrapSpawnSpec,
   buildSandboxedChildEnv,
+  resolveTenantAgentsMdPath,
   resolveTenantOpencodeConfigPath
 } from './bwrap-sandbox'
 import { userDirectoryLayout } from './tenant-directory-router'
@@ -488,5 +490,80 @@ describe('bwrap tenant opencode.json mounts', () => {
     expect(
       buildSandboxedChildEnv({ ...envArgs, pathExists: () => false }).OPENCODE_CONFIG
     ).toBeUndefined()
+  })
+})
+
+describe('bwrap tenant AGENTS.md mount', () => {
+  const makeSpawnArgs = (
+    root: string,
+    configOverrides: Partial<RuntimeConfig> = {}
+  ): Parameters<typeof buildBwrapSpawnSpec>[0] => ({
+    program: '/usr/bin/opencode',
+    programArgs: ['acp'],
+    baseEnv: { PATH: '/usr/bin', ORCA_TENANT_AI_KEY: MASTER_KEY },
+    user: makeUser(7),
+    config: makeConfig(root, configOverrides),
+    seatDatabaseUrl: '',
+    platform: 'linux',
+    enforceQuota: false
+  })
+
+  const writeTenantAgentsMd = (root: string): void => {
+    mkdirSync(join(resolve(root), 'workspace'), { recursive: true })
+    writeFileSync(resolveTenantAgentsMdPath(root), '# tenant agents')
+  }
+
+  it('mounts only the single tenant AGENTS.md file read-only after the workspace bind', () => {
+    const root = makeTenantRoot()
+    const resolvedRoot = resolve(root)
+    writeTenantAgentsMd(root)
+    const spec = buildBwrapSpawnSpec(makeSpawnArgs(root))
+    const layout = userDirectoryLayout(root, 7)
+    const tenantAgentsMdPath = resolveTenantAgentsMdPath(root)
+
+    const workspaceBindIdx = indexOfSequence(spec.args, [
+      '--bind',
+      layout.workspaceDir,
+      '/workspace'
+    ])
+    const agentsMdIdx = indexOfSequence(spec.args, [
+      '--ro-bind',
+      tenantAgentsMdPath,
+      WORKSPACE_AGENTS_MD_PATH
+    ])
+    expect(workspaceBindIdx).toBeGreaterThanOrEqual(0)
+    expect(agentsMdIdx).toBeGreaterThan(workspaceBindIdx)
+    expect(spec.args.filter((arg) => arg === tenantAgentsMdPath)).toHaveLength(1)
+    expect(spec.args).not.toContain(join(resolvedRoot, 'workspace'))
+
+    for (const forbidden of [
+      join(resolvedRoot, '.config'),
+      join(resolvedRoot, '.config', 'orca'),
+      join(resolvedRoot, 'auth_devices.json'),
+      join(resolvedRoot, '.seat_creds')
+    ]) {
+      expect(spec.args).not.toContain(forbidden)
+    }
+    expect(spec.args.some((arg) => arg.includes(MASTER_KEY))).toBe(false)
+  })
+
+  it('skips the AGENTS.md mount when tenant workspace/AGENTS.md is missing', () => {
+    const root = makeTenantRoot()
+    const spec = buildBwrapSpawnSpec(makeSpawnArgs(root))
+    expect(spec.args).not.toContain(WORKSPACE_AGENTS_MD_PATH)
+    expect(spec.args).not.toContain(resolveTenantAgentsMdPath(root))
+  })
+
+  it('skips the AGENTS.md mount on non-linux platforms or when bwrap is disabled', () => {
+    const root = makeTenantRoot()
+    writeTenantAgentsMd(root)
+    const winSpec = buildBwrapSpawnSpec({ ...makeSpawnArgs(root), platform: 'win32' })
+    expect(winSpec.file).toBe('/usr/bin/opencode')
+    expect(winSpec.args).not.toContain(WORKSPACE_AGENTS_MD_PATH)
+    expect(winSpec.args).not.toContain(resolveTenantAgentsMdPath(root))
+
+    const disabledSpec = buildBwrapSpawnSpec(makeSpawnArgs(root, { bwrapEnabled: false }))
+    expect(disabledSpec.args).not.toContain(WORKSPACE_AGENTS_MD_PATH)
+    expect(disabledSpec.args).not.toContain(resolveTenantAgentsMdPath(root))
   })
 })

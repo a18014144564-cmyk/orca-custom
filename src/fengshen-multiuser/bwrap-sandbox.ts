@@ -28,9 +28,14 @@ export type SandboxedSpawnResult = {
 export const SANDBOX_OPENCODE_CONFIG_DIR = '/etc/orca-opencode'
 export const SANDBOX_OPENCODE_CONFIG_PATH = '/etc/orca-opencode/opencode.json'
 export const WORKSPACE_OPENCODE_CONFIG_PATH = '/workspace/.config/opencode/opencode.json'
+export const WORKSPACE_AGENTS_MD_PATH = '/workspace/AGENTS.md'
 
 export function resolveTenantOpencodeConfigPath(tenantRoot: string): string {
   return join(resolve(tenantRoot), '.config', 'opencode', 'opencode.json')
+}
+
+export function resolveTenantAgentsMdPath(tenantRoot: string): string {
+  return join(resolve(tenantRoot), 'workspace', 'AGENTS.md')
 }
 
 const SAFE_PASSTHROUGH_ENV_KEYS = new Set([
@@ -526,6 +531,10 @@ export function buildBwrapSpawnSpec(args: {
       tenantOpencodeConfigPath,
       WORKSPACE_OPENCODE_CONFIG_PATH
     )
+  }
+  const tenantAgentsMdPath = resolveTenantAgentsMdPath(args.config.tenantRoot)
+  if (checkExists(tenantAgentsMdPath)) {
+    bwrapArgs.push('--ro-bind', tenantAgentsMdPath, WORKSPACE_AGENTS_MD_PATH)
   }
   if (checkExists(args.config.sharedSkillsDir)) {
     bwrapArgs.push('--ro-bind', args.config.sharedSkillsDir, '/workspace/.agents/skills')
