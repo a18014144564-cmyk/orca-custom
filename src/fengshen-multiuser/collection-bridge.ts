@@ -47,6 +47,15 @@ export type CollectionActionInput =
   | { action: 'switch_mode'; mode: CollectionMode }
 export type CollectionActionResult = { ok: true; message?: string }
 export type CollectionAdvisorContext = { summary: string; reason: string; guidance: string }
+export type RemoteLoginTicketResult = { ticket: string; expiresInSeconds: number; wsPath: string }
+export type RemoteLoginRecheckOutcome = 'recovered' | 'rechecking' | 'needs_attention'
+export type RemoteLoginRecheckResult = {
+  outcome: RemoteLoginRecheckOutcome
+  message: string
+  recheckTriggered: boolean
+  readOnlyGrace: boolean
+  diagnosis: CollectionDiagnosis & { code: string }
+}
 
 type CollectionLoopbackOptions = {
   actor: Pick<FengshenUserContext, 'tenantId' | 'tenantSlug' | 'userId'>
@@ -79,7 +88,7 @@ function safeMessage(value: unknown): string | null {
   const text = value.trim()
   return /^[\p{Script=Han}0-9 ，。！？；、：“”‘’（）《》「」…—,.!?:;()-]{1,180}$/u.test(text) &&
     /\p{Script=Han}/u.test(text) &&
-    !/数据库|报错堆栈|密钥|鉴权|令牌|连接器|容器|脚本|接口请求/.test(text)
+    !/4403|4409|数据库|堆栈|密钥|鉴权|令牌|连接器|容器|脚本|接口/.test(text)
     ? text
     : null
 }
@@ -88,7 +97,11 @@ function readTime(value: unknown): string | null {
     ? new Date(value).toISOString()
     : null
 }
-function upstreamError(status: number, payload: JsonObject): CollectionBridgeError {
+function upstreamError(
+  status: number,
+  payload: JsonObject,
+  remoteLogin = false
+): CollectionBridgeError {
   const defaults: Record<number, [string, string]> = {
     400: ['invalid_collection_request', '这项采集操作无法执行，请检查选项后重试。'],
     401: ['unauthorized', '登录身份已失效，请重新登录。'],
@@ -97,11 +110,13 @@ function upstreamError(status: number, payload: JsonObject): CollectionBridgeErr
     409: ['collection_conflict', '当前状态不适合执行此操作，请刷新状态后重试。'],
     429: ['collection_rate_limited', '操作太频繁，请稍等片刻再试。']
   }
-  const [fallbackCode, fallbackMessage] = defaults[status] ?? [
-    'collection_unavailable',
-    UNAVAILABLE_MESSAGE
-  ]
-  if (status >= 500) {
+  const [fallbackCode, fallbackMessage] =
+    remoteLogin && status === 403
+      ? ['forbidden', '只有企业管理员可以远程登录风神或复检采集状态。']
+      : remoteLogin && status === 503
+        ? ['collection_unavailable', '远程登录服务暂不可用，请稍后重试。']
+        : (defaults[status] ?? ['collection_unavailable', UNAVAILABLE_MESSAGE])
+  if (status >= 500 && !(remoteLogin && status === 503)) {
     return new CollectionBridgeError(fallbackCode, fallbackMessage)
   }
   const error = asObject(payload.error)
@@ -129,7 +144,7 @@ function actorFields(actor: CollectionLoopbackOptions['actor']) {
 }
 async function requestCollection(
   { actor, authGateUrl, hmacSecret, fetchImpl = fetch }: CollectionLoopbackOptions,
-  route: 'status' | 'diagnose' | 'action',
+  route: 'status' | 'diagnose' | 'action' | 'remote-login/ticket' | 'remote-login/recheck',
   actionFields?: JsonObject
 ): Promise<JsonObject> {
   const path = `/internal/collection/${route}`
@@ -164,7 +179,7 @@ async function requestCollection(
     const json: unknown = await response.json().catch(() => null)
     const payload = asObject(json)
     if (!response.ok) {
-      throw upstreamError(response.status, payload)
+      throw upstreamError(response.status, payload, route.startsWith('remote-login/'))
     }
     if (response.status === 204 && route === 'action') {
       return {}
@@ -316,6 +331,62 @@ export async function performCollectionActionLoopback({
   const payload = await requestCollection(options, 'action', fields)
   const message = safeMessage(payload.message)
   return message ? { ok: true, message } : { ok: true }
+}
+
+export async function issueRemoteLoginTicketLoopback(
+  options: CollectionLoopbackOptions
+): Promise<RemoteLoginTicketResult> {
+  const {
+    ticket,
+    expiresInSeconds = 60,
+    wsPath
+  } = await requestCollection(options, 'remote-login/ticket')
+  if (
+    typeof ticket !== 'string' ||
+    ticket.length < 16 ||
+    ticket.length > 256 ||
+    /[^A-Za-z0-9_-]/.test(ticket) ||
+    typeof expiresInSeconds !== 'number' ||
+    !Number.isSafeInteger(expiresInSeconds) ||
+    expiresInSeconds <= 0 ||
+    wsPath !== '/orca-auth/remote-viewer/ws'
+  ) {
+    throw new CollectionBridgeError('collection_unavailable', '暂时无法打开登录画面，请稍后重试。')
+  }
+  return { ticket, expiresInSeconds, wsPath }
+}
+
+const RECHECK_MESSAGES: Record<RemoteLoginRecheckOutcome, string> = {
+  recovered: '风神登录已恢复，采集可以继续更新。',
+  rechecking: '正在确认登录和采集状态，请稍后刷新查看。',
+  needs_attention: '采集尚未恢复，请查看下方的处理建议。'
+}
+
+export async function recheckRemoteLoginLoopback(
+  options: CollectionLoopbackOptions
+): Promise<RemoteLoginRecheckResult> {
+  const payload = await requestCollection(options, 'remote-login/recheck')
+  const diagnosis = asObject(payload.diagnosis)
+  const { code } = diagnosis
+  if (typeof code !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(code)) {
+    throw unavailable()
+  }
+  const recheckTriggered = payload.recheckTriggered === true
+  const outcome =
+    code === 'normal' || code === 'collecting'
+      ? 'recovered'
+      : recheckTriggered || code === 'waiting'
+        ? 'rechecking'
+        : 'needs_attention'
+  const diagnosisMessage = safeMessage(diagnosis.message)
+  const normalized = readDiagnosis(payload)
+  return {
+    outcome,
+    message: diagnosisMessage ?? safeMessage(payload.message) ?? RECHECK_MESSAGES[outcome],
+    recheckTriggered,
+    readOnlyGrace: payload.readOnlyGrace === true,
+    diagnosis: { ...normalized, reason: normalized.reason ?? diagnosisMessage, code }
+  }
 }
 
 const STATUS_DESCRIPTIONS: Record<CollectionOverallStatus, [string, string]> = {

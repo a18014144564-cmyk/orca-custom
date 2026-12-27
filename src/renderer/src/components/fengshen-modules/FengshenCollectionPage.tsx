@@ -3,6 +3,7 @@ import { RefreshCw, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import { GuanlanSealLogo } from './GuanlanBrand'
+import { RemoteLoginModal } from './RemoteLoginModal'
 import {
   diagnoseFengshenCollection,
   fetchFengshenCollectionStatus,
@@ -11,7 +12,8 @@ import {
   type UiCollectionDiagnosis,
   type UiCollectionMode,
   type UiCollectionStatus,
-  type UiCollectionTaskItem
+  type UiCollectionTaskItem,
+  type UiRemoteLoginRecheckResult
 } from './fengshen-rpc-client'
 
 export type FengshenCollectionPageProps = { onOpenRemoteLoginModal?: () => void }
@@ -83,6 +85,11 @@ const ORANGE_BUTTON =
   'bg-[#ea580c] font-semibold text-white hover:bg-[#c2410c] dark:hover:bg-[#c2410c]'
 const NOTICE =
   'rounded-xl border border-[#ea580c]/25 bg-[#ea580c]/8 px-4 py-3 text-sm leading-relaxed'
+const RECHECK_LABELS: Record<UiRemoteLoginRecheckResult['outcome'], string> = {
+  recovered: '已恢复',
+  rechecking: '正在复检',
+  needs_attention: '仍需处理'
+}
 
 function formatTime(value: string | null): string {
   if (!value || !Number.isFinite(Date.parse(value))) {
@@ -94,7 +101,8 @@ function formatTime(value: string | null): string {
 function friendlyError(error: unknown): string {
   const message = error instanceof Error ? error.message.trim() : ''
   return /^[\p{Script=Han}0-9 ，。！？；、：“”‘’（）《》「」…—,.!?:;()-]{1,180}$/u.test(message) &&
-    /\p{Script=Han}/u.test(message)
+    /\p{Script=Han}/u.test(message) &&
+    !/4403|4409/.test(message)
     ? message
     : '暂时无法完成操作，请稍后重试。'
 }
@@ -122,7 +130,8 @@ export default function FengshenCollectionPage({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [showRemoteLoginNotice, setShowRemoteLoginNotice] = useState(false)
+  const [showRemoteLogin, setShowRemoteLogin] = useState(false)
+  const [recheckResult, setRecheckResult] = useState<UiRemoteLoginRecheckResult | null>(null)
   const inFlight = useRef(false)
 
   const run = useCallback(async (operation: () => Promise<void>) => {
@@ -133,7 +142,6 @@ export default function FengshenCollectionPage({
     setBusy(true)
     setError('')
     setNotice('')
-    setShowRemoteLoginNotice(false)
     try {
       await operation()
     } catch (error) {
@@ -178,13 +186,24 @@ export default function FengshenCollectionPage({
     suggestedAction === 'none' ? STATUS_HELP[overallStatus] : ACTION_HELP[suggestedAction]
   const nextMode = data?.mode === 'cloud' ? 'local_extension' : 'cloud'
   const needsLogin =
-    suggestedAction === 'relogin_required' || suggestedAction === 'company_mismatch'
+    suggestedAction === 'relogin_required' ||
+    suggestedAction === 'company_mismatch' ||
+    (suggestedAction === 'none' &&
+      (overallStatus === 'paused_login_expired' || overallStatus === 'paused_company_mismatch'))
   const openRemoteLogin = () => {
+    if (!data?.canManage || inFlight.current) {
+      return
+    }
     if (onOpenRemoteLoginModal) {
       onOpenRemoteLoginModal()
     } else {
-      setShowRemoteLoginNotice(true)
+      setShowRemoteLogin(true)
     }
+  }
+
+  const handleRecheckFinished = (result: UiRemoteLoginRecheckResult) => {
+    setRecheckResult(result)
+    void run(reload)
   }
 
   return (
@@ -224,6 +243,18 @@ export default function FengshenCollectionPage({
           </div>
         </header>
 
+        {recheckResult ? (
+          <div
+            role="status"
+            className={cn(
+              NOTICE,
+              recheckResult.outcome === 'recovered' && 'border-emerald-600/25 bg-emerald-600/8'
+            )}
+          >
+            <p className="font-semibold">登录复检：{RECHECK_LABELS[recheckResult.outcome]}</p>
+            <p className="mt-1">{recheckResult.message}</p>
+          </div>
+        ) : null}
         {error ? (
           <p role="alert" className={NOTICE}>
             {error}
@@ -368,11 +399,6 @@ export default function FengshenCollectionPage({
                         切换为云端托管
                       </Button>
                     ) : null}
-                    {needsLogin && showRemoteLoginNotice ? (
-                      <p role="status" className={cn(NOTICE, 'mt-3')}>
-                        远程登录风神弹窗正在升级接入中，本版本暂不跳转外部老网页，完成后可直接在当前页内扫码恢复。
-                      </p>
-                    ) : null}
                   </>
                 ) : null}
               </section>
@@ -439,6 +465,12 @@ export default function FengshenCollectionPage({
           </>
         ) : null}
       </div>
+      {showRemoteLogin ? (
+        <RemoteLoginModal
+          onRecheckFinished={handleRecheckFinished}
+          onClose={() => setShowRemoteLogin(false)}
+        />
+      ) : null}
     </div>
   )
 }

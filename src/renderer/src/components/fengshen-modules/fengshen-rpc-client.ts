@@ -73,6 +73,16 @@ export type UiCollectionActionInput =
 
 export type UiCollectionActionResult = { ok: true; message?: string }
 
+export type UiRemoteLoginTicketResult = { ticket: string; expiresInSeconds: number; wsPath: string }
+export type UiRemoteLoginRecheckOutcome = 'recovered' | 'rechecking' | 'needs_attention'
+export type UiRemoteLoginRecheckResult = {
+  outcome: UiRemoteLoginRecheckOutcome
+  message: string
+  recheckTriggered: boolean
+  readOnlyGrace: boolean
+  diagnosis: UiCollectionDiagnosis & { code: string }
+}
+
 export type ManagedRuntimeBinding = {
   environment: StoredWebRuntimeEnvironment
   target: RuntimeClientTarget
@@ -120,6 +130,14 @@ export function performFengshenCollectionAction(
   input: UiCollectionActionInput
 ): Promise<UiCollectionActionResult> {
   return callFengshenRpc('fengshen.collection.action', input)
+}
+
+export function issueFengshenRemoteLoginTicket(): Promise<UiRemoteLoginTicketResult> {
+  return callFengshenRpc('fengshen.collection.remoteLoginTicket')
+}
+
+export function recheckFengshenRemoteLogin(): Promise<UiRemoteLoginRecheckResult> {
+  return callFengshenRpc('fengshen.collection.remoteLoginRecheck')
 }
 
 export function logoutManagedWebSession(): void {

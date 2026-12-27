@@ -1,12 +1,15 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import fs, { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  CollectionBridgeError,
   buildCollectionAdvisorContext,
   fetchCollectionStatusLoopback,
   isCollectionTroubleshootingQuery,
+  issueRemoteLoginTicketLoopback,
   performCollectionActionLoopback,
+  recheckRemoteLoginLoopback,
   syncUserCollectionAdvisorContextFile,
   type CollectionStatusPayload
 } from './collection-bridge'
@@ -36,6 +39,22 @@ const authorizedActor = { user_id: 17, tenant_id: 'tenant-1', tenant_slug: 'tena
 const authGateUrl = 'http://127.0.0.1:8765'
 const hmacSecret = 'collection-test-secret'
 const options = { actor, authGateUrl, hmacSecret }
+const remoteTicket = { ticket: 'fake_remote_login_Once123', wsPath: '/orca-auth/remote-viewer/ws' }
+const remoteMethods = [
+  {
+    method: 'fengshen.collection.remoteLoginTicket',
+    path: '/internal/collection/remote-login/ticket',
+    call: issueRemoteLoginTicketLoopback,
+    payload: { ok: true, ...remoteTicket }
+  },
+  {
+    method: 'fengshen.collection.remoteLoginRecheck',
+    path: '/internal/collection/remote-login/recheck',
+    call: recheckRemoteLoginLoopback,
+    payload: { ok: true, diagnosis: { code: 'normal', message: '采集已恢复。' } }
+  }
+]
+const adminDenied = { code: 'admin_required', message: '只有企业管理员可以操作远程登录。' }
 const status: CollectionStatusPayload = {
   overallStatus: 'paused_login_expired',
   mode: 'cloud',
@@ -230,6 +249,135 @@ describe('collection loopback', () => {
   )
 })
 
+describe('remote login loopback', () => {
+  it.each(remoteMethods)(
+    'validates the origin and signs the exact actor body for $method',
+    async ({ path, call, payload }) => {
+      const signer = vi.spyOn(internalHmac, 'signHmacHeaders')
+      const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(payload))
+      for (const url of ['https://127.0.0.1:8765', 'http://localhost:8765', 'http://127.0.0.1:0']) {
+        await expect(call({ ...options, authGateUrl: url, fetchImpl })).rejects.toMatchObject({
+          code: 'invalid_collection_endpoint'
+        })
+      }
+      expect(fetchImpl).not.toHaveBeenCalled()
+      expect(signer).not.toHaveBeenCalled()
+      await call({ ...options, fetchImpl })
+      const body = JSON.stringify({
+        tenant_id: 'tenant-1',
+        tenant_slug: 'tenant-a',
+        actor: authorizedActor
+      })
+      expect(signer).toHaveBeenCalledOnce()
+      expect(signer).toHaveBeenCalledWith(hmacSecret, 'POST', path, Buffer.from(body))
+      expect(fetchImpl).toHaveBeenCalledOnce()
+      expect(fetchImpl).toHaveBeenCalledWith(
+        `${authGateUrl}${path}`,
+        expect.objectContaining({
+          method: 'POST',
+          body,
+          headers: { ...signer.mock.results[0]?.value, 'Content-Type': 'application/json' },
+          redirect: 'error'
+        })
+      )
+    }
+  )
+
+  it.each(remoteMethods)('preserves safe 403 and 503 messages for $method', async ({ call }) => {
+    const outage = { code: 'remote_unavailable', message: '远程登录暂时不可用。' }
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse(adminDenied, 403))
+      .mockResolvedValueOnce(jsonResponse({ error: outage }, 503))
+      .mockResolvedValueOnce(jsonResponse({ code: outage.code, message: '服务中断：4403' }, 503))
+    const first = call({ ...options, fetchImpl })
+    await expect(first).rejects.toBeInstanceOf(CollectionBridgeError)
+    await expect(first).rejects.toMatchObject(adminDenied)
+    await expect(call({ ...options, fetchImpl })).rejects.toMatchObject(outage)
+    await expect(call({ ...options, fetchImpl })).rejects.toMatchObject({
+      code: outage.code,
+      message: '远程登录服务暂不可用，请稍后重试。'
+    })
+  })
+
+  it.each([
+    'wss://external.invalid/orca-auth/remote-viewer/ws',
+    '//external.invalid/orca-auth/remote-viewer/ws',
+    '/orca-auth/../orca-auth/remote-viewer/ws',
+    '/orca-auth/remote-viewer/ws?x=1'
+  ])('rejects any other viewer path: %s', async (wsPath) => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ ...remoteTicket, wsPath }))
+    await expect(issueRemoteLoginTicketLoopback({ ...options, fetchImpl })).rejects.toBeInstanceOf(
+      CollectionBridgeError
+    )
+  })
+
+  it.each([
+    { ticket: '' },
+    { ticket: 'too-short' },
+    { ticket: `${remoteTicket.ticket}\n` },
+    { ticket: 'a'.repeat(257) },
+    { expiresInSeconds: 0 },
+    { expiresInSeconds: -1 },
+    { expiresInSeconds: 1.5 },
+    { expiresInSeconds: '60' },
+    { expiresInSeconds: null }
+  ])('rejects invalid ticket fields: %j', async (fields) => {
+    const fetchImpl = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(jsonResponse({ ...remoteTicket, ...fields }))
+    await expect(issueRemoteLoginTicketLoopback({ ...options, fetchImpl })).rejects.toMatchObject({
+      code: 'collection_unavailable'
+    })
+  })
+
+  it.each([
+    ['normal', false, 'recovered'],
+    ['collecting', true, 'recovered'],
+    ['waiting', false, 'rechecking'],
+    ['login_expired', true, 'rechecking'],
+    ['company_mismatch', false, 'needs_attention']
+  ])('classifies %s with recheckTriggered=%s as %s', async (code, recheckTriggered, outcome) => {
+    const message = '请查看最新采集状态。'
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        ok: true,
+        diagnosis: { code, message },
+        recheckTriggered,
+        readOnlyGrace: true
+      })
+    )
+    await expect(recheckRemoteLoginLoopback({ ...options, fetchImpl })).resolves.toEqual({
+      outcome,
+      message,
+      recheckTriggered,
+      readOnlyGrace: true,
+      diagnosis: { code, reason: message, suggestion: null, suggestedAction: 'none' }
+    })
+  })
+
+  it.each(['WebSocket', 'noVNC', 'RFB', '4403', '4409', 'ticket', 'HMAC'])(
+    'filters %s out of every recheck message',
+    async (term) => {
+      const dirty = `登录画面异常：${term}`
+      const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse({
+          ok: true,
+          message: dirty,
+          diagnosis: { code: 'login_expired', message: dirty, reason: dirty, suggestion: dirty }
+        })
+      )
+      await expect(recheckRemoteLoginLoopback({ ...options, fetchImpl })).resolves.toMatchObject({
+        outcome: 'needs_attention',
+        message: '采集尚未恢复，请查看下方的处理建议。',
+        diagnosis: { reason: null, suggestion: null }
+      })
+    }
+  )
+})
+
 describe('managed collection endpoints', () => {
   const methods = ['status', 'diagnose', 'action', 'advisorContext'].map(
     (name) => `fengshen.collection.${name}`
@@ -331,6 +479,74 @@ describe('managed collection endpoints', () => {
     ).toMatchObject({ ok: false })
   })
 
+  it.each(remoteMethods)(
+    'checks the bound employee and forwards 403 for $method',
+    async ({ method, path }) => {
+      const { controller, binding, user } = setUp()
+      const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(adminDenied, 403))
+      const ensureActive = vi
+        .spyOn(controller.revalidator, 'ensureActive')
+        .mockImplementation(async () => {
+          expect(fetchImpl).not.toHaveBeenCalled()
+          return { active: true, scopeChanged: false }
+        })
+      vi.stubGlobal('fetch', fetchImpl)
+      const params = { actor: { user_id: 999 }, tenant_id: 'wrong', isBoss: true }
+      expect(controller.guardRpcRequest({ deviceId: binding.deviceId, method, params })).toEqual({
+        ok: true,
+        binding
+      })
+      await expect(
+        controller.handleBuiltinRpc({ id: method, method, params }, binding)
+      ).resolves.toEqual({
+        handled: true,
+        ok: false,
+        ...adminDenied
+      })
+      expect(ensureActive).toHaveBeenCalledOnce()
+      expect(ensureActive).toHaveBeenCalledWith(user)
+      const [url, request] = fetchImpl.mock.calls[0]!
+      expect(url).toBe(`${authGateUrl}${path}`)
+      expect(JSON.parse(String(request?.body))).toEqual({
+        tenant_id: 'tenant-1',
+        tenant_slug: 'tenant-a',
+        actor: authorizedActor
+      })
+    }
+  )
+
+  it('returns a one-time ticket in memory only, with a default lifetime', async () => {
+    const { controller, binding } = setUp()
+    const workspace = ensureUserDirectories(controller.config.tenantRoot, actor.userId).workspaceDir
+    const existingFile = join(workspace, 'existing.txt')
+    fs.writeFileSync(existingFile, 'unchanged')
+    const workspaceBefore = readdirSync(workspace, { recursive: true }).sort()
+    const writeFile = vi.spyOn(fs, 'writeFileSync')
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(controller.revalidator, 'ensureActive').mockResolvedValue({
+      active: true,
+      scopeChanged: false
+    })
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(remoteTicket)))
+    await expect(
+      controller.handleBuiltinRpc(
+        { id: 'remote-login', method: 'fengshen.collection.remoteLoginTicket' },
+        binding
+      )
+    ).resolves.toEqual({
+      handled: true,
+      ok: true,
+      result: { ...remoteTicket, expiresInSeconds: 60 }
+    })
+    expect(writeFile).not.toHaveBeenCalled()
+    expect(readdirSync(workspace, { recursive: true }).sort()).toEqual(workspaceBefore)
+    expect(readFileSync(existingFile, 'utf8')).toBe('unchanged')
+    expect(JSON.stringify([...log.mock.calls, ...error.mock.calls])).not.toContain(
+      remoteTicket.ticket
+    )
+  })
+
   it.each(['agentSession.send', 'agentSession.sendRecorded'])(
     'starts troubleshooting in the background without modifying %s',
     async (method) => {
@@ -364,7 +580,7 @@ describe('managed collection endpoints', () => {
     })
     const fetchImpl = vi.fn<typeof fetch>()
     vi.stubGlobal('fetch', fetchImpl)
-    for (const method of methods) {
+    for (const method of [...methods, ...remoteMethods.map((entry) => entry.method)]) {
       await expect(
         controller.handleBuiltinRpc({ id: method, method }, binding)
       ).resolves.toMatchObject({ handled: true, ok: false, code: 'unauthorized' })
