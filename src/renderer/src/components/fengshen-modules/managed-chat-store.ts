@@ -5,6 +5,16 @@ import { appStoreActions } from '@/store/actions'
 import { startStructuredAgentLaunch } from '@/lib/agent-session/launch/structured-agent-session-launch'
 import { callFengshenRpc, getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
 
+export const GUANLAN_MODEL_TIERS = [
+  { value: 'tenant/guanlan-simple', label: '简单' },
+  { value: 'tenant/guanlan-pro', label: '高级' },
+  { value: 'tenant/guanlan-ultra', label: '超级' }
+] as const
+
+export type GuanlanModelTierValue = (typeof GUANLAN_MODEL_TIERS)[number]['value']
+
+export const DEFAULT_GUANLAN_MODEL_TIER: GuanlanModelTierValue = 'tenant/guanlan-simple'
+
 export type ManagedChatSessionEntry = {
   sessionId: string
   title: string
@@ -169,6 +179,7 @@ export function startCollectionDiagnosisChat(options?: {
 export function startNewManagedAdvisorChat(options?: {
   title?: string
   prompt?: string
+  model?: string
 }): ManagedChatSessionEntry | null {
   const binding = getActiveManagedRuntimeBinding()
   if (!binding) {
@@ -182,10 +193,12 @@ export function startNewManagedAdvisorChat(options?: {
   setState((prev) => ({ ...prev, creating: true, error: null }))
   try {
     const trimmedPrompt = options?.prompt?.trim()
+    const selectedModel = options?.model?.trim() || DEFAULT_GUANLAN_MODEL_TIER
     const launch = startStructuredAgentLaunch(FLOATING_TERMINAL_WORKTREE_ID, 'opencode', {
       requestId: createNonSecureContextUuid(),
       executionHostId: binding.executionHostId,
       activate: true,
+      launchOptions: { model: selectedModel },
       ...(trimmedPrompt
         ? {
             prompt: trimmedPrompt,
