@@ -8451,6 +8451,11 @@
         "doneMeans": "完成标准",
         "snoozed": "已暂缓"
       },
+      "idleWorking": {
+        "row": "无活动任务 · 可能已中断",
+        "title": "未检测到运行中的任务",
+        "body": "已 {{duration}} 无活动，且未关联运行中的后台任务，可能已中断或漏了关联。"
+      },
       "activity": {
         "changed": "更改了“{{field}}”",
         "closed": "将此事项标记为已完成",

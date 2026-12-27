@@ -10,6 +10,7 @@ import {
   isBotItemLive,
   type BotItem
 } from '../../../../src/shared/bots/bot-items'
+import { isBotItemIdleWorking } from '../../../../src/shared/bots/bot-item-idle-working'
 import { botItemStatusName } from '../../../../src/shared/bots/bot-item-status-name'
 import { botItemQuestionLine } from '../../../../src/shared/bots/bot-item-ask'
 import { stripSentImagePromptMarkers } from '../../../../src/shared/native-chat/transcript/images/native-chat-sent-image-prompt-markers'
@@ -71,19 +72,22 @@ export function MobileBotItemRow({
   const intlLocale = intlLocaleFor(useMobileUiLocale())
   const anchor = useRef<HostInstance>(null)
   const asking = !stale && !snoozed && item.status === 'needs_you'
+  const idleWorking = !stale && !snoozed && isBotItemIdleWorking(item, now)
   const askImages = asking && item.question?.images?.length ? item.question.images : null
   const hasAskImages = askImages !== null
   const imageSource = useMemo(
     () => (hasAskImages && client ? { client, worktreeId: '' } : null),
     [hasAskImages, client]
   )
-  // Only Needs you and Waiting have a second line, the bot's question or what it waits on; In
-  // progress's spinner is its live signal.
+  const idleLine = idleWorking
+    ? t('bots.items.idleWorking.row', 'No active task · may be interrupted')
+    : undefined
+  // Needs you, Waiting, and idle In progress (no live worker/wake-up) show a second line.
   const question = asking
     ? itemQuestionLine(item, t)
     : !snoozed && item.status === 'waiting'
       ? item.wait?.text
-      : undefined
+      : idleLine
   const subtitleLines = answers ? 3 : asking ? 2 : 1
   const Check = checked ? CircleCheck : Circle
   return (
@@ -93,11 +97,15 @@ export function MobileBotItemRow({
         titlePrefix={formatBotItemNumber(item.number)}
         emphasis="content"
         strong={unseen}
-        subtitle={owner ? undefined : question}
+        subtitle={owner || idleLine ? undefined : question}
         subtitleLines={subtitleLines}
         detail={
           owner ? (
             <MobileBotItemOwnerLine owner={owner} line={question} lines={subtitleLines} />
+          ) : idleLine ? (
+            <Text style={styles.idleWorkingText} numberOfLines={1}>
+              {idleLine}
+            </Text>
           ) : undefined
         }
         leading={
@@ -270,6 +278,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
   trailingWithThumb: { alignItems: 'flex-end', gap: spacing.xs },
   owner: { flexDirection: 'row', alignItems: 'center', gap: spacing.xsm },
   ownerText: { ...type.rowSubtitle, flexShrink: 1, color: colors.textSecondary },
+  idleWorkingText: { ...type.rowSubtitle, flexShrink: 1, color: colors.statusAmberText },
   ownerSource: { color: colors.textPrimary, fontWeight: '500' },
   age: { ...type.meta, color: colors.textMuted },
   bar: {

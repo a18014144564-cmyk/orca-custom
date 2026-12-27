@@ -13,7 +13,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { cn } from '@/lib/class-names'
 import { formatUiShortTimeAgo } from '@/i18n/short-time-ago'
-import { botItemActivityAt, type BotItem } from '../../../../../shared/bots/bot-items'
+import {
+  botItemActivityAt,
+  botItemHasLiveWake,
+  type BotItem
+} from '../../../../../shared/bots/bot-items'
+import { isBotItemIdleWorking } from '../../../../../shared/bots/bot-item-idle-working'
 import {
   sameBotItemSearchMatch,
   type BotItemSearchMatch
@@ -91,10 +96,18 @@ const ITEM_FIELD_RULES: Record<keyof BotItem, ItemFieldEqual> = {
   commentMail: skipped,
   closeNote: (a, b) => a.closeNote === b.closeNote,
   wait: (a, b) => a.wait?.text === b.wait?.text && a.wait?.at === b.wait?.at,
-  links: (a, b, now) =>
-    a.status !== 'waiting' && b.status !== 'waiting'
-      ? true
-      : structuralValuesEqual(botItemWaitingAutomation(a, now), botItemWaitingAutomation(b, now)),
+  links: (a, b, now) => {
+    if (a.status === 'waiting' || b.status === 'waiting') {
+      return structuralValuesEqual(
+        botItemWaitingAutomation(a, now),
+        botItemWaitingAutomation(b, now)
+      )
+    }
+    if (a.status === 'working' || b.status === 'working') {
+      return botItemHasLiveWake(a) === botItemHasLiveWake(b)
+    }
+    return true
+  },
   version: (a, b) => a.version === b.version,
   lastEventId: (a, b) => a.lastEventId === b.lastEventId,
   othersLastEventId: (a, b) => a.othersLastEventId === b.othersLastEventId,
@@ -169,6 +182,7 @@ function BotItemRowView({
   const snoozeLabel = t('bots.items.snooze.menu', 'Snooze')
   const cancelLabel = t('bots.items.row.cancel', 'Cancel')
   const question = !stale && !snoozed && item.status === 'needs_you' ? item.question : null
+  const idleWorking = !stale && !snoozed && isBotItemIdleWorking(item, now)
   const wait = !snoozed && item.status === 'waiting' ? item.wait : null
   const waitingCard =
     !snoozed && item.status === 'waiting'
@@ -284,8 +298,14 @@ function BotItemRowView({
                   )}
                 </span>
               </span>
-              {/* A group's list names the chat a row is from on a quiet second line. */}
-              {place ? (
+              {/* A group's list names the chat a row is from on a quiet second line; idle working warns inline. */}
+              {idleWorking ? (
+                <span className="block truncate text-xs leading-4 text-agent-working-text">
+                  {place
+                    ? `${place} · ${t('bots.items.idleWorking.row', 'No active task · may be interrupted')}`
+                    : t('bots.items.idleWorking.row', 'No active task · may be interrupted')}
+                </span>
+              ) : place ? (
                 <span className="block truncate text-xs leading-4 text-muted-foreground">
                   {place}
                 </span>

@@ -17,6 +17,7 @@ import {
   isBotItemSnoozed,
   type BotItem
 } from '../../../../src/shared/bots/bot-items'
+import { isBotItemIdleWorking } from '../../../../src/shared/bots/bot-item-idle-working'
 import { botItemStatusName } from '../../../../src/shared/bots/bot-item-status-name'
 import { isBotItemReplyingTo } from '../../../../src/shared/bots/bot-item-replying'
 import type { BotChatTreeWorker } from '../../../../src/shared/bots/bot-chat-tree'
@@ -49,6 +50,7 @@ import { useMobileBotItemLinks } from './MobileBotItemLinks'
 import { botItemChatName, type BotItemSheet } from './MobileBotItemSheets'
 import { MobileBotItemStatusIcon } from './MobileBotItemStatusIcon'
 import { formatPhoneSnoozeTime } from './bot-item-snooze-time'
+import { MobileBotItemIdleWorkingBanner } from './MobileBotItemIdleWorkingBanner'
 import { useNow } from '../../hooks/use-now'
 import { useKeyboardOcclusion } from '../../platform/keyboard/keyboard-occlusion'
 import {
@@ -338,6 +340,9 @@ export function MobileBotItemPage({
                   onPress={() => onOpenChat(item)}
                 />
               </ListGroup>
+              {isBotItemIdleWorking(item, now) ? (
+                <MobileBotItemIdleWorkingBanner item={item} now={now} />
+              ) : null}
               {item.doneMeans ? (
                 <View style={[styles.note, styles.doneMeans]}>
                   <Text style={styles.doneMeansLabel}>

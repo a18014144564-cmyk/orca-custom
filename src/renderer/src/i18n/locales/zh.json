@@ -32730,6 +32730,11 @@
         "inHours_other": "{{count}} 小时后",
         "pickCustom": "自定义时间"
       },
+      "idleWorking": {
+        "row": "无活动任务 · 可能已中断",
+        "title": "未检测到运行中的任务",
+        "body": "已 {{duration}} 无活动，且未关联运行中的后台任务，可能已中断或漏了关联。"
+      },
       "ask": {
         "notSentYet": "尚未发送",
         "recommended": "推荐",

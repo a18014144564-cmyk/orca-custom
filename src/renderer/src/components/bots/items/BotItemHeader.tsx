@@ -2,7 +2,7 @@
 // stays at the top of the item's scroll the whole time (CSS sticky, nothing read on scroll), so the
 // links are in view while the owner reads the activity or answers a question below.
 import { useState } from 'react'
-import { AlarmClock, Check, ChevronDown } from 'lucide-react'
+import { AlarmClock, AlertTriangle, Check, ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -12,9 +12,11 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { useNow } from '@/lib/window-activity/use-now'
-import { useTranslate } from '@/i18n/use-translate'
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
+import { formatUiShortTimeAgo } from '@/i18n/short-time-ago'
 import type { Bot } from '../../../../../shared/bot-types'
 import {
+  botItemActivityAt,
   botItemPickerStatuses,
   formatBotItemNumber,
   isBotItemSnoozed,
@@ -22,6 +24,7 @@ import {
   type BotItem,
   type BotItemStatus
 } from '../../../../../shared/bots/bot-items'
+import { isBotItemIdleWorking } from '../../../../../shared/bots/bot-item-idle-working'
 import { BotItemLinkChips } from './BotItemLinkChips'
 import { BotItemStatusIcon } from './BotItemStatusIcon'
 import { BotItemSnoozeMenuItems, type BotItemSnoozing } from './BotItemSnooze'
@@ -54,9 +57,11 @@ export function BotItemHeader({
   headerRef: React.RefObject<HTMLDivElement | null>
 }): React.JSX.Element {
   const t = useTranslate()
+  const intlLocale = useIntlLocale()
   const offline = useBotItemOffline()
   const now = useNow(60_000)
   const snoozed = isBotItemSnoozed(item, now)
+  const idleWorking = isBotItemIdleWorking(item, now)
   return (
     <div
       ref={headerRef}
@@ -111,6 +116,25 @@ export function BotItemHeader({
               >
                 {t('bots.items.snooze.unsnooze', 'Unsnooze')}
               </Button>
+            </div>
+          ) : null}
+          {idleWorking ? (
+            <div className="mt-2 flex items-start gap-2 rounded-md border border-agent-working/25 bg-agent-working/10 px-2.5 py-2 text-xs">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-agent-working-text" />
+              <div className="min-w-0">
+                <div className="font-medium text-agent-working-text">
+                  {t('bots.items.idleWorking.title', 'No active task linked')}
+                </div>
+                <div className="text-foreground/80">
+                  {t(
+                    'bots.items.idleWorking.body',
+                    'No activity for {{duration}}, with no running worker or wake-up linked. This may have been interrupted.',
+                    {
+                      duration: formatUiShortTimeAgo(botItemActivityAt(item, now), intlLocale, now)
+                    }
+                  )}
+                </div>
+              </div>
             </div>
           ) : null}
         </div>
