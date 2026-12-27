@@ -65,6 +65,7 @@ export const DispatchRetainedGeminiPanes = React.forwardRef<DispatchGeminiPaneHa
             ok: false,
             usedClipboard: false
           },
+        markSent: (text, taskId) => getTarget(taskId)?.markSent?.(text, taskId),
         navigate: (url, options) => getTarget(options?.taskId)?.navigate(url, options) ?? false,
         goBack: () => getTarget()?.goBack(),
         reload: () => getTarget()?.reload(),

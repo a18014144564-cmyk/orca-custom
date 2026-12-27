@@ -25,6 +25,12 @@ import {
   sanitizeForGeminiReturn
 } from './dispatch-return-sanitize'
 import { splitTaskGoalSegments } from './dispatch-task-goal-highlight'
+import {
+  buildMarkGeminiSentScript,
+  dispatchTextFingerprint,
+  isMarkedReturnedToGemini,
+  markReturnedToGemini
+} from './dispatch-sent-marks'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
   decideDispatchGeminiUrlAutoBind,
@@ -603,6 +609,15 @@ describe('dispatch b73 helpers', () => {
     expect(goalSegs.at(-1)?.kind).toBe('text')
     expect(goalSegs.at(-1)?.text).toContain('【任务目标】代码块内不拆')
     expect(buildDispatchInjectScript('tok')).toContain('orca-goal-hl')
+    expect(buildDispatchInjectScript('tok')).toContain('orca-sent-pill')
+    expect(dispatchTextFingerprint('  Hello   World\n')).toBe(
+      dispatchTextFingerprint('Hello World')
+    )
+    expect(buildMarkGeminiSentScript('Hello World')).toContain('__orcaDispatchMarkSent')
+    markReturnedToGemini('测试回执内容', 'msg-99')
+    expect(isMarkedReturnedToGemini('测试回执内容')).toBe(true)
+    expect(isMarkedReturnedToGemini('其他内容', 'msg-99')).toBe(true)
+    expect(isMarkedReturnedToGemini('未发送内容')).toBe(false)
     recordDispatchApprovalDecision({
       taskId: 't-merge',
       sessionId: 'sess-merge',

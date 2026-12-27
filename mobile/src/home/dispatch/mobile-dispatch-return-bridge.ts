@@ -4,6 +4,7 @@ import {
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { consumeDispatchApprovalDecision } from '../../../../src/shared/dispatch/dispatch-return-sanitize'
+import { markReturnedToGemini } from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import {
   findDispatchBindingForChat,
   findDispatchBindingForSession,
@@ -96,6 +97,7 @@ export function returnMobileChatReplyToDispatchGemini(
     message: buildReturnToGeminiMessage(targetWin, trimmed, approval),
     createdAt: Date.now()
   }
+  markReturnedToGemini(trimmed)
   selectMobileDispatchTask(binding.task.id)
   openDispatchTabFn?.()
   if (activeFiller) {

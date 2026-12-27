@@ -20,6 +20,7 @@ import {
   returnMobileChatReplyToDispatchGemini,
   useMobileDispatchBindingForChat
 } from '../../../../home/dispatch/mobile-dispatch-return-bridge'
+import { useIsReturnedToGemini } from '../../../../../../src/shared/dispatch/dispatch-sent-marks'
 
 /** Copy, Return to Gemini (when Dispatch has a task), then ⋯ under an agent's reply. */
 export function MobileNativeChatResponseActions({
@@ -40,6 +41,7 @@ export function MobileNativeChatResponseActions({
     botId: botIdentity?.botId,
     allowActiveFallback: true
   })
+  const alreadyReturned = useIsReturnedToGemini(copyText, message.id)
   return (
     <>
       {copyText.length > 0 ? (
@@ -62,8 +64,10 @@ export function MobileNativeChatResponseActions({
             })
           }
         >
-          <Undo2 size={13} color={colors.textSecondary} />
-          <Text style={styles.returnText}>回传 Gemini</Text>
+          <Undo2 size={13} color={alreadyReturned ? colors.agentDone : colors.textSecondary} />
+          <Text style={[styles.returnText, alreadyReturned && { color: colors.agentDone }]}>
+            {alreadyReturned ? '✓ 已发回 Gemini' : '回传 Gemini'}
+          </Text>
         </Pressable>
       ) : null}
       <Pressable

@@ -7,6 +7,7 @@ import {
   returnChatReplyToDispatchGemini,
   useDispatchBindingForChat
 } from '@/components/dispatch/dispatch-return-bridge'
+import { useIsReturnedToGemini } from '../../../../../../shared/dispatch/dispatch-sent-marks'
 import { extractMessageImagesForGemini } from '@/components/dispatch/dispatch-return-images'
 
 export function NativeChatDispatchReturnAction({
@@ -19,6 +20,7 @@ export function NativeChatDispatchReturnAction({
   const t = useTranslate()
   const sessionId = useContext(NativeChatMarkdownImageOwnerContext)?.sessionId
   const binding = useDispatchBindingForChat({ sessionId, allowActiveFallback: true })
+  const alreadyReturned = useIsReturnedToGemini(markdown)
   const [sent, setSent] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -73,6 +75,11 @@ export function NativeChatDispatchReturnAction({
           {label}
         </TooltipContent>
       </Tooltip>
+      {alreadyReturned ? (
+        <span className="ml-0.5 inline-flex shrink-0 items-center rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 dark:text-emerald-400">
+          ✓ 已发回 Gemini
+        </span>
+      ) : null}
     </>
   )
 }

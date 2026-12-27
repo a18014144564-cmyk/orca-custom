@@ -60,6 +60,7 @@ export const MobileRetainedGeminiPanes = React.forwardRef<MobileDispatchGeminiHa
       return {
         fillInput: async (text) =>
           (await getActive()?.fillInput(text)) ?? { ok: false, usedClipboard: false },
+        markSent: (text) => getActive()?.markSent?.(text),
         rescanNotebooks: async () => (await getActive()?.rescanNotebooks()) ?? { count: 0 },
         activateNotebook: (name) => getActive()?.activateNotebook(name),
         navigate: (url) => getActive()?.navigate?.(url),

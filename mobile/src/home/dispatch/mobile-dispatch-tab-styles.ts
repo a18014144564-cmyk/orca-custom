@@ -11,11 +11,7 @@ export const mobileDispatchTabStyles = themedStyleSheet((colors) => ({
     paddingVertical: 7,
     gap: 6
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6
-  },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   taskPill: {
     flex: 1,
     minWidth: 0,
@@ -82,19 +78,9 @@ export const mobileDispatchTabStyles = themedStyleSheet((colors) => ({
     gap: 5,
     paddingHorizontal: 8
   },
-  segmentBtnActive: {
-    backgroundColor: colors.bgBase
-  },
-  segmentText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: colors.textMuted,
-    flexShrink: 1
-  },
-  segmentTextActive: {
-    fontWeight: '700',
-    color: colors.textPrimary
-  },
+  segmentBtnActive: { backgroundColor: colors.bgBase },
+  segmentText: { fontSize: 12, fontWeight: '500', color: colors.textMuted, flexShrink: 1 },
+  segmentTextActive: { fontWeight: '700', color: colors.textPrimary },
   compactIconBtn: {
     width: 30,
     height: 30,
@@ -260,7 +246,21 @@ export const mobileRightChatPaneStyles = themedStyleSheet((colors) => ({
   userBubble: { alignSelf: 'flex-end', maxWidth: '86%', backgroundColor: colors.translucentFill },
   agentBubble: { alignSelf: 'flex-start', maxWidth: '94%', backgroundColor: colors.bgPanel },
   msgText: { fontSize: 13, lineHeight: 19, color: colors.textPrimary },
-  actionRow: { flexDirection: 'row', alignItems: 'center', marginLeft: -4 },
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginLeft: -4
+  },
+  sentBadge: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: colors.agentDone,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: colors.translucentFill
+  },
   composer: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -16,6 +16,7 @@ import {
   scrollDispatchWebviewToBottom,
   useDispatchGeminiSwitch
 } from './use-dispatch-gemini-switch'
+import { buildMarkGeminiSentScript } from '../../../../shared/dispatch/dispatch-sent-marks'
 import {
   buildActivateGeminiNotebookScript,
   decideDisallowedDispatchNavigation,
@@ -35,6 +36,7 @@ export type DispatchGeminiPaneHandle = {
       images?: readonly DispatchGeminiImageAttachment[]
     }
   ) => Promise<{ ok: boolean; usedClipboard: boolean; attachedImages?: number }>
+  markSent?: (text: string, taskId?: string) => void
   navigate: (url: string, options?: { force?: boolean; taskId?: string }) => boolean | void
   goBack: () => void
   reload: () => void
@@ -340,6 +342,12 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
             options?.skipClipboardFallback,
             options?.images
           ),
+        markSent: (text: string) => {
+          const wv = webviewRef.current
+          if (wv && isGeminiOriginUrl(currentUrlRef.current)) {
+            void wv.executeJavaScript(buildMarkGeminiSentScript(text)).catch(() => undefined)
+          }
+        },
         navigate: (url: string, options) =>
           navigateDispatchWebview({
             webview: webviewRef.current,

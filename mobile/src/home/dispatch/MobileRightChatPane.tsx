@@ -26,6 +26,10 @@ import { formatDispatchSubTabTitle } from '../../../../src/shared/dispatch/dispa
 import type { AgentReadResult } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
 import { splitTaskGoalSegments } from '../../../../src/shared/dispatch/dispatch-task-goal-highlight'
+import {
+  isMarkedReturnedToGemini,
+  useDispatchSentMarksVersion
+} from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
@@ -60,6 +64,7 @@ export function MobileRightChatPane(props: {
   const t = useMobileTranslation()
   const colors = useMobileColors()
   const styles = useThemedStyles(paneStyles)
+  useDispatchSentMarksVersion()
   const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null)
   const isVisible = props.visible ?? true
   const [messages, setMessages] = useState<MsgItem[]>([])
@@ -297,6 +302,9 @@ export function MobileRightChatPane(props: {
                   >
                     <Undo2 size={14} color={colors.textMuted} />
                   </Pressable>
+                  {isMarkedReturnedToGemini(msg.text, msg.id) ? (
+                    <Text style={styles.sentBadge}>✓ 已发回 Gemini</Text>
+                  ) : null}
                 </View>
               ) : null}
             </View>

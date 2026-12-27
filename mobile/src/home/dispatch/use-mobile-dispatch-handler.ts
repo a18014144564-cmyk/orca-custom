@@ -21,7 +21,7 @@ export function useMobileDispatchHandler(args: {
   setCreating: (value: boolean) => void
   setBusy: (value: boolean) => void
   setNotice: (notice: { tone: 'ok' | 'warn'; text: string } | null) => void
-  onDispatchSuccess?: () => void
+  onDispatchSuccess?: (sentText?: string) => void
 }) {
   const t = useMobileTranslation()
   const {
@@ -75,7 +75,7 @@ export function useMobileDispatchHandler(args: {
           if (launched.promptOutcome !== 'not-delivered') {
             setPrompt('')
             setSuggestedAction(null)
-            onDispatchSuccess?.()
+            onDispatchSuccess?.(content)
           }
           setNotice({
             tone: launched.warning ? 'warn' : 'ok',
@@ -129,7 +129,7 @@ export function useMobileDispatchHandler(args: {
           if (launched.promptOutcome !== 'not-delivered') {
             setPrompt('')
             setSuggestedAction(null)
-            onDispatchSuccess?.()
+            onDispatchSuccess?.(content)
           }
           setNotice({ tone: launched.warning ? 'warn' : 'ok', text: launched.warning || '已派发' })
           return
@@ -143,7 +143,7 @@ export function useMobileDispatchHandler(args: {
           if (answered.answered) {
             setPrompt('')
             setSuggestedAction(null)
-            onDispatchSuccess?.()
+            onDispatchSuccess?.(content)
             setNotice({
               tone: 'ok',
               text: `已作为审批回复提交给「${answered.botName ?? activeWindow.botName ?? 'Bot'}」，审批已关闭并开始执行`
@@ -189,7 +189,7 @@ export function useMobileDispatchHandler(args: {
           if (launched.promptOutcome !== 'not-delivered') {
             setPrompt('')
             setSuggestedAction(null)
-            onDispatchSuccess?.()
+            onDispatchSuccess?.(content)
           }
           setNotice({ tone: launched.warning ? 'warn' : 'ok', text: launched.warning || '已派发' })
           return
@@ -210,7 +210,7 @@ export function useMobileDispatchHandler(args: {
         if (res.ok) {
           setPrompt('')
           setSuggestedAction(null)
-          onDispatchSuccess?.()
+          onDispatchSuccess?.(content)
         }
         setNotice({ tone: res.ok ? 'ok' : 'warn', text: res.note })
       } catch (error) {

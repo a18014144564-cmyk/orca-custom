@@ -85,6 +85,7 @@ export function useDispatchHandlers(args: {
             updatedAt: Date.now()
           }))
           if (launched.promptOutcome !== 'not-delivered') {
+            geminiRef.current?.markSent?.(content, activeTask.id)
             setPrompt('')
             setSuggestedAction(null)
             onDispatchSuccess?.()
@@ -188,6 +189,7 @@ export function useDispatchHandlers(args: {
             text: content
           })
           if (answered.answered) {
+            geminiRef.current?.markSent?.(content, activeTask.id)
             setPrompt('')
             setSuggestedAction(null)
             onDispatchSuccess?.()
@@ -222,6 +224,7 @@ export function useDispatchHandlers(args: {
           updatedAt: Date.now()
         }))
         if (res.ok) {
+          geminiRef.current?.markSent?.(content, activeTask.id)
           setPrompt('')
           setSuggestedAction(null)
           onDispatchSuccess?.()
@@ -236,6 +239,7 @@ export function useDispatchHandlers(args: {
     [
       activeTask,
       activeWindow,
+      geminiRef,
       onDispatchSuccess,
       prompt,
       setBusy,

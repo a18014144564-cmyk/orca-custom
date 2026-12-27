@@ -26,6 +26,7 @@ import {
 } from '../../../../src/shared/dispatch/dispatch-gemini-scripts'
 import { handleMobileGeminiBridgeMessage } from './mobile-dispatch-gemini-bridge'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
+import { buildMarkGeminiSentScript } from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import {
   isSameGeminiUrl,
   shouldActivateNotebookOnTaskSwitch
@@ -37,6 +38,7 @@ import { parseSafeExternalUrl } from './mobile-dispatch-picker-options'
 
 export type MobileDispatchGeminiHandle = {
   fillInput: (text: string) => Promise<{ ok: boolean; usedClipboard: boolean }>
+  markSent?: (text: string) => void
   rescanNotebooks: () => Promise<{ count: number }>
   activateNotebook: (name: string) => void
   navigate?: (url: string) => void
@@ -245,6 +247,11 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
             return { ok: false, usedClipboard: true }
           } catch {
             return { ok: false, usedClipboard: false }
+          }
+        },
+        markSent: (text: string) => {
+          if (webviewRef.current && isGeminiOriginUrl(currentUrlRef.current)) {
+            webviewRef.current.injectJavaScript(`${buildMarkGeminiSentScript(text)}; true;`)
           }
         },
         rescanNotebooks,

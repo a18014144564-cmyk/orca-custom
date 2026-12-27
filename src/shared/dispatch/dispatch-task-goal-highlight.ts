@@ -51,7 +51,7 @@ export function splitTaskGoalSegments(input: string): TaskGoalSegment[] {
 export function buildGeminiTaskGoalHighlightJsSnippet(): string {
   return `
   const GOAL_HL_CLASS = 'orca-goal-hl';
-  const CODE_GOAL_RE = /(?:^|\\n)([\\t ]*(?:【[^】\\n]{2,36}】[^\\n]*|\\d+[.、]\\s*\\*\\*[^*\\n]{2,60}\\*\\*[^\\n]*|#{1,3}\\s+[^\\n]{2,80}))/g;
+  const CODE_GOAL_RE = /(?:^|\\n)([\\t ]*(?:【[^】\\n]{2,48}】[^\\n]*|\\d+[.、]\\s*\\*\\*[^*\\n]{2,60}\\*\\*[^\\n]*|#{1,3}\\s+[^\\n]+))/g;
   const PROSE_GOAL_RE = /(【(?:任务目标|目标)】[^\\n]*)/g;
 
   function highlightTextNode(node, isCode) {

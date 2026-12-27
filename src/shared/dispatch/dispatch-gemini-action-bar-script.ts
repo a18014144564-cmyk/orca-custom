@@ -40,7 +40,11 @@ export function buildDispatchActionBarJsSnippet(): string {
       '.orca-goal-hl{color:#b45309!important;font-weight:700!important;}',
       'body.dark-theme .orca-goal-hl,[data-theme="dark"] .orca-goal-hl{color:#fbbf24!important;font-weight:700!important;}',
       '@media (prefers-color-scheme: dark){.orca-goal-hl{color:#fbbf24!important;font-weight:700!important;}}',
-      'code-block .orca-goal-hl,pre .orca-goal-hl,code .orca-goal-hl{color:#fbbf24!important;font-weight:700!important;background:rgba(251,191,36,0.14);border-radius:3px;padding:0 2px;}'
+      'code-block .orca-goal-hl,pre .orca-goal-hl,code .orca-goal-hl{color:#fbbf24!important;font-weight:700!important;background:rgba(251,191,36,0.14);border-radius:3px;padding:0 2px;}',
+      '.orca-sent-pill{position:fixed;top:0;left:0;pointer-events:none;display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:999px;font:500 10px/1.3 system-ui,-apple-system,"PingFang SC",sans-serif;background:rgba(16,185,129,0.14);color:#059669;border:1px solid rgba(16,185,129,0.28);will-change:transform;}',
+      'body.dark-theme ~ #' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.3);}',
+      '@media (prefers-color-scheme: dark){#' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.3);}}',
+      '.orca-sent-pill[data-code-block="1"]{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.32);}'
     ].join('');
     (document.head || document.documentElement).appendChild(style);
   }
@@ -115,8 +119,52 @@ export function buildDispatchActionBarJsSnippet(): string {
 
   const responseBars = new WeakMap();
   const codeBars = new WeakMap();
+  const sentPills = new WeakMap();
   const activeBarEls = new Set();
   const barTargets = new WeakMap();
+  const SENT_STORAGE_KEY = '__orca_dispatch_sent_v1';
+  const sentSigs = new Set();
+
+  function orcaFp(raw) {
+    const normalized = String(raw || '').replace(/\\s+/g, ' ').trim();
+    if (!normalized) return '';
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < normalized.length; i++) {
+      hash ^= normalized.charCodeAt(i);
+      hash = Math.imul(hash, 0x01000193);
+    }
+    return (hash >>> 0).toString(36);
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(SENT_STORAGE_KEY) || '[]');
+    if (Array.isArray(saved)) saved.forEach((s) => typeof s === 'string' && s && sentSigs.add(s));
+  } catch {}
+
+  window.__orcaDispatchMarkSent = function(sig) {
+    if (!sig) return;
+    sentSigs.add(sig);
+    while (sentSigs.size > 120) {
+      const first = sentSigs.values().next().value;
+      if (first) sentSigs.delete(first); else break;
+    }
+    try { localStorage.setItem(SENT_STORAGE_KEY, JSON.stringify(Array.from(sentSigs))); } catch {}
+    if (typeof syncOverlay === 'function') syncOverlay();
+  };
+
+  function getOrCreateSentPill(targetNode, isCode) {
+    let pill = sentPills.get(targetNode);
+    if (!pill) {
+      pill = document.createElement('span');
+      pill.className = 'orca-sent-pill';
+      if (isCode) pill.setAttribute('data-code-block', '1');
+      pill.textContent = '✓ 已发 Orca';
+      sentPills.set(targetNode, pill);
+      barTargets.set(pill, targetNode);
+      ensureOverlayRoot().appendChild(pill);
+    }
+    return pill;
+  }
 
   function getOrCreateResponseBar(modelNode) {
     let bar = responseBars.get(modelNode);
@@ -174,6 +222,18 @@ export function buildDispatchActionBarJsSnippet(): string {
       const left = firstBtn ? Math.max(8, rect.left - 58) : Math.max(8, rect.right - 64);
       const top = rect.top + (rect.height - 26) / 2;
       placeBar(getOrCreateCodeBar(block), left, top, minTop, maxBottom);
+      if (sentSigs.size > 0 && sentSigs.has(orcaFp(extractCodeBlockText(block)))) {
+        const bRect = block.getBoundingClientRect();
+        if (bRect.width > 90 && bRect.height > 44) {
+          placeBar(
+            getOrCreateSentPill(block, true),
+            Math.max(8, bRect.right - 82),
+            bRect.bottom - 24,
+            minTop,
+            maxBottom
+          );
+        }
+      }
     });
   }
 ${buildGeminiTaskGoalHighlightJsSnippet()}`

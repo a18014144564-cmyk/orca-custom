@@ -9,6 +9,7 @@ import {
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import type { DispatchGeminiImageAttachment } from '../../../../shared/dispatch/dispatch-gemini-fill-script'
 import { consumeDispatchApprovalDecision } from '../../../../shared/dispatch/dispatch-return-sanitize'
+import { markReturnedToGemini } from '../../../../shared/dispatch/dispatch-sent-marks'
 import {
   buildReturnToGeminiMessage,
   getDispatchState,
@@ -137,6 +138,9 @@ export function returnChatReplyToDispatchGemini(
     message: buildReturnToGeminiMessage(binding.window, summary, approval),
     ...(images ? { images } : {}),
     createdAt: Date.now()
+  }
+  if (trimmed) {
+    markReturnedToGemini(trimmed)
   }
   selectDispatchTask(binding.task.id)
   if (useAppStore.getState().activeView !== 'dispatch') {

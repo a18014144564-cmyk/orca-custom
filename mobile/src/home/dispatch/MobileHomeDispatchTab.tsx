@@ -153,7 +153,12 @@ export function MobileHomeDispatchTab(props: {
     setCreating: (open) => open && openWizard('create'),
     setBusy,
     setNotice,
-    onDispatchSuccess: () => setComposerOpen(false)
+    onDispatchSuccess: (sentText) => {
+      if (sentText) {
+        geminiRef.current?.markSent?.(sentText)
+      }
+      setComposerOpen(false)
+    }
   })
   const handleActionFromGemini = useCallback((action: 'send-bound' | 'new-tab', text: string) => {
     setPrompt(text)

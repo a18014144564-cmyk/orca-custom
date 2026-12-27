@@ -229,6 +229,16 @@ ${buildDispatchActionBarJsSnippet()}
         const left = Math.min(window.innerWidth - 72, rect.right + 6);
         const top = rect.top + (rect.height - 28) / 2;
         placeBar(getOrCreateResponseBar(node), left, top, minTop, maxBottom);
+        if (sentSigs.size > 0 && sentSigs.has(orcaFp(extractText(node)))) {
+          const nRect = node.getBoundingClientRect();
+          placeBar(
+            getOrCreateSentPill(node, false),
+            Math.max(left + 74, Math.min(window.innerWidth - 86, nRect.right - 84)),
+            top + 4,
+            minTop,
+            maxBottom
+          );
+        }
       }
     });
 
