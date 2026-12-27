@@ -1,23 +1,40 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { QrCode, RefreshCw, Unplug } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import React, { useEffect, useState } from 'react'
+import {
+  CheckSquare,
+  FileCheck2,
+  FileSpreadsheet,
+  MessageSquare,
+  QrCode,
+  RefreshCw,
+  Users
+} from 'lucide-react'
 import { cn } from '@/lib/class-names'
+import { DingTalkIcon } from './DingTalkIcon'
 import { DingTalkQrBindPage } from './DingTalkQrBindPage'
 import {
   disconnectDingTalkWorkspace,
   refreshDingTalkStatus,
   useDingTalkStore
 } from './dingtalk-status-store'
-import { GuanlanSealLogo, resolveGuanlanCoBranding } from './GuanlanBrand'
-import { readStoredManagedUserSummary } from './types'
+import { DEFAULT_DINGTALK_CAPABILITIES } from './types'
 
-/**
- * D1: DingTalk workspace connection overview page for VITE_ORCA_MANAGED=1.
- * Shows live connection status, 5 capability lights, and migrated monthly quota bar.
- */
+const capabilityIcons = {
+  im: MessageSquare,
+  contact: Users,
+  todo: CheckSquare,
+  oa: FileCheck2,
+  drive: FileSpreadsheet
+}
+
+function friendlyDingTalkName(value: string | null): string | undefined {
+  const name = value?.trim()
+  if (!name || !/\p{Script=Han}/u.test(name) || /\p{Script=Latin}|接口用量|水位|配额/u.test(name)) {
+    return undefined
+  }
+  return name
+}
+
 export default function FengshenDingTalkPage(): React.JSX.Element {
-  const user = useMemo(() => readStoredManagedUserSummary(), [])
-  const branding = useMemo(() => resolveGuanlanCoBranding(user.tenantName), [user.tenantName])
   const store = useDingTalkStore()
   const [subView, setSubView] = useState<'overview' | 'qr'>('overview')
   const [notice, setNotice] = useState<string | null>(null)
@@ -28,22 +45,47 @@ export default function FengshenDingTalkPage(): React.JSX.Element {
   }, [])
 
   const isConnected = store.connection.status === 'connected'
+  const accountName = friendlyDingTalkName(store.connection.accountName)
+  const orgName = friendlyDingTalkName(store.connection.orgName)
+  const bindingLabel = [accountName && `账号：${accountName}`, orgName && `企业：${orgName}`]
+    .filter(Boolean)
+    .join(' · ')
+  const statusTitle = isConnected
+    ? '已连接钉钉工作区'
+    : store.connection.status === 'expired'
+      ? '钉钉授权已过期'
+      : '未绑定钉钉工作区'
+  const statusNotice = notice || (store.error ? '暂时无法核验钉钉连接，请稍后重新检测。' : null)
+
   const quota = store.quota
+  const [fallbackMonth] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
+  const monthLabel = quota?.month || fallbackMonth
   const quotaLimit = quota?.monthlyLimit ?? quota?.limit ?? 10000
   const quotaUsed = quota?.used ?? 0
   const quotaRemaining = quota?.remaining ?? Math.max(0, quotaLimit - quotaUsed)
-  const quotaPct = quotaLimit > 0 ? Math.min(100, Math.round((quotaUsed / quotaLimit) * 100)) : 0
+  const quotaPct = quotaLimit > 0 ? Math.max(0, Math.min(100, (quotaUsed / quotaLimit) * 100)) : 0
   const paused = Boolean(quota?.employeeQuotaPaused ?? quota?.employeePollingPaused)
-  const readyCount = store.connection.capabilities.filter((c) => c.ready).length
+  const watermark = quota?.watermarkLevel
+  const quotaProtected = paused || watermark === 'breaker_90' || watermark === 'exhausted_100'
+  const quotaWarning = watermark === 'warn_70'
+
+  const capabilities = DEFAULT_DINGTALK_CAPABILITIES.map((capability) => ({
+    ...capability,
+    ready: store.connection.capabilities.some(({ id, ready }) => id === capability.id && ready)
+  }))
+  const readyCount = capabilities.filter(({ ready }) => ready).length
 
   const handleDisconnect = async (): Promise<void> => {
     setDisconnecting(true)
     setNotice(null)
     try {
       await disconnectDingTalkWorkspace()
-      setNotice('已断开当前钉钉工作区连接。')
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : '断开连接失败，请稍后重试。')
+      setNotice('已解除当前钉钉工作区绑定。')
+    } catch {
+      setNotice('解除绑定失败，请稍后重试。')
     } finally {
       setDisconnecting(false)
     }
@@ -54,7 +96,7 @@ export default function FengshenDingTalkPage(): React.JSX.Element {
       <DingTalkQrBindPage
         onBack={() => setSubView('overview')}
         onConnected={() => {
-          setNotice('钉钉工作区绑定成功，协同能力已全部点亮。')
+          setNotice('钉钉工作区绑定成功。')
           setSubView('overview')
         }}
       />
@@ -62,216 +104,192 @@ export default function FengshenDingTalkPage(): React.JSX.Element {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-          <div className="flex items-start gap-3">
-            <GuanlanSealLogo size={36} className="mt-0.5 rounded-lg shadow-2xs" />
-            <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight">钉钉协同</h1>
-                <span className="rounded bg-[#ea580c]/12 px-2 py-0.5 text-[11px] font-semibold text-[#c2410c] dark:bg-[#ea580c]/20 dark:text-[#fb923c]">
-                  {branding.documentTitle}
-                </span>
-              </div>
-              <p className="text-xs leading-5 text-muted-foreground">
-                管理钉钉工作区连接状态，授权后可在参谋对话与定时任务中查通讯录、发群报、管待办。
-              </p>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 gap-1.5 text-xs"
-            disabled={store.checking}
-            onClick={() => void refreshDingTalkStatus()}
-          >
-            <RefreshCw className={cn('size-3.5', store.checking && 'animate-spin')} />
-            <span>{store.checking ? '检测中…' : '立即检测连接状态'}</span>
-          </Button>
-        </header>
-
-        {notice || store.error ? (
-          <div className="rounded-lg border border-border bg-muted/45 px-3.5 py-2 text-xs text-foreground">
-            {notice || store.error}
-          </div>
-        ) : null}
-
-        {/* 连接状态主卡 */}
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-[#FFFFFF] text-[#0D0D0D]">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-5 sm:px-6">
         <section
           className={cn(
-            'rounded-xl border p-5',
-            isConnected
-              ? 'border-emerald-500/35 bg-emerald-500/[0.04]'
-              : 'border-[#ea580c]/35 bg-[#ea580c]/[0.05]'
+            'rounded-2xl border p-5',
+            isConnected ? 'border-[#BBE5CE] bg-[#F3FBF6]' : 'border-[#F5C5A6] bg-[#FFF8F4]'
           )}
         >
-          <div
-            className={cn(
-              'flex flex-wrap items-center justify-between gap-3 border-b pb-3.5',
-              isConnected ? 'border-emerald-500/20' : 'border-[#ea580c]/20'
-            )}
-          >
-            <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <span
-                aria-hidden
                 className={cn(
-                  'size-2.5 shrink-0 rounded-full',
+                  'flex size-10 shrink-0 items-center justify-center rounded-xl',
                   isConnected
-                    ? 'bg-emerald-600 shadow-[0_0_0_4px_rgba(22,163,74,0.16)]'
-                    : 'animate-pulse bg-[#ea580c] shadow-[0_0_0_4px_rgba(234,88,12,0.18)]'
-                )}
-              />
-              <h2
-                className={cn(
-                  'text-sm font-bold',
-                  isConnected
-                    ? 'text-emerald-800 dark:text-emerald-300'
-                    : 'text-[#9a3412] dark:text-[#fb923c]'
+                    ? 'bg-emerald-600/12 text-emerald-700'
+                    : 'bg-[#EA580C]/10 text-[#EA580C]'
                 )}
               >
-                当前连接状态：
-                {isConnected
-                  ? '已连接（运行正常）'
-                  : store.connection.status === 'expired'
-                    ? '授权凭证已过期'
-                    : '未绑定钉钉工作区'}
-              </h2>
+                <DingTalkIcon className="size-5" strokeWidth={1.85} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <h1 className="text-[16px] font-semibold text-[#0D0D0D]">{statusTitle}</h1>
+                  {isConnected ? (
+                    <span className="rounded-full bg-emerald-600/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                      已就绪
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-xs break-words text-[#666666]">
+                  {isConnected && bindingLabel ? `${bindingLabel}。` : null}
+                  个人席位独立授权，账号互不串号，随时可一键解绑。
+                </p>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {isConnected ? (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-7 gap-1 text-xs"
-                    onClick={() => setSubView('qr')}
-                  >
-                    <QrCode className="size-3.5" />
-                    <span>重新扫码换绑</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={disconnecting}
-                    className="h-7 gap-1 border-[#ea580c]/30 text-xs text-[#c2410c] hover:bg-[#ea580c]/10 dark:text-[#fb923c]"
-                    onClick={() => void handleDisconnect()}
-                  >
-                    <Unplug className="size-3.5" />
-                    <span>{disconnecting ? '断开中…' : '断开连接'}</span>
-                  </Button>
-                </>
-              ) : (
-                <Button
+            {isConnected ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
                   type="button"
-                  size="sm"
-                  className="h-8 gap-1.5 bg-[#ea580c] text-xs font-semibold text-white hover:bg-[#c2410c]"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#ECECEC] bg-white px-3.5 text-xs font-medium transition-colors hover:bg-[#F5F5F5]"
                   onClick={() => setSubView('qr')}
                 >
                   <QrCode className="size-3.5" />
-                  <span>立即扫码授权</span>
-                </Button>
-              )}
+                  重新扫码换绑
+                </button>
+                <button
+                  type="button"
+                  disabled={disconnecting}
+                  className="inline-flex h-9 items-center rounded-full border border-[#F5C5A6] px-3.5 text-xs font-medium text-[#C2410C] transition-colors hover:bg-[#FFF8F4] disabled:opacity-50"
+                  onClick={() => void handleDisconnect()}
+                >
+                  {disconnecting ? '解绑中…' : '解除绑定'}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#EA580C] px-4 text-xs font-medium text-white transition-colors hover:bg-[#C2410C]"
+                onClick={() => setSubView('qr')}
+              >
+                <QrCode className="size-3.5" />
+                立即扫码授权
+              </button>
+            )}
+          </div>
+
+          {statusNotice ? (
+            <p role="status" className="mt-3 text-xs text-[#555555]">
+              {statusNotice}
+            </p>
+          ) : null}
+
+          <div
+            className={cn(
+              'mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-[#666666]',
+              isConnected ? 'border-[#BBE5CE]/70' : 'border-[#F5C5A6]/60'
+            )}
+          >
+            <span>
+              {isConnected
+                ? '当前连接正常，所有协同能力可直接调用'
+                : '授权后可在对话与定时早报中查人、发群报、建待办'}
+            </span>
+            <div className="flex flex-wrap items-center gap-1">
+              <span>最近核验：{store.connection.checkedAt}</span>
+              <button
+                type="button"
+                disabled={store.checking}
+                onClick={() => void refreshDingTalkStatus()}
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[#555555] transition-colors hover:bg-black/[0.05] hover:text-[#0D0D0D] disabled:opacity-50"
+              >
+                <RefreshCw className={cn('size-3', store.checking && 'animate-spin')} />
+                {store.checking ? '检测中…' : '重新检测'}
+              </button>
             </div>
           </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-3.5 text-xs">
-            <span>
-              {isConnected ? (
-                <>
-                  绑定钉钉账号：
-                  <strong className="text-foreground">
-                    {store.connection.accountName || '已绑定账号'}
-                    {store.connection.orgName ? `（${store.connection.orgName}）` : ''}
-                  </strong>
-                </>
-              ) : (
-                <span className="text-foreground/85">
-                  {store.connection.message || '尚未绑定企业钉钉账号，扫码授权后即可启用群报推送与待办协同。'}
-                </span>
-              )}
-            </span>
-            <span className="text-muted-foreground">
-              最近状态核验：{store.connection.checkedAt}
-            </span>
-          </div>
         </section>
 
-        {/* 5 大协同能力就绪灯 */}
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-bold text-foreground">已就绪协同能力</h2>
-            <span className="text-[11px] text-muted-foreground">
-              {readyCount}/{store.connection.capabilities.length} 项已点亮
-            </span>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {store.connection.capabilities.map((cap) => (
-              <div
-                key={cap.id}
-                className={cn(
-                  'rounded-xl border px-3.5 py-3 transition-opacity',
-                  cap.ready
-                    ? 'border-border bg-card'
-                    : 'border-border/70 bg-muted/35 opacity-60'
-                )}
-              >
-                <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-                  <span
-                    aria-hidden
-                    className={cn(
-                      'size-2 shrink-0 rounded-full',
-                      cap.ready ? 'bg-emerald-600' : 'bg-muted-foreground/45'
-                    )}
-                  />
-                  <span>{cap.label}</span>
-                </div>
-                <p className="mt-1 pl-4 text-[11px] text-muted-foreground">{cap.hint}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        {/* 月度钉钉协同接口用量（由原定时任务页迁入） */}
-        <section className="rounded-xl border border-border bg-card p-5">
+        <section className="rounded-2xl border border-[#ECECEC] bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-xs font-bold text-foreground">
-              本月钉钉协同接口用量（{quota?.month || '当月'}）
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[15px] font-semibold text-[#0D0D0D]">钉钉官方月度免费额度</h2>
+              <span className="rounded-full bg-[#F5F5F5] px-2.5 py-0.5 text-[11px] font-medium text-[#666666]">
+                钉钉平台提供 · {monthLabel}
+              </span>
+            </div>
             <span
               className={cn(
-                'rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
-                paused
-                  ? 'bg-[#ea580c]/14 text-[#c2410c] dark:text-[#fb923c]'
-                  : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-400'
+                'rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                quotaProtected
+                  ? 'border-[#F5C5A6] bg-[#FFF8F4] text-[#C2410C]'
+                  : quotaWarning
+                    ? 'border-amber-200 bg-amber-50 text-amber-800'
+                    : 'border-[#BBE5CE] bg-[#F3FBF6] text-emerald-700'
               )}
             >
-              {paused ? '配额保护中（优先保障管理层查询）' : '配额充裕 · 正常'}
+              {quotaProtected
+                ? '接近上限 · 优先保障管理层'
+                : quotaWarning
+                  ? '使用较快 · 正常'
+                  : '额度充裕 · 正常'}
             </span>
           </div>
-
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
+          <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 text-xs">
+            <span className="text-[#666666]">
+              已用 <strong className="text-[#0D0D0D]">{quotaUsed.toLocaleString('zh-CN')}</strong> /{' '}
+              {quotaLimit.toLocaleString('zh-CN')} 次
+            </span>
+            <span>剩余 {quotaRemaining.toLocaleString('zh-CN')} 次</span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label="本月免费额度使用进度"
+            aria-valuenow={Math.round(quotaPct)}
+            className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#F3F4F6]"
+          >
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#18181b] to-[#ea580c] transition-all"
-              style={{ width: `${quotaPct}%` }}
+              className={cn(
+                'h-full rounded-full',
+                quotaProtected || quotaWarning ? 'bg-[#EA580C]' : 'bg-emerald-500'
+              )}
+              style={{ width: `${quotaPct}%`, minWidth: quotaUsed > 0 ? 4 : undefined }}
             />
           </div>
+          <p className="mt-2.5 text-xs text-[#666666]">
+            由钉钉平台按月免费提供，非观澜限额；接近上限时优先保障管理层查询
+          </p>
+        </section>
 
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span>
-              已用 <strong>{quotaUsed.toLocaleString('zh-CN')}</strong> /{' '}
-              {quotaLimit.toLocaleString('zh-CN')} 次（剩余{' '}
-              <strong>{quotaRemaining.toLocaleString('zh-CN')}</strong> 次）
-            </span>
-            <span className="text-[11px] text-muted-foreground">
-              达 90% 水位时将自动暂停普通成员定时同步，优先保障管理层实时查询。
-            </span>
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[15px] font-semibold text-[#0D0D0D]">
+              {isConnected ? '已解锁的协同能力' : '授权后解锁的协同能力'}
+            </h2>
+            <span className="text-xs text-[#666666]">{readyCount} / 5 项已点亮</span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {capabilities.map(({ id, label, hint, ready }) => {
+              const Icon = capabilityIcons[id]
+              return (
+                <div key={id} className="rounded-xl border border-[#ECECEC] bg-white px-4 py-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Icon
+                        aria-hidden
+                        className={cn(
+                          'size-4 shrink-0',
+                          ready ? 'text-[#EA580C]' : 'text-[#8E8E8E]'
+                        )}
+                      />
+                      <h3 className="text-[13px] font-semibold text-[#0D0D0D]">{label}</h3>
+                    </div>
+                    <span
+                      role="img"
+                      aria-label={ready ? '已点亮' : '未开启'}
+                      className={cn(
+                        'size-2 shrink-0 rounded-full',
+                        ready ? 'bg-emerald-500' : 'bg-[#D4D4D8]'
+                      )}
+                    />
+                  </div>
+                  <p className="mt-1.5 text-xs leading-5 text-[#666666]">{hint}</p>
+                </div>
+              )
+            })}
           </div>
         </section>
       </div>

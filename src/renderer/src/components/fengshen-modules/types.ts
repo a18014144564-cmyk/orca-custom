@@ -271,13 +271,15 @@ export type ManagedCronJob = {
   runs: ManagedCronRunRecord[]
 }
 
-export const DEFAULT_DINGTALK_CAPABILITIES: readonly UiDingTalkCapability[] = [
-  { id: 'contact', label: '通讯录与组织查人', ready: false, hint: '扫码绑定后启用' },
-  { id: 'im', label: '群聊消息阅读与早报推送', ready: false, hint: '扫码绑定后启用' },
-  { id: 'todo', label: '个人待办查询与创建', ready: false, hint: '扫码绑定后启用' },
-  { id: 'oa', label: 'OA 待我审批调阅', ready: false, hint: '扫码绑定后启用' },
-  { id: 'drive', label: '钉钉在线表格与云盘读写', ready: false, hint: '扫码绑定后启用' }
+const dingTalkCapabilityCopy: [UiDingTalkCapabilityId, string, string][] = [
+  ['im', '群聊消息阅读与早报推送', '把经营早报与异常提醒直接发到指定工作群'],
+  ['contact', '通讯录与组织查人', '按部门或站点快速定位对应负责人'],
+  ['todo', '个人待办查询与创建', '把对话里拍板的事项直接记入钉钉待办'],
+  ['oa', 'OA 待我审批调阅', '随时汇总待办审批单，不错过关键签批'],
+  ['drive', '钉钉在线表格与云盘读写', '直接读取或整理钉钉表格与共享文档']
 ]
+export const DEFAULT_DINGTALK_CAPABILITIES: readonly UiDingTalkCapability[] =
+  dingTalkCapabilityCopy.map(([id, label, hint]) => ({ id, label, hint, ready: false }))
 
 /** Builds a standard 5-field cron expression from the visual Chinese schedule picker. */
 export function buildCronExpressionFromPreset(preset: SchedulePreset): string {

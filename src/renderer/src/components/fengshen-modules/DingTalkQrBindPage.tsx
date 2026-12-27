@@ -7,7 +7,7 @@ import {
   refreshDingTalkStatus,
   startDingTalkDeviceBind
 } from './dingtalk-status-store'
-import { sanitizeUiErrorMessage, type UiDingTalkDeviceBindChallenge } from './types'
+import type { UiDingTalkDeviceBindChallenge } from './types'
 
 export type DingTalkQrBindPageProps = {
   onBack: () => void
@@ -114,9 +114,9 @@ export function DingTalkQrBindPage({
             }
           })
         }, POLL_INTERVAL_MS)
-      } catch (err) {
+      } catch {
         if (!cancelled) {
-          setError(sanitizeUiErrorMessage(err, '获取钉钉授权二维码失败，请稍后重试。'))
+          setError('获取钉钉授权二维码失败，请稍后重试。')
           setLoading(false)
         }
       }
@@ -159,7 +159,7 @@ export function DingTalkQrBindPage({
       if (status.status === 'connected') {
         onConnectedRef.current()
       } else {
-        setError(status.message || '暂未检测到手机端完成确认，请扫码授权后稍候再试。')
+        setError('暂未检测到手机端完成确认，请扫码授权后稍候再试。')
       }
     } finally {
       setChecking(false)
@@ -167,7 +167,7 @@ export function DingTalkQrBindPage({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-[#FFFFFF] px-4 py-5 text-[#0D0D0D] sm:px-6">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
         <header className="flex items-center gap-2.5 border-b border-border pb-3.5">
           <Button
@@ -178,7 +178,7 @@ export function DingTalkQrBindPage({
             onClick={handleBack}
           >
             <ArrowLeft className="size-3.5" />
-            <span>返回钉钉连接状态</span>
+            <span>返回钉钉连接</span>
           </Button>
           <span className="text-muted-foreground/50">|</span>
           <h1 className="text-base font-bold tracking-tight">钉钉工作区绑定扫码</h1>
@@ -238,7 +238,11 @@ export function DingTalkQrBindPage({
                 className="h-6 gap-1 px-2 text-[11px]"
                 onClick={() => void handleCopyCode()}
               >
-                {copied ? <Check className="size-3 text-emerald-600" /> : <Copy className="size-3" />}
+                {copied ? (
+                  <Check className="size-3 text-emerald-600" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
                 <span>{copied ? '已复制' : '复制'}</span>
               </Button>
             </div>
