@@ -11,16 +11,19 @@ import {
 import { PanelLeftOpen } from 'lucide-react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
+import { appStoreActions } from '@/store/actions'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { RecoverableRenderErrorBoundary } from '../error-boundaries/RecoverableRenderErrorBoundary'
 import { GuanlanSealLogo } from './GuanlanBrand'
 import { ManagedSidebarNav } from './ManagedSidebarNav'
 import { refreshManagedChatHistory } from './managed-chat-store'
 import {
-  readStoredManagedUserSummary,
-  resolveDataSyncBadgeState,
-  type DataSyncBadgeState
-} from './types'
+  refreshGlobalCollectionStatus,
+  resolveLiveDataSyncBadgeState,
+  useCollectionStatusStore,
+  type LiveDataSyncBadgeState
+} from './collection-status-store'
+import { readStoredManagedUserSummary } from './types'
 
 const FengshenModulesPage = lazy(() => import('./FengshenModulesPage'))
 const FengshenCronPage = lazy(() => import('./FengshenCronPage'))
@@ -40,7 +43,7 @@ function isDesktopViewport(): boolean {
   return window.matchMedia(DESKTOP_QUERY).matches
 }
 
-function ManagedDataSyncBadge({ state }: { state: DataSyncBadgeState }): React.JSX.Element {
+function ManagedDataSyncBadge({ state }: { state: LiveDataSyncBadgeState }): React.JSX.Element {
   const detailsRef = useRef<HTMLDetailsElement>(null)
   const tone = state.tone
 
@@ -58,20 +61,41 @@ function ManagedDataSyncBadge({ state }: { state: DataSyncBadgeState }): React.J
     return () => document.removeEventListener('pointerdown', handleOutsidePress, true)
   }, [tone])
 
+  function openCollection(): void {
+    if (detailsRef.current) {
+      detailsRef.current.open = false
+    }
+    appStoreActions.setActiveView('artifacts')
+  }
+
   if (tone === 'warning') {
-    return (
+    const badgeClass =
+      'flex min-w-0 items-center gap-1.5 rounded-full bg-[#E85D1F]/10 px-3 py-1 text-xs leading-4 font-medium text-[#E85D1F] transition-colors hover:bg-[#E85D1F]/15'
+    const contents = (
+      <>
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
+        <span className="min-w-0">{state.label}</span>
+      </>
+    )
+    return state.openCollectionInApp ? (
+      <button type="button" title={state.detail} className={badgeClass} onClick={openCollection}>
+        {contents}
+      </button>
+    ) : (
       <a
         href={state.actionHref}
         target="_blank"
         rel="noopener noreferrer"
         title={state.detail}
-        className="flex min-w-0 items-center gap-1.5 rounded-full bg-[#E85D1F]/10 px-3 py-1 text-xs leading-4 font-medium text-[#E85D1F] transition-colors hover:bg-[#E85D1F]/15"
+        className={badgeClass}
       >
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
-        <span className="min-w-0">{state.label}</span>
+        {contents}
       </a>
     )
   }
+
+  const actionClass =
+    'mt-2 inline-block rounded-md py-0.5 font-medium text-[#0D0D0D] underline underline-offset-2 hover:text-[#666666]'
 
   return (
     <details
@@ -90,14 +114,20 @@ function ManagedDataSyncBadge({ state }: { state: DataSyncBadgeState }): React.J
       </summary>
       <div className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-black/[0.08] bg-white p-3 text-xs leading-5 shadow-[0_4px_20px_rgba(0,0,0,0.08)]">
         <p className="text-[#666666]">{state.detail}</p>
-        <a
-          href={state.actionHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-2 inline-block rounded-md py-0.5 font-medium text-[#0D0D0D] underline underline-offset-2 hover:text-[#666666]"
-        >
-          {state.actionLabel}
-        </a>
+        {state.openCollectionInApp ? (
+          <button type="button" className={actionClass} onClick={openCollection}>
+            {state.actionLabel}
+          </button>
+        ) : (
+          <a
+            href={state.actionHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={actionClass}
+          >
+            {state.actionLabel}
+          </a>
+        )}
       </div>
     </details>
   )
@@ -105,7 +135,9 @@ function ManagedDataSyncBadge({ state }: { state: DataSyncBadgeState }): React.J
 
 export default function ManagedGuanlanShell(): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
-  const syncBadge = useMemo(() => resolveDataSyncBadgeState(readStoredManagedUserSummary()), [])
+  const userSummary = useMemo(() => readStoredManagedUserSummary(), [])
+  const liveStatus = useCollectionStatusStore((state) => state.status)
+  const syncBadge = resolveLiveDataSyncBadgeState(userSummary, liveStatus)
   const isDesktop = useSyncExternalStore(subscribeToDesktopViewport, isDesktopViewport, () => false)
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
@@ -148,6 +180,10 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
 
   useEffect(() => {
     void refreshManagedChatHistory()
+  }, [])
+
+  useEffect(() => {
+    void refreshGlobalCollectionStatus()
   }, [])
 
   useEffect(() => {

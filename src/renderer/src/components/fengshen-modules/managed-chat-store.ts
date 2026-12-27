@@ -10,6 +10,7 @@ export type ManagedChatSessionEntry = {
   title: string
   createdAt: number
   initialPrompt?: string
+  kind?: 'advisor' | 'collection_diagnosis'
 }
 
 export type ManagedChatSessionGroup<T> = {
@@ -68,7 +69,8 @@ function readStoredSessions(): ManagedChatSessionEntry[] {
         typeof item === 'object' &&
         typeof item.sessionId === 'string' &&
         item.sessionId.length > 0 &&
-        typeof item.title === 'string'
+        typeof item.title === 'string' &&
+        (item.kind === undefined || item.kind === 'advisor' || item.kind === 'collection_diagnosis')
     )
   } catch {
     return []
@@ -77,10 +79,11 @@ function readStoredSessions(): ManagedChatSessionEntry[] {
 
 function persistSessions(sessions: readonly ManagedChatSessionEntry[]): void {
   try {
-    const recentSessions = sessions.slice(0, 30).map(({ sessionId, title, createdAt }) => ({
+    const recentSessions = sessions.slice(0, 30).map(({ sessionId, title, createdAt, kind }) => ({
       sessionId,
       title,
-      createdAt
+      createdAt,
+      kind
     }))
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(recentSessions))
   } catch {
@@ -120,11 +123,19 @@ export function getManagedChatStoreSnapshot(): ManagedChatStoreState {
   return state
 }
 
-export function useManagedChatStore(): ManagedChatStoreState {
+export function useManagedChatStore<T = ManagedChatStoreState>(
+  selector?: (state: ManagedChatStoreState) => T
+): T {
   return useSyncExternalStore(
     subscribeManagedChatStore,
-    getManagedChatStoreSnapshot,
-    getManagedChatStoreSnapshot
+    () =>
+      selector
+        ? selector(getManagedChatStoreSnapshot())
+        : (getManagedChatStoreSnapshot() as unknown as T),
+    () =>
+      selector
+        ? selector(getManagedChatStoreSnapshot())
+        : (getManagedChatStoreSnapshot() as unknown as T)
   )
 }
 
@@ -135,6 +146,24 @@ export function selectManagedChatSession(sessionId: string | null): void {
 
 export function resetToNewManagedChat(): void {
   selectManagedChatSession(null)
+}
+
+export function startCollectionDiagnosisChat(options?: {
+  title?: string
+}): ManagedChatSessionEntry {
+  const entry: ManagedChatSessionEntry = {
+    sessionId: `diag-${createNonSecureContextUuid()}`,
+    title: options?.title?.trim() || '数据采集诊断',
+    createdAt: Date.now(),
+    kind: 'collection_diagnosis'
+  }
+  setState((prev) => {
+    const sessions = [entry, ...prev.sessions]
+    persistSessions(sessions)
+    return { ...prev, sessions, activeSessionId: entry.sessionId, error: null }
+  })
+  appStoreActions.setActiveView('terminal')
+  return entry
 }
 
 export function startNewManagedAdvisorChat(options?: {

@@ -2,22 +2,61 @@
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { appStoreActions } from '@/store/actions'
+import {
+  CollectionDiagnosisChatView,
+  resetCollectionDiagnosisChatCache
+} from './CollectionDiagnosisChatView'
 import FengshenCollectionPage from './FengshenCollectionPage'
+import ManagedGuanlanShell from './ManagedGuanlanShell'
+import {
+  getCollectionStatusSnapshot,
+  resetCollectionStatusStore,
+  resolveLiveDataSyncBadgeState,
+  setCollectionStatusSnapshot
+} from './collection-status-store'
+import { getManagedChatStoreSnapshot } from './managed-chat-store'
 import {
   diagnoseFengshenCollection,
   fetchFengshenCollectionStatus,
   performFengshenCollectionAction,
+  recheckFengshenRemoteLogin,
+  type UiCollectionActionInput,
   type UiCollectionDiagnosis,
   type UiCollectionStatus,
   type UiCollectionTaskItem,
-  type UiCollectionTaskStatus
+  type UiCollectionTaskStatus,
+  type UiRemoteLoginRecheckResult
 } from './fengshen-rpc-client'
 import { RemoteLoginModal } from './RemoteLoginModal'
 
+vi.mock('@/store/actions', () => ({ appStoreActions: { setActiveView: vi.fn() } }))
+vi.mock('@/store/use-app-store-keys', () => ({ useAppStoreKey: () => 'terminal' }))
+vi.mock('@/lib/agent-session/launch/structured-agent-session-launch', () => ({
+  startStructuredAgentLaunch: vi.fn()
+}))
+vi.mock('../error-boundaries/RecoverableRenderErrorBoundary', () => ({
+  RecoverableRenderErrorBoundary: ({ children }: { children: React.ReactNode }) => children
+}))
+vi.mock('./ManagedSidebarNav', () => ({ ManagedSidebarNav: () => null }))
+vi.mock('./ManagedAdvisorChatSurface', () => ({ default: () => null }))
+vi.mock('./types', () => ({
+  readStoredManagedUserSummary: () => ({ collectStatus: 'ok' }),
+  resolveDataSyncBadgeState: () => ({
+    tone: 'normal',
+    label: '数据已更新',
+    detail: '数据已更新',
+    actionHref: '',
+    actionLabel: '查看数据'
+  })
+}))
 vi.mock('./fengshen-rpc-client', () => ({
+  callFengshenRpc: vi.fn().mockResolvedValue([]),
+  getActiveManagedRuntimeBinding: vi.fn(),
   fetchFengshenCollectionStatus: vi.fn(),
   diagnoseFengshenCollection: vi.fn(),
-  performFengshenCollectionAction: vi.fn()
+  performFengshenCollectionAction: vi.fn(),
+  recheckFengshenRemoteLogin: vi.fn()
 }))
 
 vi.mock('./RemoteLoginModal', async () => {
@@ -82,7 +121,24 @@ function renderPage(props: PageProps = {}): ReturnType<typeof render> {
 const fetchMock = vi.mocked(fetchFengshenCollectionStatus)
 const diagnoseMock = vi.mocked(diagnoseFengshenCollection)
 const performMock = vi.mocked(performFengshenCollectionAction)
+const recheckMock = vi.mocked(recheckFengshenRemoteLogin)
 const modalMock = vi.mocked(RemoteLoginModal)
+
+const RECOVERED: UiRemoteLoginRecheckResult = {
+  outcome: 'recovered',
+  message: '登录已恢复，采集将自动继续。',
+  recheckTriggered: true,
+  readOnlyGrace: false,
+  diagnosis: { ...NONE_DIAGNOSIS, code: 'recovered' }
+}
+
+function finishRemoteLogin(result: UiRemoteLoginRecheckResult): void {
+  const props = modalMock.mock.calls.at(-1)?.[0]
+  if (!props) {
+    throw new Error('未打开远程登录')
+  }
+  act(() => props.onRecheckFinished(result))
+}
 
 function orangeButtons(): HTMLElement[] {
   return screen.getAllByRole('button').filter((button) => button.className.includes('bg-[#EA580C]'))
@@ -96,12 +152,18 @@ async function waitIdle(name: string): Promise<void> {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  fetchMock.mockResolvedValue(makeStatus())
-  diagnoseMock.mockResolvedValue(NONE_DIAGNOSIS)
-  performMock.mockResolvedValue({ ok: true, message: '操作已提交，请留意采集状态。' })
+  resetCollectionStatusStore()
+  resetCollectionDiagnosisChatCache()
+  fetchMock.mockReset().mockResolvedValue(makeStatus())
+  diagnoseMock.mockReset().mockResolvedValue(NONE_DIAGNOSIS)
+  performMock.mockReset().mockResolvedValue({ ok: true, message: '操作已提交，请留意采集状态。' })
+  recheckMock.mockReset().mockResolvedValue(RECOVERED)
 })
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 describe('FengshenCollectionPage', () => {
   it('纯白画布、无旧页头，6 项任务使用 3×2 网格', async () => {
@@ -111,6 +173,7 @@ describe('FengshenCollectionPage', () => {
     expect(root.className).toContain('bg-[#FFFFFF]')
     expect(root.className).not.toContain('#faf8f5')
     expect(screen.queryByText('观澜 · 经营参谋')).toBeNull()
+    expect(screen.getByRole('heading', { name: '日常采集进度' })).toBeTruthy()
     const grid = container.querySelector('ul.grid') as HTMLElement
     expect(grid.className).toContain('grid-cols-1')
     expect(grid.className).toContain('sm:grid-cols-2')
@@ -147,31 +210,60 @@ describe('FengshenCollectionPage', () => {
     expect(screen.queryByTestId('remote-login-modal')).toBeNull()
   })
 
-  it('登录过期（无建议动作）：仅远程登录，页内弹窗可打开关闭并展示复检结果', async () => {
-    fetchMock.mockResolvedValue(
-      makeStatus({ overallStatus: 'paused_login_expired', tasks: makeTasks('paused') })
-    )
+  it.each([
+    ['rechecking', '正在复检'],
+    ['needs_attention', '仍需处理']
+  ] as [UiRemoteLoginRecheckResult['outcome'], string][])(
+    '登录过期时复检 %s 内嵌在唯一状态卡中，结果轻提示不占文档流',
+    async (outcome, label) => {
+      const reason = '风神登录已过期，暂时无法更新数据。'
+      fetchMock.mockResolvedValue(
+        makeStatus({
+          overallStatus: 'paused_login_expired',
+          diagnosis: { ...NONE_DIAGNOSIS, reason, suggestion: reason },
+          tasks: makeTasks('paused', reason)
+        })
+      )
+      renderPage()
+      const regionName = '采集已暂停 · 登录已过期'
+      const mainCard = await screen.findByRole('region', { name: regionName })
+      expect(screen.queryByText('一键解除保护并重试')).toBeNull()
+      expect(orangeButtons()).toHaveLength(1)
+      await waitIdle('远程登录风神')
+      fireEvent.click(screen.getByRole('button', { name: '远程登录风神' }))
+      expect(screen.getByTestId('remote-login-modal')).toBeTruthy()
+      const message = '更新还没有恢复，请稍后查看。'
+      finishRemoteLogin({ ...RECOVERED, outcome, message })
+      expect(await within(mainCard).findByText(`登录复检：${label} · ${message}`)).toBeTruthy()
+      const toast = await screen.findByText(`登录复检进度：${label}`)
+      expect(toast.className).toContain('fixed')
+      expect(mainCard.contains(toast)).toBe(false)
+      expect(mainCard.parentElement?.firstElementChild).toBe(mainCard)
+      expect(screen.getAllByRole('region', { name: regionName })).toHaveLength(1)
+      expect(screen.getAllByText(reason)).toHaveLength(1)
+      expect(getCollectionStatusSnapshot().recheckResult?.outcome).toBe(outcome)
+      fireEvent.click(screen.getByRole('button', { name: '关闭远程登录' }))
+      expect(screen.queryByTestId('remote-login-modal')).toBeNull()
+    }
+  )
+
+  it('刷新失败仅显示四秒浮层，并保留上次状态', async () => {
     renderPage()
-    await screen.findByText('采集已暂停 · 登录已过期')
-    expect(screen.queryByText('一键解除保护并重试')).toBeNull()
-    expect(orangeButtons()).toHaveLength(1)
-    await waitIdle('远程登录风神')
-    fireEvent.click(screen.getByRole('button', { name: '远程登录风神' }))
-    expect(await screen.findByTestId('remote-login-modal')).toBeTruthy()
-    const modalCall = modalMock.mock.calls.at(-1)
-    act(() => {
-      modalCall?.[0].onRecheckFinished({
-        outcome: 'recovered',
-        message: '登录已恢复，采集将自动继续。',
-        recheckTriggered: true,
-        readOnlyGrace: false,
-        diagnosis: { ...NONE_DIAGNOSIS, code: 'recovered' }
-      })
+    await screen.findByText('数据采集运行正常')
+    await waitIdle('刷新状态')
+    vi.useFakeTimers()
+    fetchMock.mockRejectedValueOnce(new Error('4409 SELECT tenant_id'))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '刷新状态' }))
     })
-    await screen.findByText('登录复检：已恢复')
-    await screen.findByText('登录已恢复，采集将自动继续。')
-    fireEvent.click(screen.getByRole('button', { name: '关闭远程登录' }))
-    await waitFor(() => expect(screen.queryByTestId('remote-login-modal')).toBeNull())
+    const toast = screen.getByRole('alert')
+    expect(toast.textContent).toBe('暂时无法刷新采集状态，请稍后重试。')
+    expect(toast.className).toContain('fixed')
+    expect(screen.getByRole('region', { name: '数据采集运行正常' }).contains(toast)).toBe(false)
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('暂停态下与主卡相同的报错全页仅出现 1 次，不刷屏', async () => {
@@ -187,6 +279,40 @@ describe('FengshenCollectionPage', () => {
     await screen.findByText('采集已暂停 · 企业不匹配')
     expect(screen.getAllByText(reason)).toHaveLength(1)
     expect(screen.getByText('6 项 · 已暂停')).toBeTruthy()
+    expect(
+      screen.getByRole('progressbar', { name: '实时运营采集进度' }).getAttribute('aria-valuenow')
+    ).toBe('0')
+  })
+
+  it('采集中显示总进度及已更新、采集中和排队中的独立进度条', async () => {
+    const tasks = makeTasks('success').map((task, index): UiCollectionTaskItem => {
+      if (index === 3) {
+        return { ...task, status: 'running' }
+      }
+      return index > 3 ? { ...task, status: 'pending', failureSummary: '还没有更新成功。' } : task
+    })
+    fetchMock.mockResolvedValue(makeStatus({ overallStatus: 'collecting', tasks }))
+    renderPage()
+    const card = await screen.findByRole('region', { name: '数据正在采集中' })
+    expect(within(card).getByText('已完成 3 / 6 项 · 正在同步 KA门店达标')).toBeTruthy()
+    const total = within(card).getByRole('progressbar', { name: '整体同步进度' })
+    expect(total.getAttribute('aria-valuenow')).toBe('50')
+    const tasksSection = screen.getByRole('region', { name: '日常采集进度' })
+    expect(within(tasksSection).getByText('已完成 3 / 6 · 正在同步 KA门店达标')).toBeTruthy()
+    expect(within(tasksSection).getAllByRole('progressbar')).toHaveLength(6)
+    const updated = screen.getByRole('progressbar', { name: '实时运营采集进度' })
+    expect(updated.getAttribute('aria-valuenow')).toBe('100')
+    expect(updated.className).toContain('bg-[#10B981]')
+    expect(updated.closest('li')?.textContent).toContain('已更新')
+    const running = screen.getByRole('progressbar', { name: 'KA门店达标采集进度' })
+    expect(running.getAttribute('aria-valuenow')).toBe('64')
+    expect(running.className).toContain('bg-[#EA580C] animate-pulse')
+    expect(running.closest('li')?.textContent).toContain('采集中')
+    const pending = screen.getByRole('progressbar', { name: '骑手花名册采集进度' })
+    expect(pending.getAttribute('aria-valuenow')).toBe('0')
+    expect(pending.parentElement?.className).toContain('bg-[#EFEFEF]')
+    expect(pending.closest('li')?.textContent).toContain('排队中')
+    expect(screen.queryByText('还没有更新成功。')).toBeNull()
   })
 
   it('正常态下单任务独立失败原因仅在该卡片内展示', async () => {
@@ -273,7 +399,7 @@ describe('FengshenCollectionPage', () => {
     expect(orangeButtons()).toHaveLength(0)
     expect(screen.getByRole('button', { name: '智能诊断' })).toBeTruthy()
     expect(screen.getByText('各项经营数据将按计划自动更新，暂时无需处理。')).toBeTruthy()
-    expect(screen.getByText('6 项 · 全部正常')).toBeTruthy()
+    expect(screen.getByText('6 项 · 全部最新')).toBeTruthy()
   })
 
   it('非管理员只读：隐藏全部写操作并展示只读提示', async () => {
@@ -293,14 +419,10 @@ describe('FengshenCollectionPage', () => {
     await screen.findByText('采集已暂停 · 登录已过期')
     expect(screen.queryByRole('button', { name: '远程登录风神' })).toBeNull()
     expect(screen.queryByRole('button', { name: '一键解除保护并重试' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '切换为本地扩展' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '切换采集方式为本地扩展' })).toBeNull()
     expect(screen.queryByRole('button', { name: '全部立即更新' })).toBeNull()
     expect(screen.queryByRole('button', { name: '立即刷新实时运营' })).toBeNull()
-    expect(
-      screen.getByText(
-        '当前账号仅可查看采集状态与智能诊断，如需处理异常或手动刷新请联系企业管理员。'
-      )
-    ).toBeTruthy()
+    expect(screen.getByText('当前账号仅可查看，处理或更新请联系企业管理员。')).toBeTruthy()
     expect(screen.getByRole('button', { name: '刷新状态' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '智能诊断' })).toBeTruthy()
   })
@@ -308,8 +430,8 @@ describe('FengshenCollectionPage', () => {
   it('管理员操作正确调用对应 RPC', async () => {
     renderPage()
     await screen.findByText('数据采集运行正常')
-    await waitIdle('切换为本地扩展')
-    fireEvent.click(screen.getByRole('button', { name: '切换为本地扩展' }))
+    await waitIdle('切换采集方式为本地扩展')
+    fireEvent.click(screen.getByRole('button', { name: '切换采集方式为本地扩展' }))
     await waitFor(() =>
       expect(performMock).toHaveBeenCalledWith({ action: 'switch_mode', mode: 'local_extension' })
     )
@@ -324,14 +446,207 @@ describe('FengshenCollectionPage', () => {
         taskKey: 'realtime_attendance'
       })
     )
-    await waitIdle('智能诊断')
-    const fetchCallsBefore = fetchMock.mock.calls.length
-    fireEvent.click(screen.getByRole('button', { name: '智能诊断' }))
-    await waitFor(() => expect(diagnoseMock).toHaveBeenCalledTimes(1))
-    await screen.findByText('诊断已完成，请查看下方处理建议。')
-    expect(fetchMock.mock.calls.length).toBeGreaterThan(fetchCallsBefore)
+    const toast = await screen.findByText('操作已提交，请留意采集状态。')
+    expect(toast.className).toContain('fixed')
     await waitIdle('刷新状态')
+    fetchMock.mockResolvedValueOnce(makeStatus({ overallStatus: 'collecting' }))
     fireEvent.click(screen.getByRole('button', { name: '刷新状态' }))
-    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(fetchCallsBefore + 1))
+    await screen.findByText('数据正在采集中')
+    expect(getCollectionStatusSnapshot().status?.overallStatus).toBe('collecting')
+  })
+
+  it('点击智能诊断创建并持久化诊断会话，切到参谋对话', async () => {
+    renderPage()
+    await screen.findByText('数据采集运行正常')
+    fireEvent.click(screen.getByRole('button', { name: '智能诊断' }))
+    const { sessions, activeSessionId } = getManagedChatStoreSnapshot()
+    expect(sessions[0]).toMatchObject({
+      sessionId: expect.stringMatching(/^diag-/),
+      title: '数据采集诊断',
+      kind: 'collection_diagnosis'
+    })
+    expect(activeSessionId).toBe(sessions[0]?.sessionId)
+    const persisted = JSON.parse(window.sessionStorage.getItem('orca.managedChatSessions') ?? '[]')
+    expect(persisted[0]).toMatchObject({ sessionId: activeSessionId, kind: 'collection_diagnosis' })
+    expect(appStoreActions.setActiveView).toHaveBeenCalledWith('terminal')
+    expect(diagnoseMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('全局采集状态灯', () => {
+  it.each([
+    ['paused_company_mismatch', '采集已暂停 · 企业不匹配'],
+    ['paused_login_expired', '采集已暂停 · 登录过期'],
+    ['locked', '采集已暂停']
+  ] as [UiCollectionStatus['overallStatus'], string][])(
+    '顶栏跟随实时状态 %s 并支持站内跳转',
+    async (overallStatus, label) => {
+      fetchMock.mockResolvedValueOnce(makeStatus({ overallStatus }))
+      render(<ManagedGuanlanShell />)
+      const header = within(screen.getByRole('banner'))
+      const warning = await header.findByRole('button', { name: label })
+      expect(warning.className).toContain('bg-[#E85D1F]/10')
+      expect(warning.querySelector('[aria-hidden="true"]')?.className).toContain('bg-current')
+      expect(header.queryByText('数据已更新')).toBeNull()
+      fireEvent.click(warning)
+      expect(appStoreActions.setActiveView).toHaveBeenLastCalledWith('artifacts')
+      act(() => setCollectionStatusSnapshot(makeStatus()))
+      const normal = await header.findByText('数据已更新')
+      expect(normal.closest('summary')?.querySelector('span')?.className).toContain(
+        'bg-emerald-500'
+      )
+      expect(header.queryByText(label)).toBeNull()
+      const details = normal.closest('details') as HTMLDetailsElement
+      details.open = true
+      fireEvent.click(header.getByRole('button', { name: '查看采集状态' }))
+      expect(details.open).toBe(false)
+      expect(appStoreActions.setActiveView).toHaveBeenCalledTimes(2)
+    }
+  )
+
+  it('采集中显示进度入口，有异常建议时不亮绿灯', () => {
+    expect(
+      resolveLiveDataSyncBadgeState({}, makeStatus({ overallStatus: 'collecting' }))
+    ).toMatchObject({
+      tone: 'normal',
+      label: '数据同步中',
+      actionLabel: '查看采集进度',
+      openCollectionInApp: true
+    })
+    const status = makeStatus({
+      diagnosis: { ...NONE_DIAGNOSIS, suggestedAction: 'switch_to_cloud' }
+    })
+    expect(resolveLiveDataSyncBadgeState({}, status)).toMatchObject({
+      tone: 'warning',
+      label: '采集异常'
+    })
+  })
+})
+
+describe('采集诊断对话', () => {
+  it.each([
+    ['paused_login_expired', '风神登录已过期'],
+    ['paused_company_mismatch', '风神登录的企业与当前企业不一致']
+  ] as [UiCollectionStatus['overallStatus'], string][])(
+    '进入 %s 自动诊断，完成远程登录后复检并报告恢复',
+    async (overallStatus, reason) => {
+      const conflictingDiagnosis = {
+        ...NONE_DIAGNOSIS,
+        suggestedAction: 'unlock_and_retry' as const
+      }
+      diagnoseMock.mockResolvedValueOnce(conflictingDiagnosis)
+      fetchMock.mockResolvedValueOnce(
+        makeStatus({ overallStatus, diagnosis: conflictingDiagnosis })
+      )
+      render(<CollectionDiagnosisChatView sessionId="login" />)
+      expect(screen.getByText('正在帮您全面核查数据采集状态与登录情况…')).toBeTruthy()
+      expect(await screen.findByText(new RegExp(reason))).toBeTruthy()
+      expect(diagnoseMock).toHaveBeenCalledTimes(1)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(getCollectionStatusSnapshot().status?.overallStatus).toBe(overallStatus)
+      expect(screen.queryByRole('button', { name: '一键修复并重试' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: '远程登录风神' }))
+      expect(screen.getByTestId('remote-login-modal')).toBeTruthy()
+      finishRemoteLogin(RECOVERED)
+      fireEvent.click(screen.getByRole('button', { name: '关闭远程登录' }))
+      expect(await screen.findByText(/复检完成，数据采集已恢复/)).toBeTruthy()
+      expect(screen.getByRole('button', { name: '前往数据采集' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: '远程登录风神' })).toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(getCollectionStatusSnapshot()).toMatchObject({
+        status: { overallStatus: 'normal' },
+        recheckResult: RECOVERED
+      })
+    }
+  )
+
+  it('登录复检仍在进行时反馈进度，不提前宣布采集恢复', async () => {
+    const blocked = makeStatus({ overallStatus: 'paused_company_mismatch' })
+    fetchMock.mockResolvedValue(blocked)
+    render(<CollectionDiagnosisChatView sessionId="rechecking" />)
+    fireEvent.click(await screen.findByRole('button', { name: '远程登录风神' }))
+    finishRemoteLogin({ ...RECOVERED, outcome: 'rechecking', message: '正在核查登录情况。' })
+    fireEvent.click(screen.getByRole('button', { name: '关闭远程登录' }))
+    expect(await screen.findByText(/登录复检：正在复检/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '远程登录风神' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '重新检测' })).toBeTruthy()
+    expect(screen.queryByText(/数据采集已恢复/)).toBeNull()
+    expect(getCollectionStatusSnapshot().status?.overallStatus).toBe('paused_company_mismatch')
+  })
+
+  it('关闭远程登录没有回执时也会检测并保留登录入口', async () => {
+    const blocked = makeStatus({ overallStatus: 'paused_login_expired' })
+    fetchMock.mockResolvedValue(blocked)
+    render(<CollectionDiagnosisChatView sessionId="closed" />)
+    fireEvent.click(await screen.findByRole('button', { name: '远程登录风神' }))
+    fireEvent.click(screen.getByRole('button', { name: '关闭远程登录' }))
+    await waitFor(() => expect(screen.getAllByText(/风神登录已过期/)).toHaveLength(2))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: '远程登录风神' })).toBeTruthy()
+  })
+
+  it('发送「我弄好了」后展示用户消息并复检，再进入会话保留完整记录', async () => {
+    fetchMock.mockResolvedValueOnce(makeStatus({ overallStatus: 'paused_login_expired' }))
+    const view = render(<CollectionDiagnosisChatView sessionId="confirmation" />)
+    await screen.findByRole('button', { name: '远程登录风神' })
+    fireEvent.change(screen.getByRole('textbox', { name: '回复观澜参谋' }), {
+      target: { value: '我弄好了' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: '发送回复' }))
+    const log = screen.getByRole('log')
+    expect(within(log).getByText('我弄好了').className).toContain('bg-[#F4F4F4]')
+    expect(recheckMock).toHaveBeenCalledTimes(1)
+    await within(log).findByText(/复检完成，数据采集已恢复/)
+    view.unmount()
+    render(<CollectionDiagnosisChatView sessionId="confirmation" />)
+    expect(screen.getByText('我弄好了')).toBeTruthy()
+    expect(screen.getByText(/复检完成，数据采集已恢复/)).toBeTruthy()
+    expect(diagnoseMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['unlock_and_retry', '一键修复并重试', { action: 'unlock_and_retry' }],
+    ['switch_to_cloud', '切换为云端托管', { action: 'switch_mode', mode: 'cloud' }]
+  ] as [UiCollectionDiagnosis['suggestedAction'], string, UiCollectionActionInput][])(
+    '允许管理员一键处理 %s 并自动复检',
+    async (suggestedAction, label, input) => {
+      fetchMock.mockResolvedValueOnce(
+        makeStatus({ diagnosis: { ...NONE_DIAGNOSIS, suggestedAction } })
+      )
+      render(<CollectionDiagnosisChatView sessionId="repair" />)
+      fireEvent.click(await screen.findByRole('button', { name: label }))
+      expect(await screen.findByText(/处理已提交。当前数据采集正常/)).toBeTruthy()
+      expect(performMock).toHaveBeenCalledWith(input)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(diagnoseMock).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole('button', { name: label })).toBeNull()
+    }
+  )
+
+  it('系统异常说明已通知运维，仅提供重新检测', async () => {
+    diagnoseMock.mockResolvedValueOnce({ ...NONE_DIAGNOSIS, suggestedAction: 'escalate_to_ops' })
+    fetchMock.mockResolvedValueOnce(makeStatus({ overallStatus: 'unknown' }))
+    render(<CollectionDiagnosisChatView sessionId="ops" />)
+    expect(await screen.findByText(/已自动通知运维团队跟进排查/)).toBeTruthy()
+    expect(
+      within(screen.getByRole('log'))
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+    ).toEqual(['重新检测'])
+  })
+
+  it('非管理员没有写操作，快捷确认仅做状态检测', async () => {
+    fetchMock.mockResolvedValue(
+      makeStatus({ overallStatus: 'paused_company_mismatch', canManage: false })
+    )
+    render(<CollectionDiagnosisChatView sessionId="read-only" />)
+    await screen.findByText(/请联系企业管理员重新登录/)
+    expect(screen.queryByRole('button', { name: '远程登录风神' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '我弄好了，帮我复检' }))
+    await waitFor(() => expect(screen.getAllByText(/请联系企业管理员重新登录/)).toHaveLength(2))
+    expect(diagnoseMock).toHaveBeenCalledTimes(2)
+    expect(recheckMock).not.toHaveBeenCalled()
+    expect(performMock).not.toHaveBeenCalled()
   })
 })
