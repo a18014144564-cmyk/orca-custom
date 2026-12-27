@@ -55,7 +55,9 @@ import {
   diagnoseCollectionLoopback,
   fetchCollectionStatusLoopback,
   isCollectionTroubleshootingQuery,
+  issueRemoteLoginTicketLoopback,
   performCollectionActionLoopback,
+  recheckRemoteLoginLoopback,
   syncUserCollectionAdvisorContextFile,
   type CollectionAdvisorContext
 } from './collection-bridge'
@@ -831,6 +833,18 @@ export class FengshenMultiUserController {
             : request.method === 'fengshen.collection.diagnose'
               ? await diagnoseCollectionLoopback(options)
               : await performCollectionActionLoopback({ ...options, input: p })
+        return { handled: true, ok: true, result }
+      }
+      if (
+        request.method === 'fengshen.collection.remoteLoginTicket' ||
+        request.method === 'fengshen.collection.remoteLoginRecheck'
+      ) {
+        await this.requireActiveCollectionUser(user)
+        const options = this.collectionLoopbackOptions(user)
+        const result =
+          request.method === 'fengshen.collection.remoteLoginTicket'
+            ? await issueRemoteLoginTicketLoopback(options)
+            : await recheckRemoteLoginLoopback(options)
         return { handled: true, ok: true, result }
       }
       if (request.method === 'fengshen.modules.list') {
