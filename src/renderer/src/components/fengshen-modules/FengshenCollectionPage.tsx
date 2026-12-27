@@ -344,15 +344,6 @@ export default function FengshenCollectionPage({
                         >
                           远程登录风神
                         </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => perform({ action: 'unlock_and_retry' })}
-                        >
-                          解除保护并重试
-                        </Button>
                       </div>
                     ) : null}
                     {suggestedAction === 'unlock_and_retry' ? (
