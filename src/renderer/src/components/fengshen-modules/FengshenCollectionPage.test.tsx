@@ -21,7 +21,6 @@ import {
   fetchFengshenCollectionStatus,
   performFengshenCollectionAction,
   recheckFengshenRemoteLogin,
-  type UiCollectionActionInput,
   type UiCollectionDiagnosis,
   type UiCollectionStatus,
   type UiCollectionTaskItem,
@@ -148,6 +147,21 @@ async function waitIdle(name: string): Promise<void> {
   await waitFor(() =>
     expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(false)
   )
+}
+
+function expectCloudOnlyFooter(container: HTMLElement): void {
+  for (const banned of ['采集方式', '本地扩展', '云端托管', '切换为云端托管']) {
+    expect(container.textContent).not.toContain(banned)
+  }
+  expect(screen.queryByRole('button', { name: /切换/ })).toBeNull()
+  const footer = container.querySelector('.border-t') as HTMLElement
+  expect(footer.textContent).toContain('最近同步成功：')
+  expect(footer.textContent).not.toContain('|')
+  expect(
+    within(footer)
+      .getAllByRole('button')
+      .map((button) => button.textContent?.trim())
+  ).toEqual(['刷新状态'])
 }
 
 beforeEach(() => {
@@ -390,24 +404,26 @@ describe('FengshenCollectionPage', () => {
     await waitFor(() => expect(performMock).toHaveBeenCalledWith({ action: 'unlock_and_retry' }))
   })
 
-  it('switch_to_cloud：展示切换为云端托管并调用 RPC', async () => {
+  it('switch_to_cloud：不展示切换入口，仅温和提示且不调用 switch_mode', async () => {
     fetchMock.mockResolvedValue(
       makeStatus({
         diagnosis: {
-          reason: '当前采集方式未能正常更新数据。',
+          reason: null,
           suggestion: null,
           suggestedAction: 'switch_to_cloud'
         }
       })
     )
-    renderPage()
+    const { container } = renderPage()
     await screen.findByText('采集需要处理')
     expect(screen.getByText('待处理')).toBeTruthy()
-    await waitIdle('切换为云端托管')
-    fireEvent.click(screen.getByRole('button', { name: '切换为云端托管' }))
-    await waitFor(() =>
-      expect(performMock).toHaveBeenCalledWith({ action: 'switch_mode', mode: 'cloud' })
-    )
+    expect(
+      screen.getByText('数据采集暂时未能正常更新，请稍后重试或联系工作人员排查。')
+    ).toBeTruthy()
+    expectCloudOnlyFooter(container)
+    expect(orangeButtons()).toHaveLength(0)
+    expect(screen.queryByRole('button', { name: '切换为云端托管' })).toBeNull()
+    expect(performMock).not.toHaveBeenCalled()
   })
 
   const opsReason = '连续更新失败，已自动通知运维团队排查，无需重复扫码，请稍候查看。'
@@ -448,6 +464,7 @@ describe('FengshenCollectionPage', () => {
     expect(screen.getByRole('button', { name: '智能诊断' })).toBeTruthy()
     expect(screen.getByText('各项经营数据将按计划自动更新，暂时无需处理。')).toBeTruthy()
     expect(screen.getByText('6 项 · 全部最新')).toBeTruthy()
+    expectCloudOnlyFooter(container)
   })
 
   it('非管理员只读：隐藏全部写操作并展示只读提示', async () => {
@@ -463,11 +480,11 @@ describe('FengshenCollectionPage', () => {
         tasks: makeTasks('paused')
       })
     )
-    renderPage()
+    const { container } = renderPage()
     await screen.findByText('采集已暂停 · 登录已过期')
     expect(screen.queryByRole('button', { name: '远程登录风神' })).toBeNull()
     expect(screen.queryByRole('button', { name: '一键解除保护并重试' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '切换采集方式为本地扩展' })).toBeNull()
+    expectCloudOnlyFooter(container)
     expect(screen.queryByRole('button', { name: '全部立即更新' })).toBeNull()
     expect(screen.queryByRole('button', { name: '立即刷新实时运营' })).toBeNull()
     expect(screen.getByText('当前账号仅可查看，处理或更新请联系企业管理员。')).toBeTruthy()
@@ -478,11 +495,6 @@ describe('FengshenCollectionPage', () => {
   it('管理员操作正确调用对应 RPC', async () => {
     renderPage()
     await screen.findByText('数据采集运行正常')
-    await waitIdle('切换采集方式为本地扩展')
-    fireEvent.click(screen.getByRole('button', { name: '切换采集方式为本地扩展' }))
-    await waitFor(() =>
-      expect(performMock).toHaveBeenCalledWith({ action: 'switch_mode', mode: 'local_extension' })
-    )
     await waitIdle('全部立即更新')
     fireEvent.click(screen.getByRole('button', { name: '全部立即更新' }))
     await waitFor(() => expect(performMock).toHaveBeenCalledWith({ action: 'trigger' }))
@@ -653,24 +665,36 @@ describe('采集诊断对话', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
-  it.each([
-    ['unlock_and_retry', '一键修复并重试', { action: 'unlock_and_retry' }],
-    ['switch_to_cloud', '切换为云端托管', { action: 'switch_mode', mode: 'cloud' }]
-  ] as [UiCollectionDiagnosis['suggestedAction'], string, UiCollectionActionInput][])(
-    '允许管理员一键处理 %s 并自动复检',
-    async (suggestedAction, label, input) => {
-      fetchMock.mockResolvedValueOnce(
-        makeStatus({ diagnosis: { ...NONE_DIAGNOSIS, suggestedAction } })
-      )
-      render(<CollectionDiagnosisChatView sessionId="repair" />)
-      fireEvent.click(await screen.findByRole('button', { name: label }))
-      expect(await screen.findByText(/处理已提交。当前数据采集正常/)).toBeTruthy()
-      expect(performMock).toHaveBeenCalledWith(input)
-      expect(fetchMock).toHaveBeenCalledTimes(2)
-      expect(diagnoseMock).toHaveBeenCalledTimes(2)
-      expect(screen.queryByRole('button', { name: label })).toBeNull()
+  it('允许管理员一键解除保护并自动复检', async () => {
+    fetchMock.mockResolvedValueOnce(
+      makeStatus({ diagnosis: { ...NONE_DIAGNOSIS, suggestedAction: 'unlock_and_retry' } })
+    )
+    render(<CollectionDiagnosisChatView sessionId="repair" />)
+    fireEvent.click(await screen.findByRole('button', { name: '一键修复并重试' }))
+    expect(await screen.findByText(/处理已提交。当前数据采集正常/)).toBeTruthy()
+    expect(performMock).toHaveBeenCalledWith({ action: 'unlock_and_retry' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(diagnoseMock).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: '一键修复并重试' })).toBeNull()
+  })
+
+  it('switch_to_cloud：不提供切换入口，仅温和排障提示且不触发 switch_mode', async () => {
+    fetchMock.mockResolvedValueOnce(
+      makeStatus({ diagnosis: { ...NONE_DIAGNOSIS, suggestedAction: 'switch_to_cloud' } })
+    )
+    const { container } = render(<CollectionDiagnosisChatView sessionId="cloud-only" />)
+    expect(await screen.findByText(/可以稍后重新检测，如仍未恢复请联系工作人员处理。/)).toBeTruthy()
+    for (const banned of ['采集方式', '本地扩展', '云端托管', '切换为云端托管']) {
+      expect(container.textContent).not.toContain(banned)
     }
-  )
+    expect(screen.queryByRole('button', { name: /切换/ })).toBeNull()
+    expect(
+      within(screen.getByRole('log'))
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+    ).toEqual(['重新检测'])
+    expect(performMock).not.toHaveBeenCalled()
+  })
 
   it('系统异常说明已通知运维，仅提供重新检测', async () => {
     diagnoseMock.mockResolvedValueOnce({ ...NONE_DIAGNOSIS, suggestedAction: 'escalate_to_ops' })

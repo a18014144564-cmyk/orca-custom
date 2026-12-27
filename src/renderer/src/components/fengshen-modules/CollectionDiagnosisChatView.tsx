@@ -39,8 +39,7 @@ const chats = new Map<string, ChatSnapshot>()
 const listeners = new Set<() => void>()
 const actionLabels = {
   login: '远程登录风神',
-  unlock: '一键修复并重试',
-  cloud: '切换为云端托管'
+  unlock: '一键修复并重试'
 } as const
 const prompts = ['我弄好了，帮我复检', '重新检测状态']
 
@@ -164,7 +163,7 @@ function buildReply(status: UiCollectionStatus, result?: UiRemoteLoginRecheckRes
   if (suggestedAction === 'unlock_and_retry') {
     guidance = canManage ? '可以解除保护后再试一次。' : '请联系企业管理员处理。'
   } else if (suggestedAction === 'switch_to_cloud') {
-    guidance = canManage ? '建议切换为云端托管后再试。' : '请联系企业管理员切换为云端托管。'
+    guidance = '可以稍后重新检测，如仍未恢复请联系工作人员处理。'
   }
   return { text: `${lead}${reason} ${guidance}`, ...actions }
 }
@@ -248,11 +247,7 @@ export function CollectionDiagnosisChatView({
       return
     }
     void runCheck(sessionId, async () => {
-      await performFengshenCollectionAction(
-        action === 'unlock'
-          ? { action: 'unlock_and_retry' }
-          : { action: 'switch_mode', mode: 'cloud' }
-      )
+      await performFengshenCollectionAction({ action: 'unlock_and_retry' })
       const checked = await inspectCollection()
       return { ...checked, reply: { ...checked.reply, text: `处理已提交。${checked.reply.text}` } }
     })

@@ -20,7 +20,6 @@ import {
   COLLECTION_PRIMARY_LABELS,
   COLLECTION_TOAST_CLASSES,
   DAILY_TASKS,
-  MODE_LABELS,
   PRIMARY_BUTTON,
   RECHECK_LABELS,
   RECHECK_TOAST_TONES,
@@ -169,15 +168,12 @@ export default function FengshenCollectionPage({
     setToast({ tone, message: detail ? `${label} · ${detail}` : label })
   }
 
-  const nextMode = data?.mode === 'cloud' ? 'local_extension' : 'cloud'
   const action = resolveCollectionPrimaryAction(data)
   const triggerPrimaryAction = () => {
     if (action === 'login') {
       openRemoteLogin()
     } else if (action === 'unlock') {
       perform({ action: 'unlock_and_retry' })
-    } else if (action === 'cloud') {
-      perform({ action: 'switch_mode', mode: 'cloud' })
     }
   }
   const taskEntries = DAILY_TASKS.map((entry) => ({
@@ -247,34 +243,12 @@ export default function FengshenCollectionPage({
               mainCard.footerClass
             )}
           >
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <span>
-                采集方式：
-                <span className="font-semibold text-[#0D0D0D]">
-                  {data?.mode ? MODE_LABELS[data.mode] : '暂未设置'}
-                </span>
+            <span>
+              最近同步成功：
+              <span className="font-medium text-[#0D0D0D] tabular-nums">
+                {formatTime(data?.lastSuccessAt ?? null)}
               </span>
-              {data?.canManage ? (
-                <button
-                  type="button"
-                  className="font-medium text-[#C2410C] hover:underline disabled:opacity-50"
-                  disabled={controlsBusy}
-                  aria-label={`切换采集方式为${MODE_LABELS[nextMode]}`}
-                  onClick={() => perform({ action: 'switch_mode', mode: nextMode })}
-                >
-                  切换
-                </button>
-              ) : null}
-              <span aria-hidden className="hidden text-black/20 sm:inline">
-                |
-              </span>
-              <span>
-                最近同步成功：
-                <span className="font-medium text-[#0D0D0D] tabular-nums">
-                  {formatTime(data?.lastSuccessAt ?? null)}
-                </span>
-              </span>
-            </div>
+            </span>
             <button
               type="button"
               className={TEXT_BUTTON}

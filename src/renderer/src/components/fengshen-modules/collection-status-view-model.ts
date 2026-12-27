@@ -1,6 +1,5 @@
 import type {
   UiCollectionDiagnosis,
-  UiCollectionMode,
   UiCollectionOverallStatus,
   UiCollectionStatus,
   UiCollectionSuggestedAction,
@@ -20,11 +19,6 @@ export const DAILY_TASKS: { name: string; keys: string[] }[] = [
   { name: '骑手花名册', keys: ['rider_roster', 'riders'] },
   { name: '每日经营汇总', keys: ['daily_business_summary', 'daily_summary', 'daily_report'] }
 ]
-
-export const MODE_LABELS: Record<UiCollectionMode, string> = {
-  cloud: '云端托管',
-  local_extension: '本地扩展'
-}
 
 export const TASK_LABELS: Record<UiCollectionTaskStatus, string> = {
   success: '已更新',
@@ -65,8 +59,7 @@ export const COLLECTION_TOAST_CLASSES: Record<CollectionToastTone, string> = {
 
 export const COLLECTION_PRIMARY_LABELS: Record<CollectionPrimaryAction, string> = {
   login: '远程登录风神',
-  unlock: '一键解除保护并重试',
-  cloud: '切换为云端托管'
+  unlock: '一键解除保护并重试'
 }
 
 export const RECHECK_LABELS: Record<UiRemoteLoginRecheckResult['outcome'], string> = {
@@ -110,7 +103,7 @@ const ACTION_REASONS: Record<Exclude<UiCollectionSuggestedAction, 'none'>, strin
   relogin_required: '风神登录已过期，暂时无法更新数据。',
   company_mismatch: '风神登录的企业与当前企业不一致。',
   unlock_and_retry: '采集已暂停并开启保护。',
-  switch_to_cloud: '当前采集方式未能正常更新数据。',
+  switch_to_cloud: '数据采集暂时未能正常更新，请稍后重试或联系工作人员排查。',
   escalate_to_ops: '已自动通知运维团队排查，您无需重复扫码，稍后回来查看即可。'
 }
 
@@ -132,7 +125,7 @@ export function needsCollectionLogin(
   )
 }
 
-export type CollectionPrimaryAction = 'login' | 'unlock' | 'cloud'
+export type CollectionPrimaryAction = 'login' | 'unlock'
 
 export function resolveCollectionPrimaryAction(
   status: UiCollectionStatus | null
@@ -147,7 +140,7 @@ export function resolveCollectionPrimaryAction(
   if (action === 'unlock_and_retry') {
     return 'unlock'
   }
-  return action === 'switch_to_cloud' ? 'cloud' : null
+  return null
 }
 
 export function buildMainCardCopy(
