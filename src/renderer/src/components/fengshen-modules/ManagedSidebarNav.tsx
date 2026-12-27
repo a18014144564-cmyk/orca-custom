@@ -84,10 +84,10 @@ export function ManagedSidebarNav({
       action: resetToNewManagedChat
     },
     {
-      label: '模块部',
+      label: '模板广场',
       icon: Layers,
       selected: activeView === 'skills',
-      action: () => appStoreActions.openSkillsPage()
+      action: () => appStoreActions.setActiveView('skills')
     },
     {
       label: '定时早报',

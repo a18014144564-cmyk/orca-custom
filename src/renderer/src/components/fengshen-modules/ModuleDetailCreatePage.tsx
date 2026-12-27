@@ -40,9 +40,9 @@ export function ModuleDetailCreatePage({
   onStartEdit
 }: ModuleDetailCreatePageProps): React.JSX.Element {
   const isForm = mode === 'create' || mode === 'edit'
-  const [title, setTitle] = useState(mode === 'edit' ? module?.title ?? '' : '')
-  const [description, setDescription] = useState(mode === 'edit' ? module?.description ?? '' : '')
-  const [skillMd, setSkillMd] = useState(mode === 'edit' ? module?.skillMd ?? '' : '')
+  const [title, setTitle] = useState(mode === 'edit' ? (module?.title ?? '') : '')
+  const [description, setDescription] = useState(mode === 'edit' ? (module?.description ?? '') : '')
+  const [skillMd, setSkillMd] = useState(mode === 'edit' ? (module?.skillMd ?? '') : '')
   const [localError, setLocalError] = useState<string | null>(null)
 
   const handleSubmit = async (event: React.FormEvent): Promise<void> => {
@@ -69,7 +69,7 @@ export function ModuleDetailCreatePage({
   const displayError = localError || error
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-white px-4 py-5 text-[#0D0D0D] sm:px-6">
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-5">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -81,15 +81,15 @@ export function ModuleDetailCreatePage({
               onClick={onBack}
             >
               <ArrowLeft className="size-3.5" />
-              <span>返回模块部</span>
+              <span>返回模板广场</span>
             </Button>
             <span className="text-muted-foreground/50">|</span>
             <h1 className="truncate text-base font-bold tracking-tight">
               {mode === 'create'
-                ? '沉淀私有分析模板'
+                ? '新建私有模板'
                 : mode === 'edit'
                   ? `编辑：${module?.title ?? '私有模板'}`
-                  : module?.title ?? '模块详情'}
+                  : (module?.title ?? '模板详情')}
             </h1>
             {!isForm && module ? (
               <span className="rounded bg-[#ea580c]/12 px-2 py-0.5 text-[11px] font-semibold text-[#c2410c] dark:bg-[#ea580c]/20 dark:text-[#fb923c]">
@@ -152,7 +152,9 @@ export function ModuleDetailCreatePage({
                 onChange={(e) => setSkillMd(e.target.value)}
                 rows={7}
                 disabled={saving}
-                placeholder={'1. 汇总所辖商圈片近 7 日完单与准时率波动；\n2. 标出异常站队并拆解出勤缺口；\n3. 输出可执行的调配与跟进建议。'}
+                placeholder={
+                  '1. 汇总所辖商圈片近 7 日完单与准时率波动；\n2. 标出异常站队并拆解出勤缺口；\n3. 输出可执行的调配与跟进建议。'
+                }
                 className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-xs leading-6 outline-none focus-visible:ring-2 focus-visible:ring-[#ea580c]/30"
               />
             </div>
@@ -162,7 +164,13 @@ export function ModuleDetailCreatePage({
                 保存后归入「我的私有」，仅本人可见，后续可随时脱敏分享至本公司共享。
               </span>
               <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={onBack}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs"
+                  onClick={onBack}
+                >
                   取消返回
                 </Button>
                 <Button
@@ -209,7 +217,8 @@ export function ModuleDetailCreatePage({
               <div className="whitespace-pre-wrap rounded-lg border border-dashed border-border bg-muted/35 p-4 text-xs leading-6 text-foreground/90">
                 {module.skillMd?.trim()
                   ? module.skillMd.trim()
-                  : module.description?.trim() || '带入参谋对话后，将按您所辖商圈与站点范围自动展开分析。'}
+                  : module.description?.trim() ||
+                    '带入参谋对话后，将按您所辖商圈与站点范围自动展开分析。'}
               </div>
             </div>
 

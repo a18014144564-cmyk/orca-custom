@@ -59,12 +59,14 @@ function resolveSafeRelativePath(value: unknown): string | null {
     return null
   }
   const trimmed = value.trim()
-  if (
-    !trimmed.startsWith('/') ||
-    trimmed.startsWith('//') ||
-    /[\u0000-\u001f\u007f]/.test(trimmed)
-  ) {
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
     return null
+  }
+  for (const char of trimmed) {
+    const code = char.codePointAt(0)
+    if (code !== undefined && (code < 32 || code === 127)) {
+      return null
+    }
   }
   return trimmed
 }
@@ -100,10 +102,15 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
         | null
       if (response.status === 402) {
         throw new Error(
-          '本公司当月参谋对话额度已用尽（模块部常用报表仍可正常查询），请联系企业管理员补充额度'
+          '本公司当月参谋对话额度已用尽（模板广场常用报表仍可正常查询），请联系企业管理员补充额度'
         )
       }
-      if (!response.ok || !payload || payload.ok !== true || typeof payload.pairingUrl !== 'string') {
+      if (
+        !response.ok ||
+        !payload ||
+        payload.ok !== true ||
+        typeof payload.pairingUrl !== 'string'
+      ) {
         const errorPayload = payload && payload.ok !== true ? payload : null
         const serverMessage =
           errorPayload && typeof errorPayload.error === 'string' && errorPayload.error.trim()
@@ -116,15 +123,12 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
             : null)
         if (response.status === 403 && safeRedirect) {
           setRedirectNotice({
-            message:
-              serverMessage ?? '当前账号未开通独立参谋室，请前往风神工作台（/assistant/）。',
+            message: serverMessage ?? '当前账号未开通独立参谋室，请前往风神工作台（/assistant/）。',
             url: safeRedirect
           })
           return
         }
-        throw new Error(
-          serverMessage ?? `登录失败（${response.status}），请检查账号密码后重试。`
-        )
+        throw new Error(serverMessage ?? `登录失败（${response.status}），请检查账号密码后重试。`)
       }
       if (payload.userContext) {
         try {

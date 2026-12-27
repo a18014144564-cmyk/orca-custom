@@ -61,7 +61,7 @@ export type MultiUserRuntimeConfig = {
 }
 
 export const COMPANY_QUOTA_EXHAUSTED_MESSAGE =
-  '本公司当月参谋对话额度已用尽（模块部常用报表仍可正常查询），请联系企业管理员补充额度'
+  '本公司当月参谋对话额度已用尽（模板广场常用报表仍可正常查询），请联系企业管理员补充额度'
 
 export const SANDBOX_AI_PORT = 18080
 export const SANDBOX_EGRESS_PORT = 18081
@@ -78,12 +78,7 @@ export function isFengshenMultiUserEnabled(env: NodeJS.ProcessEnv = process.env)
   return env.ORCA_MANAGED_MULTI_USER === '1'
 }
 
-function parseIntEnv(
-  raw: string | undefined,
-  fallback: number,
-  min: number,
-  max: number
-): number {
+function parseIntEnv(raw: string | undefined, fallback: number, min: number, max: number): number {
   if (!raw) {
     return fallback
   }
@@ -185,7 +180,7 @@ export function normalizeIncomingUserContext(raw: unknown): FengshenUserContext 
       ? obj.userId
       : typeof obj.user_id === 'number'
         ? obj.user_id
-        : NaN
+        : Number.NaN
   if (!Number.isInteger(userId) || userId <= 0) {
     return null
   }
@@ -195,7 +190,9 @@ export function normalizeIncomingUserContext(raw: unknown): FengshenUserContext 
   if (!username || !tenantSlug) {
     return null
   }
-  const role = String(obj.role ?? 'operator').trim().toLowerCase()
+  const role = String(obj.role ?? 'operator')
+    .trim()
+    .toLowerCase()
   const rawRoleCodes = obj.roleCodes ?? obj.role_codes
   const roleCodes = Array.isArray(rawRoleCodes)
     ? rawRoleCodes.filter((c): c is string => typeof c === 'string' && c.trim().length > 0)

@@ -2,6 +2,7 @@ import React from 'react'
 import { ArrowLeft, Info, MessageSquare, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
+import { resolveTemplateSourceLabel } from './ModuleDirectoryView'
 import { UbCompactDataTable } from './UbCompactDataTable'
 import type { UiModuleItem, UiZeroTokenRunResult } from './types'
 
@@ -28,13 +29,15 @@ export function ModuleReportPage({
   result,
   loading,
   error,
-  backLabel = '返回模块部',
+  backLabel = '返回模板广场',
   onBack,
   onRerun,
   onBringToChat
 }: ModuleReportPageProps): React.JSX.Element {
+  const sourceLabel = module ? resolveTemplateSourceLabel(module) : '本公司'
+
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-white px-4 py-5 text-[#0D0D0D] sm:px-6">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
           <div className="flex min-w-0 flex-wrap items-center gap-2.5">
@@ -51,7 +54,7 @@ export function ModuleReportPage({
             <span className="text-muted-foreground/50">|</span>
             <h1 className="truncate text-base font-bold tracking-tight">{title}</h1>
             <span className="rounded bg-[#ea580c]/12 px-2 py-0.5 text-[11px] font-semibold text-[#c2410c] dark:bg-[#ea580c]/20 dark:text-[#fb923c]">
-              {badgeLabel ?? `即时报表 · ${module?.authorLabel || module?.creatorUsername || '本公司'}`}
+              {badgeLabel ?? `即时报表 · ${sourceLabel}`}
             </span>
           </div>
 
