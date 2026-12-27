@@ -72,8 +72,9 @@ export class RemoteDisplayClient {
       rfb.clipViewport = false
       rfb.qualityLevel = 6
       rfb.compressionLevel = 2
+      rfb.resizeSession = false
       rfb.background = '#171412'
-      rfb.showDotCursor = false
+      rfb.showDotCursor = true
       rfb.addEventListener('connect', this.onConnect)
       rfb.addEventListener('disconnect', this.onDisconnect)
       rfb.addEventListener('securityfailure', this.onSecurityFailure)
