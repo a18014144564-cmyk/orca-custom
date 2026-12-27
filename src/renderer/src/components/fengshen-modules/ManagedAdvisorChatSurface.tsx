@@ -43,7 +43,7 @@ const quickPrompts = [
 ]
 
 const scenePages = [
-  { label: '查看模块部常用报表', open: () => appStoreActions.openSkillsPage() },
+  { label: '查看模板广场常用报表', open: () => appStoreActions.setActiveView('skills') },
   { label: '配置定时经营早报', open: () => appStoreActions.openAutomationsPage() },
   { label: '检查钉钉协同连接', open: () => appStoreActions.openPluginsPage() }
 ]

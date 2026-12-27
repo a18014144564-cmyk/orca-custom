@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import { callFengshenRpc } from './fengshen-rpc-client'
-import { GuanlanSealLogo, resolveGuanlanCoBranding } from './GuanlanBrand'
 import { startNewManagedAdvisorChat } from './managed-chat-store'
 import { ModuleDetailCreatePage } from './ModuleDetailCreatePage'
 import {
@@ -52,7 +50,7 @@ export type FengshenModulesPageProps = {
 function buildModulePrompt(mod: UiModuleItem, result?: UiZeroTokenRunResult | null): string {
   const scopeText =
     mod.scope === 'official' ? '观澜官方精选' : mod.scope === 'company' ? '本公司共享' : '我的私有'
-  const header = `【已带入模块 · ${scopeText}】${mod.title}`
+  const header = `【已带入模板 · ${scopeText}】${mod.title}`
   if (result) {
     return `${header}\n请基于本次查询到的 ${result.rowCount} 条站点/商圈数据，帮我拆解关键波动原因、异常站队与可执行改进建议。`
   }
@@ -71,7 +69,6 @@ export default function FengshenModulesPage({
   onBossPromote
 }: FengshenModulesPageProps = {}): React.JSX.Element {
   const user = useMemo(() => readStoredManagedUserSummary(), [])
-  const branding = useMemo(() => resolveGuanlanCoBranding(user.tenantName), [user.tenantName])
   const isBoss = Boolean(user.is_boss) || user.role === 'owner'
   const isSuperAdmin = Boolean(user.is_superadmin)
 
@@ -112,7 +109,7 @@ export default function FengshenModulesPage({
         Array.isArray(data?.companyEmployeePrivate) ? data.companyEmployeePrivate : []
       )
     } catch (err) {
-      setNotice(sanitizeUiErrorMessage(err, '加载模块列表失败，请稍后重试。'))
+      setNotice(sanitizeUiErrorMessage(err, '加载模板列表失败，请稍后重试。'))
     } finally {
       setLoadingList(false)
     }
@@ -154,7 +151,11 @@ export default function FengshenModulesPage({
     setSavingTemplate(true)
     setDetailError(null)
     try {
-      const saved = await callFengshenRpc<UiModuleItem>('fengshen.modules.savePrivate', payload, 15_000)
+      const saved = await callFengshenRpc<UiModuleItem>(
+        'fengshen.modules.savePrivate',
+        payload,
+        15_000
+      )
       setNotice(`已保存至「我的私有」：${saved.title}`)
       setTab('private')
       setRoute({ view: 'directory' })
@@ -180,7 +181,7 @@ export default function FengshenModulesPage({
       setRoute({ view: 'directory' })
       void loadModules()
     } catch (err) {
-      setDetailError(sanitizeUiErrorMessage(err, '模块分享失败，请确认不含敏感信息后重试。'))
+      setDetailError(sanitizeUiErrorMessage(err, '模板分享失败，请确认不含敏感信息后重试。'))
     } finally {
       setSharingTemplate(false)
     }
@@ -188,7 +189,7 @@ export default function FengshenModulesPage({
 
   const handleOpenBossReview = async (item: UiEmployeePrivateShell): Promise<void> => {
     if (!item.ownerUserId) {
-      setNotice('缺少目标员工标识，无法预览。')
+      setNotice('无法确认模板创建人，暂时无法预览。')
       return
     }
     setRoute({ view: 'review', item })
@@ -227,7 +228,9 @@ export default function FengshenModulesPage({
       setRoute({ view: 'directory' })
       void loadModules()
     } catch (err) {
-      setReviewError(sanitizeUiErrorMessage(err, '模块内容在预览后可能发生变化，请重新预览后再确认。'))
+      setReviewError(
+        sanitizeUiErrorMessage(err, '模板内容在预览后可能发生变化，请重新预览后再确认。')
+      )
     } finally {
       setPromoting(false)
     }
@@ -294,121 +297,63 @@ export default function FengshenModulesPage({
     )
   }
 
-  const tabs: { id: ModuleDirectoryTab; label: string; count?: number; visible: boolean }[] = [
+  const tabs: { id: ModuleDirectoryTab; label: string; count: number; visible: boolean }[] = [
     { id: 'official', label: '官方精选', count: officialModules.length, visible: true },
     { id: 'company', label: '本公司共享', count: companyModules.length, visible: true },
     { id: 'private', label: '我的私有', count: privateModules.length, visible: true },
-    { id: 'boss_inspect', label: '全员私有巡检', count: employeePrivate.length, visible: isBoss },
-    { id: 'superadmin_global', label: '全网总管反哺', count: globalRanking.length, visible: isSuperAdmin }
+    { id: 'boss_inspect', label: '全员巡检', count: employeePrivate.length, visible: isBoss },
+    {
+      id: 'superadmin_global',
+      label: '全网总管反哺',
+      count: globalRanking.length,
+      visible: isSuperAdmin
+    }
   ]
 
-  const baseList =
-    tab === 'official'
-      ? officialModules
-      : tab === 'company'
-        ? companyModules
-        : tab === 'private'
-          ? privateModules
-          : []
-
-  const q = search.trim().toLowerCase()
-  const filteredList = baseList.filter(
-    (mod) =>
-      (typeFilter === 'all' || mod.tier === typeFilter) &&
-      (!q || mod.title.toLowerCase().includes(q) || (mod.description ?? '').toLowerCase().includes(q))
-  )
-
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-[#FFFFFF] px-4 py-5 text-[#0D0D0D] sm:px-6">
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-5">
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border pb-4">
-          <div className="flex items-start gap-3">
-            <GuanlanSealLogo size={36} className="mt-0.5 rounded-lg shadow-2xs" />
-            <div className="flex flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold tracking-tight">模块部</h1>
-                <span className="rounded bg-[#ea580c]/12 px-2 py-0.5 text-[11px] font-semibold text-[#c2410c] dark:bg-[#ea580c]/20 dark:text-[#fb923c]">
-                  {branding.documentTitle}
-                </span>
-              </div>
-              <p className="text-xs leading-5 text-muted-foreground">
-                汇集官方与本公司常用经营报表及分析模板，打开即查所辖商圈与站点数据。
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
+        <header className="flex items-center justify-between gap-3">
+          <h1 className="text-[20px] font-semibold tracking-tight text-[#0D0D0D]">模板广场</h1>
+          <div className="flex shrink-0 items-center gap-2">
+            <button
               type="button"
-              size="sm"
-              className="h-7 gap-1 bg-[#18181b] text-xs font-semibold text-[#faf8f5] hover:bg-[#272523] dark:bg-[#ea580c] dark:text-white dark:hover:bg-[#c2410c]"
+              aria-label="刷新模板列表"
+              title="刷新"
+              className="flex size-9 items-center justify-center rounded-full border border-black/[0.08] bg-white text-[#555555] transition-colors hover:bg-black/[0.04] hover:text-[#0D0D0D] disabled:opacity-50"
+              disabled={loadingList}
+              onClick={() => void loadModules()}
+            >
+              <RefreshCw className={cn('size-4', loadingList && 'animate-spin')} />
+            </button>
+            <button
+              type="button"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#0D0D0D] px-4 text-xs font-medium text-white transition-colors hover:bg-[#262626]"
               onClick={() => {
                 setDetailError(null)
                 setRoute({ view: 'create' })
               }}
             >
-              <Plus className="size-3.5" />
-              <span>沉淀私有模板</span>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 gap-1.5 text-xs"
-              disabled={loadingList}
-              onClick={() => void loadModules()}
-            >
-              <RefreshCw className={cn('size-3', loadingList && 'animate-spin')} />
-              <span>刷新</span>
-            </Button>
+              <Plus className="size-3.5" aria-hidden />
+              <span>新建模板</span>
+            </button>
           </div>
         </header>
 
-        <nav className="flex flex-wrap gap-1.5 border-b border-border/70 pb-3">
-          {tabs
-            .filter((t) => t.visible)
-            .map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={cn(
-                  'rounded-md px-3 py-1.5 text-xs font-medium transition-colors',
-                  tab === t.id
-                    ? 'bg-[#18181b] text-[#faf8f5] dark:bg-[#ea580c] dark:text-white'
-                    : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'
-                )}
-              >
-                <span>{t.label}</span>
-                {typeof t.count === 'number' ? <span className="ml-1 opacity-75">({t.count})</span> : null}
-              </button>
-            ))}
-        </nav>
-
-        {notice ? (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/45 px-3 py-2 text-xs text-foreground">
-            <span>{notice}</span>
-            <button
-              type="button"
-              className="shrink-0 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-              onClick={() => setNotice(null)}
-            >
-              关闭
-            </button>
-          </div>
-        ) : null}
-
         <ModuleDirectoryView
           tab={tab}
+          tabs={tabs}
           search={search}
           typeFilter={typeFilter}
           loadingList={loadingList}
           isBoss={isBoss}
           isSuperAdmin={isSuperAdmin}
-          baseList={baseList}
-          filteredList={filteredList}
+          officialModules={officialModules}
+          companyModules={companyModules}
+          privateModules={privateModules}
           employeePrivate={employeePrivate}
           globalRanking={globalRanking}
+          onTabChange={setTab}
           onSearchChange={setSearch}
           onTypeFilterChange={setTypeFilter}
           onViewDetail={(mod) => {
@@ -420,7 +365,20 @@ export default function FengshenModulesPage({
             void runReportModule(mod)
           }}
           onOpenBossReview={(item) => void handleOpenBossReview(item)}
-        />
+        >
+          {notice ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-black/[0.08] bg-[#F5F5F5] px-3 py-2 text-xs">
+              <span role="status">{notice}</span>
+              <button
+                type="button"
+                className="shrink-0 text-[11px] font-medium text-[#666666] hover:text-[#0D0D0D]"
+                onClick={() => setNotice(null)}
+              >
+                关闭
+              </button>
+            </div>
+          ) : null}
+        </ModuleDirectoryView>
       </div>
     </div>
   )
