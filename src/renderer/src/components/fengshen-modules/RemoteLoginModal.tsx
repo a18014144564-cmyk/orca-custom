@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
+import { Maximize2, Minimize2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import {
@@ -43,6 +44,7 @@ export function RemoteLoginModal({
   const [hasSeenDisplay, setHasSeenDisplay] = useState(false)
   const [rechecking, setRechecking] = useState(false)
   const [recheckError, setRecheckError] = useState('')
+  const [isFullscreen, setIsFullscreen] = useState(false)
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -53,6 +55,23 @@ export function RemoteLoginModal({
       dialog?.close()
     }
   }, [])
+
+  useEffect(() => {
+    if (!isFullscreen) {
+      return
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setIsFullscreen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, { capture: true })
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, { capture: true })
+    }
+  }, [isFullscreen])
 
   useEffect(() => {
     const stage = stageRef.current
@@ -170,37 +189,69 @@ export function RemoteLoginModal({
       aria-describedby={guideId}
       onCancel={(event) => {
         event.preventDefault()
+        if (isFullscreen) {
+          setIsFullscreen(false)
+          return
+        }
         close()
       }}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh_-_2rem)] w-[calc(100%_-_2rem)] max-w-6xl overflow-y-auto rounded-2xl border border-[#e7dfd4] bg-[#faf8f5] p-4 text-foreground shadow-2xl backdrop:bg-black/55 sm:p-6 dark:border-border dark:bg-card"
+      className={cn(
+        'fixed inset-0 m-auto flex flex-col overflow-hidden bg-[#faf8f5] p-3 text-foreground shadow-2xl backdrop:bg-black/55 sm:p-4 dark:bg-card',
+        isFullscreen
+          ? 'h-[100dvh] w-[100vw] max-h-none max-w-none rounded-none border-0'
+          : 'h-[min(92dvh,64rem)] w-[min(96vw,84rem)] max-w-none rounded-2xl border border-[#e7dfd4] dark:border-border'
+      )}
     >
-      <h2 id={headingId} className="text-lg font-bold tracking-tight sm:text-xl">
-        远程登录风神
-      </h2>
-      <p id={guideId} className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        {READY_MESSAGE}
-      </p>
-      <div className="relative mt-4 flex h-[clamp(12rem,58dvh,46rem)] items-center justify-center overflow-hidden rounded-xl border border-border bg-[#171412]">
-        <div
-          ref={stageRef}
-          aria-label="风神登录画面"
-          className={cn(
-            'h-full w-full overflow-hidden [&>div]:h-full [&>div]:w-full [&_canvas]:outline-none [&_canvas:focus]:outline-none [&_canvas:focus-visible]:outline-none',
-            !showStage && 'invisible'
-          )}
-        />
-        {!showStage ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center text-sm text-white">
-            <p role="status">{overlay}</p>
-            {!rechecking && (connection.phase === 'disconnected' || recheckError) ? (
-              <Button type="button" className={ORANGE_BUTTON} onClick={reconnect}>
-                重新连接
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+      <div className="flex shrink-0 items-start justify-between gap-3">
+        <div>
+          <h2 id={headingId} className="text-lg font-bold tracking-tight sm:text-xl">
+            远程登录风神
+          </h2>
+          <p id={guideId} className="mt-1 text-sm leading-relaxed text-muted-foreground">
+            {READY_MESSAGE}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="gap-1.5"
+          aria-pressed={isFullscreen}
+          onClick={() => setIsFullscreen((previous) => !previous)}
+        >
+          {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          {isFullscreen ? '退出全屏' : '全屏放大'}
+        </Button>
       </div>
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
+      <div className="relative mt-3 flex min-h-0 flex-1 items-center justify-center overflow-hidden [container-type:size]">
+        <div
+          className="relative overflow-hidden rounded-xl border border-black/10 bg-[#171412] shadow-sm"
+          style={{
+            width: 'min(100cqw, calc(100cqh * 1.5))',
+            height: 'min(100cqh, calc(100cqw / 1.5))'
+          }}
+        >
+          <div
+            ref={stageRef}
+            aria-label="风神登录画面"
+            className={cn(
+              'h-full w-full overflow-hidden [&>div]:h-full [&>div]:w-full [&_canvas]:!cursor-default [&_canvas]:outline-none [&_canvas:focus]:outline-none [&_canvas:focus-visible]:outline-none',
+              !showStage && 'invisible'
+            )}
+          />
+          {!showStage ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center text-sm text-white">
+              <p role="status">{overlay}</p>
+              {!rechecking && (connection.phase === 'disconnected' || recheckError) ? (
+                <Button type="button" className={ORANGE_BUTTON} onClick={reconnect}>
+                  重新连接
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+      <div className="mt-3 flex shrink-0 flex-wrap justify-end gap-2">
         <Button type="button" variant="outline" disabled={rechecking} onClick={close}>
           关闭
         </Button>
