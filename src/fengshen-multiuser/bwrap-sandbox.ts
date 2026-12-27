@@ -1,4 +1,11 @@
-import { accessSync, constants as fsConstants, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import {
+  accessSync,
+  constants as fsConstants,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  statSync
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import { ensureUserDirectories, userDirectoryLayout } from './tenant-directory-router'
 import {
@@ -16,6 +23,14 @@ export type SandboxedSpawnResult = {
   env: Record<string, string>
   timeoutMs: number
   taskTimeoutMs: number
+}
+
+export const SANDBOX_OPENCODE_CONFIG_DIR = '/etc/orca-opencode'
+export const SANDBOX_OPENCODE_CONFIG_PATH = '/etc/orca-opencode/opencode.json'
+export const WORKSPACE_OPENCODE_CONFIG_PATH = '/workspace/.config/opencode/opencode.json'
+
+export function resolveTenantOpencodeConfigPath(tenantRoot: string): string {
+  return join(resolve(tenantRoot), '.config', 'opencode', 'opencode.json')
 }
 
 const SAFE_PASSTHROUGH_ENV_KEYS = new Set([
@@ -123,6 +138,7 @@ export function buildSandboxedChildEnv(args: {
   localAiProxyUrl?: string
   egressProxyUrl?: string
   inContainerPaths?: boolean
+  pathExists?: (p: string) => boolean
 }): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(args.baseEnv)) {
@@ -151,6 +167,13 @@ export function buildSandboxedChildEnv(args: {
   env.ORCA_TOOL_TIMEOUT_MS = String(args.config.subprocessTimeoutMs)
   env.ORCA_AGENT_TASK_TIMEOUT_MS = String(args.config.agentTaskTimeoutMs)
 
+  if (
+    useContainer &&
+    (args.pathExists ?? existsSync)(resolveTenantOpencodeConfigPath(args.config.tenantRoot))
+  ) {
+    env.OPENCODE_CONFIG = SANDBOX_OPENCODE_CONFIG_PATH
+  }
+
   // NODE_OPTIONS is intentionally NOT in SAFE_PASSTHROUGH_ENV_KEYS: host values (e.g. --require)
   // must never reach the sandbox. Only the sandbox-controlled V8 physical heap cap is injected.
   if (args.config.subprocessNodeMaxOldSpaceMb > 0) {
@@ -164,7 +187,9 @@ export function buildSandboxedChildEnv(args: {
   // R2: Master key is NEVER placed in env; only short-lived per-user local proxy token & endpoints.
   if (args.localAiProxyToken) {
     if (args.config.tenantAiKey && args.localAiProxyToken === args.config.tenantAiKey) {
-      throw new Error('Security invariant violated: master AI key cannot be used as local proxy token')
+      throw new Error(
+        'Security invariant violated: master AI key cannot be used as local proxy token'
+      )
     }
     env.ORCA_LOCAL_AI_PROXY_TOKEN = args.localAiProxyToken
     env.OPENAI_API_KEY = args.localAiProxyToken
@@ -370,7 +395,8 @@ export function buildBwrapSpawnSpec(args: {
     localAiProxyToken: args.localAiProxyToken,
     localAiProxyUrl: args.localAiProxyUrl,
     egressProxyUrl: args.egressProxyUrl,
-    inContainerPaths: useBwrap
+    inContainerPaths: useBwrap,
+    pathExists: checkExists
   })
 
   if (!useBwrap) {
@@ -464,6 +490,18 @@ export function buildBwrapSpawnSpec(args: {
     }
   }
 
+  const tenantOpencodeConfigPath = resolveTenantOpencodeConfigPath(args.config.tenantRoot)
+  const hasTenantOpencodeConfig = checkExists(tenantOpencodeConfigPath)
+  if (hasTenantOpencodeConfig) {
+    bwrapArgs.push(
+      '--dir',
+      SANDBOX_OPENCODE_CONFIG_DIR,
+      '--ro-bind',
+      tenantOpencodeConfigPath,
+      SANDBOX_OPENCODE_CONFIG_PATH
+    )
+  }
+
   // Mount employee's own isolated workspace & DingTalk credential folders
   bwrapArgs.push(
     '--bind',
@@ -478,6 +516,17 @@ export function buildBwrapSpawnSpec(args: {
     '--dir',
     '/workspace/.agents'
   )
+  if (hasTenantOpencodeConfig) {
+    bwrapArgs.push(
+      '--dir',
+      '/workspace/.config',
+      '--dir',
+      '/workspace/.config/opencode',
+      '--ro-bind',
+      tenantOpencodeConfigPath,
+      WORKSPACE_OPENCODE_CONFIG_PATH
+    )
+  }
   if (checkExists(args.config.sharedSkillsDir)) {
     bwrapArgs.push('--ro-bind', args.config.sharedSkillsDir, '/workspace/.agents/skills')
   }
@@ -532,6 +581,7 @@ export function buildBwrapSpawnSpec(args: {
   const resolvedRoot = resolve(args.config.tenantRoot)
   const forbiddenPaths = [
     join(resolvedRoot, 'auth_devices.json'),
+    join(resolvedRoot, '.config'),
     join(resolvedRoot, '.config', 'orca'),
     join(resolvedRoot, '.seat_creds')
   ]
