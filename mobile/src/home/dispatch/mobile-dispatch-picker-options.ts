@@ -14,8 +14,10 @@ import {
 import {
   formatDispatchSubTabTitle,
   hasLiveDispatchChildWork,
-  resolveDispatchLiveWindowStatus
+  resolveDispatchLiveWindowStatus,
+  type DispatchChatBotItemState
 } from '../../../../src/shared/dispatch/dispatch-window-sync'
+import { agentTurnEndedUncleanly } from '../../../../src/shared/agent-status/lifecycle/agent-main-agent-verdict'
 import { chatPaneKeySessionId } from '../../../../src/shared/agent-session/view/chat-pane-address'
 import type { GeminiHubViewMode } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
 import type { PickerOption } from '../../components/sheets/PickerModal'
@@ -161,7 +163,8 @@ export function enrichMobileDispatchTasksWithLiveAgents(
   worktreeInfo: Readonly<Record<string, HostWorktreeInfo>>,
   hostStates?: Readonly<Record<string, string>>,
   peers?: readonly DispatchPeerIdentity[],
-  botRows?: readonly HomeBotRow[]
+  botRows?: readonly HomeBotRow[],
+  botItemStateBySession?: ReadonlyMap<string, DispatchChatBotItemState>
 ): DispatchTask[] {
   const byPaneKey = new Map<
     string,
@@ -172,6 +175,7 @@ export function enrichMobileDispatchTasksWithLiveAgents(
       waitingChildren: boolean
       unread: boolean | null
       activityStatus: string | null
+      uncleanEnd: boolean
     }
   >()
   const bySessionId = new Map<string, typeof byPaneKey extends Map<string, infer V> ? V : never>()
@@ -221,7 +225,8 @@ export function enrichMobileDispatchTasksWithLiveAgents(
         runningChildren: childWork.running,
         waitingChildren: childWork.waiting,
         unread,
-        activityStatus
+        activityStatus,
+        uncleanEnd: Boolean(entry.agent.interrupted || agentTurnEndedUncleanly(entry.agent))
       }
       byPaneKey.set(entry.agent.paneKey, item)
       const sid = entry.agent.orcaSessionId || chatPaneKeySessionId(entry.agent.paneKey)
@@ -230,7 +235,12 @@ export function enrichMobileDispatchTasksWithLiveAgents(
       }
     }
   }
-  if (byPaneKey.size === 0 && authoritativeHosts.size === 0 && botWorkersBySession.size === 0) {
+  if (
+    byPaneKey.size === 0 &&
+    authoritativeHosts.size === 0 &&
+    botWorkersBySession.size === 0 &&
+    (!botItemStateBySession || botItemStateBySession.size === 0)
+  ) {
     return [...tasks]
   }
   return tasks.map((task) => {
@@ -244,6 +254,7 @@ export function enrichMobileDispatchTasksWithLiveAgents(
         (win.paneKey ? byPaneKey.get(win.paneKey) : undefined) ??
         (sid ? bySessionId.get(sid) : undefined)
       const botWorkers = sid ? botWorkersBySession.get(sid) : undefined
+      const botItemState = sid ? botItemStateBySession?.get(sid) : undefined
       const hasRunningWorkers =
         Boolean(live?.runningChildren) ||
         Boolean(win.paneKey && childRunningByParent.has(win.paneKey)) ||
@@ -260,13 +271,14 @@ export function enrichMobileDispatchTasksWithLiveAgents(
             nextClosed = true
           }
         }
-        const nextStatus: DispatchWindowStatus = hasWaitingWorkers
-          ? 'waiting'
-          : hasRunningWorkers
-            ? 'working'
-            : nextClosed
-              ? 'idle'
-              : win.status
+        const nextStatus: DispatchWindowStatus =
+          hasWaitingWorkers || botItemState === 'needs_you' || botItemState === 'waiting-open'
+            ? 'waiting'
+            : hasRunningWorkers || botItemState === 'working'
+              ? 'working'
+              : nextClosed
+                ? 'idle'
+                : win.status
         if (Boolean(nextClosed) === Boolean(win.closed) && nextStatus === win.status) {
           return win
         }
@@ -278,7 +290,9 @@ export function enrichMobileDispatchTasksWithLiveAgents(
         hasRunningWorkers,
         hasWaitingWorkers,
         unread: live.unread,
-        activityStatus: live.activityStatus
+        activityStatus: live.activityStatus,
+        botItemState,
+        uncleanEnd: live.uncleanEnd
       })
       const nextLabel = upgradeDispatchWindowLabel(win, live.title)
       if (nextStatus === win.status && nextLabel === win.label && !win.closed) {

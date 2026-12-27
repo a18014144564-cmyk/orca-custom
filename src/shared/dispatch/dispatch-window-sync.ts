@@ -1,4 +1,5 @@
 import { chatPaneKey, chatPaneKeySessionId } from '../agent-session/view/chat-pane-address'
+import { botItemHasLiveWake, type BotItem } from '../bots/bot-items'
 import type { DispatchTask, DispatchWindowRef, DispatchWindowStatus } from './dispatch-model'
 import {
   formatDispatchWindowShortTitle,
@@ -170,9 +171,44 @@ export function hasLiveDispatchChildWork(
   return { running, waiting }
 }
 
+export type DispatchChatBotItemState = 'needs_you' | 'working' | 'waiting-open'
+
+const BOT_ITEM_STATE_RANK: Record<DispatchChatBotItemState, number> = {
+  needs_you: 3,
+  working: 2,
+  'waiting-open': 1
+}
+
+/** Classifies open Bot items per owning chat session so unfinished work is never misreported as `done`. */
+export function classifyDispatchBotItemsBySession(
+  items: readonly Pick<BotItem, 'status' | 'chat' | 'links'>[]
+): Map<string, DispatchChatBotItemState> {
+  const bySession = new Map<string, DispatchChatBotItemState>()
+  const setHigher = (sid: string, next: DispatchChatBotItemState) => {
+    const prev = bySession.get(sid)
+    if (!prev || BOT_ITEM_STATE_RANK[next] > BOT_ITEM_STATE_RANK[prev]) {
+      bySession.set(sid, next)
+    }
+  }
+  for (const item of items) {
+    const sid = item.chat?.id
+    if (!sid) {
+      continue
+    }
+    if (item.status === 'needs_you') {
+      setHigher(sid, 'needs_you')
+    } else if (item.status === 'working') {
+      setHigher(sid, 'working')
+    } else if (item.status === 'waiting') {
+      setHigher(sid, botItemHasLiveWake(item) ? 'working' : 'waiting-open')
+    }
+  }
+  return bySession
+}
+
 /**
- * Resolves accurate Dispatch window status by prioritizing live sub-workers/orchestration
- * and distinguishing newly finished unread turns (`done`) from already-read turns (`idle`).
+ * Resolves accurate Dispatch window status by prioritizing live sub-workers/orchestration,
+ * open Bot items, unclean/abnormal turn endings, and read state.
  */
 export function resolveDispatchLiveWindowStatus(args: {
   rawState?: string | null
@@ -180,10 +216,23 @@ export function resolveDispatchLiveWindowStatus(args: {
   hasWaitingWorkers?: boolean
   unread?: boolean | null
   activityStatus?: string | null
+  botItemState?: DispatchChatBotItemState | null
+  uncleanEnd?: boolean
+  sessionBoundary?: boolean
 }): DispatchWindowStatus {
-  const { rawState, hasRunningWorkers, hasWaitingWorkers, unread, activityStatus } = args
+  const {
+    rawState,
+    hasRunningWorkers,
+    hasWaitingWorkers,
+    unread,
+    activityStatus,
+    botItemState,
+    uncleanEnd,
+    sessionBoundary
+  } = args
   if (
     hasWaitingWorkers ||
+    botItemState === 'needs_you' ||
     rawState === 'waiting' ||
     rawState === 'blocked' ||
     rawState === 'permission' ||
@@ -195,6 +244,7 @@ export function resolveDispatchLiveWindowStatus(args: {
   }
   if (
     hasRunningWorkers ||
+    botItemState === 'working' ||
     rawState === 'working' ||
     rawState === 'monitoring' ||
     activityStatus === 'working' ||
@@ -202,8 +252,18 @@ export function resolveDispatchLiveWindowStatus(args: {
   ) {
     return 'working'
   }
+  if (
+    botItemState === 'waiting-open' ||
+    uncleanEnd ||
+    activityStatus === 'failed' ||
+    activityStatus === 'interrupted' ||
+    activityStatus === 'unconfirmed' ||
+    activityStatus === 'unverifiable'
+  ) {
+    return 'waiting'
+  }
   if (rawState === 'done') {
-    if (unread === false || activityStatus === 'idle') {
+    if (sessionBoundary || unread === false || activityStatus === 'idle') {
       return 'idle'
     }
     return 'done'

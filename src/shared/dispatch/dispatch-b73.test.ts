@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { isChromeShapedSiteHost } from '../browser/identity/browser-site-hosts'
 import { buildReturnToGeminiMessage, isDispatchTaskClosed } from './dispatch-model'
 import {
+  classifyDispatchBotItemsBySession,
   collectDispatchBoundWindowIndex,
   filterDispatchBotNeedsYouItems,
   formatDispatchSubTabTitle,
@@ -644,5 +645,29 @@ describe('dispatch b73 helpers', () => {
     ).toBe('waiting')
     expect(resolveDispatchLiveWindowStatus({ rawState: 'done', unread: false })).toBe('idle')
     expect(resolveDispatchLiveWindowStatus({ rawState: 'done', unread: true })).toBe('done')
+    expect(
+      resolveDispatchLiveWindowStatus({ rawState: 'done', unread: true, uncleanEnd: true })
+    ).toBe('waiting')
+    expect(
+      resolveDispatchLiveWindowStatus({ rawState: 'done', unread: true, botItemState: 'working' })
+    ).toBe('working')
+    expect(
+      resolveDispatchLiveWindowStatus({
+        rawState: 'done',
+        unread: true,
+        botItemState: 'waiting-open'
+      })
+    ).toBe('waiting')
+    expect(
+      resolveDispatchLiveWindowStatus({ rawState: 'done', unread: true, sessionBoundary: true })
+    ).toBe('idle')
+    const itemStates = classifyDispatchBotItemsBySession([
+      { status: 'working', chat: { id: 's-1', kind: 'chat', title: null }, links: [] },
+      { status: 'waiting', chat: { id: 's-2', kind: 'chat', title: null }, links: [] },
+      { status: 'needs_you', chat: { id: 's-3', kind: 'chat', title: null }, links: [] }
+    ])
+    expect(itemStates.get('s-1')).toBe('working')
+    expect(itemStates.get('s-2')).toBe('waiting-open')
+    expect(itemStates.get('s-3')).toBe('needs_you')
   })
 })

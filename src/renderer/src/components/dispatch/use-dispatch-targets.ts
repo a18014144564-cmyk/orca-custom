@@ -22,13 +22,11 @@ import {
 } from '../../../../shared/execution-host/execution-host'
 import type { ExecutionHostHealth } from '../../../../shared/execution-host/execution-host-health'
 import { formatCleanBranchName } from '../../../../shared/dispatch/dispatch-model'
-import { updateDispatchState } from './dispatch-model'
 import { ensureLocalDispatchHostId, useLocalDispatchHostId } from './dispatch-host-identity'
+import { useSyncDesktopDispatchStatuses } from './use-dispatch-bot-item-states'
 import {
-  applyLiveStatusesToTasks,
   collectBotOwnedWorktreeIdentities,
   collectDispatchTargetTabs as collectTabs,
-  collectLiveWindowsByHost,
   type DispatchTargetHost,
   type DispatchTargetWorktree
 } from './dispatch-target-types'
@@ -290,27 +288,14 @@ export function useDispatchTargets(): { hosts: DispatchTargetHost[]; botsEnabled
     worktreesByRepo
   ])
 
-  const live = useMemo(
-    () =>
-      collectLiveWindowsByHost(
-        hosts,
-        runtimeEnvironments,
-        runtimeStatusByEnvironmentId,
-        allThreads
-      ),
-    [allThreads, hosts, runtimeEnvironments, runtimeStatusByEnvironmentId]
-  )
-  useEffect(() => {
-    updateDispatchState((prev) => {
-      const next = applyLiveStatusesToTasks({
-        tasks: prev.tasks,
-        activeTaskId: prev.activeTaskId,
-        localRuntimeId,
-        agentStatusByPaneKey,
-        live
-      })
-      return next ? { ...prev, tasks: next } : prev
-    })
-  }, [agentStatusByPaneKey, live, localRuntimeId])
+  useSyncDesktopDispatchStatuses({
+    bots,
+    hosts,
+    runtimeEnvironments,
+    runtimeStatusByEnvironmentId,
+    allThreads,
+    localRuntimeId,
+    agentStatusByPaneKey
+  })
   return { hosts, botsEnabled }
 }

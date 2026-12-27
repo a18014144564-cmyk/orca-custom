@@ -6,14 +6,24 @@ import {
 } from '../../../../shared/dispatch/dispatch-host-route'
 import { upgradeDispatchWindowLabel } from '../../../../shared/dispatch/dispatch-session-binding'
 import {
+  agentTurnEndedUncleanly,
+  type AgentMainAgentVerdictSource
+} from '../../../../shared/agent-status/lifecycle/agent-main-agent-verdict'
+import type { AgentStatusState } from '../../../../shared/agent-status/contracts/agent-status-types'
+import { chatPaneKeySessionId } from '../../../../shared/agent-session/view/chat-pane-address'
+import {
   hasLiveDispatchChildWork,
-  resolveDispatchLiveWindowStatus
+  resolveDispatchLiveWindowStatus,
+  type DispatchChatBotItemState
 } from '../../../../shared/dispatch/dispatch-window-sync'
 import type { DispatchTask } from './dispatch-model'
 import { extractOrcaSessionId, type DispatchTargetHost } from './dispatch-target-types'
 
 type DesktopLiveStatusLike = {
   state?: string
+  interrupted?: boolean
+  sessionBoundary?: boolean
+  mainAgent?: AgentMainAgentVerdictSource['mainAgent']
   parentPaneKey?: string | null
   children?: readonly { state?: string }[]
   subagents?: readonly { state?: string }[]
@@ -101,6 +111,7 @@ export function applyLiveStatusesToTasks(args: {
   localRuntimeId: string | null
   agentStatusByPaneKey: ReadonlyMap<string, DesktopLiveStatusLike>
   live: ReturnType<typeof collectLiveWindowsByHost>
+  botItemStateBySession?: ReadonlyMap<string, DispatchChatBotItemState>
 }): DispatchTask[] | null {
   if (args.tasks.length === 0) {
     return null
@@ -161,17 +172,35 @@ export function applyLiveStatusesToTasks(args: {
         childWork.running || Boolean(win.paneKey && childRunningByParent.has(win.paneKey))
       const hasWaitingWorkers =
         childWork.waiting || Boolean(win.paneKey && childWaitingByParent.has(win.paneKey))
+      const sid =
+        win.orcaSessionId ||
+        win.botSessionId ||
+        (win.paneKey ? chatPaneKeySessionId(win.paneKey) : null)
+      const botItemState = sid ? args.botItemStateBySession?.get(sid) : undefined
       const unread =
         (win.paneKey ? unreadByPaneKey.get(win.paneKey) : undefined) ??
-        (win.orcaSessionId ? unreadBySessionId.get(win.orcaSessionId) : undefined) ??
+        (sid ? unreadBySessionId.get(sid) : undefined) ??
         null
+      const uncleanEnd = Boolean(
+        entry &&
+        entry.state === 'done' &&
+        (entry.interrupted === true ||
+          agentTurnEndedUncleanly({
+            state: entry.state as AgentStatusState,
+            interrupted: entry.interrupted,
+            mainAgent: entry.mainAgent
+          }))
+      )
       const nextStatus =
-        entry || hasRunningWorkers || hasWaitingWorkers
+        entry || hasRunningWorkers || hasWaitingWorkers || botItemState
           ? resolveDispatchLiveWindowStatus({
               rawState: entry?.state,
               hasRunningWorkers,
               hasWaitingWorkers,
-              unread
+              unread,
+              botItemState,
+              uncleanEnd,
+              sessionBoundary: entry?.sessionBoundary
             })
           : nextClosed
             ? 'idle'

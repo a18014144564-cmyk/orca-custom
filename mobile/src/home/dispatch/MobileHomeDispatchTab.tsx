@@ -54,6 +54,7 @@ import { MobileDispatchWizardSheet, type MobileWizardMode } from './MobileDispat
 import { MobileRemoteGeminiPane } from './MobileRemoteGeminiPane'
 import { useMobileDispatchHandler } from './use-mobile-dispatch-handler'
 import { useMobileDispatchTargets } from './use-mobile-dispatch-targets'
+import { useMobileDispatchBotItemStates } from './use-mobile-dispatch-bot-item-states'
 import { useMobileGeminiHubTarget } from './use-mobile-gemini-hub-target'
 
 export function MobileHomeDispatchTab(props: {
@@ -117,6 +118,7 @@ export function MobileHomeDispatchTab(props: {
     useCallback(() => setTargetPickerOpen(false), [])
   )
 
+  const botItemStateBySession = useMobileDispatchBotItemStates(props.data, state.tasks, tabActive)
   const liveTasks = useMemo(
     () =>
       enrichMobileDispatchTasksWithLiveAgents(
@@ -124,9 +126,10 @@ export function MobileHomeDispatchTab(props: {
         props.data.worktreeInfo,
         props.data.hostStates,
         readMobileDispatchPeers(props.data),
-        props.data.runningBotRows
+        props.data.runningBotRows,
+        botItemStateBySession
       ),
-    [props.data, state.tasks]
+    [botItemStateBySession, props.data, state.tasks]
   )
   const activeTask: DispatchTask | null =
     liveTasks.find((item) => item.id === state.activeTaskId) ?? liveTasks[0] ?? null
