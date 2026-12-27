@@ -16,15 +16,13 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { RecoverableRenderErrorBoundary } from '../error-boundaries/RecoverableRenderErrorBoundary'
 import { GuanlanSealLogo } from './GuanlanBrand'
 import { ManagedSidebarNav } from './ManagedSidebarNav'
-import {
-  getLiveCollectionStatus,
-  resolveLiveDataSyncBadgeState,
-  setLiveCollectionStatus,
-  useLiveCollectionStatus,
-  type LiveDataSyncBadgeState
-} from './collection-live-status-store'
-import { fetchFengshenCollectionStatus } from './fengshen-rpc-client'
 import { refreshManagedChatHistory } from './managed-chat-store'
+import {
+  refreshGlobalCollectionStatus,
+  resolveLiveDataSyncBadgeState,
+  useCollectionStatusStore,
+  type LiveDataSyncBadgeState
+} from './collection-status-store'
 import { readStoredManagedUserSummary } from './types'
 
 const FengshenModulesPage = lazy(() => import('./FengshenModulesPage'))
@@ -45,38 +43,6 @@ function isDesktopViewport(): boolean {
   return window.matchMedia(DESKTOP_QUERY).matches
 }
 
-function openCollectionPage(): void {
-  appStoreActions.setActiveView('artifacts')
-}
-
-function SyncBadgeLink({
-  state,
-  className,
-  onNavigate,
-  children
-}: {
-  state: LiveDataSyncBadgeState
-  className: string
-  onNavigate: () => void
-  children: React.ReactNode
-}): React.JSX.Element {
-  return state.inAppCollection ? (
-    <button type="button" title={state.detail} className={className} onClick={onNavigate}>
-      {children}
-    </button>
-  ) : (
-    <a
-      href={state.actionHref}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={state.tone === 'warning' ? state.detail : undefined}
-      className={className}
-    >
-      {children}
-    </a>
-  )
-}
-
 function ManagedDataSyncBadge({ state }: { state: LiveDataSyncBadgeState }): React.JSX.Element {
   const detailsRef = useRef<HTMLDetailsElement>(null)
   const tone = state.tone
@@ -95,18 +61,41 @@ function ManagedDataSyncBadge({ state }: { state: LiveDataSyncBadgeState }): Rea
     return () => document.removeEventListener('pointerdown', handleOutsidePress, true)
   }, [tone])
 
+  function openCollection(): void {
+    if (detailsRef.current) {
+      detailsRef.current.open = false
+    }
+    appStoreActions.setActiveView('artifacts')
+  }
+
   if (tone === 'warning') {
-    return (
-      <SyncBadgeLink
-        state={state}
-        onNavigate={openCollectionPage}
-        className="flex min-w-0 items-center gap-1.5 rounded-full bg-[#E85D1F]/10 px-3 py-1 text-xs leading-4 font-medium text-[#E85D1F] transition-colors hover:bg-[#E85D1F]/15"
-      >
+    const badgeClass =
+      'flex min-w-0 items-center gap-1.5 rounded-full bg-[#E85D1F]/10 px-3 py-1 text-xs leading-4 font-medium text-[#E85D1F] transition-colors hover:bg-[#E85D1F]/15'
+    const contents = (
+      <>
         <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
         <span className="min-w-0">{state.label}</span>
-      </SyncBadgeLink>
+      </>
+    )
+    return state.openCollectionInApp ? (
+      <button type="button" title={state.detail} className={badgeClass} onClick={openCollection}>
+        {contents}
+      </button>
+    ) : (
+      <a
+        href={state.actionHref}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={state.detail}
+        className={badgeClass}
+      >
+        {contents}
+      </a>
     )
   }
+
+  const actionClass =
+    'mt-2 inline-block rounded-md py-0.5 font-medium text-[#0D0D0D] underline underline-offset-2 hover:text-[#666666]'
 
   return (
     <details
@@ -120,61 +109,35 @@ function ManagedDataSyncBadge({ state }: { state: LiveDataSyncBadgeState }): Rea
       }}
     >
       <summary className="flex min-w-0 cursor-pointer list-none items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-[#666666] transition-colors hover:bg-black/[0.04] [&::-webkit-details-marker]:hidden">
-        <span
-          aria-hidden
-          className={cn(
-            'size-1.5 shrink-0 rounded-full',
-            state.dotTone === 'orange' ? 'animate-pulse bg-[#E85D1F]' : 'bg-emerald-500'
-          )}
-        />
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-emerald-500" />
         <span className="truncate">{state.label}</span>
       </summary>
       <div className="absolute right-0 top-full mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-black/[0.08] bg-white p-3 text-xs leading-5 shadow-[0_4px_20px_rgba(0,0,0,0.08)]">
         <p className="text-[#666666]">{state.detail}</p>
-        <SyncBadgeLink
-          state={state}
-          onNavigate={() => {
-            if (detailsRef.current) {
-              detailsRef.current.open = false
-              detailsRef.current.querySelector('summary')?.focus()
-            }
-            openCollectionPage()
-          }}
-          className="mt-2 inline-block rounded-md py-0.5 font-medium text-[#0D0D0D] underline underline-offset-2 hover:text-[#666666]"
-        >
-          {state.actionLabel}
-        </SyncBadgeLink>
+        {state.openCollectionInApp ? (
+          <button type="button" className={actionClass} onClick={openCollection}>
+            {state.actionLabel}
+          </button>
+        ) : (
+          <a
+            href={state.actionHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={actionClass}
+          >
+            {state.actionLabel}
+          </a>
+        )}
       </div>
     </details>
   )
 }
 
-function useManagedDataSyncBadge(): LiveDataSyncBadgeState {
-  const liveStatus = useLiveCollectionStatus()
-  const user = useMemo(() => readStoredManagedUserSummary(), [])
-  useEffect(() => {
-    if (getLiveCollectionStatus() !== null) {
-      return
-    }
-    let active = true
-    void fetchFengshenCollectionStatus().then(
-      (status) => {
-        if (active && getLiveCollectionStatus() === null) {
-          setLiveCollectionStatus(status)
-        }
-      },
-      () => undefined
-    )
-    return () => {
-      active = false
-    }
-  }, [])
-  return resolveLiveDataSyncBadgeState(user, liveStatus)
-}
-
 export default function ManagedGuanlanShell(): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
-  const syncBadge = useManagedDataSyncBadge()
+  const userSummary = useMemo(() => readStoredManagedUserSummary(), [])
+  const liveStatus = useCollectionStatusStore((state) => state.status)
+  const syncBadge = resolveLiveDataSyncBadgeState(userSummary, liveStatus)
   const isDesktop = useSyncExternalStore(subscribeToDesktopViewport, isDesktopViewport, () => false)
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
@@ -217,6 +180,10 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
 
   useEffect(() => {
     void refreshManagedChatHistory()
+  }, [])
+
+  useEffect(() => {
+    void refreshGlobalCollectionStatus()
   }, [])
 
   useEffect(() => {

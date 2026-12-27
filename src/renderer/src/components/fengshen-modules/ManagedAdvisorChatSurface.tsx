@@ -17,6 +17,7 @@ import { NativeChatHostOutageOwner } from '../native-chat/host-access/native-cha
 import { NativeChatPaneLifetime } from '../native-chat/pane/ownership/native-chat-pane-lifetime'
 import { NativeChatViewTabContext } from '../native-chat/pane/ownership/native-chat-view-memory'
 import { getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
+import { CollectionDiagnosisChatView } from './CollectionDiagnosisChatView'
 import { startNewManagedAdvisorChat, useManagedChatStore } from './managed-chat-store'
 import { readStoredManagedUserSummary } from './types'
 import './guanlan-chat.css'
@@ -112,7 +113,7 @@ function ManagedAdvisorWelcome({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto bg-white px-4 pt-8 pb-16 sm:px-6">
+    <div className="flex min-h-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto scrollbar-sleek bg-white px-4 pt-8 pb-16 sm:px-6">
       <div className="my-auto flex w-full max-w-[740px] shrink-0 flex-col items-center gap-5">
         <h1 className="text-center text-[26px] font-semibold tracking-tight text-[#0D0D0D] sm:text-[30px]">
           今天想看哪块经营？
@@ -173,7 +174,7 @@ function ManagedAdvisorWelcome({
                     id={sceneMenuId}
                     role="group"
                     aria-label="快捷场景"
-                    className="absolute bottom-full left-0 z-10 mb-2 max-h-[min(15rem,30dvh)] w-56 max-w-[calc(100vw-4rem)] overflow-y-auto rounded-xl border border-black/[0.08] bg-white p-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
+                    className="absolute bottom-full left-0 z-10 mb-2 max-h-[min(15rem,30dvh)] w-56 max-w-[calc(100vw-4rem)] overflow-y-auto scrollbar-sleek rounded-xl border border-black/[0.08] bg-white p-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
                   >
                     {scenePages.map(({ label, open }) => (
                       <button
@@ -242,13 +243,15 @@ function ManagedAdvisorWelcome({
 }
 
 export default function ManagedAdvisorChatSurface(): React.JSX.Element {
-  const chatStore = useManagedChatStore()
-  const activeEntry = chatStore.sessions.find(
-    (session) => session.sessionId === chatStore.activeSessionId
-  )
+  const sessions = useManagedChatStore((state) => state.sessions)
+  const activeSessionId = useManagedChatStore((state) => state.activeSessionId)
+  const creating = useManagedChatStore((state) => state.creating)
+  const error = useManagedChatStore((state) => state.error)
+  const activeEntry = sessions.find((session) => session.sessionId === activeSessionId)
+  const isCollectionDiagnosis = activeEntry?.kind === 'collection_diagnosis'
   const binding = useMemo(
-    () => (activeEntry ? getActiveManagedRuntimeBinding() : null),
-    [activeEntry]
+    () => (activeEntry && !isCollectionDiagnosis ? getActiveManagedRuntimeBinding() : null),
+    [activeEntry, isCollectionDiagnosis]
   )
   const viewTab = useMemo(() => {
     if (!activeEntry || !binding) {
@@ -262,7 +265,20 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
   }, [activeEntry, binding])
 
   if (!activeEntry) {
-    return <ManagedAdvisorWelcome creating={chatStore.creating} error={chatStore.error} />
+    return <ManagedAdvisorWelcome creating={creating} error={error} />
+  }
+  if (isCollectionDiagnosis) {
+    return (
+      <div
+        data-guanlan-chat-surface="true"
+        className="flex h-full min-h-0 flex-1 flex-col bg-[#FFFFFF] text-[#0D0D0D]"
+      >
+        <CollectionDiagnosisChatView
+          key={activeEntry.sessionId}
+          sessionId={activeEntry.sessionId}
+        />
+      </div>
+    )
   }
   if (!binding || !viewTab) {
     return (
