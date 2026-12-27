@@ -86,9 +86,13 @@ function safeMessage(value: unknown): string | null {
     return null
   }
   const text = value.trim()
-  return /^[\p{Script=Han}0-9 ，。！？；、：“”‘’（）《》「」…—,.!?:;()-]{1,180}$/u.test(text) &&
+  return /^[\p{Script=Han}0-9 \uFF0C\u3002\uFF01\uFF1F\uFF1B\u3001\uFF1A\u201C\u201D\u2018\u2019\uFF08\uFF09\u300A\u300B\u300C\u300D\u2026\u2014,.!?:;()-]{1,180}$/u.test(
+    text
+  ) &&
     /\p{Script=Han}/u.test(text) &&
-    !/4403|4409|数据库|堆栈|密钥|鉴权|令牌|连接器|容器|脚本|接口/.test(text)
+    !/4403|4409|\u6570\u636E\u5E93|\u5806\u6808|\u5BC6\u94A5|\u9274\u6743|\u4EE4\u724C|\u8FDE\u63A5\u5668|\u5BB9\u5668|\u811A\u672C|\u63A5\u53E3/.test(
+      text
+    )
     ? text
     : null
 }
@@ -266,7 +270,7 @@ function readTask(task: unknown): CollectionTaskStatus | null {
   return {
     taskKey,
     name:
-      typeof name === 'string' && /^KA\s*门店达标$/i.test(name.trim())
+      typeof name === 'string' && /^KA\s*\u95E8\u5E97\u8FBE\u6807$/i.test(name.trim())
         ? 'KA门店达标'
         : (safeMessage(name) ?? ''),
     status: TASK_STATUS.get(item.status) ?? 'unknown',
@@ -408,11 +412,11 @@ const ACTION_GUIDANCE: Record<CollectionSuggestedAction, [string, string]> = {
 }
 export function isCollectionTroubleshootingQuery(text: string): boolean {
   const issue =
-    /(?:采集|同步|更新|刷新)[^。！？；\n]{0,12}(?:失败|报错|停了|暂停|异常|状态|进度|不动|没反应|不成功|没成功|怎么了|卡住)/
+    /(?:\u91C7\u96C6|\u540C\u6B65|\u66F4\u65B0|\u5237\u65B0)[^\u3002\uFF01\uFF1F\uFF1B\n]{0,12}(?:\u5931\u8D25|\u62A5\u9519|\u505C\u4E86|\u6682\u505C|\u5F02\u5E38|\u72B6\u6001|\u8FDB\u5EA6|\u4E0D\u52A8|\u6CA1\u53CD\u5E94|\u4E0D\u6210\u529F|\u6CA1\u6210\u529F|\u600E\u4E48\u4E86|\u5361\u4F4F)/
   const stale =
-    /(?:数据|报表|看板|采集)[^。！？；\n]{0,16}(?:没(?:有)?|不|未)[^。！？；\n]{0,5}(?:更新|刷新|同步|采集)/
+    /(?:\u6570\u636E|\u62A5\u8868|\u770B\u677F|\u91C7\u96C6)[^\u3002\uFF01\uFF1F\uFF1B\n]{0,16}(?:\u6CA1(?:\u6709)?|\u4E0D|\u672A)[^\u3002\uFF01\uFF1F\uFF1B\n]{0,5}(?:\u66F4\u65B0|\u5237\u65B0|\u540C\u6B65|\u91C7\u96C6)/
   const question =
-    /(?:为什么|怎么|为何|如何)(?:[^。！？；\n]{0,8})(?:没(?:有)?更新|没(?:有)?刷新|没(?:有)?同步|不更新|不刷新|不同步|恢复采集)/
+    /(?:\u4E3A\u4EC0\u4E48|\u600E\u4E48|\u4E3A\u4F55|\u5982\u4F55)(?:[^\u3002\uFF01\uFF1F\uFF1B\n]{0,8})(?:\u6CA1(?:\u6709)?\u66F4\u65B0|\u6CA1(?:\u6709)?\u5237\u65B0|\u6CA1(?:\u6709)?\u540C\u6B65|\u4E0D\u66F4\u65B0|\u4E0D\u5237\u65B0|\u4E0D\u540C\u6B65|\u6062\u590D\u91C7\u96C6)/
   return issue.test(text) || stale.test(text) || question.test(text)
 }
 export function buildCollectionAdvisorContext(

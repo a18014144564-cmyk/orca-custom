@@ -630,4 +630,28 @@ describe('read-only advisor collection context', () => {
     )
     expect(existsSync(join(otherWorkspace, '.guanlan-collection-status.md'))).toBe(false)
   })
+
+  it('keeps regex literals pure ASCII for the orcad bundle check', () => {
+    const source = readFileSync(new URL('./collection-bridge.ts', import.meta.url), 'utf8')
+    const regexLiterals =
+      source.match(/\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n])+\/[dgimsuvy]*/g) ?? []
+    expect(regexLiterals.length).toBeGreaterThan(0)
+    for (const literal of regexLiterals) {
+      expect(literal).not.toMatch(/[^\x00-\x7F]/)
+    }
+  })
+
+  it('preserves Chinese message filtering, task-name normalization and troubleshooting detection', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        overallStatus: 'normal',
+        tasks: [{ taskKey: 'ka_goal', name: 'ka  门店达标', status: 'success' }]
+      })
+    )
+    const result = await fetchCollectionStatusLoopback({ ...options, fetchImpl })
+    expect(result.tasks[0]?.name).toBe('KA门店达标')
+    expect(isCollectionTroubleshootingQuery('数据怎么没更新？')).toBe(true)
+    expect(isCollectionTroubleshootingQuery('为什么没有更新报表？')).toBe(true)
+    expect(isCollectionTroubleshootingQuery('请汇总上周经营数据')).toBe(false)
+  })
 })
