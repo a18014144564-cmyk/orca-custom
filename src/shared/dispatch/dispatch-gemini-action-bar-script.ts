@@ -37,9 +37,10 @@ export function buildDispatchActionBarJsSnippet(): string {
       '.orca-dispatch-icon-btn[data-orca-tip]::after{content:attr(data-orca-tip);position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);padding:3px 7px;border-radius:5px;background:rgba(24,24,27,0.92);color:#fafafa;font:500 11px/1.3 system-ui,-apple-system,"PingFang SC",sans-serif;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s ease;z-index:9999;}',
       '.orca-dispatch-icon-btn[data-orca-tip]:hover::after{opacity:1;}',
       '}',
-      '::highlight(orca-task-goal){color:#c2410c;background-color:rgba(245,158,11,0.14);}',
-      'body.dark-theme ::highlight(orca-task-goal){color:#fbbf24;background-color:rgba(251,191,36,0.16);}',
-      '::highlight(orca-task-goal-code){color:#fbbf24;background-color:rgba(251,191,36,0.16);}'
+      '.orca-goal-hl{color:#b45309!important;font-weight:700!important;}',
+      'body.dark-theme .orca-goal-hl,[data-theme="dark"] .orca-goal-hl{color:#fbbf24!important;font-weight:700!important;}',
+      '@media (prefers-color-scheme: dark){.orca-goal-hl{color:#fbbf24!important;font-weight:700!important;}}',
+      'code-block .orca-goal-hl,pre .orca-goal-hl,code .orca-goal-hl{color:#fbbf24!important;font-weight:700!important;background:rgba(251,191,36,0.14);border-radius:3px;padding:0 2px;}'
     ].join('');
     (document.head || document.documentElement).appendChild(style);
   }

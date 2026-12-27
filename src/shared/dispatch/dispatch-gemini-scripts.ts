@@ -204,7 +204,6 @@ ${buildDispatchActionBarJsSnippet()}
     rafId = 0;
     if (location.hostname !== 'gemini.google.com' || document.hidden) return;
     ensureStyle();
-    syncTaskGoalHighlights();
     const root = ensureOverlayRoot();
     const drawerOpen = Boolean(document.querySelector('mat-sidenav.mat-drawer-opened, .mat-drawer-backdrop-shown'));
     if (drawerOpen) {
@@ -212,6 +211,7 @@ ${buildDispatchActionBarJsSnippet()}
       return;
     }
     const isGenerating = Boolean(document.querySelector(GENERATING_SELECTOR));
+    syncTaskGoalHighlights(isGenerating);
     const minTop = 52;
     const maxBottom = Math.max(minTop + 40, window.innerHeight - 86);
     activeBarEls.clear();

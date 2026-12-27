@@ -19,7 +19,7 @@ function MobileTaskGoalLine(props: { text: string; fontScale: number }) {
     <Text
       selectable
       style={{
-        color: colors.agentQuestion,
+        color: colors.statusAmberText,
         fontWeight: '700',
         fontSize: Math.round(14 * props.fontScale),
         lineHeight: Math.round(21 * props.fontScale),
@@ -124,24 +124,32 @@ export function createMobileNativeChatProseRow({
         block={block}
         fontScale={fontScale}
       />
-    ) : isSystem ? null : isUser && structuredActivityUi && Chat.isTextBlock(block) ? (
+    ) : isSystem ? null : isUser && Chat.isTextBlock(block) ? (
       <View key={textKey}>
-        {splitTaskGoalSegments(userProseText(message, text).text).map((seg, idx) =>
-          seg.kind === 'goal' ? (
-            <MobileTaskGoalLine key={`${textKey}:g:${idx}`} text={seg.text} fontScale={fontScale} />
-          ) : (
-            <Prose
-              key={`${textKey}:t:${idx}`}
-              block={block}
-              userMessage
-              fontScale={fontScale}
-              onLongPress={onLongPress}
-              {...userProseText(message, text)}
-              text={seg.text}
-            />
-          )
+        {splitTaskGoalSegments(structuredActivityUi ? userProseText(message, text).text : text).map(
+          (seg, idx) =>
+            seg.kind === 'goal' ? (
+              <MobileTaskGoalLine
+                key={`${textKey}:g:${idx}`}
+                text={seg.text}
+                fontScale={fontScale}
+              />
+            ) : (
+              <Prose
+                key={`${textKey}:t:${idx}`}
+                rowKey={`${textKey}:t:${idx}`}
+                block={block}
+                userMessage
+                fontScale={fontScale}
+                onLongPress={onLongPress}
+                {...(structuredActivityUi ? userProseText(message, text) : {})}
+                text={seg.text}
+              />
+            )
         )}
-        <TextAttachmentActions text={text} pastedText={pastedText} />
+        {structuredActivityUi ? (
+          <TextAttachmentActions text={text} pastedText={pastedText} />
+        ) : null}
       </View>
     ) : (
       <View key={key}>

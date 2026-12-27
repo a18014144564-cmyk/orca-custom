@@ -3,11 +3,12 @@ export type TaskGoalSegment = {
   text: string
 }
 
-const TASK_GOAL_LINE_RE = /^\s*(?:\*{1,2})?(【(?:任务目标|目标)】.*)$/
+const TASK_GOAL_LINE_RE =
+  /^\s*(?:\*{1,2})?(【(?:任务目标|目标|[^】\r\n]{2,36})】.*|\d+[.、]\s*\*\*[^*\r\n]{2,60}\*\*[：:]?\s*)$/
 
-/** Splits prompt text into highlighted `【任务目标】` lines and normal markdown segments (skipping code fences). */
+/** Splits prompt text into highlighted goal/heading lines and normal markdown segments (skipping code fences). */
 export function splitTaskGoalSegments(input: string): TaskGoalSegment[] {
-  if (!input.includes('【任务目标】') && !input.includes('【目标】')) {
+  if (!input.includes('【') && !input.includes('**')) {
     return [{ kind: 'text', text: input }]
   }
   const lines = input.split(/\r?\n/)
@@ -44,62 +45,82 @@ export function splitTaskGoalSegments(input: string): TaskGoalSegment[] {
 }
 
 /**
- * DOM-safe CSS Custom Highlight API snippet for Gemini WebView.
- * Highlights every `【任务目标】...` / `【目标】...` line inside both normal bubbles and black code blocks
- * without mutating Angular's live DOM tree.
+ * Trusted-Types-safe yellow+bold heading/goal highlighter for Gemini WebView (Desktop, iOS WKWebView, Android).
+ * Only touches settled text nodes (never while streaming), preserves exact `textContent` for Copy / Dispatch.
  */
 export function buildGeminiTaskGoalHighlightJsSnippet(): string {
   return `
-  let lastGoalHighlightSig = '';
-  function syncTaskGoalHighlights() {
-    if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight === 'undefined') return;
-    const roots = document.querySelectorAll('model-response, [data-message-author-role="model"], user-query, [data-message-author-role="user"]');
-    let sig = String(roots.length);
-    for (let i = 0; i < roots.length; i++) {
-      sig += ':' + (roots[i].textContent || '').length;
+  const GOAL_HL_CLASS = 'orca-goal-hl';
+  const CODE_GOAL_RE = /(?:^|\\n)([\\t ]*(?:【[^】\\n]{2,36}】[^\\n]*|\\d+[.、]\\s*\\*\\*[^*\\n]{2,60}\\*\\*[^\\n]*|#{1,3}\\s+[^\\n]{2,80}))/g;
+  const PROSE_GOAL_RE = /(【(?:任务目标|目标)】[^\\n]*)/g;
+
+  function highlightTextNode(node, isCode) {
+    const val = node.nodeValue;
+    if (!val || (!val.includes('【') && !(isCode && (val.includes('**') || val.includes('#'))))) {
+      return;
     }
-    if (sig === lastGoalHighlightSig) return;
-    lastGoalHighlightSig = sig;
-    const proseRanges = [];
-    const codeRanges = [];
-    const MARKERS = ['【任务目标】', '【目标】'];
+    const re = isCode ? CODE_GOAL_RE : PROSE_GOAL_RE;
+    re.lastIndex = 0;
+    const ranges = [];
+    let m;
+    while ((m = re.exec(val)) !== null) {
+      const full = m[0];
+      const cap = m[1];
+      if (!cap || !cap.trim()) continue;
+      const start = m.index + full.indexOf(cap);
+      const end = start + cap.length;
+      if (end > start) ranges.push([start, end]);
+    }
+    if (ranges.length === 0) return;
+    const frag = document.createDocumentFragment();
+    let cursor = 0;
+    for (let i = 0; i < ranges.length; i++) {
+      const start = ranges[i][0];
+      const end = ranges[i][1];
+      if (start > cursor) {
+        frag.appendChild(document.createTextNode(val.slice(cursor, start)));
+      }
+      const span = document.createElement('span');
+      span.className = GOAL_HL_CLASS;
+      span.textContent = val.slice(start, end);
+      frag.appendChild(span);
+      cursor = end;
+    }
+    if (cursor < val.length) {
+      frag.appendChild(document.createTextNode(val.slice(cursor)));
+    }
+    try {
+      node.parentNode && node.parentNode.replaceChild(frag, node);
+    } catch {}
+  }
+
+  function syncTaskGoalHighlights(isGenerating) {
+    const models = document.querySelectorAll('model-response, [data-message-author-role="model"]');
+    const users = document.querySelectorAll('user-query, [data-message-author-role="user"]');
+    const roots = [];
+    models.forEach((node, idx) => {
+      if (!(isGenerating && idx === models.length - 1)) roots.push(node);
+    });
+    users.forEach((node) => roots.push(node));
     roots.forEach((root) => {
+      const textNodes = [];
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      let node;
-      while ((node = walker.nextNode())) {
-        const val = node.nodeValue;
-        if (!val) continue;
-        let idx = -1;
-        for (let m = 0; m < MARKERS.length; m++) {
-          const found = val.indexOf(MARKERS[m]);
-          if (found !== -1 && (idx === -1 || found < idx)) idx = found;
-        }
-        if (idx === -1) continue;
-        const nl = val.indexOf('\\n', idx);
-        const range = document.createRange();
-        try {
-          range.setStart(node, idx);
-          range.setEnd(node, nl === -1 ? val.length : nl);
-        } catch {
+      let cur;
+      while ((cur = walker.nextNode())) {
+        const parent = cur.parentElement;
+        if (!parent || parent.closest('.' + GOAL_HL_CLASS + ', button, message-actions, script, style, textarea')) {
           continue;
         }
-        const parent = node.parentElement;
-        if (parent && parent.closest('code-block, pre, code')) {
-          codeRanges.push(range);
-        } else {
-          proseRanges.push(range);
+        const val = cur.nodeValue;
+        if (!val) continue;
+        const isCode = Boolean(parent.closest('code-block, pre, code'));
+        if (val.includes('【') || (isCode && (val.includes('**') || val.includes('#')))) {
+          textNodes.push([cur, isCode]);
         }
       }
+      for (let i = 0; i < textNodes.length; i++) {
+        highlightTextNode(textNodes[i][0], textNodes[i][1]);
+      }
     });
-    if (proseRanges.length > 0) {
-      CSS.highlights.set('orca-task-goal', new Highlight(...proseRanges));
-    } else {
-      CSS.highlights.delete('orca-task-goal');
-    }
-    if (codeRanges.length > 0) {
-      CSS.highlights.set('orca-task-goal-code', new Highlight(...codeRanges));
-    } else {
-      CSS.highlights.delete('orca-task-goal-code');
-    }
   }`
 }

@@ -266,7 +266,7 @@ export function MobileRightChatPane(props: {
                     selectable
                     style={
                       seg.kind === 'goal'
-                        ? [styles.msgText, { color: colors.agentQuestion, fontWeight: '700' }]
+                        ? [styles.msgText, { color: colors.statusAmberText, fontWeight: '700' }]
                         : styles.msgText
                     }
                   >
