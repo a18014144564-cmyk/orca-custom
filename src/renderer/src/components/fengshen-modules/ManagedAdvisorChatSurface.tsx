@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState
 } from 'react'
-import { ArrowUp, Plus } from 'lucide-react'
+import { ArrowUp, Check, ChevronDown, Plus } from 'lucide-react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
 import { appStoreActions } from '@/store/actions'
@@ -18,7 +18,13 @@ import { NativeChatPaneLifetime } from '../native-chat/pane/ownership/native-cha
 import { NativeChatViewTabContext } from '../native-chat/pane/ownership/native-chat-view-memory'
 import { getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
 import { CollectionDiagnosisChatView } from './CollectionDiagnosisChatView'
-import { startNewManagedAdvisorChat, useManagedChatStore } from './managed-chat-store'
+import {
+  DEFAULT_GUANLAN_MODEL_TIER,
+  GUANLAN_MODEL_TIERS,
+  startNewManagedAdvisorChat,
+  useManagedChatStore,
+  type GuanlanModelTierValue
+} from './managed-chat-store'
 import { readStoredManagedUserSummary } from './types'
 import './guanlan-chat.css'
 
@@ -52,6 +58,113 @@ const scenePages = [
 const sceneMenuItemClass =
   'block w-full rounded-lg px-2.5 py-2 text-left text-[13px] text-[#0D0D0D] transition-colors hover:bg-black/[0.045]'
 
+function useDismissMenuOnOutsideOrEscape(
+  open: boolean,
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  triggerRef: React.RefObject<HTMLButtonElement | null>,
+  onClose: () => void
+): void {
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    function handleOutsidePress(event: PointerEvent): void {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
+        onClose()
+      }
+    }
+    function handleEscape(event: KeyboardEvent): void {
+      if (event.key === 'Escape' && !event.isComposing) {
+        onClose()
+        if (containerRef.current?.contains(document.activeElement)) {
+          triggerRef.current?.focus()
+        }
+      }
+    }
+    document.addEventListener('pointerdown', handleOutsidePress)
+    document.addEventListener('keydown', handleEscape)
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsidePress)
+      document.removeEventListener('keydown', handleEscape)
+    }
+  }, [open, containerRef, triggerRef, onClose])
+}
+
+function GuanlanModelTierPicker({
+  value,
+  open,
+  disabled,
+  onOpenChange,
+  onSelect
+}: {
+  value: GuanlanModelTierValue
+  open: boolean
+  disabled: boolean
+  onOpenChange: (open: boolean) => void
+  onSelect: (value: GuanlanModelTierValue) => void
+}): React.JSX.Element {
+  const menuId = useId()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const activeLabel =
+    GUANLAN_MODEL_TIERS.find((tier) => tier.value === value)?.label ?? GUANLAN_MODEL_TIERS[0].label
+
+  useDismissMenuOnOutsideOrEscape(open, containerRef, triggerRef, () => onOpenChange(false))
+
+  return (
+    <div ref={containerRef} className="relative shrink-0">
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled={disabled}
+        aria-label="选择模型档位"
+        title="选择模型档位"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-black/[0.1] bg-white px-2.5 text-xs font-medium text-[#333333] transition-colors hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
+        onClick={() => onOpenChange(!open)}
+      >
+        {activeLabel}
+        <ChevronDown className="size-3.5 text-[#666666]" aria-hidden="true" />
+      </button>
+      {open ? (
+        <div
+          id={menuId}
+          role="menu"
+          aria-label="选择模型档位"
+          className="absolute right-0 bottom-full z-20 mb-2 w-28 rounded-xl border border-black/[0.08] bg-white p-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
+        >
+          {GUANLAN_MODEL_TIERS.map((tier) => {
+            const selected = tier.value === value
+            return (
+              <button
+                key={tier.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                className={cn(
+                  'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-black/[0.045]',
+                  selected ? 'font-medium text-[#0D0D0D]' : 'text-[#333333]'
+                )}
+                onClick={() => {
+                  onSelect(tier.value)
+                  onOpenChange(false)
+                }}
+              >
+                {tier.label}
+                {selected ? (
+                  <Check className="size-3.5 shrink-0 text-[#0D0D0D]" aria-hidden="true" />
+                ) : null}
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 function ManagedAdvisorWelcome({
   creating,
   error
@@ -63,6 +176,10 @@ function ManagedAdvisorWelcome({
   const isStationSeat = user.scope_mode === 'station' && !user.is_boss && user.role !== 'owner'
   const [draft, setDraft] = useState('')
   const [sceneMenuOpen, setSceneMenuOpen] = useState(false)
+  const [selectedModel, setSelectedModel] = useState<GuanlanModelTierValue>(
+    DEFAULT_GUANLAN_MODEL_TIER
+  )
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
   const sceneMenuId = useId()
   const sceneMenuRef = useRef<HTMLDivElement>(null)
   const sceneButtonRef = useRef<HTMLButtonElement>(null)
@@ -80,35 +197,22 @@ function ManagedAdvisorWelcome({
     }
   }, [draft])
 
-  useEffect(() => {
-    if (!sceneMenuOpen) {
-      return
+  useDismissMenuOnOutsideOrEscape(sceneMenuOpen, sceneMenuRef, sceneButtonRef, () =>
+    setSceneMenuOpen(false)
+  )
+
+  function handleModelMenuOpenChange(open: boolean): void {
+    setModelMenuOpen(open)
+    if (open) {
+      setSceneMenuOpen(false)
     }
-    function handleOutsidePress(event: PointerEvent): void {
-      if (event.target instanceof Node && !sceneMenuRef.current?.contains(event.target)) {
-        setSceneMenuOpen(false)
-      }
-    }
-    function handleEscape(event: KeyboardEvent): void {
-      if (event.key === 'Escape' && !event.isComposing) {
-        setSceneMenuOpen(false)
-        if (sceneMenuRef.current?.contains(document.activeElement)) {
-          sceneButtonRef.current?.focus()
-        }
-      }
-    }
-    document.addEventListener('pointerdown', handleOutsidePress)
-    document.addEventListener('keydown', handleEscape)
-    return () => {
-      document.removeEventListener('pointerdown', handleOutsidePress)
-      document.removeEventListener('keydown', handleEscape)
-    }
-  }, [sceneMenuOpen])
+  }
 
   function sendDraft(): void {
     if (canSend) {
       setSceneMenuOpen(false)
-      startNewManagedAdvisorChat({ prompt: draft })
+      setModelMenuOpen(false)
+      startNewManagedAdvisorChat({ prompt: draft, model: selectedModel })
     }
   }
 
@@ -165,7 +269,10 @@ function ManagedAdvisorWelcome({
                   aria-expanded={sceneMenuOpen}
                   aria-controls={sceneMenuOpen ? sceneMenuId : undefined}
                   className="flex size-8 items-center justify-center rounded-full text-[#555555] transition-colors hover:bg-black/[0.06]"
-                  onClick={() => setSceneMenuOpen((open) => !open)}
+                  onClick={() => {
+                    setSceneMenuOpen((open) => !open)
+                    setModelMenuOpen(false)
+                  }}
                 >
                   <Plus className="size-[18px]" />
                 </button>
@@ -203,24 +310,33 @@ function ManagedAdvisorWelcome({
                   </div>
                 ) : null}
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4F4F4] px-2.5 py-1 text-xs font-medium text-[#555555]">
+              <span className="min-w-0 truncate rounded-full bg-[#F4F4F4] px-2.5 py-1 text-xs font-medium text-[#555555]">
                 {isStationSeat ? '所辖站点数据' : '全公司经营数据'}
               </span>
             </div>
-            <button
-              type="submit"
-              aria-label="发送提问"
-              title="发送提问"
-              disabled={!canSend}
-              className={cn(
-                'flex size-9 shrink-0 items-center justify-center rounded-full transition-colors',
-                canSend
-                  ? 'bg-[#0D0D0D] text-white hover:bg-[#262626]'
-                  : 'cursor-not-allowed bg-[#E5E5E5] text-[#999999]'
-              )}
-            >
-              <ArrowUp className="size-5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <GuanlanModelTierPicker
+                value={selectedModel}
+                open={modelMenuOpen}
+                disabled={creating}
+                onOpenChange={handleModelMenuOpenChange}
+                onSelect={setSelectedModel}
+              />
+              <button
+                type="submit"
+                aria-label="发送提问"
+                title="发送提问"
+                disabled={!canSend}
+                className={cn(
+                  'flex size-9 shrink-0 items-center justify-center rounded-full transition-colors',
+                  canSend
+                    ? 'bg-[#0D0D0D] text-white hover:bg-[#262626]'
+                    : 'cursor-not-allowed bg-[#E5E5E5] text-[#999999]'
+                )}
+              >
+                <ArrowUp className="size-5" />
+              </button>
+            </div>
           </div>
         </form>
 
@@ -230,7 +346,11 @@ function ManagedAdvisorWelcome({
               key={label}
               type="button"
               disabled={creating}
-              onClick={() => startNewManagedAdvisorChat({ title: label, prompt })}
+              onClick={() => {
+                setSceneMenuOpen(false)
+                setModelMenuOpen(false)
+                startNewManagedAdvisorChat({ title: label, prompt, model: selectedModel })
+              }}
               className="rounded-full border border-black/[0.08] px-3 py-1.5 text-xs text-[#666666] transition-colors hover:bg-black/[0.04] hover:text-[#0D0D0D] disabled:opacity-50"
             >
               {label}
