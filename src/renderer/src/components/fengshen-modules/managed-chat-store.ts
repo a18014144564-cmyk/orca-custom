@@ -4,12 +4,42 @@ import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/iden
 import { appStoreActions } from '@/store/actions'
 import { startStructuredAgentLaunch } from '@/lib/agent-session/launch/structured-agent-session-launch'
 import { callFengshenRpc, getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
-import { sanitizeUiErrorMessage } from './types'
 
 export type ManagedChatSessionEntry = {
   sessionId: string
   title: string
   createdAt: number
+  initialPrompt?: string
+}
+
+export type ManagedChatSessionGroup<T> = {
+  key: 'today' | 'yesterday' | 'earlier'
+  label: '今天' | '昨天' | '更早'
+  items: T[]
+}
+
+export function groupChatSessionsByRecency<T extends { createdAt: number }>(
+  sessions: readonly T[],
+  nowMs = Date.now()
+): ManagedChatSessionGroup<T>[] {
+  const localDate = new Date(nowMs)
+  const todayStart = localDate.setHours(0, 0, 0, 0)
+  localDate.setDate(localDate.getDate() - 1)
+  const yesterdayStart = localDate.setHours(0, 0, 0, 0)
+  const todayGroup: ManagedChatSessionGroup<T> = { key: 'today', label: '今天', items: [] }
+  const yesterdayGroup: ManagedChatSessionGroup<T> = { key: 'yesterday', label: '昨天', items: [] }
+  const earlierGroup: ManagedChatSessionGroup<T> = { key: 'earlier', label: '更早', items: [] }
+  const sortedSessions = [...sessions].sort((a, b) => b.createdAt - a.createdAt)
+  for (const session of sortedSessions) {
+    const group =
+      session.createdAt >= todayStart
+        ? todayGroup
+        : session.createdAt >= yesterdayStart
+          ? yesterdayGroup
+          : earlierGroup
+    group.items.push(session)
+  }
+  return [todayGroup, yesterdayGroup, earlierGroup].filter(({ items }) => items.length > 0)
 }
 
 type ManagedChatStoreState = {
@@ -47,7 +77,12 @@ function readStoredSessions(): ManagedChatSessionEntry[] {
 
 function persistSessions(sessions: readonly ManagedChatSessionEntry[]): void {
   try {
-    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(sessions.slice(0, 30)))
+    const recentSessions = sessions.slice(0, 30).map(({ sessionId, title, createdAt }) => ({
+      sessionId,
+      title,
+      createdAt
+    }))
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(recentSessions))
   } catch {
     // Ignore storage restrictions.
   }
@@ -98,6 +133,10 @@ export function selectManagedChatSession(sessionId: string | null): void {
   appStoreActions.setActiveView('terminal')
 }
 
+export function resetToNewManagedChat(): void {
+  selectManagedChatSession(null)
+}
+
 export function startNewManagedAdvisorChat(options?: {
   title?: string
   prompt?: string
@@ -121,21 +160,19 @@ export function startNewManagedAdvisorChat(options?: {
       ...(trimmedPrompt
         ? {
             prompt: trimmedPrompt,
-            promptDelivery: 'draft' as const
+            promptDelivery: 'submit-after-ready' as const
           }
         : {})
     })
-    const cleanTitle = options?.title?.trim()
+    const cleanTitle = options?.title?.trim().slice(0, 32)
     const entry: ManagedChatSessionEntry = {
       sessionId: launch.sessionId,
-      title: cleanTitle ? cleanTitle.slice(0, 32) : `参谋对话 ${state.sessions.length + 1}`,
-      createdAt: Date.now()
+      title: cleanTitle || trimmedPrompt?.slice(0, 20) || `参谋对话 ${state.sessions.length + 1}`,
+      createdAt: Date.now(),
+      ...(trimmedPrompt ? { initialPrompt: trimmedPrompt } : {})
     }
     setState((prev) => {
-      const nextSessions = [
-        entry,
-        ...prev.sessions.filter((s) => s.sessionId !== entry.sessionId)
-      ]
+      const nextSessions = [entry, ...prev.sessions.filter((s) => s.sessionId !== entry.sessionId)]
       persistSessions(nextSessions)
       return {
         ...prev,
@@ -146,11 +183,11 @@ export function startNewManagedAdvisorChat(options?: {
       }
     })
     return entry
-  } catch (err) {
+  } catch {
     setState((prev) => ({
       ...prev,
       creating: false,
-      error: sanitizeUiErrorMessage(err, '创建参谋对话失败，请稍后重试。')
+      error: '创建参谋对话失败，请稍后重试。'
     }))
     return null
   }
