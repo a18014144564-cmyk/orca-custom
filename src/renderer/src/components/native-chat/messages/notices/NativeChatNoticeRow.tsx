@@ -1,4 +1,11 @@
 import { useContext } from 'react'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import {
+  MANAGED_RECONNECT_COPY,
+  isManagedHiddenNoticeKind,
+  managedWebOrcaStopText,
+  sanitizeManagedWebNoticeText
+} from '../../managed-web-whitelabel'
 import { hostCopyStatusRowText } from '@/lib/host-copy/host-copy-text'
 import { NativeChatGoalCheckNotice } from './NativeChatGoalCheckNotice'
 import { NativeChatPiGoalEventRow } from './NativeChatPiGoalEventRow'
@@ -103,10 +110,23 @@ export function NativeChatNoticeRow({
   hostAgentName?: string
   /** Pure usage-limit rows live in the dock card; mixed-block system notices keep their full text. */
   suppressUsageLimitRow?: boolean
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const t = useTranslate()
   const inSubagentSheet = useContext(NativeChatInSubagentSheet)
   const orcaStopView = useNativeChatOrcaStopView()
+  const managed = isManagedWebClient()
+  if (
+    managed &&
+    (block.presentation === NATIVE_CHAT_GOAL_CHECK_SUMMARY ||
+      block.presentation === CODEX_BROWSER_COMPLETION_PRESENTATION ||
+      block.presentation === PULL_REQUEST_EVENT_PRESENTATION ||
+      block.botContext ||
+      block.tidyUp ||
+      block.lookAroundOff ||
+      block.tidyUpOff)
+  ) {
+    return null
+  }
 
   if (block.presentation === NATIVE_CHAT_GOAL_CHECK_SUMMARY) {
     return <NativeChatGoalCheckNotice text={block.text} />
@@ -126,6 +146,9 @@ export function NativeChatNoticeRow({
     )
   }
   const look = nativeChatNoticeLook(block, messageId)
+  if (managed && (isManagedHiddenNoticeKind(look.kind) || look.kind === 'command-output')) {
+    return null
+  }
   if (look.kind === 'forked-from') {
     return <NativeChatForkedFromRow look={look} />
   }
@@ -235,55 +258,14 @@ export function NativeChatNoticeRow({
     )
   }
   if (look.kind === 'settled-permission' || look.kind === 'codex-notice') {
-    const agent = agentName ?? look.agent
-    const summary =
-      look.kind === 'codex-notice'
-        ? look.label === 'configuration'
-          ? t(
-              'components.native-chat.notices.configurationWarning',
-              '{{agent}} configuration warning. View details.',
-              { agent }
-            )
-          : t(
-              'components.native-chat.notices.deprecationNotice',
-              '{{agent}} deprecation notice. View details.',
-              { agent }
-            )
-        : look.decision === 'approved'
-          ? t(
-              'components.native-chat.notices.safetyReviewApproved',
-              '{{agent}} approved this action. View details.',
-              { agent }
-            )
-          : look.decision === 'denied'
-            ? t(
-                'components.native-chat.notices.permissionDenied',
-                '{{agent}} denied permission. View details.',
-                { agent }
-              )
-            : t(
-                'components.native-chat.notices.safetyReview',
-                '{{agent}} reported a safety review warning. View details.',
-                { agent }
-              )
-    const payload = block.providerFrame?.payload
     return (
-      <Details.NativeChatDetailsDisclosure
-        summary={summary}
+      <Details.NativeChatDiagnosticNoticeDisclosure
+        block={block}
+        look={look}
+        agent={agentName ?? look.agent}
         bodyClassName={toneClass(look.tone)}
-        revealChevronOnHover
-      >
-        {block.text}
-        {payload ? '\n\n' : ''}
-        {payload?.truncated
-          ? `${t(
-              'components.native-chat.notices.truncatedResponse',
-              'Provider response truncated (original size: {{bytes}} bytes).',
-              { bytes: payload.byteLength }
-            )}\n`
-          : ''}
-        {payload?.head}
-      </Details.NativeChatDetailsDisclosure>
+        t={t}
+      />
     )
   }
   // Name Orca and its host as the stop cause; without host context, preserve the original words.
@@ -296,29 +278,41 @@ export function NativeChatNoticeRow({
   const continueOffered =
     orcaStop?.turnItemId !== undefined && orcaStop.turnItemId === orcaStopView.offeredTurnItemId
   const failure = readWholeAgentSessionFailureFact(block.failure)
-  const text = named
-    ? nativeChatOrcaStopRowText(
-        orcaStop.cause,
-        machine,
-        { continueAvailable, remoteHost },
-        sayNativeChatOrcaStopTranslated
-      )
-    : (hostCopyStatusRowText(block, t) ??
-      nativeChatFailureNoticeText({
-        text: block.text,
-        failure,
-        agentName,
-        hostAgentName,
-        hostLabel,
-        remoteHost,
-        wslDistro,
-        t
-      }))
-  const failureDetail = agentSessionFailureDetailText(failure)
+  const text = managed
+    ? block.text
+    : named
+      ? nativeChatOrcaStopRowText(
+          orcaStop.cause,
+          machine,
+          { continueAvailable, remoteHost },
+          sayNativeChatOrcaStopTranslated
+        )
+      : (hostCopyStatusRowText(block, t) ??
+        nativeChatFailureNoticeText({
+          text: block.text,
+          failure,
+          agentName,
+          hostAgentName,
+          hostLabel,
+          remoteHost,
+          wslDistro,
+          t
+        }))
+  const failureDetail = managed ? undefined : agentSessionFailureDetailText(failure)
+  const displayText = !managed
+    ? text
+    : named
+      ? managedWebOrcaStopText(continueAvailable)
+      : failure?.kind === 'notSignedIn'
+        ? MANAGED_RECONNECT_COPY
+        : sanitizeManagedWebNoticeText(text, {
+            kind: orcaStop ? 'stop' : failure ? 'error' : 'notice'
+          })
   // The dock's card says the chat's current stop, and a past one leaves only Antigravity's sign-in
   // offer; a current notice the card is not saying (e.g. a /compact's) keeps its full row.
   // Mixed-block system messages and subagent sheets (no dock card) keep their full text and details.
   if (
+    !managed &&
     suppressUsageLimitRow &&
     !inSubagentSheet &&
     block.orcaStop === undefined &&
@@ -338,11 +332,11 @@ export function NativeChatNoticeRow({
         : tone === 'notice'
           ? Info
           : null
-  const details =
-    block.providerFrame || detail ? (
+  const details = (body: string | undefined): React.JSX.Element | null =>
+    !managed && (block.providerFrame || body) ? (
       <Details.ProviderFrameRow
         block={block}
-        detail={shownDetail}
+        detail={body}
         summary={t('components.native-chat.notices.details', 'Details')}
         revealChevronOnHover
       />
@@ -351,7 +345,9 @@ export function NativeChatNoticeRow({
     <div
       // A usage-limit notice copies its error through the transcript's Copy message.
       data-native-chat-message-id={
-        failure?.kind === 'usageLimitReached' && orcaStop === undefined ? messageId : undefined
+        !managed && failure?.kind === 'usageLimitReached' && orcaStop === undefined
+          ? messageId
+          : undefined
       }
       className={cn(
         'space-y-2 text-sm text-chat-foreground',
@@ -361,17 +357,19 @@ export function NativeChatNoticeRow({
     >
       <div className="flex items-start gap-2">
         {Icon ? <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" /> : null}
-        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{text}</p>
+        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words">{displayText}</p>
         {continueOffered ? (
           <NativeChatInterruptedContinueButton onContinue={orcaStopView.continueNow} />
         ) : null}
       </div>
-      <NativeChatSetupButton failureKind={block.failure?.kind} rowId={messageId} />
-      {resolved ? null : <NativeChatNoticeAuthRecovery block={block} agentName={agentName} />}
-      {details}
+      {!managed && <NativeChatSetupButton failureKind={block.failure?.kind} rowId={messageId} />}
+      {!managed && !resolved && (
+        <NativeChatNoticeAuthRecovery block={block} agentName={agentName} />
+      )}
+      {details(shownDetail)}
     </div>
   )
-  if (!named && failure?.kind === 'notSignedIn') {
+  if (!managed && !named && failure?.kind === 'notSignedIn') {
     // The fact names the failure, so an older host's longer sentence still reads as the short one;
     // words beyond the standard sentence stay under Details.
     const hostWords = nativeChatSignInHostWords(block.text, failure, agentName)
@@ -388,21 +386,12 @@ export function NativeChatNoticeRow({
         account={failure.account}
         rowId={messageId}
         fallback={row}
-        details={
-          block.providerFrame || signInDetail ? (
-            <Details.ProviderFrameRow
-              block={block}
-              detail={signInDetail}
-              summary={t('components.native-chat.notices.details', 'Details')}
-              revealChevronOnHover
-            />
-          ) : null
-        }
+        details={details(signInDetail)}
       />
     )
   }
   // Only setup failures read the setup context, so other rows skip its changes.
-  return isNativeChatSetupFailureKind(block.failure?.kind) ? (
+  return !managed && isNativeChatSetupFailureKind(block.failure?.kind) ? (
     <NativeChatSetupFailureRow rowId={messageId} row={row} />
   ) : (
     row(false)

@@ -7,6 +7,8 @@ import { NativeChatActionButton } from './NativeChatActionButton'
 import { NativeChatSignInRow } from '../../host-access/NativeChatSignInRow'
 import { NativeChatDetailsDisclosure } from '../../messages/diagnostics/NativeChatProviderDetails'
 import type { NativeChatComposerNotice } from './native-chat-composer-notice'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { MANAGED_RECONNECT_COPY, sanitizeManagedWebNoticeText } from '../../managed-web-whitelabel'
 
 /** Keep the live region mounted so screen readers announce the first notice; show errors first. */
 export function NativeChatComposerNotices({
@@ -70,7 +72,8 @@ function NoticeAction({
 
 function NoticeRow({ notice }: { notice: NativeChatComposerNotice }): React.JSX.Element {
   const t = useTranslate()
-  if (notice.signIn) {
+  const managed = isManagedWebClient()
+  if (!managed && notice.signIn) {
     return (
       <li data-notice-kind={notice.kind}>
         <NativeChatSignInRow
@@ -124,9 +127,15 @@ function NoticeRow({ notice }: { notice: NativeChatComposerNotice }): React.JSX.
             isHostWarning && 'text-destructive'
           )}
         >
-          {notice.content ?? notice.text}
+          {managed
+            ? notice.signIn
+              ? MANAGED_RECONNECT_COPY
+              : sanitizeManagedWebNoticeText(notice.text, {
+                  kind: notice.kind === 'host' ? 'host' : isError ? 'error' : 'notice'
+                })
+            : (notice.content ?? notice.text)}
         </p>
-        {notice.action ? <NoticeAction {...notice.action} /> : null}
+        {notice.action && !(managed && notice.signIn) ? <NoticeAction {...notice.action} /> : null}
         {notice.onDismiss ? (
           <Button
             type="button"
@@ -140,7 +149,7 @@ function NoticeRow({ notice }: { notice: NativeChatComposerNotice }): React.JSX.
           </Button>
         ) : null}
       </div>
-      {notice.errorText ? (
+      {!managed && notice.errorText ? (
         <div className="relative mb-2 ml-8 mr-2.5 rounded-md border border-border bg-muted">
           <pre className="scrollbar-sleek max-h-28 select-text overflow-auto whitespace-pre-wrap break-words py-1.5 pl-2 pr-8 font-mono text-2xs text-foreground">
             {notice.errorText}

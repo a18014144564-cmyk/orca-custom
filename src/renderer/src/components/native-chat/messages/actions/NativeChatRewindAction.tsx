@@ -2,15 +2,21 @@ import { useNativeChatRewindConfirm } from '../../slack-mirror/native-chat-slack
 import { History } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import type { NativeChatRewindSurface } from './use-native-chat-rewind-host'
 
-export function NativeChatRewindAction({
+type NativeChatRewindActionProps = { itemId: string; rewind: NativeChatRewindSurface }
+
+export function NativeChatRewindAction(
+  props: NativeChatRewindActionProps
+): React.JSX.Element | null {
+  return isManagedWebClient() ? null : <DesktopNativeChatRewindAction {...props} />
+}
+
+function DesktopNativeChatRewindAction({
   itemId,
   rewind
-}: {
-  itemId: string
-  rewind: NativeChatRewindSurface
-}) {
+}: NativeChatRewindActionProps): React.JSX.Element {
   const t = useTranslate()
   const confirm = useNativeChatRewindConfirm()
   const label = t('components.native-chat.rewind.action', 'Rewind to here')

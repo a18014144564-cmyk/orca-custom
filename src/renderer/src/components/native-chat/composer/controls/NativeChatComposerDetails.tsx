@@ -1,5 +1,6 @@
 import { memo, useMemo, type ComponentProps } from 'react'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { NativeChatComposerWorkspace } from './NativeChatComposerWorkspace'
 
 type WorkspaceProps = ComponentProps<typeof NativeChatComposerWorkspace>
@@ -27,9 +28,13 @@ export function useWorkspaceProps(
 export const NativeChatComposerDetails = memo(function NativeChatComposerDetails(
   props: WorkspaceProps
 ): React.JSX.Element | null {
+  return isManagedWebClient() ? null : <DesktopNativeChatComposerDetails {...props} />
+})
+
+function DesktopNativeChatComposerDetails(props: WorkspaceProps): React.JSX.Element | null {
   const shown = useAppStoreKey(
     'settings',
     (settings) => settings?.nativeChatComposerDetails === true
   )
   return shown ? <NativeChatComposerWorkspace {...props} /> : null
-})
+}

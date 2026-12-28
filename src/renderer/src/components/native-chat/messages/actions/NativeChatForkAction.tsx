@@ -1,15 +1,19 @@
 import { GitFork, Loader2 } from 'lucide-react'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import type { NativeChatForkRowAction } from './use-native-chat-fork'
 
-export function NativeChatForkAction({
+type NativeChatForkActionProps = { itemId: string; fork: NativeChatForkRowAction }
+
+export function NativeChatForkAction(props: NativeChatForkActionProps): React.JSX.Element | null {
+  return isManagedWebClient() ? null : <DesktopNativeChatForkAction {...props} />
+}
+
+function DesktopNativeChatForkAction({
   itemId,
   fork
-}: {
-  itemId: string
-  fork: NativeChatForkRowAction
-}) {
+}: NativeChatForkActionProps): React.JSX.Element {
   const t = useTranslate()
   const label = t('components.native-chat.fork.action', 'Fork from this response')
   // Disabled while support is still being learned; an unoffered row keeps an empty slot of this size.

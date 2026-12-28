@@ -13,6 +13,8 @@ import { startWslHostAndReloadProjects } from '@/runtime/hosts/wsl/wsl-host-user
 import type { NativeChatComposerNotice } from '../composer/controls/native-chat-composer-notice'
 import { nativeChatHostOfflineNoticeContent } from '../attachments/uploads/native-chat-upload-refusal-copy'
 import type { NativeChatHostOutage } from './use-native-chat-host-outage'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { managedWebHostOutageCopy } from '../managed-web-whitelabel'
 
 export function useNativeChatHostOutageNotice(
   outage: NativeChatHostOutage | null
@@ -28,9 +30,28 @@ export function useNativeChatHostOutageNotice(
         : connectRuntimeHostAndReloadProjects(environmentId)
     ).finally(() => setConnecting(false))
   }
-  const distroToSetAside = useWslHostToSetAside(outage?.environmentId)
+  const managed = isManagedWebClient()
+  const distroToSetAside = useWslHostToSetAside(managed ? undefined : outage?.environmentId)
   if (!outage) {
     return null
+  }
+  if (managed) {
+    const { text, actionLabel } = managedWebHostOutageCopy(outage.kind)
+    return {
+      key: 'host-outage',
+      kind: 'host',
+      tone: outage.kind === 'reconnecting' ? 'muted' : 'warning',
+      text,
+      ...(outage.canReconnect
+        ? {
+            action: {
+              label: actionLabel,
+              onClick: () => reconnect(outage.environmentId, false),
+              disabled: connecting
+            }
+          }
+        : {})
+    }
   }
   if (outage.kind === 'offline' && distroToSetAside) {
     const { environmentId } = outage

@@ -7,11 +7,10 @@ import {
   type RefObject
 } from 'react'
 import { flushSync } from 'react-dom'
-import {
-  formatNativeChatQuote,
-  nativeChatSelectionText,
-  shadowTreeSelection
-} from '../../../../../../shared/native-chat/input/quotes/native-chat-quote-selection'
+import { formatNativeChatQuote } from '../../../../../../shared/native-chat/input/quotes/native-chat-quote-selection'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { copyClipboardText } from '@/lib/clipboard/copy-clipboard-text'
+import { getNativeChatSelectedText, menuPointMissesSelection } from '../../managed-web-whitelabel'
 import { readNativeChatTranscriptSelection } from '../../selection-quotes/native-chat-transcript-selection'
 import { Clipboard, Image as ImageIcon, SquareTerminal } from 'lucide-react'
 import {
@@ -189,8 +188,15 @@ export function useNativeChatContextMenu({
     (target.rewindItemId !== null && rewind !== undefined) ||
     target.slackPostedItemId !== null
   const hasSessionItems = onFind !== undefined || onHandOff !== undefined || showTerminalPaneActions
-  const hasItems =
-    hasEditItems || hasSessionItems || chatPane !== undefined || resolveOrcaSessionId !== undefined
+  const managed = isManagedWebClient()
+  const hasManagedItems =
+    image !== undefined || hasSelection || Boolean(target.messageText) || state.canPaste
+  const hasItems = managed
+    ? hasManagedItems
+    : hasEditItems ||
+      hasSessionItems ||
+      chatPane !== undefined ||
+      resolveOrcaSessionId !== undefined
 
   if (state.open && (!enabled || state.shownChat !== shownChat)) {
     setState({ ...state, open: false, image: undefined })
@@ -199,7 +205,7 @@ export function useNativeChatContextMenu({
   const onContextMenuCapture = useCallback(
     (event: React.MouseEvent<HTMLElement>) => {
       event.stopPropagation()
-      if (opensNativeEditableMenu(event.target)) {
+      if (!managed && opensNativeEditableMenu(event.target)) {
         // A cancelled event opens no native menu that could consume the hint.
         if (!event.defaultPrevented) {
           window.api.ui.markPlainTextContextMenuTarget()
@@ -231,11 +237,11 @@ export function useNativeChatContextMenu({
           root: rootRef.current,
           composer: composerRef.current,
           messageList: messageListRef?.current ?? null,
-          linkContext: fileLinkContext
+          linkContext: managed ? null : fileLinkContext
         })
       })
     },
-    [composerRef, enabled, fileLinkContext, messageListRef, rootRef, shownChat]
+    [composerRef, enabled, fileLinkContext, managed, messageListRef, rootRef, shownChat]
   )
 
   const setOpen = useCallback((open: boolean) => {
@@ -246,21 +252,23 @@ export function useNativeChatContextMenu({
   }, [])
 
   const standaloneMenu = useNativeChatStandaloneMenu({
-    pane: showTerminalPaneActions ? undefined : chatPane,
-    source: showTerminalPaneActions ? undefined : chatSession,
+    pane: managed || showTerminalPaneActions ? undefined : chatPane,
+    source: managed || showTerminalPaneActions ? undefined : chatSession,
     close: () => setState((prev) => ({ ...prev, open: false }))
   })
+  const messageText = target.messageText
   return {
     onContextMenuCapture,
     onPointerDownCapture: keepSelectionThroughMenuPress,
     menu: (
       <DropdownMenu open={enabled && state.open && hasItems} onOpenChange={setOpen} modal={false}>
-        {/* Mounted here as the menu root adds no DOM; it steps aside while the menu is open. */}
-        <NativeChatSelectionQuote
-          rootRef={rootRef}
-          composerRef={composerRef}
-          enabled={enabled && !(state.open && hasItems)}
-        />
+        {!managed && (
+          <NativeChatSelectionQuote
+            rootRef={rootRef}
+            composerRef={composerRef}
+            enabled={enabled && !(state.open && hasItems)}
+          />
+        )}
         <DropdownMenuPointAnchor {...state.point} />
         <DropdownMenuContent
           // A swapped-out chat's menu goes at once rather than fading out over the next chat.
@@ -287,71 +295,105 @@ export function useNativeChatContextMenu({
           {image ? (
             <DropdownMenuItem onSelect={() => void copyNativeChatImage(image)}>
               <ImageIcon />
-              {t('components.native-chat.composer.copyImage', 'Copy image')}
+              {managed ? '复制图片' : t('components.native-chat.composer.copyImage', 'Copy image')}
             </DropdownMenuItem>
           ) : null}
-          {hasSelection ? <NativeChatSelectionCopyMenuItem text={state.selectedText} /> : null}
-          <NativeChatContextMenuTargetItems
-            target={target}
-            onQuote={(text) => {
-              flushSync(() => setState((prev) => ({ ...prev, open: false })))
-              composerRef.current?.appendText(formatNativeChatQuote(text))
-            }}
-            rewind={rewind}
-          />
+          {hasSelection &&
+            (managed ? (
+              <DropdownMenuItem
+                onSelect={() =>
+                  void copyClipboardText({ text: state.selectedText, failureMessage: '复制失败' })
+                }
+              >
+                复制
+              </DropdownMenuItem>
+            ) : (
+              <NativeChatSelectionCopyMenuItem text={state.selectedText} />
+            ))}
+          {managed ? (
+            messageText && (
+              <DropdownMenuItem
+                onSelect={() => void window.api.ui.writeClipboardText(messageText).catch(() => {})}
+              >
+                复制消息
+              </DropdownMenuItem>
+            )
+          ) : (
+            <NativeChatContextMenuTargetItems
+              target={target}
+              onQuote={(text) => {
+                flushSync(() => setState((prev) => ({ ...prev, open: false })))
+                composerRef.current?.appendText(formatNativeChatQuote(text))
+              }}
+              rewind={rewind}
+            />
+          )}
           {state.canPaste ? (
             <DropdownMenuItem onSelect={() => actions.onPaste()}>
               <Clipboard />
-              {t('auto.components.terminal.pane.TerminalContextMenu.0a917b591a', 'Paste')}
+              {managed
+                ? '粘贴'
+                : t('auto.components.terminal.pane.TerminalContextMenu.0a917b591a', 'Paste')}
             </DropdownMenuItem>
           ) : null}
-          {hasEditItems && hasSessionItems ? <DropdownMenuSeparator /> : null}
-          {onFind ? <NativeChatFindMenuItem onSelect={() => onFind(state.returnFocusTo)} /> : null}
-          {standaloneMenu.quickCommands}
-          {onHandOff ? (
-            <AgentSessionContinuationMenuItem disabled={handOffDisabled} onSelect={onHandOff} />
-          ) : null}
-          {standaloneMenu.sessionItems}
-          {showTerminalPaneActions ? (
+          {!managed && (
             <>
-              {onSwitchToTerminal ? (
-                <DropdownMenuItem onSelect={onSwitchToTerminal}>
-                  <SquareTerminal />
-                  {t(
-                    'components.tab.bar.SortableTabContextMenu.switchToTerminalView',
-                    'Continue in terminal'
-                  )}
-                  {shortcutLabel ? (
-                    <DropdownMenuShortcut>{shortcutLabel}</DropdownMenuShortcut>
-                  ) : null}
-                </DropdownMenuItem>
+              {hasEditItems && hasSessionItems ? <DropdownMenuSeparator /> : null}
+              {onFind ? (
+                <NativeChatFindMenuItem onSelect={() => onFind(state.returnFocusTo)} />
               ) : null}
-              {actions.canContinueAgentSessionInNewSession ? (
-                <AgentSessionContinuationMenuItem
-                  onSelect={actions.onContinueAgentSessionInNewSession}
+              {standaloneMenu.quickCommands}
+              {onHandOff ? (
+                <AgentSessionContinuationMenuItem disabled={handOffDisabled} onSelect={onHandOff} />
+              ) : null}
+              {standaloneMenu.sessionItems}
+              {showTerminalPaneActions ? (
+                <>
+                  {onSwitchToTerminal ? (
+                    <DropdownMenuItem onSelect={onSwitchToTerminal}>
+                      <SquareTerminal />
+                      {t(
+                        'components.tab.bar.SortableTabContextMenu.switchToTerminalView',
+                        'Continue in terminal'
+                      )}
+                      {shortcutLabel ? (
+                        <DropdownMenuShortcut>{shortcutLabel}</DropdownMenuShortcut>
+                      ) : null}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {actions.canContinueAgentSessionInNewSession ? (
+                    <AgentSessionContinuationMenuItem
+                      onSelect={actions.onContinueAgentSessionInNewSession}
+                    />
+                  ) : null}
+                  <AgentSessionContextCopyMenuItem onSelect={actions.onCopyAgentSessionContext} />
+                </>
+              ) : null}
+              {chatPane ? (
+                <NativeChatStructuredPaneMenuItems
+                  pane={chatPane}
+                  leadingSeparator={hasEditItems || hasSessionItems}
+                  splitShortcutLabels={splitShortcutLabels}
+                  resolveOrcaSessionId={resolveOrcaSessionId}
                 />
               ) : null}
-              <AgentSessionContextCopyMenuItem onSelect={actions.onCopyAgentSessionContext} />
+              {showTerminalPaneActions ? (
+                <NativeChatPaneMenuItems
+                  actions={actions}
+                  splitShortcutLabels={splitShortcutLabels}
+                />
+              ) : !chatPane && resolveOrcaSessionId ? (
+                <>
+                  {hasEditItems || hasSessionItems ? <DropdownMenuSeparator /> : null}
+                  <NativeChatCopyOrcaSessionIdMenuItem
+                    resolveOrcaSessionId={resolveOrcaSessionId}
+                  />
+                </>
+              ) : null}
             </>
-          ) : null}
-          {chatPane ? (
-            <NativeChatStructuredPaneMenuItems
-              pane={chatPane}
-              leadingSeparator={hasEditItems || hasSessionItems}
-              splitShortcutLabels={splitShortcutLabels}
-              resolveOrcaSessionId={resolveOrcaSessionId}
-            />
-          ) : null}
-          {showTerminalPaneActions ? (
-            <NativeChatPaneMenuItems actions={actions} splitShortcutLabels={splitShortcutLabels} />
-          ) : !chatPane && resolveOrcaSessionId ? (
-            <>
-              {hasEditItems || hasSessionItems ? <DropdownMenuSeparator /> : null}
-              <NativeChatCopyOrcaSessionIdMenuItem resolveOrcaSessionId={resolveOrcaSessionId} />
-            </>
-          ) : null}
+          )}
         </DropdownMenuContent>
-        {standaloneMenu.dialogs}
+        {!managed && standaloneMenu.dialogs}
       </DropdownMenu>
     )
   }
@@ -367,51 +409,7 @@ function keepSelectionThroughMenuPress(event: React.PointerEvent<HTMLElement>): 
   }
 }
 
-// Native menus act on what was pressed, so a selection the press missed is not offered.
-function menuPointMissesSelection(x: number, y: number): boolean {
-  const selection = window.getSelection()
-  const shadow = selection ? shadowTreeSelection(selection) : null
-  // Without the shadow root named, the caret resolves to the diff card's host, outside its rows.
-  const caret = document.caretPositionFromPoint?.(
-    x,
-    y,
-    shadow?.host.shadowRoot ? { shadowRoots: [shadow.host.shadowRoot] } : undefined
-  )
-  const node = caret?.offsetNode
-  // A text control's caret offset counts its value, not DOM children, so it maps to no DOM point.
-  if (
-    !caret ||
-    !selection?.rangeCount ||
-    node instanceof HTMLInputElement ||
-    node instanceof HTMLTextAreaElement
-  ) {
-    return false
-  }
-  return !(shadow?.range ?? selection.getRangeAt(0)).isPointInRange(caret.offsetNode, caret.offset)
-}
-
 // Why: only Chromium's own menu for a typing target carries the OS spellchecker's suggestions.
 function opensNativeEditableMenu(target: EventTarget | null): boolean {
   return findEditablePrimarySelectionPasteTarget(target) !== null
-}
-
-function getNativeChatSelectedText(root: HTMLElement | null): string {
-  const selection = window.getSelection()
-  const shadow = selection ? shadowTreeSelection(selection) : null
-  if (root && shadow) {
-    return root.contains(shadow.host) ? selection!.toString() : ''
-  }
-  if (!root || !selection || selection.isCollapsed) {
-    return ''
-  }
-  const anchor = selection.anchorNode
-  const focus = selection.focusNode
-  if (!nodeBelongsToRoot(anchor, root) || !nodeBelongsToRoot(focus, root)) {
-    return ''
-  }
-  return nativeChatSelectionText(selection, root)
-}
-
-function nodeBelongsToRoot(node: Node | null, root: HTMLElement): boolean {
-  return node !== null && root.contains(node)
 }
