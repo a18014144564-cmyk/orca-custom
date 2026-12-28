@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
 import { startStructuredAgentLaunch } from '@/lib/agent-session/launch/structured-agent-session-launch'
-import ManagedAdvisorChatSurface from './ManagedAdvisorChatSurface'
+import ManagedAdvisorChatSurface, {
+  resetManagedAdvisorChatPrefetchForTest
+} from './ManagedAdvisorChatSurface'
 import { resetToNewManagedChat, startNewManagedAdvisorChat } from './managed-chat-store'
 
 vi.mock('@/store/actions', () => ({
@@ -43,12 +45,16 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
     window.sessionStorage.clear()
     resetToNewManagedChat()
     vi.clearAllMocks()
+    vi.stubEnv('VITE_ORCA_MANAGED', undefined)
     vi.stubGlobal('CSS', { supports: () => true })
   })
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+    resetManagedAdvisorChatPrefetchForTest()
   })
 
   it('默认选中简单档位，发送提问时透传该档位', () => {
@@ -145,5 +151,120 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
       'opencode',
       expect.objectContaining({ launchOptions: { model: 'tenant/guanlan-simple' } })
     )
+  })
+})
+
+describe('ManagedAdvisorChatSurface 欢迎页预取', () => {
+  const mockLoader = vi.fn<() => Promise<unknown>>()
+  const idleKeys = ['requestIdleCallback', 'cancelIdleCallback'] as const
+  const idleDescriptors = idleKeys.map(
+    (key) => [key, Object.getOwnPropertyDescriptor(window, key)] as const
+  )
+
+  function mockIdleCallbacks() {
+    const request = vi.fn<typeof window.requestIdleCallback>().mockReturnValue(1)
+    const cancel = vi.fn<typeof window.cancelIdleCallback>()
+    Object.defineProperty(window, 'requestIdleCallback', { value: request, configurable: true })
+    Object.defineProperty(window, 'cancelIdleCallback', { value: cancel, configurable: true })
+    return { request, cancel }
+  }
+
+  beforeEach(() => {
+    window.sessionStorage.clear()
+    resetToNewManagedChat()
+    mockLoader.mockReset().mockResolvedValue(undefined)
+    resetManagedAdvisorChatPrefetchForTest(mockLoader)
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    vi.stubGlobal('CSS', { supports: () => true })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+    for (const [key, descriptor] of idleDescriptors) {
+      if (descriptor) {
+        Object.defineProperty(window, key, descriptor)
+      } else {
+        Reflect.deleteProperty(window, key)
+      }
+    }
+    resetManagedAdvisorChatPrefetchForTest()
+  })
+
+  it('取消未执行的空闲回调，空闲时只预取一次', () => {
+    const { request, cancel } = mockIdleCallbacks()
+    request.mockReturnValueOnce(1).mockReturnValueOnce(2)
+
+    const first = render(<ManagedAdvisorChatSurface />)
+    expect(request).toHaveBeenCalledWith(expect.any(Function), { timeout: 1500 })
+    expect(mockLoader).not.toHaveBeenCalled()
+    first.unmount()
+    expect(cancel).toHaveBeenCalledWith(1)
+
+    const second = render(<ManagedAdvisorChatSurface />)
+    expect(request).toHaveBeenCalledTimes(2)
+    const [prefetch] = request.mock.calls[1]
+    prefetch({ didTimeout: false, timeRemaining: () => 50 })
+    expect(mockLoader).toHaveBeenCalledTimes(1)
+
+    second.unmount()
+    render(<ManagedAdvisorChatSurface />)
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(mockLoader).toHaveBeenCalledTimes(1)
+  })
+
+  it('不支持空闲回调时使用 800 ms 定时器，并在卸载时清理', () => {
+    Object.defineProperty(window, 'requestIdleCallback', { value: undefined, configurable: true })
+    Object.defineProperty(window, 'cancelIdleCallback', { value: undefined, configurable: true })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const setTimeout = vi.spyOn(window, 'setTimeout')
+    const clearTimeout = vi.spyOn(window, 'clearTimeout')
+
+    const first = render(<ManagedAdvisorChatSurface />)
+    const pending = setTimeout.mock.calls.findIndex(([, delay]) => delay === 800)
+    expect(pending).toBeGreaterThanOrEqual(0)
+    first.unmount()
+    expect(clearTimeout).toHaveBeenCalledWith(setTimeout.mock.results[pending]?.value)
+    vi.advanceTimersByTime(800)
+    expect(mockLoader).not.toHaveBeenCalled()
+
+    render(<ManagedAdvisorChatSurface />)
+    expect(setTimeout.mock.calls.filter(([, delay]) => delay === 800)).toHaveLength(2)
+    vi.advanceTimersByTime(799)
+    expect(mockLoader).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(mockLoader).toHaveBeenCalledTimes(1)
+  })
+
+  it('静默处理预取失败，欢迎页仍可切换档位', async () => {
+    const { request } = mockIdleCallbacks()
+    mockLoader.mockRejectedValueOnce(new Error('network'))
+
+    render(<ManagedAdvisorChatSurface />)
+    const [prefetch] = request.mock.calls[0]
+    prefetch({ didTimeout: false, timeRemaining: () => 50 })
+    await Promise.resolve()
+
+    expect(mockLoader).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('alert')).toBeNull()
+    const trigger = screen.getByRole('button', { name: '选择模型档位' })
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '高级' }))
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(trigger.textContent).toContain('高级')
+  })
+
+  it('非托管欢迎页不安排预取', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', undefined)
+    const { request } = mockIdleCallbacks()
+    const setTimeout = vi.spyOn(window, 'setTimeout')
+
+    render(<ManagedAdvisorChatSurface />)
+    expect(request).not.toHaveBeenCalled()
+    expect(setTimeout).not.toHaveBeenCalledWith(expect.any(Function), 800)
+    expect(mockLoader).not.toHaveBeenCalled()
   })
 })

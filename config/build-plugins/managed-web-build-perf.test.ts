@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import {
   createManagedWebTrimPlugin,
+  isTrimmedManagedChatModule,
   isTrimmedManagedDesktopAsset,
   isTrimmedManagedDesktopShellModule,
   isTrimmedManagedLocale,
@@ -210,6 +211,183 @@ describe('managed web build trimming', () => {
         '/orca/src/renderer/src/components/fengshen-modules/ManagedAdvisorChatSurface.tsx'
       )
     ).toEqual(passedThrough)
+  })
+
+  it.each([
+    { path: 'components/native-chat/NativeChatResolvedView', names: ['NativeChatResolvedView'] },
+    {
+      path: 'components/native-chat/host-access/NativeChatSessionGate',
+      names: ['NativeChatSessionGate']
+    },
+    {
+      path: 'components/native-chat/usage/NativeChatUsageLimitActions',
+      names: [
+        'UsageLimitActionsContext',
+        'useNativeChatUsageLimitActions',
+        'NativeChatUsageLimitActionsProvider'
+      ],
+      fragments: [
+        'UsageLimitActionsContext = createContext(null)',
+        'NativeChatUsageLimitActionsProvider = ({ children }) => children'
+      ]
+    },
+    {
+      path: 'components/native-chat/composer/controls/NativeChatComposerWorkspace',
+      names: ['NativeChatComposerWorkspace']
+    },
+    {
+      path: 'components/native-chat/mcp/NativeChatMcpTray',
+      names: ['NativeChatMcpTray', 'NativeChatMcpTrayView']
+    },
+    {
+      path: 'components/bots/use-bot-chat-composer-room',
+      names: ['useBotChatComposerRoom', 'BotChatRoom', 'BotWorkspaceChatRoom']
+    },
+    {
+      path: 'components/native-chat/subagents/use-structured-native-chat-subagents',
+      names: ['useStructuredNativeChatSubagents'],
+      fragments: [
+        "layer: { paneKey: '', sessionKey: null, stop: undefined, waiting: undefined }",
+        'promptSlot: (card) => card',
+        'chip: null',
+        'dock: null'
+      ]
+    },
+    {
+      path: 'components/native-chat/subagents/NativeChatSubagentSheetLayer',
+      names: [
+        'NativeChatSubagentSheetHost',
+        'NativeChatSubagentSheetPromptSlot',
+        'NativeChatSubagentSheetLayer'
+      ]
+    },
+    {
+      path: 'components/native-chat/pane/actions/use-native-chat-context-menu',
+      names: ['emptyNativeChatContextMenuActions', 'useNativeChatContextMenu'],
+      fragments: ['onPointerDownCapture: noop', 'onContextMenuCapture: undefined', 'menu: null']
+    },
+    {
+      path: 'components/native-chat/media/visuals/native-chat-visual-markdown-extension',
+      names: ['useNativeChatVisualMarkdownExtension']
+    },
+    {
+      path: 'components/native-chat/paired-server-asks/NativeChatPairedServerAskStack',
+      names: ['NativeChatPairedServerAskStack']
+    },
+    {
+      path: 'components/native-chat/NativeChatBotCreateOfferCard',
+      names: ['NativeChatBotCreateOfferCard']
+    },
+    {
+      path: 'components/native-chat/bot-items/NativeChatBotItemNoteRow',
+      names: ['ItemChip', 'NativeChatBotItemNoteRow']
+    },
+    {
+      path: 'components/native-chat/worker-lifetime/NativeChatWorkerAutoCloseBanner',
+      names: ['NativeChatWorkerAutoCloseBanner']
+    },
+    {
+      path: 'components/native-chat/worker-approvals/NativeChatWorkerApprovals',
+      names: [
+        'NativeChatWorkerApprovalReceipt',
+        'NativeChatWorkerApprovalStack',
+        'nativeChatWorkerApprovalParty',
+        'NativeChatWorkerApprovalTimeline'
+      ],
+      fragments: ["typeof children === 'function' ? children([]) : (children ?? null)"]
+    },
+    {
+      path: 'components/native-chat/antigravity-auth/native-chat-antigravity-auth',
+      names: [
+        'NativeChatAntigravityAuthContext',
+        'useNativeChatAntigravityAuth',
+        'NativeChatAntigravityAuthProvider'
+      ]
+    },
+    {
+      path: 'components/native-chat/host-access/NativeChatInstallSlot',
+      names: ['useNativeChatInstallSlot', 'nativeChatInstallSlotState', 'NativeChatInstallSlot'],
+      fragments: [
+        "const NONE = { kind: 'none' }",
+        "agent: props?.agent ?? 'opencode'",
+        "agentLabel: props?.agent ?? 'opencode'",
+        'slot: NONE',
+        'signIn: null',
+        'sendBlockedReason: null',
+        'unavailableHint: undefined',
+        'antigravityAuth: null'
+      ]
+    },
+    {
+      path: 'components/native-chat/pane/actions/use-native-chat-hand-off',
+      names: ['useNativeChatHandOff']
+    },
+    {
+      path: 'components/native-chat/queue/NativeChatQueuedMessageRows',
+      names: ['NativeChatQueuedMessageRows'],
+      fragments: ['props.cards.map((card) => props.renderCard(card))']
+    },
+    {
+      path: 'components/native-chat/pane/actions/NativeChatPaneHeader',
+      names: ['NativeChatPaneHeader', 'nativeChatPaneHeader'],
+      fragments: [
+        'export const NativeChatPaneHeader = () => null',
+        'export const nativeChatPaneHeader = () => null'
+      ]
+    },
+    {
+      path: 'components/native-chat/automation-run/NativeChatAutomationSavedRow',
+      names: ['NativeChatAutomationSavedRow'],
+      fragments: ['export const NativeChatAutomationSavedRow = () => null']
+    },
+    {
+      path: 'components/native-chat/links/previews/NativeChatLinkPeek',
+      names: ['NativeChatLinkPeek'],
+      fragments: ['export const NativeChatLinkPeek = ({ children }) => children ?? null']
+    },
+    {
+      path: 'components/bots/avatars/BotAvatar',
+      names: ['BotAvatar', 'CarriedBotAvatar', 'BotAvatarTile'],
+      fragments: [
+        'export const BotAvatar = () => null',
+        'export const CarriedBotAvatar = () => null',
+        'export const BotAvatarTile = () => null'
+      ]
+    },
+    {
+      path: 'components/bots/create/BotFirstScreen',
+      names: ['BotFirstScreen'],
+      fragments: ['export const BotFirstScreen = () => null']
+    }
+  ])('stubs chat module $path only in managed web', ({ path, names, fragments = [] }) => {
+    const resolved = `C:\\orca\\src\\renderer\\src\\${path.replaceAll('/', '\\')}.tsx?build`
+    const importer = 'C:\\orca\\src\\renderer\\src\\components\\native-chat\\NativeChatView.tsx'
+    const relative = path.startsWith('components/native-chat/')
+      ? `./${path.slice('components/native-chat/'.length)}`
+      : `../${path.slice('components/'.length)}`
+    for (const source of [resolved, `@/${path}`, `@renderer/${path}.tsx`, relative]) {
+      const { id, code } = trimModule(true, source, importer)
+      expect(id).toBe(`\0guanlan-trimmed-chat:${path}`)
+      for (const fragment of [...names.map((name) => `export const ${name} =`), ...fragments]) {
+        expect(code).toContain(fragment)
+      }
+      expect(trimModule(false, source, importer)).toEqual(passedThrough)
+    }
+    expect(isTrimmedManagedChatModule(resolved)).toBe(true)
+    expect(isTrimmedManagedChatModule(`@renderer/${path}`)).toBe(true)
+  })
+
+  it.each([
+    'NativeChatView',
+    'NativeChatStructuredSession',
+    'NativeChatMessageList',
+    'composer/NativeChatComposer',
+    'markdown/NativeChatMarkdown',
+    'NativeChatResolvedView-extra'
+  ])('does not trim chat module %s in managed web', (path) => {
+    const source = `@/components/native-chat/${path}.tsx`
+    expect(isTrimmedManagedChatModule(source)).toBe(false)
+    expect(trimModule(true, source)).toEqual(passedThrough)
   })
 
   it('passes all locales and desktop assets through in unmanaged web', () => {
