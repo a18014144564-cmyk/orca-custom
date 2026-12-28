@@ -4,6 +4,7 @@ import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { openAppHttpLink } from '@/lib/browser/navigation/app-http-link-open'
 import {
   DEFAULT_GEMINI_URL,
+  filterDispatchTasks,
   removeDispatchTask,
   selectDispatchTask,
   setDispatchLayout,
@@ -13,6 +14,11 @@ import {
   type DispatchTask,
   type DispatchWindowRef
 } from './dispatch-model'
+import {
+  clearDispatchGeminiReplyReady,
+  enrichTasksWithGeminiLiveState,
+  useDispatchGeminiLiveVersion
+} from '../../../../shared/dispatch/dispatch-gemini-live-state'
 import {
   applyDesktopDispatchWindow,
   clearClosedDesktopDispatchTasks,
@@ -89,26 +95,19 @@ export default function DispatchPage({
     return () => clearTimeout(timer)
   }, [notice])
 
+  const geminiLiveVersion = useDispatchGeminiLiveVersion()
+  const liveTasks = useMemo(
+    () => enrichTasksWithGeminiLiveState(state.tasks, geminiLiveVersion),
+    [geminiLiveVersion, state.tasks]
+  )
   const activeTask: DispatchTask | null =
-    state.tasks.find((t) => t.id === state.activeTaskId) ?? state.tasks[0] ?? null
+    liveTasks.find((t) => t.id === state.activeTaskId) ?? liveTasks[0] ?? null
   const activeWindow: DispatchWindowRef | null = activeTask
     ? (activeTask.windows[activeTask.activeWindowIndex] ?? activeTask.windows[0] ?? null)
     : null
-  const hasDuplicateUrl = hasDuplicateDispatchGeminiUrl(state.tasks, activeTask)
+  const hasDuplicateUrl = hasDuplicateDispatchGeminiUrl(liveTasks, activeTask)
 
-  const filteredTasks = useMemo(() => {
-    return state.tasks.filter((task) => {
-      if (filter === 'attention') {
-        return (
-          task.unread || task.windows.some((w) => w.status === 'waiting' || w.status === 'done')
-        )
-      }
-      if (filter === 'working') {
-        return task.windows.some((w) => w.status === 'working')
-      }
-      return true
-    })
-  }, [filter, state.tasks])
+  const filteredTasks = useMemo(() => filterDispatchTasks(liveTasks, filter), [filter, liveTasks])
 
   const showNotice = useCallback((text: string, tone: 'ok' | 'warn' = 'ok') => {
     setNotice({ tone, text })
@@ -136,7 +135,10 @@ export default function DispatchPage({
     setCreating: (v) => (v ? openWizard('create') : undefined),
     setSwitchOpen: (v) => (v ? openWizard('replace') : undefined),
     setBusy,
-    onDispatchSuccess: () => setComposerOpen(false),
+    onDispatchSuccess: () => {
+      clearDispatchGeminiReplyReady(activeTask?.id)
+      setComposerOpen(false)
+    },
     showNotice
   })
 

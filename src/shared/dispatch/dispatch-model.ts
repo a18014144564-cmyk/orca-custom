@@ -75,6 +75,10 @@ export type DispatchTask = {
   windows: DispatchWindowRef[]
   activeWindowIndex: number
   unread: boolean
+  /** Local-only live state: true while Gemini is currently thinking/streaming; never synced. */
+  geminiGenerating?: boolean
+  /** Local-only live state: true when Gemini just finished a reply waiting to be dispatched; never synced. */
+  geminiReplyReady?: boolean
   createdAt: number
   updatedAt: number
 }
@@ -175,16 +179,31 @@ export function getDispatchAttentionCount(state: DispatchState): {
   return { waitingCount, unreadCount }
 }
 
+import { resolveDispatchTaskStatus } from './dispatch-gemini-live-state'
+export { resolveDispatchTaskStatus }
+
 export function filterDispatchTasks(
   tasks: readonly DispatchTask[],
   filter: DispatchTaskFilter
 ): DispatchTask[] {
   return tasks.filter((task) => {
-    if (filter === 'attention') {
-      return task.unread || task.windows.some((w) => w.status === 'waiting' || w.status === 'done')
-    }
     if (filter === 'working') {
-      return task.windows.some((w) => w.status === 'working')
+      return (
+        Boolean(task.geminiGenerating) ||
+        task.windows.some((w) => !w.closed && w.status === 'working')
+      )
+    }
+    if (filter === 'attention') {
+      const hasWaiting = task.windows.some((w) => !w.closed && w.status === 'waiting')
+      if (task.geminiGenerating && !hasWaiting) {
+        return false
+      }
+      return (
+        task.unread ||
+        Boolean(task.geminiReplyReady) ||
+        hasWaiting ||
+        task.windows.some((w) => !w.closed && w.status === 'done')
+      )
     }
     return true
   })

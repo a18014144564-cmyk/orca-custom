@@ -12,7 +12,7 @@ export function buildDispatchActionBarJsSnippet(): string {
   const CODE_MARK = 'data-orca-dispatch-code-bar';
   const OVERLAY_ID = 'orca-dispatch-overlay-root';
   const GENERATING_SELECTOR =
-    'button[aria-label*="停止"], button[aria-label*="Stop" i], button[aria-label*="取消"], button[mattooltip*="停止"], button[mattooltip*="Stop" i], button.stop-button, button[data-test-id*="stop" i], mat-icon[fonticon="stop"], .stop-icon, [data-is-streaming="true"]';
+    'button[aria-label*="停止"], button[aria-label*="中断"], button[aria-label*="Stop" i], button[aria-label*="取消"], button[mattooltip*="停止"], button[mattooltip*="Stop" i], button.stop-button, .stop-button, button[data-test-id*="stop" i], mat-icon[fonticon="stop"], mat-icon[data-mat-icon-name="stop"], .stop-icon, [data-is-streaming="true"], .response-streaming, bard-avatar.is-thinking';
   const ACTIONS_SELECTOR =
     'message-actions .buttons-container-v2, message-actions .actions-container-v2, message-actions > div';
   const STRIP_SELECTOR =

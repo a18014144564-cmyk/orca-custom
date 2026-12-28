@@ -245,15 +245,15 @@ export const DispatchGeminiPane = React.forwardRef<DispatchGeminiPaneHandle, Pro
         )
       }
       const onConsoleMessage = (event: Electron.ConsoleMessageEvent) => {
-        if (!event.message.startsWith(DISPATCH_CONSOLE_PREFIX)) {
-          return
+        if (event.message.startsWith(DISPATCH_CONSOLE_PREFIX)) {
+          handleDispatchWebviewConsoleMessage({
+            message: event.message,
+            token: tokenRef.current,
+            taskId: ownerTaskIdRef.current,
+            getUrl: () => webview.getURL(),
+            onActionFromGemini: callbacksRef.current.onActionFromGemini
+          })
         }
-        handleDispatchWebviewConsoleMessage({
-          message: event.message,
-          token: tokenRef.current,
-          getUrl: () => webview.getURL(),
-          onActionFromGemini: callbacksRef.current.onActionFromGemini
-        })
       }
 
       const onWebviewFocus = () => callbacksRef.current.onFocus?.()

@@ -1,9 +1,11 @@
 import {
   isGoogleInternalRedirectHost,
   parseDispatchBridgePayload,
+  parseDispatchGeminiStatePayload,
   parseDispatchNotebookSyncPayload,
   type ScannedGeminiNotebook
 } from '../../../../shared/dispatch/dispatch-gemini-scripts'
+import { setDispatchGeminiGenerating } from '../../../../shared/dispatch/dispatch-gemini-live-state'
 import { applyScannedDispatchNotebooks } from './dispatch-model'
 
 export type DisallowedNavGuardState = {
@@ -39,6 +41,7 @@ export function decideDisallowedDispatchNavigation(args: {
 export function handleDispatchWebviewConsoleMessage(args: {
   message: string
   token: string
+  taskId?: string | null
   getUrl: () => string
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
 }): void {
@@ -46,6 +49,11 @@ export function handleDispatchWebviewConsoleMessage(args: {
   try {
     currentHostUrl = args.getUrl()
   } catch {
+    return
+  }
+  const geminiState = parseDispatchGeminiStatePayload(args.message, args.token, currentHostUrl)
+  if (geminiState) {
+    setDispatchGeminiGenerating(args.taskId, geminiState.generating)
     return
   }
   const nbSync = parseDispatchNotebookSyncPayload(args.message, args.token, currentHostUrl)

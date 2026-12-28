@@ -9,6 +9,11 @@ import {
 import { readBotItems } from '../../bots/items/bot-item-operations'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { readMobileDispatchPeers } from './mobile-dispatch-actions'
+import { enrichMobileDispatchTasksWithLiveAgents } from './mobile-dispatch-picker-options'
+import {
+  enrichTasksWithGeminiLiveState,
+  useDispatchGeminiLiveVersion
+} from '../../../../src/shared/dispatch/dispatch-gemini-live-state'
 
 /** Tracks open BotItem states per bound Dispatch chat session on Mobile so unfinished Bot work never shows `done`. */
 export function useMobileDispatchBotItemStates(
@@ -97,4 +102,28 @@ export function useMobileDispatchBotItemStates(
   }, [active, data.allClients, scopeSig, scopes])
 
   return stateBySession
+}
+
+export function useMobileDispatchLiveTasks(
+  data: MobileHomeData,
+  tasks: readonly DispatchTask[],
+  active: boolean
+): DispatchTask[] {
+  const botItemStateBySession = useMobileDispatchBotItemStates(data, tasks, active)
+  const geminiLiveVersion = useDispatchGeminiLiveVersion()
+  return useMemo(
+    () =>
+      enrichTasksWithGeminiLiveState(
+        enrichMobileDispatchTasksWithLiveAgents(
+          tasks,
+          data.worktreeInfo,
+          data.hostStates,
+          readMobileDispatchPeers(data),
+          data.runningBotRows,
+          botItemStateBySession
+        ),
+        geminiLiveVersion
+      ),
+    [botItemStateBySession, data, geminiLiveVersion, tasks]
+  )
 }

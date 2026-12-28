@@ -306,6 +306,7 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
         handleMobileGeminiBridgeMessage({
           data: event.nativeEvent.data,
           token: tokenRef.current,
+          taskId: ownerTaskIdRef.current,
           curUrl: currentUrlRef.current,
           pendingScans: pendingScansRef.current,
           pendingFills: pendingFillsRef.current,

@@ -1,7 +1,10 @@
 import React, { useState } from 'react'
 import { ArrowUpRight, Pencil, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/class-names'
-import { dispatchStatusLabel } from '../../../../shared/dispatch/dispatch-model'
+import {
+  dispatchStatusLabel,
+  resolveDispatchTaskStatus
+} from '../../../../shared/dispatch/dispatch-model'
 import { formatDispatchWindowShortTitle } from '../../../../shared/dispatch/dispatch-session-binding'
 import {
   formatGeminiShortLabel,
@@ -52,7 +55,7 @@ export function DispatchTaskCard({
 }): React.JSX.Element {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(task.title)
-  const activeWin = task.windows[task.activeWindowIndex] ?? task.windows[0]
+  const taskStatus = resolveDispatchTaskStatus(task)
   const isSelected = task.id === activeTaskId
   const subtitle = cleanGeminiSubtitle(task)
 
@@ -93,12 +96,7 @@ export function DispatchTaskCard({
         className="flex flex-col gap-0.5"
       >
         <div className="flex items-center gap-1.5">
-          <span
-            className={cn(
-              'size-1.5 shrink-0 rounded-full',
-              dotClass(activeWin?.closed ? 'idle' : (activeWin?.status ?? 'idle'))
-            )}
-          />
+          <span className={cn('size-1.5 shrink-0 rounded-full', dotClass(taskStatus))} />
           {editing ? (
             <input
               autoFocus
@@ -160,8 +158,19 @@ export function DispatchTaskCard({
             </button>
           ) : null}
         </div>
-        {subtitle ? (
-          <div className="truncate pl-3 text-2xs text-muted-foreground">{subtitle}</div>
+        {subtitle || task.geminiGenerating || task.geminiReplyReady ? (
+          <div className="flex items-center gap-1.5 pl-3 text-2xs text-muted-foreground">
+            {subtitle ? <span className="min-w-0 truncate">{subtitle}</span> : null}
+            {task.geminiGenerating ? (
+              <span className="shrink-0 font-medium text-amber-600 dark:text-amber-400">
+                Gemini 思考中…
+              </span>
+            ) : task.geminiReplyReady ? (
+              <span className="shrink-0 font-medium text-emerald-600 dark:text-emerald-400">
+                Gemini 已回复
+              </span>
+            ) : null}
+          </div>
         ) : null}
         {task.windows.length === 0 ? (
           <div className="truncate pl-3 text-2xs text-muted-foreground/80">

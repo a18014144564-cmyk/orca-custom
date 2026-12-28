@@ -150,6 +150,17 @@ function toNotebookEntry(raw: unknown): ScannedGeminiNotebook | null {
   return { name, url }
 }
 
+export function parseDispatchGeminiStatePayload(
+  rawMessage: string,
+  expectedToken: string,
+  currentUrl: string
+): { generating: boolean } | null {
+  const parsed = unwrapBridgeJson(rawMessage, expectedToken, currentUrl)
+  return parsed && parsed.action === 'gemini-state' && typeof parsed.generating === 'boolean'
+    ? { generating: parsed.generating }
+    : null
+}
+
 export function parseDispatchNotebookSyncPayload(
   rawMessage: string,
   expectedToken: string,
@@ -198,24 +209,24 @@ export function buildDispatchInjectScript(
 ${buildNotebookScannerJsSnippet()}
 ${buildDispatchActionBarJsSnippet()}
 
-  let rafId = 0;
-
+  let rafId = 0, lastGenerating = null;
+  function reportGenerating() {
+    if (location.hostname !== 'gemini.google.com') return false;
+    const g = Boolean(document.querySelector(GENERATING_SELECTOR));
+    if (g !== lastGenerating) { lastGenerating = g; send({ token: TOKEN, action: 'gemini-state', generating: g }); }
+    return g;
+  }
   function syncOverlay() {
     rafId = 0;
-    if (location.hostname !== 'gemini.google.com' || document.hidden) return;
+    if (location.hostname !== 'gemini.google.com') return;
+    const isGenerating = reportGenerating();
+    if (document.hidden) return;
     ensureStyle();
     const root = ensureOverlayRoot();
-    const drawerOpen = Boolean(document.querySelector('mat-sidenav.mat-drawer-opened, .mat-drawer-backdrop-shown'));
-    if (drawerOpen) {
-      Array.from(root.children).forEach((child) => { child.style.display = 'none'; });
-      return;
-    }
-    const isGenerating = Boolean(document.querySelector(GENERATING_SELECTOR));
+    if (document.querySelector('mat-sidenav.mat-drawer-opened, .mat-drawer-backdrop-shown')) { Array.from(root.children).forEach((c) => { c.style.display = 'none'; }); return; }
     syncTaskGoalHighlights(isGenerating);
-    const minTop = 52;
-    const maxBottom = Math.max(minTop + 40, window.innerHeight - 86);
+    const minTop = 52, maxBottom = Math.max(92, window.innerHeight - 86);
     activeBarEls.clear();
-
     const nodes = Array.from(document.querySelectorAll('model-response, [data-message-author-role="model"]'));
     let lastSentNodeIdx = -1;
     for (let i = nodes.length - 1; sentSigs.size > 0 && i >= 0; i--) {
@@ -225,36 +236,20 @@ ${buildDispatchActionBarJsSnippet()}
       if (isGenerating && idx === nodes.length - 1) return;
       const actionsRow = node.querySelector(ACTIONS_SELECTOR);
       if (!actionsRow) return;
-      const replySig = orcaFp(extractText(node));
-      const replySent = Boolean(replySig && sentSigs.has(replySig));
-      const archivedEarlier = idx < lastSentNodeIdx;
+      const replySig = orcaFp(extractText(node)), replySent = Boolean(replySig && sentSigs.has(replySig)), archivedEarlier = idx < lastSentNodeIdx;
       const replyCollapsed = (replySent || archivedEarlier) && Boolean(replySig) && !userExpandedSigs.has(replySig);
       node.classList.toggle('orca-reply-collapsed', replyCollapsed);
       if (replySent || archivedEarlier) bindCollapsedClick(node, 'orca-reply-collapsed', () => orcaFp(extractText(node)));
-      if (replyCollapsed) {
-        const nRect = node.getBoundingClientRect();
-        if (nRect.width > 120 && nRect.height > 20) placeSentPill(getOrCreateSentPill(node, false, replySig, true), nRect, minTop, maxBottom, true, 8);
-        return;
-      }
+      if (replyCollapsed) { const nRect = node.getBoundingClientRect(); if (nRect.width > 120 && nRect.height > 20) placeSentPill(getOrCreateSentPill(node, false, replySig, true), nRect, minTop, maxBottom, true, 8); return; }
       attachCodeBlockBars(node, minTop, maxBottom);
-      const btns = actionsRow.querySelectorAll('button');
-      const rect = (btns.length > 0 ? btns[btns.length - 1] : actionsRow).getBoundingClientRect();
+      const btns = actionsRow.querySelectorAll('button'), rect = (btns.length > 0 ? btns[btns.length - 1] : actionsRow).getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        const left = Math.min(window.innerWidth - 72, rect.right + 6);
-        const top = rect.top + (rect.height - 28) / 2;
+        const left = Math.min(window.innerWidth - 72, rect.right + 6), top = rect.top + (rect.height - 28) / 2;
         placeBar(getOrCreateResponseBar(node), left, top, minTop, maxBottom);
         if (replySent || archivedEarlier) placeSentPill(getOrCreateSentPill(node, false, replySig, false), { left: 0, right: node.getBoundingClientRect().right, top, bottom: top + 28, height: 28, width: 200 }, minTop, maxBottom, true, left + 70);
       }
     });
-
-    Array.from(root.children).forEach((child) => {
-      const target = barTargets.get(child);
-      if (target && !target.isConnected) {
-        child.remove();
-      } else if (!activeBarEls.has(child)) {
-        child.style.display = 'none';
-      }
-    });
+    Array.from(root.children).forEach((child) => { const t = barTargets.get(child); if (t && !t.isConnected) child.remove(); else if (!activeBarEls.has(child)) child.style.display = 'none'; });
   }
 
   function scheduleSync() {
@@ -264,6 +259,7 @@ ${buildDispatchActionBarJsSnippet()}
 
   window.addEventListener('scroll', scheduleSync, { capture: true, passive: true });
   window.addEventListener('resize', scheduleSync, { passive: true });
+  setInterval(reportGenerating, 1200);
   setInterval(syncOverlay, 1200);
   syncOverlay();
 })();`

@@ -9,6 +9,7 @@ import {
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { hasDuplicateDispatchGeminiUrl } from '../../../../src/shared/dispatch/dispatch-session-binding'
 import { markSentToOrca } from '../../../../src/shared/dispatch/dispatch-sent-marks'
+import { clearDispatchGeminiReplyReady } from '../../../../src/shared/dispatch/dispatch-gemini-live-state'
 import { BottomDrawerModalHost } from '../../components/bottom-drawer/bottom-drawer-modal-host'
 import { useBottomDrawerFollowUp } from '../../components/bottom-drawer/use-bottom-drawer-follow-up'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
@@ -18,7 +19,6 @@ import { readMobileDispatchPeers } from './mobile-dispatch-actions'
 import {
   buildMobileSourcePickerOptions,
   buildMobileTargetPickerOptions,
-  enrichMobileDispatchTasksWithLiveAgents,
   resolveMobileDispatchWindowLabel,
   resolveMobileDispatchWindowShortPill
 } from './mobile-dispatch-picker-options'
@@ -55,7 +55,7 @@ import { MobileDispatchWizardSheet, type MobileWizardMode } from './MobileDispat
 import { MobileRemoteGeminiPane } from './MobileRemoteGeminiPane'
 import { useMobileDispatchHandler } from './use-mobile-dispatch-handler'
 import { useMobileDispatchTargets } from './use-mobile-dispatch-targets'
-import { useMobileDispatchBotItemStates } from './use-mobile-dispatch-bot-item-states'
+import { useMobileDispatchLiveTasks } from './use-mobile-dispatch-bot-item-states'
 import { useMobileGeminiHubTarget } from './use-mobile-gemini-hub-target'
 
 export function MobileHomeDispatchTab(props: {
@@ -82,7 +82,11 @@ export function MobileHomeDispatchTab(props: {
     open: boolean
     mode: MobileWizardMode
     seq: number
-  }>({ open: false, mode: 'create', seq: 0 })
+  }>({
+    open: false,
+    mode: 'create',
+    seq: 0
+  })
   const [composerOpen, setComposerOpen] = useState(false)
   const [rightOpen, setRightOpen] = useState(true)
   const [phonePane, setPhonePane] = useState<'gemini' | 'chat'>('gemini')
@@ -114,21 +118,9 @@ export function MobileHomeDispatchTab(props: {
   const sourcePickerFollowUp = useBottomDrawerFollowUp(() => setSourcePickerOpen(false))
   const targetPickerFollowUp = useBottomDrawerFollowUp(() => setTargetPickerOpen(false))
 
-  const botItemStateBySession = useMobileDispatchBotItemStates(props.data, state.tasks, tabActive)
-  const liveTasks = useMemo(
-    () =>
-      enrichMobileDispatchTasksWithLiveAgents(
-        state.tasks,
-        props.data.worktreeInfo,
-        props.data.hostStates,
-        readMobileDispatchPeers(props.data),
-        props.data.runningBotRows,
-        botItemStateBySession
-      ),
-    [botItemStateBySession, props.data, state.tasks]
-  )
+  const liveTasks = useMobileDispatchLiveTasks(props.data, state.tasks, tabActive)
   const activeTask: DispatchTask | null =
-    liveTasks.find((item) => item.id === state.activeTaskId) ?? liveTasks[0] ?? null
+    liveTasks.find((i) => i.id === state.activeTaskId) ?? liveTasks[0] ?? null
   const activeWindow = activeTask
     ? (activeTask.windows[activeTask.activeWindowIndex] ?? activeTask.windows[0] ?? null)
     : null
@@ -150,6 +142,7 @@ export function MobileHomeDispatchTab(props: {
     setBusy,
     setNotice,
     onDispatchSuccess: (sentText) => {
+      clearDispatchGeminiReplyReady(activeTask?.id)
       if (sentText) {
         markSentToOrca(sentText)
         geminiRef.current?.markSent?.(sentText)

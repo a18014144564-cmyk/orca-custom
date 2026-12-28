@@ -9,9 +9,10 @@ import {
   X
 } from 'lucide-react-native'
 import { Pressable, Text, View } from 'react-native'
-import type {
-  DispatchTask,
-  DispatchWindowRef
+import {
+  resolveDispatchTaskStatus,
+  type DispatchTask,
+  type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { useThemedStyles } from '../../theme/themed-styles'
@@ -46,6 +47,10 @@ export function MobileDispatchHeader(props: {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const statusColor = mobileDispatchStatusDotColor(props.activeWindow?.status ?? 'idle', colors)
+  const taskStatusColor = mobileDispatchStatusDotColor(
+    props.activeTask ? resolveDispatchTaskStatus(props.activeTask) : 'idle',
+    colors
+  )
   const showPhoneSwitcher = !props.wideLayout && Boolean(props.onSelectPhonePane)
 
   return (
@@ -60,7 +65,9 @@ export function MobileDispatchHeader(props: {
               <View
                 style={[
                   styles.dot,
-                  { backgroundColor: props.unreadCount > 0 ? colors.agentQuestion : statusColor }
+                  {
+                    backgroundColor: props.unreadCount > 0 ? colors.agentQuestion : taskStatusColor
+                  }
                 ]}
               />
               <Text style={styles.taskPillTitle} numberOfLines={1}>
@@ -139,7 +146,10 @@ export function MobileDispatchHeader(props: {
                 <View
                   style={[
                     styles.dot,
-                    { backgroundColor: props.unreadCount > 0 ? colors.agentQuestion : statusColor }
+                    {
+                      backgroundColor:
+                        props.unreadCount > 0 ? colors.agentQuestion : taskStatusColor
+                    }
                   ]}
                 />
                 <Text style={styles.taskPillTitle} numberOfLines={1}>
@@ -178,10 +188,14 @@ export function MobileDispatchHeader(props: {
                     ]}
                     onPress={() => props.onSelectPhonePane?.('gemini')}
                   >
-                    <Sparkles
-                      size={12}
-                      color={props.phonePane !== 'chat' ? colors.textPrimary : colors.textMuted}
-                    />
+                    {props.activeTask.geminiGenerating ? (
+                      <View style={[styles.dot, { backgroundColor: colors.agentWorking }]} />
+                    ) : (
+                      <Sparkles
+                        size={12}
+                        color={props.phonePane !== 'chat' ? colors.textPrimary : colors.textMuted}
+                      />
+                    )}
                     <Text
                       style={[
                         styles.segmentText,

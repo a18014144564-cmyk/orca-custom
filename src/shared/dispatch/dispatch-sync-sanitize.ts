@@ -35,7 +35,13 @@ export function toSyncedWindow(raw: DispatchWindowRef): SyncedDispatchWindowRef 
 
 export function toSyncedTask(raw: DispatchTask): SyncedDispatchTask {
   const clamped = clampDispatchTask(raw)
-  const { unread: _unread, windows, ...rest } = clamped
+  const {
+    unread: _unread,
+    geminiGenerating: _gen,
+    geminiReplyReady: _ready,
+    windows,
+    ...rest
+  } = clamped
   return { ...rest, windows: windows.map(toSyncedWindow) }
 }
 

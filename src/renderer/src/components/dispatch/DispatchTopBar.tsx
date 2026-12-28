@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/class-names'
+import { resolveDispatchTaskStatus } from '../../../../shared/dispatch/dispatch-model'
 import type { DispatchTask, DispatchWindowRef } from './dispatch-model'
 import { dispatchStatusDotClass } from './DispatchTaskList'
 
@@ -45,9 +46,22 @@ export function DispatchTopBar({
   return (
     <header className="flex h-10 shrink-0 items-center justify-between gap-2 overflow-hidden border-b border-border bg-card/50 px-3">
       <div className="flex min-w-0 items-center gap-1.5">
+        {activeTask ? (
+          <span
+            className={cn(
+              'size-1.5 shrink-0 rounded-full',
+              dispatchStatusDotClass(resolveDispatchTaskStatus(activeTask))
+            )}
+          />
+        ) : null}
         <span className="max-w-[260px] truncate text-xs font-semibold">
           {activeTask ? activeTask.title : t('dispatch.title', 'Dispatch')}
         </span>
+        {activeTask?.geminiGenerating ? (
+          <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-amber-600 dark:text-amber-400">
+            Gemini 思考中…
+          </span>
+        ) : null}
 
         {notice ? (
           <div className="ml-1 flex max-w-[300px] shrink items-center gap-1 rounded-md border border-border bg-muted/70 px-2 py-0.5 text-2xs text-foreground">

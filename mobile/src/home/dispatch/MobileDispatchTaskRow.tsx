@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import {
   dispatchStatusLabel,
   formatGeminiShortLabel,
+  resolveDispatchTaskStatus,
   type DispatchTask,
   type DispatchWindowRef,
   type DispatchWindowStatus
@@ -54,8 +55,7 @@ export function MobileDispatchTaskRow({
   const styles = useThemedStyles(stylesSheet)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(task.title)
-  const activeWin = task.windows[task.activeWindowIndex] ?? task.windows[0]
-  const status = activeWin?.closed ? 'idle' : (activeWin?.status ?? 'idle')
+  const status = resolveDispatchTaskStatus(task)
   const selected = task.id === activeTaskId
   const subtitle = cleanSubtitle(task)
 
@@ -125,10 +125,23 @@ export function MobileDispatchTaskRow({
             </View>
           )}
         </View>
-        {subtitle ? (
-          <Text style={styles.metaText} numberOfLines={1}>
-            {subtitle}
-          </Text>
+        {subtitle || task.geminiGenerating || task.geminiReplyReady ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {subtitle ? (
+              <Text style={[styles.metaText, { flexShrink: 1 }]} numberOfLines={1}>
+                {subtitle}
+              </Text>
+            ) : null}
+            {task.geminiGenerating ? (
+              <Text style={[styles.metaText, { color: colors.agentWorking, fontWeight: '600' }]}>
+                Gemini 思考中…
+              </Text>
+            ) : task.geminiReplyReady ? (
+              <Text style={[styles.metaText, { color: colors.agentDone, fontWeight: '600' }]}>
+                Gemini 已回复
+              </Text>
+            ) : null}
+          </View>
         ) : null}
         {task.windows.length === 0 ? (
           <Text style={styles.metaText} numberOfLines={1}>

@@ -29,6 +29,7 @@ import {
   isMarkedSentToOrca,
   useDispatchSentMarksVersion
 } from '../../../../shared/dispatch/dispatch-sent-marks'
+import { setDispatchGeminiGenerating } from '../../../../shared/dispatch/dispatch-gemini-live-state'
 import { DispatchRemoteGeminiLoginModal } from './DispatchRemoteGeminiLoginModal'
 
 type Props = {
@@ -83,6 +84,9 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
     const [loggedIn, setLoggedIn] = useState<boolean | null>(null)
     const [loading, setLoading] = useState(false)
     const [sending, setSending] = useState(false)
+    useEffect(() => {
+      setDispatchGeminiGenerating(taskId, sending)
+    }, [sending, taskId])
     const [errorText, setErrorText] = useState<string | null>(null)
     const [loginModalOpen, setLoginModalOpen] = useState(false)
 

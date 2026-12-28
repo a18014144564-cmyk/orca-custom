@@ -27,6 +27,7 @@ import {
   isMarkedSentToOrca,
   useDispatchSentMarksVersion
 } from '../../../../src/shared/dispatch/dispatch-sent-marks'
+import { setDispatchGeminiGenerating } from '../../../../src/shared/dispatch/dispatch-gemini-live-state'
 import { mobileRemoteGeminiStyles as stylesSheet } from './mobile-remote-gemini-styles'
 import { MobileRemoteGeminiLoginModal } from './MobileRemoteGeminiLoginModal'
 import { MobileRemoteGeminiMessageCard } from './MobileCollapsedSentRow'
@@ -87,6 +88,9 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
     const [loggedIn, setLoggedIn] = useState<boolean | null>(null)
     const [loading, setLoading] = useState(false)
     const [sending, setSending] = useState(false)
+    useEffect(() => {
+      setDispatchGeminiGenerating(taskId, sending)
+    }, [sending, taskId])
     const [errorText, setErrorText] = useState<string | null>(null)
     const [loginModalOpen, setLoginModalOpen] = useState(false)
 

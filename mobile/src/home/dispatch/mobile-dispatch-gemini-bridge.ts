@@ -5,9 +5,11 @@ import {
   isGeminiOriginUrl,
   parseDispatchBridgePayload,
   parseDispatchFillResult,
+  parseDispatchGeminiStatePayload,
   parseDispatchNotebookSyncPayload,
   parseDispatchRescanResult
 } from '../../../../src/shared/dispatch/dispatch-gemini-scripts'
+import { setDispatchGeminiGenerating } from '../../../../src/shared/dispatch/dispatch-gemini-live-state'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
 import { applyScannedMobileDispatchNotebooks } from './mobile-dispatch-store'
 
@@ -45,12 +47,18 @@ export async function fillMobileGeminiWebViewInput(args: {
 export function handleMobileGeminiBridgeMessage(args: {
   data: string
   token: string
+  taskId?: string | null
   curUrl: string
   pendingScans: Map<string, (count: number) => void>
   pendingFills: Map<string, (ok: boolean) => void>
   onActionFromGemini: (action: 'send-bound' | 'new-tab', text: string) => void
 }): void {
-  const { data, token, curUrl, pendingScans, pendingFills, onActionFromGemini } = args
+  const { data, token, taskId, curUrl, pendingScans, pendingFills, onActionFromGemini } = args
+  const geminiState = parseDispatchGeminiStatePayload(data, token, curUrl)
+  if (geminiState) {
+    setDispatchGeminiGenerating(taskId, geminiState.generating)
+    return
+  }
   const scanRes = parseDispatchRescanResult(data, token, curUrl)
   if (scanRes) {
     if (scanRes.notebooks.length > 0 || scanRes.activeNotebook) {
