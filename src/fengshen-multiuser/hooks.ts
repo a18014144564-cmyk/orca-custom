@@ -1007,6 +1007,24 @@ export class FengshenMultiUserController {
         )
         return { handled: true, ok: true, result: res }
       }
+      if (request.method === 'fengshen.modules.filterOptions') {
+        const active = await this.revalidator.ensureActive(user)
+        if (!active.active) {
+          return {
+            handled: true,
+            ok: false,
+            code: 'unauthorized',
+            message: '该员工账号已停用或状态核验不可达，当前会话与名下定时任务已自动中断。'
+          }
+        }
+        const res = await this.runHeavyWithTwoLevelGate(user.tenantSlug, () =>
+          this.moduleEngine.getFilterOptions({
+            actor: user,
+            seatDatabaseUrl: binding.seatDatabaseUrl ?? ''
+          })
+        )
+        return { handled: true, ok: true, result: res }
+      }
       if (request.method === 'fengshen.dingtalk.quota') {
         return { handled: true, ok: true, result: this.dingtalkQuota.status() }
       }
