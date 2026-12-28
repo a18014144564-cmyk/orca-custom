@@ -410,7 +410,7 @@ export async function deleteManagedChatSession(
     const deleteResult = await callFengshenRpc<unknown>(
       'aiVault.deleteSession',
       {
-        agent: agent || 'opencode2',
+        agent: agent || 'opencode',
         sessionId: vaultSessionId || sessionId,
         filePath
       },

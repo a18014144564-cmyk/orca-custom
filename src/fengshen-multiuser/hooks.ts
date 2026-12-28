@@ -564,7 +564,9 @@ export class FengshenMultiUserController {
         if (args.method === 'aiVault.deleteSession') {
           validateAiVaultDeleteSessionParams({
             tenantRoot: this.config.tenantRoot,
-            params
+            params,
+            user,
+            ownershipStore: this.ownershipStore
           })
         }
 
@@ -877,7 +879,8 @@ export class FengshenMultiUserController {
     return {
       actor: user,
       authGateUrl: this.config.authGateUrl,
-      hmacSecret: process.env.ORCA_PLATFORM_ADMIN_HMAC_SECRET?.trim() || this.config.internalHmacSecret,
+      hmacSecret:
+        process.env.ORCA_PLATFORM_ADMIN_HMAC_SECRET?.trim() || this.config.internalHmacSecret,
       fetchImpl: this.platformAdminFetch
     }
   }

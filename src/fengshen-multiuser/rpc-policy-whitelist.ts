@@ -69,8 +69,8 @@ export const FORBIDDEN_MANAGED_METHOD_MESSAGE = '托管模式下已禁用该操�
  *     clipboard.*, clientWrite.*, window.*, desktop.*
  *
  * `aiVault.deleteSession` IS whitelisted (session_scoped): protected by session ownership,
- * `agent === 'opencode2'` only, and strict tenant `.local/share/opencode` path isolation
- * (see `validateAiVaultDeleteSessionParams`).
+ * `agent === 'opencode' | 'opencode2'` only, and strict tenant `.local/share/opencode` /
+ * `.orca-data/agent-session-domain.db` path isolation (see `validateAiVaultDeleteSessionParams`).
  */
 export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyRule>> =
   Object.freeze({
@@ -792,24 +792,57 @@ function canonicalPathViaNearestExistingAncestor(targetPath: string): string {
 
 /**
  * Strict guard for `aiVault.deleteSession` (after ownership `assertSessionAccess`):
- *  - Only `agent === 'opencode2'` (参谋) transcripts may be deleted in managed mode.
- *  - Requires a non-empty `sessionId` (1..512 chars trimmed) and non-empty `filePath`.
- *  - Optional `#<sid>` suffix on `filePath` MUST strictly equal `sessionId`.
- *  - The db path MUST canonically resolve strictly INSIDE the tenant's
- *    `.local/share/opencode` directory (realpathSync.native, `..` traversal and
- *    symlink/dangling-symlink escapes are rejected).
+ *  - Only `agent === 'opencode' | 'opencode2'` (参谋) transcripts may be deleted in managed mode.
+ *  - Requires a non-empty `sessionId` (1..512 chars trimmed) and non-empty `filePath` without `\0`.
+ *  - `#orca-journal:<uuid>` projection paths: the journal session id must be owned by the caller
+ *    and the db path must canonically equal the tenant's `.orca-data/agent-session-domain.db`.
+ *  - Native OpenCode SQLite paths: optional `#<sid>` suffix MUST strictly equal `sessionId`, and
+ *    the db path MUST canonically resolve strictly INSIDE the tenant's `.local/share/opencode`
+ *    directory (realpathSync.native, `..` traversal and symlink/dangling-symlink escapes rejected).
  */
 export function validateAiVaultDeleteSessionParams(args: {
   tenantRoot: string
   params: Record<string, unknown>
+  user: FengshenUserContext
+  ownershipStore: PrivateResourceOwnershipStore
 }): void {
-  if (args.params.agent !== 'opencode2') {
+  if (args.params.agent !== 'opencode' && args.params.agent !== 'opencode2') {
     throw new MultiUserAccessError('forbidden', '当前仅支持删除参谋对话记录。')
   }
   const sessionId = typeof args.params.sessionId === 'string' ? args.params.sessionId.trim() : ''
   const filePath = typeof args.params.filePath === 'string' ? args.params.filePath.trim() : ''
-  if (sessionId.length === 0 || sessionId.length > 512 || filePath.length === 0) {
+  if (
+    sessionId.length === 0 ||
+    sessionId.length > 512 ||
+    filePath.length === 0 ||
+    filePath.includes('\0')
+  ) {
     throw new MultiUserAccessError('forbidden', '缺少有效的对话记录路径。')
+  }
+
+  const journalIdx = filePath.lastIndexOf('#orca-journal:')
+  if (journalIdx > 0) {
+    const journalDbPath = filePath.slice(0, journalIdx)
+    const journalSessionId = filePath.slice(journalIdx + '#orca-journal:'.length)
+    if (
+      journalSessionId.length === 0 ||
+      journalSessionId.length > 512 ||
+      journalSessionId.includes('..') ||
+      /[/\\#\s\0]/.test(journalSessionId)
+    ) {
+      throw new MultiUserAccessError('forbidden', '无效的对话记录标识。')
+    }
+    // Ownership of the journal session id itself: params.sessionId alone could target another user's chat.
+    args.ownershipStore.assertSessionAccess(journalSessionId, args.user)
+    const allowedJournalDb = resolve(args.tenantRoot, '.orca-data', 'agent-session-domain.db')
+    if (
+      !isAbsolute(journalDbPath) ||
+      canonicalPathViaNearestExistingAncestor(journalDbPath) !==
+        canonicalPathViaNearestExistingAncestor(allowedJournalDb)
+    ) {
+      throw new MultiUserAccessError('path_escape', '无权操作当前企业范围外的会话文件。')
+    }
+    return
   }
 
   let dbPath = filePath

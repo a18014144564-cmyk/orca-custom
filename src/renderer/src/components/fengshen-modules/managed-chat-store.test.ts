@@ -245,4 +245,113 @@ describe('deleteManagedChatSession', () => {
     )
     expect(readPersisted()).toHaveLength(3)
   })
+
+  it('原生 opencode 会话删除：透传 agent/filePath/sessionId，成功后移除本地记录与 sessionStorage', async () => {
+    seedSessions([{ sessionId: 'ses_oc_1', title: '原生对话', createdAt: 1_800_000_000_000 }])
+    const { rpc, store } = await loadStore()
+    vi.mocked(rpc.callFengshenRpc)
+      .mockResolvedValueOnce({
+        sessions: [
+          {
+            agent: 'opencode',
+            sessionId: 'ses_oc_1',
+            filePath: '/home/agent_poc/.local/share/opencode/opencode.db',
+            updatedAt: 1_700_000_000_000
+          }
+        ]
+      })
+      .mockResolvedValueOnce({ outcome: 'deleted' })
+    const result = await store.deleteManagedChatSession('ses_oc_1')
+    expect(result).toEqual({ ok: true })
+    expect(rpc.callFengshenRpc).toHaveBeenCalledTimes(2)
+    expect(rpc.callFengshenRpc).toHaveBeenNthCalledWith(
+      1,
+      'aiVault.listSessions',
+      { force: true },
+      10_000
+    )
+    expect(rpc.callFengshenRpc).toHaveBeenNthCalledWith(
+      2,
+      'aiVault.deleteSession',
+      {
+        agent: 'opencode',
+        sessionId: 'ses_oc_1',
+        filePath: '/home/agent_poc/.local/share/opencode/opencode.db'
+      },
+      15_000
+    )
+    expect(store.getManagedChatStoreSnapshot().sessions).toHaveLength(0)
+    expect(readPersisted()).toHaveLength(0)
+  })
+
+  it('托管 #orca-journal 投影行删除：透传完整 filePath 与 vault sessionId，成功后重置 activeSessionId', async () => {
+    seedSessions([
+      { sessionId: 'orca-uuid-1', title: '托管投影对话', createdAt: 1_800_000_000_000 }
+    ])
+    const { rpc, store } = await loadStore()
+    store.selectManagedChatSession('orca-uuid-1')
+    expect(store.getManagedChatStoreSnapshot().activeSessionId).toBe('orca-uuid-1')
+    vi.mocked(rpc.callFengshenRpc)
+      .mockResolvedValueOnce({
+        sessions: [
+          {
+            agent: 'opencode',
+            sessionId: 'ses_j_1',
+            structuredSession: { sessionId: 'orca-uuid-1' },
+            filePath: '/home/agent_poc/.orca-data/agent-session-domain.db#orca-journal:orca-uuid-1',
+            updatedAt: 1_700_000_000_000
+          }
+        ]
+      })
+      .mockResolvedValueOnce({ outcome: 'deleted' })
+    const result = await store.deleteManagedChatSession('orca-uuid-1')
+    expect(result).toEqual({ ok: true })
+    expect(rpc.callFengshenRpc).toHaveBeenCalledTimes(2)
+    expect(rpc.callFengshenRpc).toHaveBeenNthCalledWith(
+      1,
+      'aiVault.listSessions',
+      { force: true },
+      10_000
+    )
+    expect(rpc.callFengshenRpc).toHaveBeenNthCalledWith(
+      2,
+      'aiVault.deleteSession',
+      {
+        agent: 'opencode',
+        sessionId: 'ses_j_1',
+        filePath: '/home/agent_poc/.orca-data/agent-session-domain.db#orca-journal:orca-uuid-1'
+      },
+      15_000
+    )
+    expect(store.getManagedChatStoreSnapshot().sessions).toHaveLength(0)
+    expect(store.getManagedChatStoreSnapshot().activeSessionId).toBeNull()
+    expect(readPersisted()).toHaveLength(0)
+  })
+
+  it('列表行缺 agent 字段时删除兜底为 opencode', async () => {
+    seedSessions([{ sessionId: 'chat-no-agent', title: '缺省 agent 对话', createdAt: 1 }])
+    const { rpc, store } = await loadStore()
+    vi.mocked(rpc.callFengshenRpc)
+      .mockResolvedValueOnce({
+        sessions: [
+          {
+            sessionId: 'vault-na',
+            structuredSession: { sessionId: 'chat-no-agent' },
+            filePath: '/vault/chat-no-agent.json',
+            updatedAt: 1
+          }
+        ]
+      })
+      .mockResolvedValueOnce({ outcome: 'deleted' })
+    const result = await store.deleteManagedChatSession('chat-no-agent')
+    expect(result).toEqual({ ok: true })
+    expect(rpc.callFengshenRpc).toHaveBeenNthCalledWith(
+      2,
+      'aiVault.deleteSession',
+      { agent: 'opencode', sessionId: 'vault-na', filePath: '/vault/chat-no-agent.json' },
+      15_000
+    )
+    expect(store.getManagedChatStoreSnapshot().sessions).toHaveLength(0)
+    expect(readPersisted()).toHaveLength(0)
+  })
 })

@@ -21,10 +21,16 @@ import type {
   AiVaultDeleteSessionResult
 } from '../../../shared/ai-vault/contracts/ai-vault-session-deletion'
 import { isAiVaultDatabaseRowAgent } from '../../../shared/ai-vault/contracts/ai-vault-session-deletion'
+import { isOrcaJournalSessionPath } from '../../../shared/ai-vault/session-display/orca-journal-session-path'
 import { buildOpenCodeSqliteCandidatePath } from '../../../shared/agent-session/lifecycle/provider-handles/opencode-sqlite-session-path'
 import { errorMessage } from '../../../shared/errors/error-message'
 import { deleteHostCodexSession } from './codex-session-delete'
-import { deleteHostOpenCodeSession, resolveOpenCodeSessionRow } from './opencode-session-delete'
+import {
+  deleteHostOpenCodeSession,
+  deleteHostOrcaJournalSession,
+  isOpenCodeSqliteDeleteCandidate,
+  resolveOpenCodeSessionRow
+} from './opencode-session-delete'
 import {
   getRemoteAiVaultSessionDeleteDeps,
   removeAiVaultSessionPathPermanently,
@@ -56,35 +62,56 @@ export async function deleteHostAiVaultSession(
   const wslHomeDirs = await getAiVaultWslHomeDirs()
   const agent = args?.agent as AiVaultAgent
   const filePath = args?.filePath ?? ''
-  const result =
-    agent === 'codex'
-      ? await deleteHostCodexSession({
-          filePath,
-          sessionId: args?.sessionId,
-          executionHostId: args?.executionHostId,
-          wslHomeDirs
-        })
-      : isAiVaultDatabaseRowAgent(agent)
-        ? await deleteHostOpenCodeSession({
-            agent,
-            filePath,
-            sessionId: args?.sessionId,
-            executionHostId: args?.executionHostId,
-            wslHomeDirs
-          })
-        : await deleteAiVaultSessionFile(
-            {
-              agent,
-              sessionId: args?.sessionId,
-              filePath,
-              executionHostId: args?.executionHostId,
-              wslHomeDirs
-            },
-            deps.removePath
-          )
+  let extraCachePaths: string[] = []
+  let result: AiVaultDeleteSessionResult
+  if (agent === 'codex') {
+    result = await deleteHostCodexSession({
+      filePath,
+      sessionId: args?.sessionId,
+      executionHostId: args?.executionHostId,
+      wslHomeDirs
+    })
+  } else if (
+    (agent === 'opencode' || agent === 'opencode2') &&
+    isOrcaJournalSessionPath(filePath)
+  ) {
+    const journalDelete = await deleteHostOrcaJournalSession({
+      agent,
+      filePath,
+      sessionId: args?.sessionId,
+      executionHostId: args?.executionHostId,
+      wslHomeDirs
+    })
+    result = journalDelete.result
+    extraCachePaths = journalDelete.extraCachePaths
+  } else if (
+    isAiVaultDatabaseRowAgent(agent) ||
+    (agent === 'opencode' && isOpenCodeSqliteDeleteCandidate(filePath))
+  ) {
+    result = await deleteHostOpenCodeSession({
+      agent,
+      filePath,
+      sessionId: args?.sessionId,
+      executionHostId: args?.executionHostId,
+      wslHomeDirs
+    })
+  } else {
+    result = await deleteAiVaultSessionFile(
+      {
+        agent,
+        sessionId: args?.sessionId,
+        filePath,
+        executionHostId: args?.executionHostId,
+        wslHomeDirs
+      },
+      deps.removePath
+    )
+  }
 
   if (result.outcome === 'deleted') {
-    const cachePaths = deletedCachePaths(agent, filePath, args?.sessionId)
+    const cachePaths = [
+      ...new Set([...deletedCachePaths(agent, filePath, args?.sessionId), ...extraCachePaths])
+    ]
     // Invalidate desktop, shared runtime/mobile and raw-path parse caches to prevent resurrection.
     deps.invalidateMultiHostListCache?.()
     invalidateAiVaultSessionListCache()
@@ -167,7 +194,11 @@ function deletedCachePaths(
   filePath: string,
   sessionId?: string
 ): string[] {
-  if (agent && isAiVaultDatabaseRowAgent(agent)) {
+  if (
+    agent &&
+    (isAiVaultDatabaseRowAgent(agent) ||
+      (agent === 'opencode' && isOpenCodeSqliteDeleteCandidate(filePath)))
+  ) {
     const row = resolveOpenCodeSessionRow(filePath, sessionId)
     const candidatePath = row ? buildOpenCodeSqliteCandidatePath(row.dbPath, row.sessionId) : null
     return candidatePath && candidatePath !== filePath ? [filePath, candidatePath] : [filePath]
