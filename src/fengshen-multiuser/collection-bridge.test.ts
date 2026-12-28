@@ -527,6 +527,95 @@ describe('collection schedule loopback', () => {
   })
 })
 
+describe('low-frequency schedule tasks', () => {
+  const intervalNotSupportedMessage =
+    '商站点评价和人事与保险为每日整表同步，仅支持设置固定时间点，不支持按间隔轮采。'
+
+  it.each(['evaluation', 'hr'])('allows %s to toggle the switch', async (taskKey) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      ok: true,
+      data: { schedule: { enabled: false, schedule_mode: 'times', scheduled_times: ['06:00'] } }
+    }))
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl, input: { taskKey, enabled: false }
+    })).resolves.toEqual({
+      ok: true, action: 'update_schedule', taskKey, accountId: null,
+      schedule: { scheduleMode: 'times', enabled: false, scheduledTimes: ['06:00'] }
+    })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+      task_key: taskKey, enabled: false, tenant_id: 'tenant-1', tenant_slug: 'tenant-a',
+      actor: authorizedActor
+    })
+  })
+
+  it.each([
+    ['evaluation', 'scheduledTimes'],
+    ['evaluation', 'scheduled_times'],
+    ['hr', 'scheduledTimes'],
+    ['hr', 'scheduled_times']
+  ])('allows %s to set non-empty fixed times via %s', async (taskKey, field) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      ok: true,
+      data: { schedule: { schedule_mode: 'times', scheduled_times: ['06:00', '18:00'] } }
+    }))
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl, input: { taskKey, [field]: ['18:00', '06:00'] }
+    })).resolves.toMatchObject({
+      ok: true, action: 'update_schedule', taskKey, accountId: null,
+      schedule: { scheduleMode: 'times', scheduledTimes: ['06:00', '18:00'] }
+    })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+      task_key: taskKey, scheduled_times: ['06:00', '18:00'], tenant_id: 'tenant-1',
+      tenant_slug: 'tenant-a', actor: authorizedActor
+    })
+  })
+
+  it.each(['evaluation', 'hr'])('allows a single %s trigger', async (taskKey) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ ok: true, queued: true }))
+    await expect(performCollectionActionLoopback({
+      ...options, fetchImpl, input: { action: 'trigger', taskKey }
+    })).resolves.toEqual({ ok: true, queued: true })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+      action: 'trigger', task_key: taskKey, tenant_id: 'tenant-1', tenant_slug: 'tenant-a',
+      actor: authorizedActor
+    })
+  })
+
+  it.each(['evaluation', 'hr'])(
+    'rejects intervals or empty fixed times for %s locally with a plain Chinese message',
+    async (taskKey) => {
+      const fetchImpl = vi.fn<typeof fetch>()
+      for (const fields of [
+        { intervalMinutes: 30 },
+        { intervalMinutes: 1440 },
+        { interval_minutes: 60 },
+        { intervalMinutes: 29 },
+        { interval_minutes: 0 },
+        { intervalMinutes: 30.5 },
+        { intervalMinutes: '30' },
+        { interval_minutes: 1441 },
+        { scheduledTimes: [] },
+        { scheduled_times: [] },
+        { enabled: true, intervalMinutes: 60 },
+        { enabled: false, scheduledTimes: [] }
+      ]) {
+        const rejection = updateCollectionScheduleLoopback({
+          ...options, fetchImpl, input: { taskKey, ...fields }
+        })
+        await expect(rejection).rejects.toBeInstanceOf(CollectionBridgeError)
+        await expect(rejection).rejects.toMatchObject({
+          code: 'interval_not_supported',
+          message: intervalNotSupportedMessage
+        })
+        await expect(rejection).rejects.toMatchObject({
+          message: expect.stringMatching(/^[^a-zA-Z]+$/)
+        })
+      }
+      expect(fetchImpl).not.toHaveBeenCalled()
+    }
+  )
+})
+
 describe('remote login loopback', () => {
   it.each(remoteMethods)(
     'validates the origin and signs the exact actor body for $method',
