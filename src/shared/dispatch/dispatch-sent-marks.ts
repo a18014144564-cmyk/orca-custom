@@ -175,7 +175,11 @@ export function markSentToOrca(text: string): void {
   notify(true)
 }
 
-export function isMarkedReturnedToGemini(text: string, messageId?: string | null): boolean {
+export function isMarkedReturnedToGemini(
+  text: string,
+  messageId?: string | null,
+  _marksVersion?: number
+): boolean {
   hydrateOnce()
   if (messageId && returnedMarks.has(`id:${messageId}`)) {
     return true
@@ -184,7 +188,7 @@ export function isMarkedReturnedToGemini(text: string, messageId?: string | null
   return Boolean(fp && returnedMarks.has(`fp:${fp}`))
 }
 
-export function isMarkedSentToOrca(text: string): boolean {
+export function isMarkedSentToOrca(text: string, _marksVersion?: number): boolean {
   hydrateOnce()
   const fp = dispatchTextFingerprint(text)
   return Boolean(fp && sentToOrcaMarks.has(fp))
@@ -240,13 +244,19 @@ export function useDispatchSentMarksVersion(): number {
 }
 
 export function useIsReturnedToGemini(text: string, messageId?: string | null): boolean {
-  useDispatchSentMarksVersion()
-  return isMarkedReturnedToGemini(text, messageId)
+  return useSyncExternalStore(
+    subscribeDispatchSentMarks,
+    () => isMarkedReturnedToGemini(text, messageId),
+    () => isMarkedReturnedToGemini(text, messageId)
+  )
 }
 
 export function useIsSentToOrca(text: string): boolean {
-  useDispatchSentMarksVersion()
-  return isMarkedSentToOrca(text)
+  return useSyncExternalStore(
+    subscribeDispatchSentMarks,
+    () => isMarkedSentToOrca(text),
+    () => isMarkedSentToOrca(text)
+  )
 }
 
 export function buildMarkGeminiSentScript(text: string): string {

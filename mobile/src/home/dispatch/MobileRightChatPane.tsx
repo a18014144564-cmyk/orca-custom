@@ -74,7 +74,7 @@ export function MobileRightChatPane(props: {
   const t = useMobileTranslation()
   const colors = useMobileColors()
   const styles = useThemedStyles(paneStyles)
-  useDispatchSentMarksVersion()
+  const marksVersion = useDispatchSentMarksVersion()
   const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null)
   const sidCacheRef = useRef(new Map<string, string>())
   const isVisible = props.visible ?? true
@@ -357,7 +357,7 @@ export function MobileRightChatPane(props: {
                   >
                     <Undo2 size={14} color={colors.textMuted} />
                   </Pressable>
-                  {isMarkedReturnedToGemini(msg.text, msg.id) ? (
+                  {isMarkedReturnedToGemini(msg.text, msg.id, marksVersion) ? (
                     <Text style={styles.sentBadge}>✓ 已发回 Gemini</Text>
                   ) : null}
                 </View>

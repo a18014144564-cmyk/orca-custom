@@ -50,7 +50,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
     const t = useMobileTranslation()
     const colors = useMobileColors()
     const styles = useThemedStyles(stylesSheet)
-    useDispatchSentMarksVersion()
+    const marksVersion = useDispatchSentMarksVersion()
     const {
       taskId,
       hubHost,
@@ -348,7 +348,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
                     >
                       <MessageSquarePlus size={15} color={colors.textMuted} />
                     </Pressable>
-                    {isMarkedSentToOrca(msg.text) ? (
+                    {isMarkedSentToOrca(msg.text, marksVersion) ? (
                       <Text style={styles.sentBadge}>✓ 已发 Orca</Text>
                     ) : null}
                   </View>
