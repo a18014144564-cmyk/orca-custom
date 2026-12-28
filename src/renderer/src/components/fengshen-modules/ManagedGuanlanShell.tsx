@@ -23,6 +23,7 @@ const FengshenDingTalkPage = lazy(() => import('./FengshenDingTalkPage'))
 const FengshenCollectionPage = lazy(() => import('./FengshenCollectionPage'))
 const ManagedAdvisorChatSurface = lazy(() => import('./ManagedAdvisorChatSurface'))
 const PlatformAdminPage = lazy(() => import('./PlatformAdminPage'))
+const UsageQuotaPage = lazy(() => import('./UsageQuotaPage'))
 
 const DESKTOP_QUERY = '(min-width: 768px)'
 
@@ -129,6 +130,11 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
       break
     case 'artifacts':
       page = <FengshenCollectionPage />
+      break
+    case 'activity':
+      if (resolveUiPlatformAdminTier(readStoredManagedUserSummary()) !== 'ops_readonly') {
+        page = <UsageQuotaPage />
+      }
       break
   }
 

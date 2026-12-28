@@ -2,6 +2,7 @@ import React, { useEffect } from 'react'
 import {
   CalendarClock,
   Database,
+  Gauge,
   Layers,
   LogOut,
   MessageSquarePlus,
@@ -286,7 +287,16 @@ export function ManagedSidebarNav({
       status: dtConnected ? '已连接' : '未绑定'
     }
   ]
-  if (resolveUiPlatformAdminTier(userSummary) !== null) {
+  const adminTier = resolveUiPlatformAdminTier(userSummary)
+  if (adminTier !== 'ops_readonly') {
+    navItems.push({
+      label: '额度统计',
+      icon: Gauge,
+      selected: activeView === 'activity',
+      action: () => appStoreActions.setActiveView('activity')
+    })
+  }
+  if (adminTier !== null) {
     navItems.push({
       label: '平台运维',
       icon: ShieldCheck,
