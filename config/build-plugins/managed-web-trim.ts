@@ -5,6 +5,7 @@ export const MANAGED_KEEP_LOCALES = new Set(['zh', 'en'])
 
 const localePrefix = '\0guanlan-trimmed-locale:'
 const desktopPrefix = '\0guanlan-trimmed-desktop:'
+const desktopShellPrefix = '\0guanlan-trimmed-desktop-shell:'
 const corePreload = /^(?:web-index|react-vendor|web-boot)(?:-[\w-]+)?\.js$/
 const maxHtmlPreloads = 8
 
@@ -36,6 +37,127 @@ export function isTrimmedManagedDesktopAsset(id: string): boolean {
     ) ||
     /(?:^|\/)tree-sitter-[^/]+\.wasm$/.test(path)
   )
+}
+
+const desktopShellExports = new Map<string, readonly string[]>([
+  ['components/sidebar/index', ['default']],
+  ['components/app-rail/AppRail', ['AppRail']],
+  ['components/right-sidebar/right-sidebar-preload', ['RightSidebar']],
+  [
+    'components/floating-terminal/trigger/FloatingTerminalToggleButton',
+    ['FloatingTerminalToggleButton']
+  ],
+  ['components/terminal/workbench/TerminalWorkbenchContainer', ['TerminalWorkbenchContainer']],
+  [
+    'app-shell/AppWorkspaceShellLazyHosts',
+    ['BotDialogMounts', 'RightSidebarLazyHost', 'SharedBotPendingPageHost']
+  ],
+  ['app-shell/chrome/TitlebarLeftControls', ['TitlebarLeftControls']],
+  ['app-shell/chrome/AppShellLeftColumn', ['AppShellLeftColumn']],
+  ['app-shell/chrome/RightSidebarToggle', ['RightSidebarToggle']],
+  ['app-shell/chrome/TitlebarMainStrip', ['TitlebarMainStrip']],
+  ['app-shell/chrome/WindowControls', ['WindowControls']],
+  ['app-shell/chrome/TitleBarOverlaySync', ['TitleBarOverlaySync']],
+  ['components/plugins/dialogs/PluginUpdateReviewHost', ['PluginUpdateReviewHost']],
+  ['components/plugins/dialogs/PluginInstallTrustDialogHost', ['PluginInstallTrustDialogHost']],
+  ['components/plugins/view/PluginShotReplayMount', ['PluginShotReplayMount']],
+  [
+    'components/browser-pane/page-prompts/browser-webauthn-account-dialog',
+    ['BrowserWebAuthnAccountDialog']
+  ],
+  [
+    'components/browser-pane/page-prompts/browser-extension-install-dialog',
+    ['BrowserExtensionInstallDialog']
+  ],
+  [
+    'components/browser-pane/page-prompts/browser-page-prompts',
+    ['BrowserPagePrompts', 'askBrowserPagePrompt', 'reportBrowserPagePromptFailed']
+  ],
+  ['components/terminal-pane/layout/close/PinnedTabCloseDialog', ['default']],
+  ['components/terminal-pane/layout/close/RunningTerminalCloseDialog', ['default']],
+  ['components/bots/BotFollowUpsChangeDialog', ['default']],
+  ['components/sidebar/workspace-creation/base-ref-update/WorktreeBaseFallbackDialog', ['default']],
+  [
+    'components/sidebar/workspace-creation/hook-trust/OrcaYamlTrustDialogHost',
+    ['OrcaYamlTrustDialogHost']
+  ],
+  ['components/provider-accounts/account-switch/AccountSwitchDialog', ['default']],
+  ['components/workspace-space/SpaceWindowStatePublisher', ['SpaceWindowStatePublisher']],
+  ['components/plain-ssh-terminal/PlainSshTerminalPanels', ['PlainSshTerminalPanels']],
+  ['components/editor/markdown/documents/MarkdownTemplatePicker', ['MarkdownTemplatePicker']],
+  ['components/tab-bar/recent-switcher/RecentTabSwitcher', ['default']],
+  ['components/skills/freshness/SkillFreshnessUpdateDialogHost', ['SkillFreshnessUpdateDialogHost']],
+  [
+    'components/star-nag/StarNagAgentValueMomentObserver',
+    ['SecondaryStarNagRunObserver', 'StarNagAgentValueMomentObserver']
+  ],
+  ['components/settings/mcp-servers/McpStaleTerminalsStartupOffer', ['McpStaleTerminalsStartupOffer']],
+  ['components/onboarding/telemetry/TelemetryFirstLaunchSurface', ['TelemetryFirstLaunchSurface']],
+  ['components/wsl-host-set-aside/WslHostSetAsideDialogHost', ['WslHostSetAsideDialogHost']],
+  ['components/wsl-move/WslMoveDialog', ['WslMoveDialogHost']],
+  ['components/agent-cli-update/AgentCliUpdateFailedDialogHost', ['AgentCliUpdateFailedDialogHost']],
+  ['components/macos-update-requirement/MacosUpdateRequirementHost', ['MacosUpdateRequirementHost']],
+  ['components/worktree-jump/worktree-jump-palette-preload', ['WorktreeJumpPalette']],
+  [
+    'components/new-workspace/composer/new-workspace-composer-modal-preload',
+    ['NewWorkspaceComposerModal']
+  ],
+  ['app-shell/root-surfaces/NewWorkspaceComposerSurface', ['NewWorkspaceComposerSurface']],
+  [
+    'components/right-sidebar/ai-vault/session-list/agent-session-history-dialog-preload',
+    ['AiVaultSessionHistoryDialog', 'usePreloadAgentSessionHistoryDialog']
+  ]
+])
+
+const desktopShellPreloadExports = new Set([
+  'RightSidebar',
+  'WorktreeJumpPalette',
+  'NewWorkspaceComposerModal',
+  'AiVaultSessionHistoryDialog'
+])
+
+function trimmedDesktopShellModule(id: string): string | undefined {
+  const path = posix.normalize(cleanId(id))
+  const modulePath = /(?:^@(?:renderer)?\/|(?:^|\/)src\/renderer\/src\/)(.+)$/.exec(path)?.[1] ?? path
+  const moduleId = modulePath.replace(/\.[cm]?[jt]sx?$/, '')
+  if (desktopShellExports.has(moduleId)) {
+    return moduleId
+  }
+  if (modulePath === 'components/sidebar' || modulePath === 'components/sidebar/') {
+    return 'components/sidebar/index'
+  }
+  return undefined
+}
+
+export function isTrimmedManagedDesktopShellModule(id: string): boolean {
+  return trimmedDesktopShellModule(id) !== undefined
+}
+
+function stubDesktopShellModule(moduleId: string): string | null {
+  const names = desktopShellExports.get(moduleId)
+  if (!names) {
+    return null
+  }
+  return names
+    .map((name) => {
+      if (name === 'default') {
+        return 'export default () => null'
+      }
+      if (desktopShellPreloadExports.has(name)) {
+        return `export const ${name} = Object.assign(() => null, { preload: () => Promise.resolve() })`
+      }
+      if (name === 'askBrowserPagePrompt') {
+        return `export const ${name} = () => Promise.resolve(null)`
+      }
+      if (
+        name === 'usePreloadAgentSessionHistoryDialog' ||
+        name === 'reportBrowserPagePromptFailed'
+      ) {
+        return `export const ${name} = () => {}`
+      }
+      return `export const ${name} = () => null`
+    })
+    .join('\n')
 }
 
 export function resolveManagedModulePreloadDependencies(
@@ -180,6 +302,10 @@ export function createManagedWebTrimPlugin(options: { enabled?: boolean } = {}):
       if (locale) {
         return localePrefix + locale
       }
+      const shellModule = trimmedDesktopShellModule(resolvedPath)
+      if (shellModule) {
+        return desktopShellPrefix + shellModule
+      }
       if (!isTrimmedManagedDesktopAsset(path)) {
         return null
       }
@@ -216,6 +342,9 @@ export function createManagedWebTrimPlugin(options: { enabled?: boolean } = {}):
       }
       if (id === desktopPrefix + 'esm') {
         return desktopStub + 'export default inert'
+      }
+      if (id.startsWith(desktopShellPrefix)) {
+        return stubDesktopShellModule(id.slice(desktopShellPrefix.length))
       }
       return null
     }

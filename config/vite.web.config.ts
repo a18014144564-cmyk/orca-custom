@@ -27,7 +27,23 @@ import { createWebStaticGzipPlugin } from './build-plugins/web-static-gzip.ts'
 import { resolveBuildSourceCommit } from './scripts/build-identity/build-source-commit.mjs'
 
 const isManaged = process.env.VITE_ORCA_MANAGED === '1'
-const staticWebEntryModules = new Set<string>()
+const bootModules = new Set<string>()
+const readyAppModules = new Set<string>()
+const chatViewModules = new Set<string>()
+const readyAppEntries = [
+  'src/renderer/src/App.tsx',
+  'src/renderer/src/web/web-preload-api.ts',
+  'src/renderer/src/i18n/I18nProvider.tsx',
+  'src/renderer/src/web/pairing/WebPairingSecurityNotice.tsx',
+  'src/renderer/src/components/fengshen-modules/ManagedGuanlanShell.tsx',
+  'src/renderer/src/components/fengshen-modules/ManagedAdvisorChatSurface.tsx'
+]
+const chatViewEntry = 'src/renderer/src/components/native-chat/NativeChatView.tsx'
+const nodeModules = /[\\/]node_modules[\\/]/
+
+function normalizeModuleId(id: string): string {
+  return id.replaceAll('\\', '/')
+}
 
 const { darkBuildDefines }: { darkBuildDefines: () => Record<string, string> } = createRequire(
   import.meta.url
@@ -66,22 +82,46 @@ export default defineConfig({
       name: 'guanlan-web-static-entry-graph',
       apply: 'build',
       buildEnd(error) {
-        staticWebEntryModules.clear()
+        bootModules.clear()
+        readyAppModules.clear()
+        chatViewModules.clear()
         if (error) {
           return
         }
-        const pending = Array.from(this.getModuleIds()).filter(
-          (id) => this.getModuleInfo(id)?.isEntry
-        )
-        for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
-          if (staticWebEntryModules.has(id)) {
-            continue
-          }
-          staticWebEntryModules.add(id)
-          for (const dependency of this.getModuleInfo(id)?.importedIds ?? []) {
-            pending.push(dependency)
+
+        const ids = [...this.getModuleIds()]
+        const readyAppPaths = new Set(readyAppEntries.map((path) => normalizeModuleId(resolve(path))))
+        const chatViewPath = normalizeModuleId(resolve(chatViewEntry))
+        const collectStaticModules = (
+          modules: Set<string>,
+          pending: string[],
+          ...excluded: Set<string>[]
+        ): void => {
+          for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+            if (modules.has(id) || excluded.some((earlier) => earlier.has(id))) {
+              continue
+            }
+            modules.add(id)
+            for (const dependency of this.getModuleInfo(id)?.importedIds ?? []) {
+              pending.push(dependency)
+            }
           }
         }
+        collectStaticModules(
+          bootModules,
+          ids.filter((id) => this.getModuleInfo(id)?.isEntry)
+        )
+        collectStaticModules(
+          readyAppModules,
+          ids.filter((id) => readyAppPaths.has(normalizeModuleId(id))),
+          bootModules
+        )
+        collectStaticModules(
+          chatViewModules,
+          ids.filter((id) => normalizeModuleId(id) === chatViewPath),
+          bootModules,
+          readyAppModules
+        )
       }
     },
     createManagedWebBrandingHtmlPlugin(),
@@ -133,22 +173,46 @@ export default defineConfig({
         ...(isManaged
           ? {
               codeSplitting: {
+                includeDependenciesRecursively: false,
                 groups: [
                   {
                     name: 'react-vendor',
-                    priority: 30,
+                    priority: 50,
                     test: (id: string) =>
-                      staticWebEntryModules.has(id) &&
+                      bootModules.has(id) &&
                       /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/.test(id)
                   },
                   {
                     name: 'web-boot',
-                    priority: 20,
+                    priority: 40,
+                    test: (id: string) => bootModules.has(id)
+                  },
+                  {
+                    name: 'managed-vendor',
+                    priority: 35,
+                    test: (id: string) => readyAppModules.has(id) && nodeModules.test(id)
+                  },
+                  {
+                    name: 'managed-store',
+                    priority: 30,
                     test: (id: string) =>
-                      staticWebEntryModules.has(id) &&
-                      /[\\/]src[\\/]renderer[\\/]src[\\/](?:web[\\/](?:pairing|pwa|runtime[\\/]security)[\\/]|i18n[\\/]|components[\\/]ui[\\/]|components[\\/]fengshen-modules[\\/]GuanlanBrand)/.test(
-                        id
-                      )
+                      readyAppModules.has(id) &&
+                      normalizeModuleId(id).includes('/src/renderer/src/store/')
+                  },
+                  {
+                    name: 'managed-app-core',
+                    priority: 25,
+                    test: (id: string) => readyAppModules.has(id)
+                  },
+                  {
+                    name: 'managed-chat-vendor',
+                    priority: 20,
+                    test: (id: string) => chatViewModules.has(id) && nodeModules.test(id)
+                  },
+                  {
+                    name: 'managed-chat-view',
+                    priority: 15,
+                    test: (id: string) => chatViewModules.has(id)
                   }
                 ]
               }

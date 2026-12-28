@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createManagedWebTrimPlugin,
   isTrimmedManagedDesktopAsset,
+  isTrimmedManagedDesktopShellModule,
   isTrimmedManagedLocale,
   resolveManagedModulePreloadDependencies
 } from './managed-web-trim.ts'
@@ -103,12 +104,104 @@ describe('managed web build trimming', () => {
     expect(trimModule(false, source, importer)).toEqual(passedThrough)
   })
 
-  it.each(['heic-to', 'heic-to/csp', 'react', '@/components/fengshen-modules/GuanlanBrand'])(
-    'passes %s through in managed web',
-    (source) => {
-      expect(trimModule(true, source)).toEqual(passedThrough)
+  it.each([
+    { path: 'components/sidebar/index', names: ['default'] },
+    { path: 'components/app-rail/AppRail', names: ['AppRail'] },
+    { path: 'components/right-sidebar/right-sidebar-preload', names: ['RightSidebar'], preload: true },
+    {
+      path: 'components/terminal/workbench/TerminalWorkbenchContainer',
+      names: ['TerminalWorkbenchContainer']
+    },
+    { path: 'components/plain-ssh-terminal/PlainSshTerminalPanels', names: ['PlainSshTerminalPanels'] },
+    {
+      path: 'components/worktree-jump/worktree-jump-palette-preload',
+      names: ['WorktreeJumpPalette'],
+      preload: true
+    },
+    {
+      path: 'components/new-workspace/composer/new-workspace-composer-modal-preload',
+      names: ['NewWorkspaceComposerModal'],
+      preload: true
+    },
+    {
+      path: 'components/right-sidebar/ai-vault/session-list/agent-session-history-dialog-preload',
+      names: ['AiVaultSessionHistoryDialog'],
+      preload: true,
+      extraExports: ['export const usePreloadAgentSessionHistoryDialog = () => {}']
+    },
+    {
+      path: 'components/browser-pane/page-prompts/browser-page-prompts',
+      names: ['BrowserPagePrompts'],
+      extraExports: [
+        'export const askBrowserPagePrompt = () => Promise.resolve(null)',
+        'export const reportBrowserPagePromptFailed = () => {}'
+      ]
+    },
+    {
+      path: 'app-shell/AppWorkspaceShellLazyHosts',
+      names: ['BotDialogMounts', 'RightSidebarLazyHost', 'SharedBotPendingPageHost']
+    },
+    {
+      path: 'components/star-nag/StarNagAgentValueMomentObserver',
+      names: ['SecondaryStarNagRunObserver', 'StarNagAgentValueMomentObserver']
     }
-  )
+  ])('stubs $path only in managed web', ({ path, names, preload, extraExports }) => {
+    const resolved = `C:\\orca\\src\\renderer\\src\\${path.replaceAll('/', '\\')}.tsx`
+    const code = names
+      .map((name) => {
+        if (name === 'default') {
+          return 'export default () => null'
+        }
+        const component = preload
+          ? 'Object.assign(() => null, { preload: () => Promise.resolve() })'
+          : '() => null'
+        return `export const ${name} = ${component}`
+      })
+      .concat(extraExports ?? [])
+      .join('\n')
+    const expected = { id: `\0guanlan-trimmed-desktop-shell:${path}`, code }
+    const importer = 'C:\\orca\\src\\renderer\\src\\app-shell\\AppWorkspaceShell.tsx'
+    for (const source of [resolved, `@/${path}`, `@renderer/${path}.tsx`, `../${path}`]) {
+      expect(trimModule(true, source, importer)).toEqual(expected)
+      expect(trimModule(false, source, importer)).toEqual(passedThrough)
+    }
+    expect(isTrimmedManagedDesktopShellModule(resolved)).toBe(true)
+    expect(isTrimmedManagedDesktopShellModule(`@renderer/${path}`)).toBe(true)
+  })
+
+  it('recognizes the sidebar directory import without trimming similarly named modules', () => {
+    const importer = '/orca/src/renderer/src/App.tsx'
+    expect(trimModule(true, './components/sidebar', importer)).toEqual({
+      id: '\0guanlan-trimmed-desktop-shell:components/sidebar/index',
+      code: 'export default () => null'
+    })
+    expect(trimModule(false, './components/sidebar', importer)).toEqual(passedThrough)
+    expect(trimModule(true, '@/components/sidebar/index-extra')).toEqual(passedThrough)
+    expect(trimModule(true, './components/sidebar', '/other/App.tsx')).toEqual(passedThrough)
+  })
+
+  it.each([
+    'heic-to',
+    'heic-to/csp',
+    'react',
+    '@/components/fengshen-modules/GuanlanBrand',
+    '@/components/fengshen-modules/ManagedGuanlanShell',
+    '@renderer/components/fengshen-modules/ManagedAdvisorChatSurface.tsx',
+    '@/components/fengshen-modules/ManagedSidebarNav',
+    '@/app-shell/AppRootSurfaces',
+    '@/app-shell/AppBackgroundServices',
+    '/orca/src/renderer/src/components/native-chat/NativeChatView.tsx',
+    '../native-chat/NativeChatView'
+  ])('passes %s through in managed web', (source) => {
+    expect(isTrimmedManagedDesktopShellModule(source)).toBe(false)
+    expect(
+      trimModule(
+        true,
+        source,
+        '/orca/src/renderer/src/components/fengshen-modules/ManagedAdvisorChatSurface.tsx'
+      )
+    ).toEqual(passedThrough)
+  })
 
   it('passes all locales and desktop assets through in unmanaged web', () => {
     for (const source of [
