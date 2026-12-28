@@ -21,6 +21,17 @@ export type ManagedChatSessionEntry = {
   createdAt: number
   initialPrompt?: string
   kind?: 'advisor' | 'collection_diagnosis'
+  filePath?: string
+  agent?: string
+  vaultSessionId?: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object'
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
 }
 
 export type ManagedChatSessionGroup<T> = {
@@ -73,15 +84,35 @@ function readStoredSessions(): ManagedChatSessionEntry[] {
     if (!Array.isArray(parsed)) {
       return []
     }
-    return parsed.filter(
-      (item): item is ManagedChatSessionEntry =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        typeof item.sessionId === 'string' &&
-        item.sessionId.length > 0 &&
-        typeof item.title === 'string' &&
-        (item.kind === undefined || item.kind === 'advisor' || item.kind === 'collection_diagnosis')
-    )
+    return parsed
+      .filter(
+        (item): item is ManagedChatSessionEntry =>
+          isRecord(item) &&
+          nonEmptyString(item.sessionId) &&
+          typeof item.title === 'string' &&
+          (item.kind === undefined ||
+            item.kind === 'advisor' ||
+            item.kind === 'collection_diagnosis')
+      )
+      .map((item) => {
+        const entry: ManagedChatSessionEntry = {
+          sessionId: item.sessionId,
+          title: item.title,
+          createdAt: item.createdAt,
+          ...(nonEmptyString(item.initialPrompt) ? { initialPrompt: item.initialPrompt } : {}),
+          ...(item.kind ? { kind: item.kind } : {})
+        }
+        if (nonEmptyString(item.filePath)) {
+          entry.filePath = item.filePath
+        }
+        if (nonEmptyString(item.agent)) {
+          entry.agent = item.agent
+        }
+        if (nonEmptyString(item.vaultSessionId)) {
+          entry.vaultSessionId = item.vaultSessionId
+        }
+        return entry
+      })
   } catch {
     return []
   }
@@ -89,12 +120,24 @@ function readStoredSessions(): ManagedChatSessionEntry[] {
 
 function persistSessions(sessions: readonly ManagedChatSessionEntry[]): void {
   try {
-    const recentSessions = sessions.slice(0, 30).map(({ sessionId, title, createdAt, kind }) => ({
-      sessionId,
-      title,
-      createdAt,
-      kind
-    }))
+    const recentSessions = sessions.slice(0, 30).map((session) => {
+      const stored: ManagedChatSessionEntry = {
+        sessionId: session.sessionId,
+        title: session.title,
+        createdAt: session.createdAt,
+        kind: session.kind
+      }
+      if (nonEmptyString(session.filePath)) {
+        stored.filePath = session.filePath
+      }
+      if (nonEmptyString(session.agent)) {
+        stored.agent = session.agent
+      }
+      if (nonEmptyString(session.vaultSessionId)) {
+        stored.vaultSessionId = session.vaultSessionId
+      }
+      return stored
+    })
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(recentSessions))
   } catch {
     // Ignore storage restrictions.
@@ -235,6 +278,44 @@ export function startNewManagedAdvisorChat(options?: {
   }
 }
 
+function parseVaultSessions(raw: unknown): ManagedChatSessionEntry[] {
+  const rows = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.sessions)
+      ? raw.sessions
+      : []
+  const parsed: ManagedChatSessionEntry[] = []
+  for (const row of rows) {
+    if (!isRecord(row)) {
+      continue
+    }
+    const structured = isRecord(row.structuredSession) ? row.structuredSession : null
+    const sid =
+      (structured && nonEmptyString(structured.sessionId) ? structured.sessionId : '') ||
+      (nonEmptyString(row.sessionId) ? row.sessionId : '')
+    if (!sid) {
+      continue
+    }
+    const title =
+      (typeof row.title === 'string' && row.title.trim()) ||
+      (typeof row.firstUserMessage === 'string' && row.firstUserMessage.trim().slice(0, 28)) ||
+      '历史参谋对话'
+    const createdAt = typeof row.updatedAt === 'number' ? row.updatedAt : Date.now()
+    const entry: ManagedChatSessionEntry = { sessionId: sid, title, createdAt }
+    if (nonEmptyString(row.filePath)) {
+      entry.filePath = row.filePath
+    }
+    if (nonEmptyString(row.agent)) {
+      entry.agent = row.agent
+    }
+    if (nonEmptyString(row.sessionId)) {
+      entry.vaultSessionId = row.sessionId
+    }
+    parsed.push(entry)
+  }
+  return parsed
+}
+
 export async function refreshManagedChatHistory(): Promise<void> {
   if (state.historyLoaded) {
     return
@@ -242,49 +323,105 @@ export async function refreshManagedChatHistory(): Promise<void> {
   setState((prev) => ({ ...prev, historyLoaded: true }))
   try {
     const raw = await callFengshenRpc<unknown>('aiVault.listSessions', {}, 10_000)
-    const rows = Array.isArray(raw)
-      ? raw
-      : raw && typeof raw === 'object' && Array.isArray((raw as { sessions?: unknown[] }).sessions)
-        ? (raw as { sessions: unknown[] }).sessions
-        : []
-    const parsed: ManagedChatSessionEntry[] = []
-    for (const row of rows) {
-      if (!row || typeof row !== 'object') {
-        continue
-      }
-      const rec = row as Record<string, unknown>
-      const structured =
-        rec.structuredSession && typeof rec.structuredSession === 'object'
-          ? (rec.structuredSession as Record<string, unknown>)
-          : null
-      const sid =
-        (typeof structured?.sessionId === 'string' && structured.sessionId) ||
-        (typeof rec.sessionId === 'string' && rec.sessionId) ||
-        ''
-      if (!sid) {
-        continue
-      }
-      const title =
-        (typeof rec.title === 'string' && rec.title.trim()) ||
-        (typeof rec.firstUserMessage === 'string' && rec.firstUserMessage.trim().slice(0, 28)) ||
-        '历史参谋对话'
-      const createdAt = typeof rec.updatedAt === 'number' ? rec.updatedAt : Date.now()
-      parsed.push({ sessionId: sid, title, createdAt })
-    }
+    const parsed = parseVaultSessions(raw)
     if (parsed.length > 0) {
       setState((prev) => {
+        const parsedById = new Map(
+          parsed.map((item): [string, ManagedChatSessionEntry] => [item.sessionId, item])
+        )
         const byId = new Map<string, ManagedChatSessionEntry>()
         for (const item of [...prev.sessions, ...parsed]) {
-          if (!byId.has(item.sessionId)) {
-            byId.set(item.sessionId, item)
+          if (byId.has(item.sessionId)) {
+            continue
           }
+          const merged: ManagedChatSessionEntry = { ...item }
+          const server = parsedById.get(item.sessionId)
+          if (server) {
+            if (!merged.filePath && server.filePath) {
+              merged.filePath = server.filePath
+            }
+            if (!merged.agent && server.agent) {
+              merged.agent = server.agent
+            }
+            if (!merged.vaultSessionId && server.vaultSessionId) {
+              merged.vaultSessionId = server.vaultSessionId
+            }
+          }
+          byId.set(item.sessionId, merged)
         }
-        const merged = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
-        persistSessions(merged)
-        return { ...prev, sessions: merged }
+        const mergedSessions = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
+        persistSessions(mergedSessions)
+        return { ...prev, sessions: mergedSessions }
       })
     }
   } catch {
     // Non-fatal: history stays empty until user creates a new session.
+  }
+}
+
+export async function deleteManagedChatSession(
+  sessionId: string
+): Promise<{ ok: boolean; error?: string }> {
+  const target = state.sessions.find((s) => s.sessionId === sessionId)
+  if (!target) {
+    return { ok: true }
+  }
+
+  function removeSessionLocally(id: string): void {
+    setState((prev) => {
+      const nextSessions = prev.sessions.filter((s) => s.sessionId !== id)
+      persistSessions(nextSessions)
+      return {
+        ...prev,
+        sessions: nextSessions,
+        activeSessionId: prev.activeSessionId === id ? null : prev.activeSessionId
+      }
+    })
+  }
+
+  if (target.kind === 'collection_diagnosis' || sessionId.startsWith('diag-')) {
+    removeSessionLocally(sessionId)
+    return { ok: true }
+  }
+
+  let filePath = target.filePath
+  let agent = target.agent
+  let vaultSessionId = target.vaultSessionId
+  if (!filePath) {
+    try {
+      const raw = await callFengshenRpc<unknown>('aiVault.listSessions', { force: true }, 10_000)
+      const match = parseVaultSessions(raw).find(
+        (item) => item.sessionId === sessionId || item.vaultSessionId === sessionId
+      )
+      if (match) {
+        filePath = match.filePath
+        agent = agent || match.agent
+        vaultSessionId = vaultSessionId || match.vaultSessionId
+      }
+    } catch {
+      return { ok: false, error: '暂时无法连接参谋服务，请稍后重试。' }
+    }
+  }
+  if (!filePath) {
+    removeSessionLocally(sessionId)
+    return { ok: true }
+  }
+  try {
+    const deleteResult = await callFengshenRpc<unknown>(
+      'aiVault.deleteSession',
+      {
+        agent: agent || 'opencode2',
+        sessionId: vaultSessionId || sessionId,
+        filePath
+      },
+      15_000
+    )
+    if (isRecord(deleteResult) && 'outcome' in deleteResult && deleteResult.outcome === 'deleted') {
+      removeSessionLocally(sessionId)
+      return { ok: true }
+    }
+    return { ok: false, error: '删除对话失败，请稍后重试。' }
+  } catch {
+    return { ok: false, error: '删除对话失败，请稍后重试。' }
   }
 }

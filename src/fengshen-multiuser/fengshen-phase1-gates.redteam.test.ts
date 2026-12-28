@@ -357,7 +357,6 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
 
     const explicitlyRemovedMethods = [
       'files.readChatImage',
-      'aiVault.deleteSession',
       'nativeChat.readSession',
       'nativeChat.subscribe',
       'agentSession.ensure',
@@ -408,6 +407,104 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
         })
       ).ok
     ).toBe(false)
+  })
+
+  it('Step 1: aiVault.deleteSession allows own opencode2 sessions inside tenant .local/share/opencode; denies cross-user, non-opencode2, and path escapes', () => {
+    const tenantRoot = makeTempDir()
+    const opencodeDir = join(tenantRoot, '.local', 'share', 'opencode')
+    mkdirSync(opencodeDir, { recursive: true })
+    const dbPath = join(opencodeDir, 'opencode.db')
+    writeFileSync(dbPath, 'opencode-db', 'utf8')
+    const secretCfgDir = join(tenantRoot, '.config', 'orca')
+    mkdirSync(secretCfgDir, { recursive: true })
+    writeFileSync(join(secretCfgDir, 'auth_devices.json'), '{}', 'utf8')
+
+    const config = readMultiUserRuntimeConfig({
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+    })
+    const controller = new FengshenMultiUserController(config, {
+      statusFetcher: async () => ({ isActive: true })
+    })
+    controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
+    controller.ownershipStore.bindCreatedSession('sess_a_1', STAFF_A)
+    controller.ownershipStore.bindCreatedSession('sess_boss_1', BOSS_USER)
+
+    // Server-side list filter keeps the owned structured row AND binds the native `ses_xxx` id to STAFF_A
+    const filteredVault = controller.filterRpcResult(
+      'aiVault.listSessions',
+      {
+        total: 1,
+        sessions: [
+          {
+            agent: 'opencode2',
+            sessionId: 'ses_oc_a_1',
+            filePath: dbPath,
+            structuredSession: { sessionId: 'sess_a_1' }
+          }
+        ]
+      },
+      STAFF_A
+    )
+    expect(filteredVault).toEqual({
+      total: 1,
+      sessions: [expect.objectContaining({ sessionId: 'ses_oc_a_1' })]
+    })
+    expect(controller.ownershipStore.ownerOfSession('ses_oc_a_1')).toBe(STAFF_A.userId)
+
+    // Own opencode2 session: plain db path AND `#ses_oc_a_1` suffix both pass
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'aiVault.deleteSession',
+        params: { agent: 'opencode2', sessionId: 'ses_oc_a_1', filePath: dbPath }
+      }).ok
+    ).toBe(true)
+    expect(
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'aiVault.deleteSession',
+        params: { agent: 'opencode2', sessionId: 'ses_oc_a_1', filePath: `${dbPath}#ses_oc_a_1` }
+      }).ok
+    ).toBe(true)
+
+    // Boss-owned or unbound sessionIds are refused
+    for (const sessionId of ['sess_boss_1', 'ses_unowned_1']) {
+      expect(
+        controller.guardRpcRequest({
+          deviceId: 'dev_a',
+          method: 'aiVault.deleteSession',
+          params: { agent: 'opencode2', sessionId, filePath: dbPath }
+        }).ok
+      ).toBe(false)
+    }
+
+    // Non-opencode2 agents are refused even for an owned session
+    for (const agent of ['claude', 'codex', 'antigravity']) {
+      expect(
+        controller.guardRpcRequest({
+          deviceId: 'dev_a',
+          method: 'aiVault.deleteSession',
+          params: { agent, sessionId: 'ses_oc_a_1', filePath: dbPath }
+        }).ok
+      ).toBe(false)
+    }
+
+    // Out-of-scope paths and mismatched `#sid` suffix are refused
+    for (const filePath of [
+      join(tenantRoot, '.config', 'orca', 'auth_devices.json'),
+      join(tenantRoot, '..', 'other', '.local', 'share', 'opencode', 'opencode.db'),
+      `${dbPath}#ses_other`
+    ]) {
+      expect(
+        controller.guardRpcRequest({
+          deviceId: 'dev_a',
+          method: 'aiVault.deleteSession',
+          params: { agent: 'opencode2', sessionId: 'ses_oc_a_1', filePath }
+        }).ok
+      ).toBe(false)
+    }
   })
 
   it('P0-1: rpc.callInParts unwraps inner terminal.create (rejected) AND filters oversize aiVault.listSessions BEFORE stagedReplies caches it', async () => {
@@ -482,14 +579,18 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
 
     // Construct >4 MiB raw response (exceeds REMOTE_RUNTIME_MAX_OUTBOUND_JSON_BYTES) containing Staff A, Staff B, and Boss secrets
     const bigPadA = 'A'.repeat(REMOTE_RUNTIME_MAX_OUTBOUND_JSON_BYTES + 4096)
-    const rawResponse: RpcResponse = successResponse(admitted!.request.id, { runtimeId: 'rt-test' }, {
-      total: 3,
-      sessions: [
-        { sessionId: 'sess_a_1', title: `STAFF_A_OWN_${bigPadA}` },
-        { sessionId: 'sess_b_1', title: 'STAFF_B_SECRET_PAYROLL' },
-        { sessionId: 'sess_boss_1', title: 'BOSS_SECRET_LEDGER' }
-      ]
-    })
+    const rawResponse: RpcResponse = successResponse(
+      admitted!.request.id,
+      { runtimeId: 'rt-test' },
+      {
+        total: 3,
+        sessions: [
+          { sessionId: 'sess_a_1', title: `STAFF_A_OWN_${bigPadA}` },
+          { sessionId: 'sess_b_1', title: 'STAFF_B_SECRET_PAYROLL' },
+          { sessionId: 'sess_boss_1', title: 'BOSS_SECRET_LEDGER' }
+        ]
+      }
+    )
 
     // Exact dispatchForDevice sendReply sequence: transform BEFORE limitRuntimeRpcReplySize/stager
     const transformed = controller.transformManagedRpcResponse(
@@ -525,7 +626,12 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
     while (offset < length) {
       const partReplies: string[] = []
       stagedReplies.admit(
-        { id: `r-${offset}`, authToken: '', method: 'rpc.readStagedReply', params: { replyId, offset } },
+        {
+          id: `r-${offset}`,
+          authToken: '',
+          method: 'rpc.readStagedReply',
+          params: { replyId, offset }
+        },
         '',
         'dev_a',
         (r) => partReplies.push(r)
@@ -586,8 +692,13 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
     const canonicalWsA = realpathSync.native(layoutA.workspaceDir)
     const canonicalShared = realpathSync.native(layoutA.companySharedDir)
 
-    const readParams: Record<string, unknown> = { worktree: 'id:evil_boss_wt', relativePath: 'notes.txt' }
-    expect(controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.read', params: readParams }).ok).toBe(true)
+    const readParams: Record<string, unknown> = {
+      worktree: 'id:evil_boss_wt',
+      relativePath: 'notes.txt'
+    }
+    expect(
+      controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.read', params: readParams }).ok
+    ).toBe(true)
     expect(readParams.worktree).toBe(`path:${canonicalWsA}`)
     expect(readParams.relativePath).toBe('notes.txt')
     expect(isSafeMobileRelativePath(String(readParams.relativePath))).toBe(true)
@@ -600,7 +711,11 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
       content: 'staff can edit own private subdir'
     }
     expect(
-      controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.write', params: trickyWriteParams }).ok
+      controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'files.write',
+        params: trickyWriteParams
+      }).ok
     ).toBe(true)
     expect(trickyWriteParams.worktree).toBe(`path:${canonicalWsA}`)
     expect(trickyWriteParams.relativePath).toBe('sub/company_shared_files/a.txt')
@@ -608,7 +723,9 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
 
     // 3. Explicit `company_shared_files/sop.md`: staff can read, staff CANNOT write, boss CAN write
     const sharedRead: Record<string, unknown> = { relativePath: 'company_shared_files/sop.md' }
-    expect(controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.read', params: sharedRead }).ok).toBe(true)
+    expect(
+      controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.read', params: sharedRead }).ok
+    ).toBe(true)
     expect(sharedRead.worktree).toBe(`path:${canonicalShared}`)
     expect(sharedRead.relativePath).toBe('sop.md')
     expect(isSafeMobileRelativePath(String(sharedRead.relativePath))).toBe(true)
@@ -633,9 +750,13 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
       sourceRelativePath: 'notes.txt',
       destinationRelativePath: 'sub/notes_copy.txt'
     }
-    expect(controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.copy', params: copyParams }).ok).toBe(true)
+    expect(
+      controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.copy', params: copyParams }).ok
+    ).toBe(true)
     expect(normalizeRuntimeRelativePath(String(copyParams.sourceRelativePath))).toBe('notes.txt')
-    expect(normalizeRuntimeRelativePath(String(copyParams.destinationRelativePath))).toBe('sub/notes_copy.txt')
+    expect(normalizeRuntimeRelativePath(String(copyParams.destinationRelativePath))).toBe(
+      'sub/notes_copy.txt'
+    )
 
     expect(
       controller.guardRpcRequest({
@@ -733,14 +854,28 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
           worktree: 'id:wt1',
           activeTabId: 'agent-session:sess_boss_1',
           tabs: [
-            { type: 'agent-session', id: 'agent-session:sess_a_1', sessionId: 'sess_a_1', title: 'A Chat' },
-            { type: 'agent-session', id: 'agent-session:sess_boss_1', sessionId: 'sess_boss_1', title: 'Boss Chat' },
+            {
+              type: 'agent-session',
+              id: 'agent-session:sess_a_1',
+              sessionId: 'sess_a_1',
+              title: 'A Chat'
+            },
+            {
+              type: 'agent-session',
+              id: 'agent-session:sess_boss_1',
+              sessionId: 'sess_boss_1',
+              title: 'Boss Chat'
+            },
             { type: 'terminal', id: 'term-1', ptyId: 'pty-9', title: 'bash' }
           ]
         }
       ]
     }
-    const listAllFiltered = controller.filterRpcResult('session.tabs.listAll', listAllRaw, STAFF_A) as {
+    const listAllFiltered = controller.filterRpcResult(
+      'session.tabs.listAll',
+      listAllRaw,
+      STAFF_A
+    ) as {
       snapshots: Array<{ activeTabId: string | null; tabs: Array<{ sessionId: string }> }>
     }
     expect(listAllFiltered.snapshots[0]!.tabs.map((t) => t.sessionId)).toEqual(['sess_a_1'])
@@ -755,12 +890,26 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
         baseRevision: 1,
         tabs: [
           0, // numeric ref to unfiltered server index MUST be dropped
-          { type: 'agent-session', id: 'agent-session:sess_a_1', sessionId: 'sess_a_1', title: 'A' },
-          { type: 'agent-session', id: 'agent-session:sess_boss_1', sessionId: 'sess_boss_1', title: 'Boss' }
+          {
+            type: 'agent-session',
+            id: 'agent-session:sess_a_1',
+            sessionId: 'sess_a_1',
+            title: 'A'
+          },
+          {
+            type: 'agent-session',
+            id: 'agent-session:sess_boss_1',
+            sessionId: 'sess_boss_1',
+            title: 'Boss'
+          }
         ]
       }
     }
-    const deltaFiltered = controller.filterRpcResult('session.tabs.subscribeAll', tabsDeltaRaw, STAFF_A) as {
+    const deltaFiltered = controller.filterRpcResult(
+      'session.tabs.subscribeAll',
+      tabsDeltaRaw,
+      STAFF_A
+    ) as {
       tabsDelta: { tabs: Array<{ sessionId: string }> }
     }
     expect(deltaFiltered.tabsDelta.tabs.map((t) => t.sessionId)).toEqual(['sess_a_1'])
@@ -772,10 +921,16 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
         { agent: 'claude', sessionId: 'sess_boss_1', title: 'Boss Secret Payroll' }
       ]
     }
-    const titlesFiltered = controller.filterRpcResult('aiVault.resolveSessionTitles', titlesRaw, STAFF_A) as {
+    const titlesFiltered = controller.filterRpcResult(
+      'aiVault.resolveSessionTitles',
+      titlesRaw,
+      STAFF_A
+    ) as {
       titles: Array<{ sessionId: string; title: string }>
     }
-    expect(titlesFiltered.titles).toEqual([{ agent: 'claude', sessionId: 'sess_a_1', title: 'My Sales' }])
+    expect(titlesFiltered.titles).toEqual([
+      { agent: 'claude', sessionId: 'sess_a_1', title: 'My Sales' }
+    ])
 
     // `aiVault.resolveSessionTitles` rejects `transcriptPath` in params
     controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
@@ -784,7 +939,9 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
         deviceId: 'dev_a',
         method: 'aiVault.resolveSessionTitles',
         params: {
-          requests: [{ agent: 'claude', sessionId: 'sess_a_1', transcriptPath: '/home/p/boss.jsonl' }]
+          requests: [
+            { agent: 'claude', sessionId: 'sess_a_1', transcriptPath: '/home/p/boss.jsonl' }
+          ]
         }
       }).ok
     ).toBe(false)
@@ -901,9 +1058,9 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
       { type: 'workspaceMetadataSet', metadata: {} },
       { type: 'sshStateChanged', targetId: 'prod' }
     ]) {
-      expect(
-        controller.filterRpcResult('runtime.clientEvents.subscribe', globalEvt, STAFF_A)
-      ).toBe(DROP_FILTERED_FRAME)
+      expect(controller.filterRpcResult('runtime.clientEvents.subscribe', globalEvt, STAFF_A)).toBe(
+        DROP_FILTERED_FRAME
+      )
     }
 
     const sanitizedSettings = controller.filterRpcResult(
@@ -1115,10 +1272,9 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
       const abs = join(repoRoot, req.file)
       expect(existsSync(abs), `Expected guarded file to exist: ${req.file}`).toBe(true)
       const content = readFileSync(abs, 'utf8')
-      expect(
-        content.includes(req.guardToken),
-        `${req.file} MUST invoke ${req.guardToken}`
-      ).toBe(true)
+      expect(content.includes(req.guardToken), `${req.file} MUST invoke ${req.guardToken}`).toBe(
+        true
+      )
       guardedFileSet.add(req.file)
     }
 
@@ -1528,7 +1684,10 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
       resolveRuntimeFileTarget: (selector) => fileTargets.resolveFileTarget(selector)
     })
 
-    const readParams: Record<string, unknown> = { worktree: 'floating', relativePath: 'daily_sales.txt' }
+    const readParams: Record<string, unknown> = {
+      worktree: 'floating',
+      relativePath: 'daily_sales.txt'
+    }
     expect(
       controller.guardRpcRequest({ deviceId: 'dev_a', method: 'files.read', params: readParams }).ok
     ).toBe(true)
@@ -1546,14 +1705,21 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
         // Boss's path is STILL blocked by resolveRuntimeAuthorizedPath
         await expect(resolveRuntimeAuthorizedPath(bossSecret, emptyStore)).rejects.toThrow()
         // Staff A's rewritten `path:<canonicalWorkspace>` + `daily_sales.txt` succeeds through REAL RuntimeFileReads!
-        return fileReads.readMobileFile(String(readParams.worktree), String(readParams.relativePath))
+        return fileReads.readMobileFile(
+          String(readParams.worktree),
+          String(readParams.relativePath)
+        )
       }
     )
     expect(readResult.content).toBe('STAFF_A_REAL_FILE_CONTENT')
 
     // 2. P0-B: `agentSession.create` with official `FLOATING_TERMINAL_WORKTREE_ID` & `'floating'` preserves exact official payloadFingerprint;
     //    `default` recomputes fingerprint cleanly; synchronous `firstMessage` wake inside create succeeds!
-    for (const floatSelector of [FLOATING_TERMINAL_WORKTREE_ID, `id:${FLOATING_TERMINAL_WORKTREE_ID}`, 'floating']) {
+    for (const floatSelector of [
+      FLOATING_TERMINAL_WORKTREE_ID,
+      `id:${FLOATING_TERMINAL_WORKTREE_ID}`,
+      'floating'
+    ]) {
       const floatingCreateInput = {
         envelope: {
           sessionId: `sess_floating_${floatSelector}`,

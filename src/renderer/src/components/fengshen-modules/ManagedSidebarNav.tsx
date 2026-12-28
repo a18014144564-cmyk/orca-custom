@@ -5,7 +5,8 @@ import {
   Layers,
   LogOut,
   MessageSquarePlus,
-  PanelLeftClose
+  PanelLeftClose,
+  Trash2
 } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -16,10 +17,12 @@ import { GuanlanSealLogo } from './GuanlanBrand'
 import { refreshDingTalkStatus, useDingTalkStore } from './dingtalk-status-store'
 import { logoutManagedWebSession } from './fengshen-rpc-client'
 import {
+  deleteManagedChatSession,
   groupChatSessionsByRecency,
   resetToNewManagedChat,
   selectManagedChatSession,
-  useManagedChatStore
+  useManagedChatStore,
+  type ManagedChatSessionEntry
 } from './managed-chat-store'
 import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
 
@@ -54,6 +57,161 @@ export type ManagedSidebarNavProps = {
 const iconButtonClass =
   'flex size-8 shrink-0 items-center justify-center rounded-lg text-[#555555] transition-colors hover:bg-black/[0.06]'
 
+type ManagedChatHistoryRowProps = {
+  item: ManagedChatSessionEntry
+  selected: boolean
+  confirming: boolean
+  deleting: boolean
+  onOpen: () => void
+  onRequestDelete: () => void
+  onConfirmDelete: () => void
+  onCancelDelete: () => void
+}
+
+function ManagedChatHistoryRow({
+  item,
+  selected,
+  confirming,
+  deleting,
+  onOpen,
+  onRequestDelete,
+  onConfirmDelete,
+  onCancelDelete
+}: ManagedChatHistoryRowProps): React.JSX.Element {
+  if (confirming) {
+    return (
+      <div className="group relative flex items-center gap-1 rounded-lg px-2.5 py-1.5">
+        <span className="min-w-0 flex-1 truncate text-[13px] text-[#444444]">{item.title}</span>
+        <button
+          type="button"
+          disabled={deleting}
+          onClick={(event) => {
+            event.stopPropagation()
+            onConfirmDelete()
+          }}
+          className="shrink-0 rounded bg-[#DC2626] px-2 py-0.5 text-[11px] text-white hover:bg-[#B91C1C] disabled:opacity-60"
+        >
+          删除
+        </button>
+        <button
+          type="button"
+          disabled={deleting}
+          onClick={(event) => {
+            event.stopPropagation()
+            onCancelDelete()
+          }}
+          className="shrink-0 rounded border border-black/10 bg-white px-2 py-0.5 text-[11px] text-[#555555] disabled:opacity-60"
+        >
+          取消
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div
+      className={cn(
+        'group relative flex items-center gap-1 rounded-lg transition-colors',
+        selected ? 'bg-black/[0.06]' : 'hover:bg-black/[0.045]'
+      )}
+    >
+      <button
+        type="button"
+        aria-current={selected ? 'page' : undefined}
+        onClick={onOpen}
+        className={cn(
+          'min-w-0 flex-1 truncate rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors',
+          selected ? 'font-medium text-[#0D0D0D]' : 'text-[#444444]'
+        )}
+      >
+        {item.title}
+      </button>
+      <button
+        type="button"
+        aria-label="删除对话"
+        title="删除对话"
+        onClick={(event) => {
+          event.stopPropagation()
+          onRequestDelete()
+        }}
+        className={cn(
+          'flex size-6 shrink-0 items-center justify-center rounded text-[#8E8E8E] transition-opacity hover:text-[#DC2626]',
+          selected
+            ? 'opacity-100'
+            : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100'
+        )}
+      >
+        <Trash2 className="size-3.5" />
+      </button>
+    </div>
+  )
+}
+
+type ManagedChatHistorySectionProps = {
+  sessions: ManagedChatSessionEntry[]
+  activeSessionId: string | null
+  chatActive: boolean
+  onNavigate: (action: () => void) => void
+}
+
+function ManagedChatHistorySection({
+  sessions,
+  activeSessionId,
+  chatActive,
+  onNavigate
+}: ManagedChatHistorySectionProps): React.JSX.Element | null {
+  const [confirmingSessionId, setConfirmingSessionId] = React.useState<string | null>(null)
+  const [deletingSessionId, setDeletingSessionId] = React.useState<string | null>(null)
+  const [deleteError, setDeleteError] = React.useState<string | null>(null)
+  const groups = groupChatSessionsByRecency(sessions)
+  if (groups.length === 0) {
+    return null
+  }
+
+  async function confirmDelete(sessionId: string): Promise<void> {
+    setDeletingSessionId(sessionId)
+    const res = await deleteManagedChatSession(sessionId)
+    setDeletingSessionId(null)
+    setConfirmingSessionId(null)
+    if (res.ok) {
+      setDeleteError(null)
+    } else {
+      setDeleteError(res.error || '删除对话失败，请稍后重试。')
+    }
+  }
+
+  return (
+    <section aria-label="近期参谋记录" className="mt-4 pb-2">
+      <h2 className="px-2.5 text-xs font-medium text-[#666666]">近期参谋记录</h2>
+      {deleteError ? (
+        <p role="alert" className="px-2.5 pt-1 text-[11px] text-[#DC2626]">
+          {deleteError}
+        </p>
+      ) : null}
+      {groups.map((group) => (
+        <div key={group.key}>
+          <h3 className="px-2.5 pt-3 pb-1 text-[11px] font-medium text-[#8E8E8E]">{group.label}</h3>
+          {group.items.map((item) => (
+            <ManagedChatHistoryRow
+              key={item.sessionId}
+              item={item}
+              selected={chatActive && activeSessionId === item.sessionId}
+              confirming={confirmingSessionId === item.sessionId}
+              deleting={deletingSessionId === item.sessionId}
+              onOpen={() => onNavigate(() => selectManagedChatSession(item.sessionId))}
+              onRequestDelete={() => {
+                setDeleteError(null)
+                setConfirmingSessionId(item.sessionId)
+              }}
+              onConfirmDelete={() => void confirmDelete(item.sessionId)}
+              onCancelDelete={() => setConfirmingSessionId(null)}
+            />
+          ))}
+        </div>
+      ))}
+    </section>
+  )
+}
+
 export function ManagedSidebarNav({
   onCollapse,
   onNavigate
@@ -69,7 +227,6 @@ export function ManagedSidebarNav({
   const chatStore = useManagedChatStore()
   const dingtalkStore = useDingTalkStore()
   const dtConnected = dingtalkStore.connection.status === 'connected'
-  const groups = groupChatSessionsByRecency(chatStore.sessions)
 
   useEffect(() => {
     if (!dingtalkStore.loaded && !dingtalkStore.checking) {
@@ -205,37 +362,12 @@ export function ManagedSidebarNav({
           ))}
         </nav>
 
-        {groups.length > 0 ? (
-          <section aria-label="近期参谋记录" className="mt-4 pb-2">
-            <h2 className="px-2.5 text-xs font-medium text-[#666666]">近期参谋记录</h2>
-            {groups.map((group) => (
-              <div key={group.key}>
-                <h3 className="px-2.5 pt-3 pb-1 text-[11px] font-medium text-[#8E8E8E]">
-                  {group.label}
-                </h3>
-                {group.items.map((item) => {
-                  const selected = chatActive && chatStore.activeSessionId === item.sessionId
-                  return (
-                    <button
-                      key={item.sessionId}
-                      type="button"
-                      aria-current={selected ? 'page' : undefined}
-                      onClick={() => navigate(() => selectManagedChatSession(item.sessionId))}
-                      className={cn(
-                        'block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-[13px] transition-colors',
-                        selected
-                          ? 'bg-black/[0.06] font-medium text-[#0D0D0D]'
-                          : 'text-[#444444] hover:bg-black/[0.045]'
-                      )}
-                    >
-                      {item.title}
-                    </button>
-                  )
-                })}
-              </div>
-            ))}
-          </section>
-        ) : null}
+        <ManagedChatHistorySection
+          sessions={chatStore.sessions}
+          activeSessionId={chatStore.activeSessionId}
+          chatActive={chatActive}
+          onNavigate={navigate}
+        />
       </div>
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-black/[0.06] px-3 py-2.5">
