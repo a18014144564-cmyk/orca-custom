@@ -80,6 +80,7 @@ import {
   PlatformAdminBridgeError,
   fetchPlatformAdminOverviewLoopback,
   requirePlatformAdminTier,
+  setPlatformAdminTenantQuotaLoopback,
   setPlatformAdminTenantStatusLoopback,
   syncPlatformAdminTenantSeatsLoopback,
   triggerPlatformAdminCollectionLoopback,
@@ -1026,6 +1027,7 @@ export class FengshenMultiUserController {
         case 'fengshen.platformAdmin.overview':
         case 'fengshen.platformAdmin.triggerCollection':
         case 'fengshen.platformAdmin.setTenantStatus':
+        case 'fengshen.platformAdmin.setTenantQuota':
         case 'fengshen.platformAdmin.updateSchedulerConfig':
         case 'fengshen.platformAdmin.syncTenantSeats': {
           const method = request.method
@@ -1058,6 +1060,13 @@ export class FengshenMultiUserController {
                 ...options,
                 tenantId,
                 enabled: p.enabled as boolean
+              })
+              break
+            case 'fengshen.platformAdmin.setTenantQuota':
+              result = await setPlatformAdminTenantQuotaLoopback({
+                ...options,
+                tenantId,
+                monthlyQuota: p.monthlyQuota as number | null
               })
               break
             case 'fengshen.platformAdmin.updateSchedulerConfig':
