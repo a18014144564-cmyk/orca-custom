@@ -75,6 +75,17 @@ import {
   type ModuleScope
 } from './module-engine'
 import {
+  PlatformAdminBridgeError,
+  fetchPlatformAdminOverviewLoopback,
+  requirePlatformAdminTier,
+  setPlatformAdminTenantStatusLoopback,
+  syncPlatformAdminTenantSeatsLoopback,
+  triggerPlatformAdminCollectionLoopback,
+  updatePlatformAdminSchedulerConfigLoopback,
+  type PlatformAdminLoopbackOptions,
+  type PlatformAdminSchedulerUpdateInput
+} from './platform-admin-bridge'
+import {
   MultiUserAccessError,
   PrivateResourceOwnershipStore,
   assertPathInsideRoot,
@@ -152,15 +163,18 @@ export class FengshenMultiUserController {
   private warmStandbyStopping = false
   private internalServer: FengshenInternalHmacServer | null = null
   private activeHost: FengshenRpcServerBridgeHost | null = null
+  private readonly platformAdminFetch?: typeof fetch
 
   constructor(
     config: MultiUserRuntimeConfig = readMultiUserRuntimeConfig(),
     options?: {
       statusFetcher?: LiveStatusFetcher | null
       nowFn?: () => number
+      platformAdminFetch?: typeof fetch
     }
   ) {
     this.config = config
+    this.platformAdminFetch = options?.platformAdminFetch
     this.deviceStore = new AuthDeviceStore(config.tenantRoot)
     this.ownershipStore = new PrivateResourceOwnershipStore(config.tenantRoot)
     this.quotaGuard = new DailyTokenQuotaGuard(config.tenantRoot, config.dailyTokenSoftCap)
@@ -859,6 +873,15 @@ export class FengshenMultiUserController {
     }
   }
 
+  private platformAdminLoopbackOptions(user: FengshenUserContext): PlatformAdminLoopbackOptions {
+    return {
+      actor: user,
+      authGateUrl: this.config.authGateUrl,
+      hmacSecret: process.env.ORCA_PLATFORM_ADMIN_HMAC_SECRET?.trim() || this.config.internalHmacSecret,
+      fetchImpl: this.platformAdminFetch
+    }
+  }
+
   async getAdvisorCollectionContext(
     user: FengshenUserContext,
     queryText?: string
@@ -931,6 +954,57 @@ export class FengshenMultiUserController {
         : {}
     const user = binding.userContext
     try {
+      switch (request.method) {
+        case 'fengshen.platformAdmin.overview':
+        case 'fengshen.platformAdmin.triggerCollection':
+        case 'fengshen.platformAdmin.setTenantStatus':
+        case 'fengshen.platformAdmin.updateSchedulerConfig':
+        case 'fengshen.platformAdmin.syncTenantSeats': {
+          const method = request.method
+          requirePlatformAdminTier(
+            user,
+            method !== 'fengshen.platformAdmin.overview' &&
+              method !== 'fengshen.platformAdmin.triggerCollection'
+          )
+          await this.requireActiveCollectionUser(user)
+          const options = this.platformAdminLoopbackOptions(user)
+          const tenantId = typeof p.tenantId === 'string' ? p.tenantId : ''
+          let result: unknown
+          switch (method) {
+            case 'fengshen.platformAdmin.overview':
+              result = await fetchPlatformAdminOverviewLoopback({
+                ...options,
+                aiGatewayHealth: this.aiMeteringProxy.getUpstreamHealth()
+              })
+              break
+            case 'fengshen.platformAdmin.triggerCollection':
+              result = await triggerPlatformAdminCollectionLoopback({
+                ...options,
+                tenantId,
+                taskKey: p.taskKey as string | undefined,
+                accountId: p.accountId as string | number | undefined
+              })
+              break
+            case 'fengshen.platformAdmin.setTenantStatus':
+              result = await setPlatformAdminTenantStatusLoopback({
+                ...options,
+                tenantId,
+                enabled: p.enabled as boolean
+              })
+              break
+            case 'fengshen.platformAdmin.updateSchedulerConfig':
+              result = await updatePlatformAdminSchedulerConfigLoopback({
+                ...options,
+                config: p.config as PlatformAdminSchedulerUpdateInput
+              })
+              break
+            case 'fengshen.platformAdmin.syncTenantSeats':
+              result = await syncPlatformAdminTenantSeatsLoopback({ ...options, tenantId })
+              break
+          }
+          return { handled: true, ok: true, result }
+        }
+      }
       if (request.method === 'fengshen.collection.advisorContext') {
         return { handled: true, ok: true, result: await this.getAdvisorCollectionContext(user) }
       }
@@ -1142,7 +1216,7 @@ export class FengshenMultiUserController {
       }
       return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
     } catch (error) {
-      if (error instanceof CollectionBridgeError) {
+      if (error instanceof PlatformAdminBridgeError || error instanceof CollectionBridgeError) {
         return {
           handled: true,
           ok: false,
@@ -1151,6 +1225,14 @@ export class FengshenMultiUserController {
           ...(error.retryAfterSeconds !== undefined && {
             retryAfterSeconds: error.retryAfterSeconds
           })
+        }
+      }
+      if (request.method.startsWith('fengshen.platformAdmin.')) {
+        return {
+          handled: true,
+          ok: false,
+          code: 'platform_admin_unavailable',
+          message: '平台运维服务暂不可用，请稍后再试。'
         }
       }
       if (request.method.startsWith('fengshen.collection.')) {
