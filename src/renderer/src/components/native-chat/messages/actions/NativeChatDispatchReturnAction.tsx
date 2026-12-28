@@ -12,15 +12,17 @@ import { extractMessageImagesForGemini } from '@/components/dispatch/dispatch-re
 
 export function NativeChatDispatchReturnAction({
   markdown,
+  messageId,
   hasImages = false
 }: {
   markdown: string
+  messageId?: string
   hasImages?: boolean
 }): React.JSX.Element | null {
   const t = useTranslate()
   const sessionId = useContext(NativeChatMarkdownImageOwnerContext)?.sessionId
   const binding = useDispatchBindingForChat({ sessionId, allowActiveFallback: true })
-  const alreadyReturned = useIsReturnedToGemini(markdown)
+  const alreadyReturned = useIsReturnedToGemini(markdown, messageId)
   const [sent, setSent] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -54,7 +56,7 @@ export function NativeChatDispatchReturnAction({
             onClick={(event) => {
               const trigger = event.currentTarget
               void extractMessageImagesForGemini(trigger).then((images) => {
-                if (returnChatReplyToDispatchGemini(sessionId, markdown, { images })) {
+                if (returnChatReplyToDispatchGemini(sessionId, markdown, { images, messageId })) {
                   setSent(true)
                   if (timerRef.current) {
                     clearTimeout(timerRef.current)

@@ -182,23 +182,25 @@ export function returnMobileWindowToGemini(args: {
     return
   }
   selectMobileDispatchTask(activeTask.id)
-  void readMobileDispatchWindowResult(data, activeWindow).then(async (summary) => {
-    const approval = consumeDispatchApprovalDecision({
-      taskId: activeTask.id,
-      sessionId: activeWindow.orcaSessionId ?? activeWindow.botSessionId ?? null
-    })
-    const filled = await geminiRef.current?.fillInput(
-      buildReturnToGeminiMessage(activeWindow, summary, approval)
-    )
-    setNotice({
-      tone: filled?.ok ? 'ok' : 'warn',
-      text: filled?.ok
-        ? '已填回 Gemini 输入框'
-        : filled?.usedClipboard
-          ? '未能自动填入，已复制到剪贴板'
-          : '未能自动填入或复制'
-    })
-  })
+  void readMobileDispatchWindowResult(data, activeWindow, { markReturned: true }).then(
+    async (summary) => {
+      const approval = consumeDispatchApprovalDecision({
+        taskId: activeTask.id,
+        sessionId: activeWindow.orcaSessionId ?? activeWindow.botSessionId ?? null
+      })
+      const filled = await geminiRef.current?.fillInput(
+        buildReturnToGeminiMessage(activeWindow, summary, approval)
+      )
+      setNotice({
+        tone: filled?.ok ? 'ok' : 'warn',
+        text: filled?.ok
+          ? '已填回 Gemini 输入框'
+          : filled?.usedClipboard
+            ? '未能自动填入，已复制到剪贴板'
+            : '未能自动填入或复制'
+      })
+    }
+  )
 }
 
 export function applyMobileDispatchWindow(

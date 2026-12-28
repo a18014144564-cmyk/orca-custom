@@ -110,6 +110,7 @@ export function returnChatReplyToDispatchGemini(
   replyMarkdown: string,
   match?: Omit<DispatchChatMatchInput, 'sessionId'> & {
     images?: DispatchGeminiImageAttachment[]
+    messageId?: string
   }
 ): boolean {
   const trimmed = replyMarkdown.trim()
@@ -139,8 +140,8 @@ export function returnChatReplyToDispatchGemini(
     ...(images ? { images } : {}),
     createdAt: Date.now()
   }
-  if (trimmed) {
-    markReturnedToGemini(trimmed)
+  if (trimmed || match?.messageId) {
+    markReturnedToGemini(trimmed, match?.messageId)
   }
   selectDispatchTask(binding.task.id)
   if (useAppStore.getState().activeView !== 'dispatch') {

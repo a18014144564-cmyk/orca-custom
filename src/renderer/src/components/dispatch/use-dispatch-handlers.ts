@@ -5,6 +5,7 @@ import {
   isSameGeminiUrl
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import { consumeDispatchApprovalDecision } from '../../../../shared/dispatch/dispatch-return-sanitize'
+import { markSentToOrca } from '../../../../shared/dispatch/dispatch-sent-marks'
 import { tryAnswerActiveDispatchNeedsYou } from './DispatchBotNeedsYouDock'
 import {
   bindDesktopDispatchGeminiUrl,
@@ -189,6 +190,7 @@ export function useDispatchHandlers(args: {
             text: content
           })
           if (answered.answered) {
+            markSentToOrca(content)
             geminiRef.current?.markSent?.(content, activeTask.id)
             setPrompt('')
             setSuggestedAction(null)
@@ -224,6 +226,7 @@ export function useDispatchHandlers(args: {
           updatedAt: Date.now()
         }))
         if (res.ok) {
+          markSentToOrca(content)
           geminiRef.current?.markSent?.(content, activeTask.id)
           setPrompt('')
           setSuggestedAction(null)
@@ -260,7 +263,7 @@ export function useDispatchHandlers(args: {
       ) {
         geminiRef.current?.navigate(task.geminiUrl, { taskId: task.id })
       }
-      const summary = await readDispatchWindowResult(win)
+      const summary = await readDispatchWindowResult(win, { markReturned: true })
       const approval = consumeDispatchApprovalDecision({
         taskId: task.id,
         sessionId: win.orcaSessionId ?? win.botSessionId ?? null

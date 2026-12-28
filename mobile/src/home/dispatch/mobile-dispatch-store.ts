@@ -28,6 +28,12 @@ import {
   mergeDispatchSyncPayloads,
   type DispatchSyncPayload
 } from '../../../../src/shared/dispatch/dispatch-sync'
+import { registerDispatchSentMarksStorage } from '../../../../src/shared/dispatch/dispatch-sent-marks'
+
+registerDispatchSentMarksStorage({
+  load: (key) => AsyncStorage.getItem(key),
+  save: (key, value) => AsyncStorage.setItem(key, value)
+})
 
 let currentState: DispatchState = { ...DEFAULT_DISPATCH_STATE }
 let hydrationPromise: Promise<void> | null = null

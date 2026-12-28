@@ -188,7 +188,7 @@ export function MobileDispatchNeedsYouDock(props: {
             const approved = recentApproval
             setRecentApproval(null)
             consumeDispatchApprovalDecision({ taskId: props.activeTask?.id ?? null, sessionId })
-            void readMobileDispatchWindowResult(props.data, botWindow)
+            void readMobileDispatchWindowResult(props.data, botWindow, { markReturned: true })
               .catch(() => '')
               .then(async (summary) => {
                 const msg = buildApprovalSyncToGeminiMessage({

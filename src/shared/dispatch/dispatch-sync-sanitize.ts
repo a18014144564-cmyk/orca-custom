@@ -167,6 +167,19 @@ export function sanitizeDispatchSyncPayload(raw: unknown, now = Date.now()): Dis
   const notebooksRaw = 'notebooks' in raw ? raw.notebooks : undefined
   const deletedTasksRaw = 'deletedTaskIds' in raw ? raw.deletedTaskIds : undefined
   const deletedNotebooksRaw = 'deletedNotebookIds' in raw ? raw.deletedNotebookIds : undefined
+  const returnedRaw = 'returnedToGemini' in raw ? raw.returnedToGemini : undefined
+  const sentRaw = 'sentToOrca' in raw ? raw.sentToOrca : undefined
+  const sanitizeMarks = (val: unknown): string[] | undefined => {
+    if (!Array.isArray(val)) {
+      return undefined
+    }
+    const list = val.filter(
+      (x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 128
+    )
+    return list.length > 0 ? list.slice(-200) : undefined
+  }
+  const returnedToGemini = sanitizeMarks(returnedRaw)
+  const sentToOrca = sanitizeMarks(sentRaw)
   const tasks = Array.isArray(tasksRaw)
     ? tasksRaw
         .map(salvageTask)
@@ -186,7 +199,9 @@ export function sanitizeDispatchSyncPayload(raw: unknown, now = Date.now()): Dis
       tasks,
       notebooks,
       deletedTaskIds: sanitizeTombstoneRecord(deletedTasksRaw),
-      deletedNotebookIds: sanitizeTombstoneRecord(deletedNotebooksRaw)
+      deletedNotebookIds: sanitizeTombstoneRecord(deletedNotebooksRaw),
+      ...(returnedToGemini ? { returnedToGemini } : {}),
+      ...(sentToOrca ? { sentToOrca } : {})
     },
     now
   )

@@ -72,6 +72,16 @@ export const mobileRemoteGeminiStyles = themedStyleSheet((colors) => ({
   msgText: { fontSize: 14, lineHeight: 20, color: colors.textPrimary },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 },
   msgIconRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: -4, paddingTop: 2 },
+  sentBadge: {
+    marginLeft: 'auto',
+    fontSize: 10,
+    fontWeight: '600',
+    color: colors.agentDone,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: colors.translucentFill
+  },
   msgIconBtn: {
     width: 28,
     height: 28,

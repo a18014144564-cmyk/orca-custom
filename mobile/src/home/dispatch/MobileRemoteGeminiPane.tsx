@@ -23,6 +23,10 @@ import { useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import { applyScannedMobileDispatchNotebooks } from './mobile-dispatch-store'
+import {
+  isMarkedSentToOrca,
+  useDispatchSentMarksVersion
+} from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import { mobileRemoteGeminiStyles as stylesSheet } from './mobile-remote-gemini-styles'
 import { MobileRemoteGeminiLoginModal } from './MobileRemoteGeminiLoginModal'
 import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
@@ -46,6 +50,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
     const t = useMobileTranslation()
     const colors = useMobileColors()
     const styles = useThemedStyles(stylesSheet)
+    useDispatchSentMarksVersion()
     const {
       taskId,
       hubHost,
@@ -343,6 +348,9 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
                     >
                       <MessageSquarePlus size={15} color={colors.textMuted} />
                     </Pressable>
+                    {isMarkedSentToOrca(msg.text) ? (
+                      <Text style={styles.sentBadge}>✓ 已发 Orca</Text>
+                    ) : null}
                   </View>
                 ) : null}
               </View>

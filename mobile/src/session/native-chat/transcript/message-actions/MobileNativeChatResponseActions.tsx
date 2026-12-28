@@ -60,7 +60,8 @@ export function MobileNativeChatResponseActions({
           onPress={() =>
             returnMobileChatReplyToDispatchGemini(sessionId, copyText, undefined, {
               botId: botIdentity?.botId,
-              allowActiveFallback: true
+              allowActiveFallback: true,
+              messageId: message.id
             })
           }
         >

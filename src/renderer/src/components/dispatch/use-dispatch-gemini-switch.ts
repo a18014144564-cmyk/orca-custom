@@ -3,6 +3,7 @@ import {
   isSameGeminiUrl,
   shouldActivateNotebookOnTaskSwitch
 } from '../../../../shared/dispatch/dispatch-session-binding'
+import { buildHydrateGeminiSentScript } from '../../../../shared/dispatch/dispatch-sent-marks'
 import {
   buildActivateGeminiNotebookScript,
   buildAttachGeminiImagesScript,
@@ -29,7 +30,9 @@ export function injectDispatchWebviewButtons(
   } catch {
     return
   }
-  void webview.executeJavaScript(buildDispatchInjectScript(token)).catch(() => undefined)
+  void webview
+    .executeJavaScript(`${buildDispatchInjectScript(token)};${buildHydrateGeminiSentScript()}`)
+    .catch(() => undefined)
 }
 import {
   applyScannedDispatchNotebooks,

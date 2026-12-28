@@ -14,6 +14,7 @@ import {
   type DispatchWindowRef
 } from './dispatch-model'
 import { mergeDispatchNotebooks } from './dispatch-notebooks'
+import { exportDispatchSentMarks, mergeDispatchSentMarks } from './dispatch-sent-marks'
 import { sanitizeDispatchSyncPayload, toSyncedTask } from './dispatch-sync-sanitize'
 
 export { sanitizeDispatchSyncPayload }
@@ -40,6 +41,8 @@ export type DispatchSyncPayload = {
   notebooks: DispatchNotebook[]
   deletedTaskIds: Record<string, number>
   deletedNotebookIds: Record<string, number>
+  returnedToGemini?: string[]
+  sentToOrca?: string[]
 }
 
 export const EMPTY_DISPATCH_SYNC_PAYLOAD: DispatchSyncPayload = {
@@ -107,7 +110,9 @@ export const DispatchSyncPayloadSchema = lazyZodSchema(() =>
     tasks: z.array(TaskSchema).max(MAX_TASKS),
     notebooks: z.array(NotebookSchema).max(MAX_NOTEBOOKS),
     deletedTaskIds: z.record(z.string().max(DISPATCH_LIMITS.id), z.number().finite()),
-    deletedNotebookIds: z.record(z.string().max(DISPATCH_LIMITS.id), z.number().finite())
+    deletedNotebookIds: z.record(z.string().max(DISPATCH_LIMITS.id), z.number().finite()),
+    returnedToGemini: z.array(z.string().min(1).max(128)).max(200).optional(),
+    sentToOrca: z.array(z.string().min(1).max(128)).max(200).optional()
   })
 )
 
@@ -170,16 +175,33 @@ export function mergeDispatchSyncPayloads(
     deletedNotebookIds
   )
 
+  const mergeMarkList = (a?: readonly string[], b?: readonly string[]): string[] | undefined => {
+    const out: string[] = []
+    const seen = new Set<string>()
+    for (const item of [...(a ?? []), ...(b ?? [])]) {
+      if (typeof item === 'string' && item.length > 0 && item.length <= 128 && !seen.has(item)) {
+        seen.add(item)
+        out.push(item)
+      }
+    }
+    return out.length > 0 ? out.slice(-200) : undefined
+  }
+  const returnedToGemini = mergeMarkList(base.returnedToGemini, incoming.returnedToGemini)
+  const sentToOrca = mergeMarkList(base.sentToOrca, incoming.sentToOrca)
+
   return {
     version: 1,
     tasks,
     notebooks,
     deletedTaskIds,
-    deletedNotebookIds
+    deletedNotebookIds,
+    ...(returnedToGemini ? { returnedToGemini } : {}),
+    ...(sentToOrca ? { sentToOrca } : {})
   }
 }
 
 export function extractDispatchSyncPayload(state: DispatchState): DispatchSyncPayload {
+  const marks = exportDispatchSentMarks()
   return {
     version: 1,
     tasks: state.tasks.slice(0, MAX_TASKS).map(toSyncedTask),
@@ -188,7 +210,9 @@ export function extractDispatchSyncPayload(state: DispatchState): DispatchSyncPa
     deletedNotebookIds: clampTombstones(
       state.deletedNotebookIds ?? {},
       DISPATCH_LIMITS.maxTombstones
-    )
+    ),
+    ...(marks.returnedToGemini.length > 0 ? { returnedToGemini: marks.returnedToGemini } : {}),
+    ...(marks.sentToOrca.length > 0 ? { sentToOrca: marks.sentToOrca } : {})
   }
 }
 
@@ -198,6 +222,10 @@ export function applyDispatchSyncPayload(
   merged: DispatchSyncPayload,
   syncedAt = Date.now()
 ): DispatchState {
+  mergeDispatchSentMarks({
+    returnedToGemini: merged.returnedToGemini,
+    sentToOrca: merged.sentToOrca
+  })
   const prevTaskById = new Map(prev.tasks.map((t) => [t.id, t]))
   const tasks: DispatchTask[] = merged.tasks.map((synced) => {
     const prevTask = prevTaskById.get(synced.id)

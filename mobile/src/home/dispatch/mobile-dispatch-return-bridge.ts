@@ -71,7 +71,7 @@ export function returnMobileChatReplyToDispatchGemini(
   sessionId: string | null | undefined,
   replyMarkdown: string,
   windowOverride?: DispatchWindowRef,
-  match?: Omit<DispatchChatMatchInput, 'sessionId'>
+  match?: Omit<DispatchChatMatchInput, 'sessionId'> & { messageId?: string }
 ): boolean {
   const trimmed = replyMarkdown.trim()
   if (!trimmed) {
@@ -97,7 +97,7 @@ export function returnMobileChatReplyToDispatchGemini(
     message: buildReturnToGeminiMessage(targetWin, trimmed, approval),
     createdAt: Date.now()
   }
-  markReturnedToGemini(trimmed)
+  markReturnedToGemini(trimmed, match?.messageId)
   selectMobileDispatchTask(binding.task.id)
   openDispatchTabFn?.()
   if (activeFiller) {

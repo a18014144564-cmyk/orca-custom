@@ -349,7 +349,8 @@ export function MobileRightChatPane(props: {
                       returnMobileChatReplyToDispatchGemini(
                         sessionId,
                         msg.text,
-                        props.activeWindow ?? undefined
+                        props.activeWindow ?? undefined,
+                        { messageId: msg.id }
                       )
                       props.onSwitchToGemini?.()
                     }}

@@ -27,7 +27,10 @@ import {
   handleMobileGeminiBridgeMessage
 } from './mobile-dispatch-gemini-bridge'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
-import { buildMarkGeminiSentScript } from '../../../../src/shared/dispatch/dispatch-sent-marks'
+import {
+  buildHydrateGeminiSentScript,
+  buildMarkGeminiSentScript
+} from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import {
   isSameGeminiUrl,
   shouldActivateNotebookOnTaskSwitch
@@ -208,7 +211,7 @@ export const MobileDispatchGeminiPane = React.forwardRef<MobileDispatchGeminiHan
         return
       }
       webviewRef.current?.injectJavaScript(
-        `${buildDispatchInjectScript(tokenRef.current, 'rn-webview')}; true;`
+        `${buildDispatchInjectScript(tokenRef.current, 'rn-webview')};${buildHydrateGeminiSentScript()}; true;`
       )
       lastScrolledUrlRef.current = currentUrlRef.current
       scrollToBottom(true)

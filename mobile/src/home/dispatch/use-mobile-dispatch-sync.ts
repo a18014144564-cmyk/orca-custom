@@ -10,6 +10,7 @@ import {
   migrateLegacyWindowHostRuntimeId,
   type DispatchPeerIdentity
 } from '../../../../src/shared/dispatch/dispatch-host-route'
+import { subscribeDispatchSentMarksLocalMutation } from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import {
@@ -207,6 +208,7 @@ export function useMobileDispatchSync(data: MobileHomeData): void {
     }
     void run()
     const unsubscribe = subscribeMobileDispatchLocalMutation(schedule)
+    const unsubscribeMarks = subscribeDispatchSentMarksLocalMutation(schedule)
     const interval = setInterval(() => {
       void run()
     }, SYNC_INTERVAL_MS)
@@ -214,6 +216,7 @@ export function useMobileDispatchSync(data: MobileHomeData): void {
     return () => {
       runRef.current = null
       unsubscribe()
+      unsubscribeMarks()
       clearInterval(interval)
       if (timerRef.current) {
         clearTimeout(timerRef.current)

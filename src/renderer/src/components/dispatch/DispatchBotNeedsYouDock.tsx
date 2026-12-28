@@ -163,7 +163,11 @@ export function DispatchBotNeedsYouDock({
             const approved = recentApproval
             setRecentApproval(null)
             consumeDispatchApprovalDecision({ taskId: task.id, sessionId })
-            void (windowRef ? readDispatchWindowResult(windowRef) : Promise.resolve(''))
+            void (
+              windowRef
+                ? readDispatchWindowResult(windowRef, { markReturned: true })
+                : Promise.resolve('')
+            )
               .catch(() => '')
               .then((summary) => {
                 sendPromptToDispatchGemini(

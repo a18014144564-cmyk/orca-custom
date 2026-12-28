@@ -1,7 +1,18 @@
 import { useSyncExternalStore } from 'react'
 
-const STORAGE_KEY = 'orca.dispatch.returnedToGemini.v1'
+const RETURNED_STORAGE_KEY = 'orca.dispatch.returnedToGemini.v1'
+const SENT_STORAGE_KEY = 'orca.dispatch.sentToOrca.v1'
 const MAX_STORED_MARKS = 200
+
+export type DispatchSentMarksSnapshot = {
+  returnedToGemini: string[]
+  sentToOrca: string[]
+}
+
+type AsyncMarksStorage = {
+  load: (key: string) => Promise<string | null>
+  save: (key: string, value: string) => Promise<void>
+}
 
 /** Deterministic FNV-1a 32-bit fingerprint over whitespace-normalized text (matches injected WebView JS). */
 export function dispatchTextFingerprint(raw: string): string {
@@ -18,46 +29,118 @@ export function dispatchTextFingerprint(raw: string): string {
 }
 
 const returnedMarks = new Set<string>()
+const sentToOrcaMarks = new Set<string>()
 const listeners = new Set<() => void>()
+const localMutationListeners = new Set<() => void>()
+let asyncStorageAdapter: AsyncMarksStorage | null = null
 let hydrated = false
+let asyncHydrateStarted = false
 let version = 0
 
-function hydrateOnce(): void {
-  if (hydrated) {
-    return
+function clampSet(set: Set<string>): void {
+  while (set.size > MAX_STORED_MARKS) {
+    const oldest = set.values().next().value
+    if (typeof oldest === 'string') {
+      set.delete(oldest)
+    } else {
+      break
+    }
   }
-  hydrated = true
+}
+
+function ingestList(target: Set<string>, raw: unknown): boolean {
+  if (!Array.isArray(raw)) {
+    return false
+  }
+  let changed = false
+  for (const item of raw) {
+    if (typeof item === 'string' && item.length > 0 && item.length <= 128 && !target.has(item)) {
+      target.add(item)
+      changed = true
+    }
+  }
+  if (changed) {
+    clampSet(target)
+  }
+  return changed
+}
+
+function notify(isLocalMutation: boolean): void {
+  version += 1
+  listeners.forEach((fn) => fn())
+  if (isLocalMutation) {
+    localMutationListeners.forEach((fn) => fn())
+  }
+}
+
+function readLocalStorageKey(key: string, target: Set<string>): void {
   try {
     if (globalThis.localStorage === undefined) {
       return
     }
-    const raw = globalThis.localStorage.getItem(STORAGE_KEY)
-    if (!raw) {
-      return
-    }
-    const parsed: unknown = JSON.parse(raw)
-    if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        if (typeof item === 'string' && item) {
-          returnedMarks.add(item)
-        }
-      }
+    const raw = globalThis.localStorage.getItem(key)
+    if (raw) {
+      ingestList(target, JSON.parse(raw))
     }
   } catch {
     // Ignore storage read errors.
   }
 }
 
-function persistMarks(): void {
+function persistKey(key: string, set: Set<string>): void {
+  const payload = JSON.stringify(Array.from(set).slice(-MAX_STORED_MARKS))
   try {
-    if (globalThis.localStorage === undefined) {
-      return
+    if (globalThis.localStorage !== undefined) {
+      globalThis.localStorage.setItem(key, payload)
     }
-    const list = Array.from(returnedMarks).slice(-MAX_STORED_MARKS)
-    globalThis.localStorage.setItem(STORAGE_KEY, JSON.stringify(list))
   } catch {
     // Ignore storage quota/availability errors.
   }
+  if (asyncStorageAdapter) {
+    void asyncStorageAdapter.save(key, payload).catch(() => undefined)
+  }
+}
+
+function hydrateOnce(): void {
+  if (!hydrated) {
+    hydrated = true
+    readLocalStorageKey(RETURNED_STORAGE_KEY, returnedMarks)
+    readLocalStorageKey(SENT_STORAGE_KEY, sentToOrcaMarks)
+  }
+  if (asyncStorageAdapter && !asyncHydrateStarted) {
+    asyncHydrateStarted = true
+    const adapter = asyncStorageAdapter
+    void Promise.all([
+      adapter.load(RETURNED_STORAGE_KEY).catch(() => null),
+      adapter.load(SENT_STORAGE_KEY).catch(() => null)
+    ]).then(([retRaw, sentRaw]) => {
+      let changed = false
+      try {
+        if (retRaw && ingestList(returnedMarks, JSON.parse(retRaw))) {
+          changed = true
+        }
+      } catch {
+        // Ignore corrupt JSON.
+      }
+      try {
+        if (sentRaw && ingestList(sentToOrcaMarks, JSON.parse(sentRaw))) {
+          changed = true
+        }
+      } catch {
+        // Ignore corrupt JSON.
+      }
+      if (changed) {
+        notify(false)
+      }
+    })
+  }
+}
+
+/** Registers React Native AsyncStorage (or similar) so mobile persists marks across restarts. */
+export function registerDispatchSentMarksStorage(adapter: AsyncMarksStorage): void {
+  asyncStorageAdapter = adapter
+  asyncHydrateStarted = false
+  hydrateOnce()
 }
 
 export function markReturnedToGemini(text: string, messageId?: string | null): void {
@@ -75,17 +158,21 @@ export function markReturnedToGemini(text: string, messageId?: string | null): v
   if (!changed) {
     return
   }
-  while (returnedMarks.size > MAX_STORED_MARKS) {
-    const oldest = returnedMarks.values().next().value
-    if (typeof oldest === 'string') {
-      returnedMarks.delete(oldest)
-    } else {
-      break
-    }
+  clampSet(returnedMarks)
+  persistKey(RETURNED_STORAGE_KEY, returnedMarks)
+  notify(true)
+}
+
+export function markSentToOrca(text: string): void {
+  hydrateOnce()
+  const fp = dispatchTextFingerprint(text)
+  if (!fp || sentToOrcaMarks.has(fp)) {
+    return
   }
-  version += 1
-  persistMarks()
-  listeners.forEach((fn) => fn())
+  sentToOrcaMarks.add(fp)
+  clampSet(sentToOrcaMarks)
+  persistKey(SENT_STORAGE_KEY, sentToOrcaMarks)
+  notify(true)
 }
 
 export function isMarkedReturnedToGemini(text: string, messageId?: string | null): boolean {
@@ -97,10 +184,50 @@ export function isMarkedReturnedToGemini(text: string, messageId?: string | null
   return Boolean(fp && returnedMarks.has(`fp:${fp}`))
 }
 
+export function isMarkedSentToOrca(text: string): boolean {
+  hydrateOnce()
+  const fp = dispatchTextFingerprint(text)
+  return Boolean(fp && sentToOrcaMarks.has(fp))
+}
+
+export function exportDispatchSentMarks(): DispatchSentMarksSnapshot {
+  hydrateOnce()
+  return {
+    returnedToGemini: Array.from(returnedMarks).slice(-MAX_STORED_MARKS),
+    sentToOrca: Array.from(sentToOrcaMarks).slice(-MAX_STORED_MARKS)
+  }
+}
+
+export function mergeDispatchSentMarks(incoming?: Partial<DispatchSentMarksSnapshot> | null): void {
+  if (!incoming) {
+    return
+  }
+  hydrateOnce()
+  let changed = false
+  if (ingestList(returnedMarks, incoming.returnedToGemini)) {
+    persistKey(RETURNED_STORAGE_KEY, returnedMarks)
+    changed = true
+  }
+  if (ingestList(sentToOrcaMarks, incoming.sentToOrca)) {
+    persistKey(SENT_STORAGE_KEY, sentToOrcaMarks)
+    changed = true
+  }
+  if (changed) {
+    notify(false)
+  }
+}
+
 export function subscribeDispatchSentMarks(listener: () => void): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
+  }
+}
+
+export function subscribeDispatchSentMarksLocalMutation(listener: () => void): () => void {
+  localMutationListeners.add(listener)
+  return () => {
+    localMutationListeners.delete(listener)
   }
 }
 
@@ -117,10 +244,24 @@ export function useIsReturnedToGemini(text: string, messageId?: string | null): 
   return isMarkedReturnedToGemini(text, messageId)
 }
 
+export function useIsSentToOrca(text: string): boolean {
+  useDispatchSentMarksVersion()
+  return isMarkedSentToOrca(text)
+}
+
 export function buildMarkGeminiSentScript(text: string): string {
   const fp = dispatchTextFingerprint(text)
   if (!fp) {
     return 'false;'
   }
   return `(() => { if (typeof window.__orcaDispatchMarkSent === 'function') { window.__orcaDispatchMarkSent(${JSON.stringify(fp)}); return true; } return false; })();`
+}
+
+export function buildHydrateGeminiSentScript(): string {
+  hydrateOnce()
+  const fps = Array.from(sentToOrcaMarks).slice(-120)
+  if (fps.length === 0) {
+    return 'false;'
+  }
+  return `(() => { if (typeof window.__orcaDispatchMarkSent === 'function') { ${JSON.stringify(fps)}.forEach(function(s){ window.__orcaDispatchMarkSent(s); }); return true; } return false; })();`
 }

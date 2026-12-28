@@ -9,6 +9,7 @@ import {
   mergeDispatchSyncPayloads,
   type DispatchSyncPayload
 } from '../../../../shared/dispatch/dispatch-sync'
+import { subscribeDispatchSentMarksLocalMutation } from '../../../../shared/dispatch/dispatch-sent-marks'
 import {
   applyMergedDispatchPayload,
   getDispatchState,
@@ -184,12 +185,14 @@ export function useDispatchSync(): void {
     }
     void run()
     const unsubscribe = subscribeDispatchLocalMutation(schedule)
+    const unsubscribeMarks = subscribeDispatchSentMarksLocalMutation(schedule)
     document.addEventListener('visibilitychange', onVisibilityChange)
 
     return () => {
       disposed = true
       runRef.current = null
       unsubscribe()
+      unsubscribeMarks()
       document.removeEventListener('visibilitychange', onVisibilityChange)
       if (pollTimer) {
         clearTimeout(pollTimer)

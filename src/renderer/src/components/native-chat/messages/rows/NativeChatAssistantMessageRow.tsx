@@ -21,6 +21,7 @@ import { NativeChatAgentControls } from '../actions/NativeChatAgentControls'
 import { NativeChatImageAttachments } from '../../media/images/NativeChatImageAttachments'
 import { NativeChatForkAction } from '../actions/NativeChatForkAction'
 import { NativeChatDispatchReturnAction } from '../actions/NativeChatDispatchReturnAction'
+import { useIsReturnedToGemini } from '../../../../../../shared/dispatch/dispatch-sent-marks'
 import type { useNativeChatWorkRun } from '../../tools/runs/use-native-chat-work-run'
 import { useTranslate } from '@/i18n/use-translate'
 import { NativeChatGalleryMessageContext } from '../../media/images/gallery/native-chat-image-gallery-context'
@@ -69,6 +70,7 @@ export function NativeChatAssistantMessageRow({
   const isSystem = message.role === 'system'
   // The same words slot construction chooses the turn's action holder by; Copy needs them.
   const words = nativeChatAgentRowWords(message, t)
+  const alreadyReturnedToGemini = useIsReturnedToGemini(words, message.id)
   const streaming = messageIsStreaming(message, activeTurnIsWorking, trailingRun)
   const inBotChat = useNativeChatBotAnswers()
   const inSheet = useContext(NativeChatInSubagentSheet)
@@ -147,12 +149,17 @@ export function NativeChatAssistantMessageRow({
           action={
             <>
               {fork ? <NativeChatForkAction itemId={message.id} fork={fork} /> : null}
-              <NativeChatDispatchReturnAction markdown={words} hasImages={hasImages} />
+              <NativeChatDispatchReturnAction
+                markdown={words}
+                messageId={message.id}
+                hasImages={hasImages}
+              />
             </>
           }
           className={cn(
             'mt-2 w-fit select-none',
             !latestResponse &&
+              !alreadyReturnedToGemini &&
               fork?.pendingItemId !== message.id &&
               'transition-opacity can-hover:pointer-events-none can-hover:opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 [.group:has(:focus-visible)_&]:pointer-events-auto [.group:has(:focus-visible)_&]:opacity-100'
           )}

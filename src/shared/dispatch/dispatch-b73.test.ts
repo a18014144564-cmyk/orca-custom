@@ -26,11 +26,16 @@ import {
 } from './dispatch-return-sanitize'
 import { splitTaskGoalSegments } from './dispatch-task-goal-highlight'
 import {
+  buildHydrateGeminiSentScript,
   buildMarkGeminiSentScript,
   dispatchTextFingerprint,
   isMarkedReturnedToGemini,
-  markReturnedToGemini
+  isMarkedSentToOrca,
+  markReturnedToGemini,
+  markSentToOrca,
+  mergeDispatchSentMarks
 } from './dispatch-sent-marks'
+import { mergeDispatchSyncPayloads, EMPTY_DISPATCH_SYNC_PAYLOAD } from './dispatch-sync'
 import { parseDispatchAgentRead } from './dispatch-chat-read'
 import { chatPaneKey } from '../agent-session/view/chat-pane-address'
 import {
@@ -747,5 +752,21 @@ describe('dispatch b73 helpers', () => {
     )
     expect(waitingPrompt.liveStatus).toBe('waiting')
     expect(waitingPrompt.alerts).toHaveLength(1)
+  })
+
+  it('syncs returnedToGemini and sentToOrca marks across devices and hydrates Gemini script', () => {
+    markSentToOrca('请做一次纯只读摸底')
+    expect(isMarkedSentToOrca('请做一次纯只读摸底')).toBe(true)
+    expect(buildHydrateGeminiSentScript()).toContain(dispatchTextFingerprint('请做一次纯只读摸底'))
+
+    const synced = mergeDispatchSyncPayloads(
+      { ...EMPTY_DISPATCH_SYNC_PAYLOAD, returnedToGemini: ['fp:aaa', 'id:msg-1'] },
+      { ...EMPTY_DISPATCH_SYNC_PAYLOAD, returnedToGemini: ['fp:bbb'], sentToOrca: ['ccc'] }
+    )
+    expect(synced.returnedToGemini).toEqual(['fp:aaa', 'id:msg-1', 'fp:bbb'])
+    expect(synced.sentToOrca).toEqual(['ccc'])
+
+    mergeDispatchSentMarks({ returnedToGemini: ['id:remote-msg-9'], sentToOrca: ['remoteFp'] })
+    expect(isMarkedReturnedToGemini('unrelated', 'remote-msg-9')).toBe(true)
   })
 })

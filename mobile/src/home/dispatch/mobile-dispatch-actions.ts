@@ -21,6 +21,7 @@ import {
   type AgentShowResult
 } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
+import { markReturnedToGemini } from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { SendRequestOptions } from '../../transport/rpc/unvalidated-rpc-request-port'
 import type { MobileHomeData } from '../use-mobile-home-data'
@@ -227,7 +228,8 @@ export async function openNewMobileTabAndDispatch(args: {
 
 export async function readMobileDispatchWindowResult(
   data: MobileHomeData,
-  win: DispatchWindowRef
+  win: DispatchWindowRef,
+  options?: { markReturned?: boolean }
 ): Promise<string> {
   const route = resolveClient(data, win.hostRuntimeId, win.hostLabel)
   if (!route.ok) {
@@ -240,7 +242,7 @@ export async function readMobileDispatchWindowResult(
         id: sessionId,
         limit: AGENT_READ_MAX_LIMIT
       })
-      const tail = res.entries
+      const recentAssistantTexts = res.entries
         .filter(
           (e): e is Extract<AgentReadResult['entries'][number], { kind: 'message' }> =>
             e.kind === 'message' && e.role === 'assistant'
@@ -248,8 +250,13 @@ export async function readMobileDispatchWindowResult(
         .slice(-3)
         .map((e) => e.text.trim())
         .filter(Boolean)
-        .join('\n\n')
+      const tail = recentAssistantTexts.join('\n\n')
       if (tail) {
+        if (options?.markReturned) {
+          for (const rawText of recentAssistantTexts) {
+            markReturnedToGemini(rawText)
+          }
+        }
         const prefix = res.state === 'working' ? '（agent 还在干活，结果可能不完整）\n\n' : ''
         const body = tail.length > 2000 ? `…\n${tail.slice(-2000)}` : tail
         return `${prefix}${body}`
@@ -260,6 +267,9 @@ export async function readMobileDispatchWindowResult(
       )?.lastAssistantMessage
       if (fallbackMsg?.trim()) {
         const body = fallbackMsg.trim()
+        if (options?.markReturned) {
+          markReturnedToGemini(body)
+        }
         return body.length > 2000 ? `…\n${body.slice(-2000)}` : body
       }
     } catch {

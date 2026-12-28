@@ -1,9 +1,12 @@
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
-import type {
-  AgentListResult,
-  AgentReadResult
+import {
+  AGENT_READ_MAX_LIMIT,
+  type AgentListResult,
+  type AgentReadResult,
+  type AgentShowResult
 } from '../../../../shared/agent-conversations/agent-conversation-contracts'
+import { markReturnedToGemini } from '../../../../shared/dispatch/dispatch-sent-marks'
 import {
   formatDispatchUnresolvedMessage,
   resolveDesktopDispatchHost,
@@ -68,8 +71,11 @@ export async function resolveWindowOrcaSessionId(
   }
 }
 
-/** Reads the latest assistant reply from agent.read (entries), with terminal.read fallback. */
-export async function readDispatchWindowResult(win: DispatchWindowRef): Promise<string> {
+/** Reads the latest assistant reply from agent.read (entries), with agent.show and terminal.read fallback. */
+export async function readDispatchWindowResult(
+  win: DispatchWindowRef,
+  options?: { markReturned?: boolean }
+): Promise<string> {
   const route = await resolveTargetForWindow(win.hostRuntimeId, win.hostLabel)
   if (!route.ok) {
     return `（${route.note}，暂时读不到最新输出）`
@@ -80,9 +86,9 @@ export async function readDispatchWindowResult(win: DispatchWindowRef): Promise<
     try {
       const res = await callRuntimeRpc<AgentReadResult>(route.target, 'agent.read', {
         id: sessionId,
-        limit: 20
+        limit: AGENT_READ_MAX_LIMIT
       })
-      const tail = res.entries
+      const recentAssistantTexts = res.entries
         .filter(
           (e): e is Extract<AgentReadResult['entries'][number], { kind: 'message' }> =>
             e.kind === 'message' && e.role === 'assistant'
@@ -90,11 +96,29 @@ export async function readDispatchWindowResult(win: DispatchWindowRef): Promise<
         .slice(-3)
         .map((e) => e.text.trim())
         .filter(Boolean)
-        .join('\n\n')
+      const tail = recentAssistantTexts.join('\n\n')
       if (tail) {
+        if (options?.markReturned) {
+          for (const rawText of recentAssistantTexts) {
+            markReturnedToGemini(rawText)
+          }
+        }
         const prefix = res.state === 'working' ? '（agent 还在干活，结果可能不完整）\n\n' : ''
         const body = tail.length > 2000 ? `…\n${tail.slice(-2000)}` : tail
         return `${prefix}${body}`
+      }
+      const shown = await callRuntimeRpc<AgentShowResult>(route.target, 'agent.show', {
+        id: sessionId
+      })
+      const fallbackMsg = shown.places?.find((p) =>
+        p.lastAssistantMessage?.trim()
+      )?.lastAssistantMessage
+      if (fallbackMsg?.trim()) {
+        const body = fallbackMsg.trim()
+        if (options?.markReturned) {
+          markReturnedToGemini(body)
+        }
+        return body.length > 2000 ? `…\n${body.slice(-2000)}` : body
       }
     } catch {
       // Fall through to read-only terminal fallback below.

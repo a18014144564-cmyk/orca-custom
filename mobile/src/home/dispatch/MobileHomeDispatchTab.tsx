@@ -8,6 +8,7 @@ import {
   type DispatchWindowRef
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { hasDuplicateDispatchGeminiUrl } from '../../../../src/shared/dispatch/dispatch-session-binding'
+import { markSentToOrca } from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import { BottomDrawerModalHost } from '../../components/bottom-drawer/bottom-drawer-modal-host'
 import { useBottomDrawerFollowUp } from '../../components/bottom-drawer/use-bottom-drawer-follow-up'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
@@ -156,6 +157,7 @@ export function MobileHomeDispatchTab(props: {
     setNotice,
     onDispatchSuccess: (sentText) => {
       if (sentText) {
+        markSentToOrca(sentText)
         geminiRef.current?.markSent?.(sentText)
       }
       setComposerOpen(false)
