@@ -1,5 +1,5 @@
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, View } from 'react-native'
 import {
   DEFAULT_GEMINI_URL,
   isGeminiSpecificUrl,
@@ -178,16 +178,27 @@ export const MobileRetainedGeminiPanes = React.forwardRef<MobileDispatchGeminiHa
 )
 
 const styles = StyleSheet.create({
-  root: { flex: 1, minHeight: 0 },
-  stage: { flex: 1, minHeight: 0, position: 'relative' },
-  activePane: { flex: 1, minHeight: 0, zIndex: 2 },
-  hiddenPane: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    opacity: 0,
-    zIndex: 0
-  }
+  root: { flex: 1, minHeight: 0, minWidth: 0 },
+  stage: { flex: 1, minHeight: 0, minWidth: 0, position: 'relative', overflow: 'hidden' },
+  activePane: { flex: 1, minHeight: 0, minWidth: 0, zIndex: 2 },
+  hiddenPane:
+    Platform.OS === 'android'
+      ? {
+          position: 'absolute',
+          top: 0,
+          bottom: 0,
+          left: -10000,
+          width: '100%',
+          opacity: 0,
+          zIndex: 0
+        }
+      : {
+          position: 'absolute',
+          top: 0,
+          right: 0,
+          bottom: 0,
+          left: 0,
+          opacity: 0,
+          zIndex: 0
+        }
 })

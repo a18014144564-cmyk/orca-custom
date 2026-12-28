@@ -51,95 +51,68 @@ export function MobileDispatchHeader(props: {
   return (
     <>
       <View style={styles.header}>
-        <View style={styles.headerRow}>
-          <Pressable style={styles.taskPill} onPress={props.onOpenTaskDrawer}>
-            <View
-              style={[
-                styles.dot,
-                { backgroundColor: props.unreadCount > 0 ? colors.agentQuestion : statusColor }
-              ]}
-            />
-            <Text style={styles.taskPillTitle} numberOfLines={1}>
-              {props.activeTask ? props.activeTask.title : t('dispatch.title', 'Dispatch')}
-            </Text>
-            <Text style={styles.taskPillCount}>{props.taskCount}</Text>
-            <ChevronDown size={13} color={colors.textMuted} />
-          </Pressable>
-          <Pressable style={styles.sourcePill} onPress={props.onOpenSourcePicker}>
-            <View
-              style={[
-                styles.dot,
-                { backgroundColor: props.sourceLoggedIn ? colors.agentDone : colors.textMuted }
-              ]}
-            />
-            <Text style={styles.sourceText} numberOfLines={1}>
-              {props.sourceLabel}
-            </Text>
-            <ChevronDown size={12} color={colors.textMuted} />
-          </Pressable>
-          <Pressable
-            style={styles.newBtn}
-            accessibilityLabel={t('dispatch.newTask', 'New')}
-            onPress={props.onNewTask}
-          >
-            <Plus size={14} color={colors.bgBase} />
-          </Pressable>
-        </View>
-        {props.activeTask ? (
-          showPhoneSwitcher ? (
-            <View style={styles.headerRow}>
-              <View style={styles.segmentWrap}>
-                <Pressable
-                  style={[styles.segmentBtn, props.phonePane !== 'chat' && styles.segmentBtnActive]}
-                  onPress={() => props.onSelectPhonePane?.('gemini')}
-                >
-                  <Sparkles
-                    size={12}
-                    color={props.phonePane !== 'chat' ? colors.textPrimary : colors.textMuted}
-                  />
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      props.phonePane !== 'chat' && styles.segmentTextActive
-                    ]}
-                    numberOfLines={1}
-                  >
-                    Gemini
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.segmentBtn, props.phonePane === 'chat' && styles.segmentBtnActive]}
-                  onPress={() => props.onSelectPhonePane?.('chat')}
-                >
+        {props.wideLayout ? (
+          <View style={styles.headerRow}>
+            <Pressable
+              style={[styles.taskPill, { flex: 0, maxWidth: 165 }]}
+              onPress={props.onOpenTaskDrawer}
+            >
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: props.unreadCount > 0 ? colors.agentQuestion : statusColor }
+                ]}
+              />
+              <Text style={styles.taskPillTitle} numberOfLines={1}>
+                {props.activeTask ? props.activeTask.title : t('dispatch.title', 'Dispatch')}
+              </Text>
+              <Text style={styles.taskPillCount}>{props.taskCount}</Text>
+              <ChevronDown size={13} color={colors.textMuted} />
+            </Pressable>
+            <Pressable style={styles.sourcePill} onPress={props.onOpenSourcePicker}>
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: props.sourceLoggedIn ? colors.agentDone : colors.textMuted }
+                ]}
+              />
+              <Text style={styles.sourceText} numberOfLines={1}>
+                {props.sourceLabel}
+              </Text>
+              <ChevronDown size={12} color={colors.textMuted} />
+            </Pressable>
+            <Pressable
+              style={styles.newBtn}
+              accessibilityLabel={t('dispatch.newTask', 'New')}
+              onPress={props.onNewTask}
+            >
+              <Plus size={14} color={colors.bgBase} />
+            </Pressable>
+            {props.activeTask ? (
+              <>
+                <Pressable style={styles.targetPill} onPress={props.onOpenTargetPicker}>
                   <View style={[styles.dot, { backgroundColor: statusColor }]} />
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      props.phonePane === 'chat' && styles.segmentTextActive
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {props.activeWindowShortLabel}
+                  <Text style={styles.targetPillText} numberOfLines={1}>
+                    {props.activeWindowLabel}
                   </Text>
+                  <ChevronDown size={12} color={colors.textMuted} />
                 </Pressable>
-              </View>
-              <Pressable
-                style={styles.compactIconBtn}
-                accessibilityLabel={t('dispatch.boundWindow', 'Bound window')}
-                onPress={props.onOpenTargetPicker}
-              >
-                <ArrowLeftRight size={13} color={colors.textPrimary} />
-              </Pressable>
-              {props.phonePane === 'chat' ? (
-                <Pressable
-                  disabled={!props.activeWindow}
-                  style={[styles.compactIconBtn, !props.activeWindow && styles.ghostBtnDisabled]}
-                  accessibilityLabel={t('dispatch.viewWindow', 'Open window')}
-                  onPress={props.onFocusWindow}
-                >
-                  <ArrowUpRight size={14} color={colors.textPrimary} />
-                </Pressable>
-              ) : (
+                {props.onToggleRightPane ? (
+                  <Pressable
+                    style={styles.compactIconBtn}
+                    accessibilityLabel={
+                      props.rightOpen
+                        ? t('dispatch.collapseSplitShort', 'Hide split')
+                        : t('dispatch.expandSplitShort', 'Split pane')
+                    }
+                    onPress={props.onToggleRightPane}
+                  >
+                    <PanelRight
+                      size={14}
+                      color={props.rightOpen ? colors.textPrimary : colors.textMuted}
+                    />
+                  </Pressable>
+                ) : null}
                 <Pressable
                   disabled={!props.activeWindow}
                   style={[styles.compactIconBtn, !props.activeWindow && styles.ghostBtnDisabled]}
@@ -148,47 +121,126 @@ export function MobileDispatchHeader(props: {
                 >
                   <Undo2 size={13} color={colors.textPrimary} />
                 </Pressable>
-              )}
-            </View>
-          ) : (
+                <Pressable
+                  disabled={!props.activeWindow}
+                  style={[styles.compactIconBtn, !props.activeWindow && styles.ghostBtnDisabled]}
+                  accessibilityLabel={t('dispatch.viewWindow', 'Open window')}
+                  onPress={props.onFocusWindow}
+                >
+                  <ArrowUpRight size={14} color={colors.textPrimary} />
+                </Pressable>
+              </>
+            ) : null}
+          </View>
+        ) : (
+          <>
             <View style={styles.headerRow}>
-              <Pressable style={styles.targetPill} onPress={props.onOpenTargetPicker}>
-                <View style={[styles.dot, { backgroundColor: statusColor }]} />
-                <Text style={styles.targetPillText} numberOfLines={1}>
-                  {props.activeWindowLabel}
+              <Pressable style={styles.taskPill} onPress={props.onOpenTaskDrawer}>
+                <View
+                  style={[
+                    styles.dot,
+                    { backgroundColor: props.unreadCount > 0 ? colors.agentQuestion : statusColor }
+                  ]}
+                />
+                <Text style={styles.taskPillTitle} numberOfLines={1}>
+                  {props.activeTask ? props.activeTask.title : t('dispatch.title', 'Dispatch')}
+                </Text>
+                <Text style={styles.taskPillCount}>{props.taskCount}</Text>
+                <ChevronDown size={13} color={colors.textMuted} />
+              </Pressable>
+              <Pressable style={styles.sourcePill} onPress={props.onOpenSourcePicker}>
+                <View
+                  style={[
+                    styles.dot,
+                    { backgroundColor: props.sourceLoggedIn ? colors.agentDone : colors.textMuted }
+                  ]}
+                />
+                <Text style={styles.sourceText} numberOfLines={1}>
+                  {props.sourceLabel}
                 </Text>
                 <ChevronDown size={12} color={colors.textMuted} />
               </Pressable>
-              {props.wideLayout && props.onToggleRightPane ? (
-                <Pressable style={styles.ghostBtn} onPress={props.onToggleRightPane}>
-                  <PanelRight size={12} color={colors.textMuted} />
-                  <Text style={styles.ghostBtnText}>
-                    {props.rightOpen
-                      ? t('dispatch.collapseSplitShort', 'Hide split')
-                      : t('dispatch.expandSplitShort', 'Split pane')}
-                  </Text>
-                </Pressable>
-              ) : null}
               <Pressable
-                disabled={!props.activeWindow}
-                style={[styles.ghostBtn, !props.activeWindow && styles.ghostBtnDisabled]}
-                onPress={props.onReturnToGemini}
+                style={styles.newBtn}
+                accessibilityLabel={t('dispatch.newTask', 'New')}
+                onPress={props.onNewTask}
               >
-                <Text style={styles.ghostBtnText}>
-                  {t('dispatch.returnToGeminiShort', 'Fill result')}
-                </Text>
-              </Pressable>
-              <Pressable
-                disabled={!props.activeWindow}
-                style={[styles.ghostBtn, !props.activeWindow && styles.ghostBtnDisabled]}
-                onPress={props.onFocusWindow}
-              >
-                <Text style={styles.ghostBtnText}>{t('dispatch.viewWindow', 'Open window')}</Text>
-                <ArrowUpRight size={12} color={colors.textMuted} />
+                <Plus size={14} color={colors.bgBase} />
               </Pressable>
             </View>
-          )
-        ) : null}
+            {props.activeTask && showPhoneSwitcher ? (
+              <View style={styles.headerRow}>
+                <View style={styles.segmentWrap}>
+                  <Pressable
+                    style={[
+                      styles.segmentBtn,
+                      props.phonePane !== 'chat' && styles.segmentBtnActive
+                    ]}
+                    onPress={() => props.onSelectPhonePane?.('gemini')}
+                  >
+                    <Sparkles
+                      size={12}
+                      color={props.phonePane !== 'chat' ? colors.textPrimary : colors.textMuted}
+                    />
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        props.phonePane !== 'chat' && styles.segmentTextActive
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Gemini
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={[
+                      styles.segmentBtn,
+                      props.phonePane === 'chat' && styles.segmentBtnActive
+                    ]}
+                    onPress={() => props.onSelectPhonePane?.('chat')}
+                  >
+                    <View style={[styles.dot, { backgroundColor: statusColor }]} />
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        props.phonePane === 'chat' && styles.segmentTextActive
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {props.activeWindowShortLabel}
+                    </Text>
+                  </Pressable>
+                </View>
+                <Pressable
+                  style={styles.compactIconBtn}
+                  accessibilityLabel={t('dispatch.boundWindow', 'Bound window')}
+                  onPress={props.onOpenTargetPicker}
+                >
+                  <ArrowLeftRight size={13} color={colors.textPrimary} />
+                </Pressable>
+                {props.phonePane === 'chat' ? (
+                  <Pressable
+                    disabled={!props.activeWindow}
+                    style={[styles.compactIconBtn, !props.activeWindow && styles.ghostBtnDisabled]}
+                    accessibilityLabel={t('dispatch.viewWindow', 'Open window')}
+                    onPress={props.onFocusWindow}
+                  >
+                    <ArrowUpRight size={14} color={colors.textPrimary} />
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    disabled={!props.activeWindow}
+                    style={[styles.compactIconBtn, !props.activeWindow && styles.ghostBtnDisabled]}
+                    accessibilityLabel={t('dispatch.returnToGeminiShort', 'Fill result')}
+                    onPress={props.onReturnToGemini}
+                  >
+                    <Undo2 size={13} color={colors.textPrimary} />
+                  </Pressable>
+                )}
+              </View>
+            ) : null}
+          </>
+        )}
       </View>
 
       {props.notice ? (

@@ -118,12 +118,15 @@ export const mobileDispatchNeedsYouStyles = themedStyleSheet((colors) => ({
   replyRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingBottom: 2 },
   replyInput: {
     flex: 1,
-    height: 32,
+    height: 34,
     borderRadius: 7,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderSubtle,
     backgroundColor: colors.bgBase,
     paddingHorizontal: 8,
+    paddingVertical: 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
     fontSize: 12,
     color: colors.textPrimary
   },
@@ -131,7 +134,7 @@ export const mobileDispatchNeedsYouStyles = themedStyleSheet((colors) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    height: 32,
+    height: 34,
     paddingHorizontal: 10,
     borderRadius: 7,
     backgroundColor: colors.textPrimary

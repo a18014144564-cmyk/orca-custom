@@ -110,15 +110,9 @@ export function MobileHomeDispatchTab(props: {
   const openWizard = useCallback((mode: MobileWizardMode) => {
     setWizardState((prev) => ({ open: true, mode, seq: prev.seq + 1 }))
   }, [])
-  const taskDrawerFollowUp = useBottomDrawerFollowUp(
-    useCallback(() => setTaskDrawerOpen(false), [])
-  )
-  const sourcePickerFollowUp = useBottomDrawerFollowUp(
-    useCallback(() => setSourcePickerOpen(false), [])
-  )
-  const targetPickerFollowUp = useBottomDrawerFollowUp(
-    useCallback(() => setTargetPickerOpen(false), [])
-  )
+  const taskDrawerFollowUp = useBottomDrawerFollowUp(() => setTaskDrawerOpen(false))
+  const sourcePickerFollowUp = useBottomDrawerFollowUp(() => setSourcePickerOpen(false))
+  const targetPickerFollowUp = useBottomDrawerFollowUp(() => setTargetPickerOpen(false))
 
   const botItemStateBySession = useMobileDispatchBotItemStates(props.data, state.tasks, tabActive)
   const liveTasks = useMemo(
@@ -179,12 +173,11 @@ export function MobileHomeDispatchTab(props: {
   )
   const sourceLabel =
     hub.hubMode === 'remote'
-      ? hub.remoteHubHost
-        ? hub.remoteHubHost.label
-        : t('dispatch.hubWaitingShort', 'No Hub')
+      ? (hub.remoteHubHost?.label ?? t('dispatch.hubWaitingShort', 'No Hub'))
       : t('dispatch.hubLocalShort', '本机')
   const showGemini = props.wideLayout || phonePane !== 'chat'
   const showChat = props.wideLayout ? rightOpen : phonePane === 'chat'
+  const activeWindowLabel = activeTask ? resolveWindowLabel(activeTask) : ''
   const sourceOptions = useMemo(
     () =>
       buildMobileSourcePickerOptions({
@@ -200,13 +193,23 @@ export function MobileHomeDispatchTab(props: {
     () => buildMobileTargetPickerOptions(activeTask, t),
     [activeTask, t]
   )
+  const needsYouDock = (
+    <MobileDispatchNeedsYouDock
+      data={props.data}
+      activeTask={activeTask}
+      activeWindow={activeWindow}
+      geminiRef={geminiRef}
+      onSwitchToGemini={switchToGemini}
+      onNotice={setNotice}
+    />
+  )
 
   return (
     <View style={styles.root}>
       <MobileDispatchHeader
         activeTask={activeTask}
         activeWindow={activeWindow}
-        activeWindowLabel={activeTask ? resolveWindowLabel(activeTask) : ''}
+        activeWindowLabel={activeWindowLabel}
         activeWindowShortLabel={resolveMobileDispatchWindowShortPill(activeTask, t)}
         taskCount={state.tasks.length}
         unreadCount={unreadCount}
@@ -236,14 +239,7 @@ export function MobileHomeDispatchTab(props: {
         onDismissNotice={() => setNotice(null)}
       />
 
-      <MobileDispatchNeedsYouDock
-        data={props.data}
-        activeTask={activeTask}
-        activeWindow={activeWindow}
-        geminiRef={geminiRef}
-        onSwitchToGemini={() => setPhonePane('gemini')}
-        onNotice={setNotice}
-      />
+      {!(props.wideLayout && showChat) ? needsYouDock : null}
 
       <View
         style={[
@@ -293,11 +289,14 @@ export function MobileHomeDispatchTab(props: {
           <View
             style={
               showChat
-                ? [styles.geminiWrap, !props.wideLayout && { zIndex: 3 }]
+                ? props.wideLayout
+                  ? styles.splitRightCol
+                  : [styles.geminiWrap, { zIndex: 3 }]
                 : [StyleSheet.absoluteFill, { opacity: 0, zIndex: 0 }]
             }
             pointerEvents={showChat ? 'auto' : 'none'}
           >
+            {props.wideLayout ? needsYouDock : null}
             <MobileRightChatPane
               key={
                 activeTask && activeWindow
@@ -327,11 +326,7 @@ export function MobileHomeDispatchTab(props: {
 
       <MobileDispatchBottomComposer
         visible={composerOpen}
-        targetLabel={
-          activeTask
-            ? resolveWindowLabel(activeTask)
-            : t('dispatch.noBoundWindow', 'No window bound yet')
-        }
+        targetLabel={activeWindowLabel || t('dispatch.noBoundWindow', 'No window bound yet')}
         prompt={prompt}
         suggestedAction={suggestedAction}
         busy={busy}
@@ -355,9 +350,9 @@ export function MobileHomeDispatchTab(props: {
           onSelectWindow={selectTaskWindow}
           onOpenWindow={
             props.onOpenWindow
-              ? (taskId, idx, win) =>
+              ? (tid, idx, win) =>
                   taskDrawerFollowUp.closeThen(
-                    () => (selectTaskWindow(taskId, idx), props.onOpenWindow!(win))
+                    () => (selectTaskWindow(tid, idx), props.onOpenWindow!(win))
                   )
               : undefined
           }

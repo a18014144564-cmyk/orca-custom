@@ -24,7 +24,7 @@ export const mobileDispatchTabStyles = themedStyleSheet((colors) => ({
     backgroundColor: colors.translucentFill
   },
   sourcePill: {
-    maxWidth: 92,
+    maxWidth: 112,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -127,7 +127,14 @@ export const mobileDispatchTabStyles = themedStyleSheet((colors) => ({
     backgroundColor: colors.bgPanel
   },
   noticeText: { flex: 1, fontSize: 11, color: colors.textPrimary },
-  geminiWrap: { flex: 1, minHeight: 0 }
+  geminiWrap: { flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' },
+  splitRightCol: {
+    flex: 1,
+    minHeight: 0,
+    minWidth: 0,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.borderSubtle
+  }
 }))
 
 export const mobileDispatchPanelExtraStyles = themedStyleSheet((colors) => ({
@@ -264,8 +271,11 @@ export const mobileRightChatPaneStyles = themedStyleSheet((colors) => ({
   },
   input: {
     flex: 1,
-    height: 34,
+    height: 36,
     paddingHorizontal: 10,
+    paddingVertical: 0,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
     borderRadius: 8,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.borderSubtle,
