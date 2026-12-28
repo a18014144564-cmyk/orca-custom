@@ -1,9 +1,8 @@
 import '../assets/renderer.css'
 
-import { Suspense, useMemo, useState } from 'react'
+import { Suspense, useMemo, useState, type ComponentProps } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import ReactDOM from 'react-dom/client'
-import WebConnect from './pairing/WebConnect'
 import ManagedWebLogin from './pairing/ManagedWebLogin'
 import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { installManagedWebPwa } from './pwa/managed-web-pwa'
@@ -18,12 +17,9 @@ import {
   readStoredWebRuntimeEnvironment,
   saveStoredWebRuntimeEnvironment
 } from './pairing/web-runtime-environment'
-import { installWebPreloadApi } from './web-preload-api'
 import { initWebDeviceKeySupport } from './runtime/security/web-device-key-support'
 import { startWebPresenceReporter } from './runtime/client/web-presence-reporter'
 import { pairingRevisionOf, readKeylessPairingRevision } from './runtime/client/web-runtime-session'
-import { WebPairingSecurityNotice } from './pairing/WebPairingSecurityNotice'
-import { I18nProvider } from '../i18n/I18nProvider'
 import { useTranslate } from '@/i18n/use-translate'
 import { installOsFileDropCancellationGuard } from '../lib/files/drop/os-file-drop-cancellation-guard'
 import { installBodyOverlayAttributes } from '../lib/overlay-interaction/body-overlay-attributes'
@@ -39,7 +35,45 @@ import.meta.hot?.dispose(stopWebPresenceReporter)
 // Nginx serves /orca/ directly via index without /web-index.html in pathname.
 ;(window as { __ORCA_WEB_CLIENT__?: boolean }).__ORCA_WEB_CLIENT__ = true
 installManagedWebPwa()
-const App = lazy(() => import('../App'))
+const WebConnect = lazy(async () => {
+  const [{ I18nProvider }, { default: Connect }] = await Promise.all([
+    import('../i18n/I18nProvider'),
+    import('./pairing/WebConnect')
+  ])
+  return {
+    default: function LocalizedWebConnect(props: ComponentProps<typeof Connect>) {
+      return (
+        <I18nProvider>
+          <Connect {...props} />
+        </I18nProvider>
+      )
+    }
+  }
+})
+let webPreloadInstalled = false
+const ManagedReadyApp = lazy(async () => {
+  const [preloadModule, { I18nProvider }, { default: App }, { WebPairingSecurityNotice }] =
+    await Promise.all([
+      import('./web-preload-api'),
+      import('../i18n/I18nProvider'),
+      import('../App'),
+      import('./pairing/WebPairingSecurityNotice')
+    ])
+  if (!webPreloadInstalled) {
+    preloadModule.installWebPreloadApi()
+    webPreloadInstalled = true
+  }
+  return {
+    default: function LocalizedReadyApp() {
+      return (
+        <I18nProvider>
+          <App />
+          <WebPairingSecurityNotice />
+        </I18nProvider>
+      )
+    }
+  }
+})
 
 type WebRootProps = {
   /** Revision of the saved pairing whose sign-in key was gone at page load; a newer pairing is usable. */
@@ -89,27 +123,25 @@ function WebRoot({ keylessPairingRevision }: WebRootProps): React.JSX.Element {
       return <ManagedWebLogin onConnected={() => setHasEnvironment(true)} />
     }
     return (
-      <WebConnect
-        initialPairingInput={
-          startupDecision.kind === 'show-connect' ||
-          startupDecision.kind === 'confirm-replace-saved-server'
-            ? startupDecision.initialPairingInput
-            : null
-        }
-        confirmReplacingSavedServer={startupDecision.kind === 'confirm-replace-saved-server'}
-        onConnected={() => setHasEnvironment(true)}
-      />
+      <Suspense fallback={<div className="min-h-dvh bg-background" />}>
+        <WebConnect
+          initialPairingInput={
+            startupDecision.kind === 'show-connect' ||
+            startupDecision.kind === 'confirm-replace-saved-server'
+              ? startupDecision.initialPairingInput
+              : null
+          }
+          confirmReplacingSavedServer={startupDecision.kind === 'confirm-replace-saved-server'}
+          onConnected={() => setHasEnvironment(true)}
+        />
+      </Suspense>
     )
   }
 
-  installWebPreloadApi()
   return (
-    <>
-      <Suspense fallback={<div className="min-h-dvh bg-background" />}>
-        <App />
-      </Suspense>
-      <WebPairingSecurityNotice />
-    </>
+    <Suspense fallback={<div className="min-h-dvh bg-background" />}>
+      <ManagedReadyApp />
+    </Suspense>
   )
 }
 
@@ -148,8 +180,6 @@ void initWebDeviceKeySupport()
   })
   .then((keylessPairingRevision) => {
     ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
-      <I18nProvider>
-        <WebRootBoundary keylessPairingRevision={keylessPairingRevision} />
-      </I18nProvider>
+      <WebRootBoundary keylessPairingRevision={keylessPairingRevision} />
     )
   })
