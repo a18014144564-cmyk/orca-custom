@@ -834,12 +834,33 @@ export function validateAiVaultDeleteSessionParams(args: {
     }
     // Ownership of the journal session id itself: params.sessionId alone could target another user's chat.
     args.ownershipStore.assertSessionAccess(journalSessionId, args.user)
-    const allowedJournalDb = resolve(args.tenantRoot, '.orca-data', 'agent-session-domain.db')
+    const canonicalTenantRoot = canonicalPathViaNearestExistingAncestor(resolve(args.tenantRoot))
+    const allowedOrcaDataDir = resolve(args.tenantRoot, '.orca-data')
+    const canonicalOrcaDataDir = canonicalPathViaNearestExistingAncestor(allowedOrcaDataDir)
+    const orcaDataRel = relative(canonicalTenantRoot, canonicalOrcaDataDir)
+    if (
+      orcaDataRel === '' ||
+      orcaDataRel === '..' ||
+      orcaDataRel.startsWith('../') ||
+      orcaDataRel.startsWith('..\\') ||
+      isAbsolute(orcaDataRel)
+    ) {
+      throw new MultiUserAccessError('path_escape', '无权操作当前企业范围外的会话文件。')
+    }
+    const expectedCanonicalJournalDb = join(canonicalOrcaDataDir, 'agent-session-domain.db')
     if (
       !isAbsolute(journalDbPath) ||
-      canonicalPathViaNearestExistingAncestor(journalDbPath) !==
-        canonicalPathViaNearestExistingAncestor(allowedJournalDb)
+      canonicalPathViaNearestExistingAncestor(journalDbPath) !== expectedCanonicalJournalDb
     ) {
+      throw new MultiUserAccessError('path_escape', '无权操作当前企业范围外的会话文件。')
+    }
+    let journalDbLstat: ReturnType<typeof lstatSync> | null = null
+    try {
+      journalDbLstat = lstatSync(journalDbPath)
+    } catch {
+      journalDbLstat = null
+    }
+    if (journalDbLstat?.isSymbolicLink()) {
       throw new MultiUserAccessError('path_escape', '无权操作当前企业范围外的会话文件。')
     }
     return
