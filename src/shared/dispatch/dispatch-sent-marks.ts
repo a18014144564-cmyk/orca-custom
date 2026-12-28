@@ -1,4 +1,13 @@
 import { useSyncExternalStore } from 'react'
+import {
+  dispatchTextFingerprint,
+  IGNORED_MARK_ENTRIES,
+  isIgnoredDispatchMarkText,
+  isValidMarkEntry,
+  summarizeDispatchCollapsedText
+} from './dispatch-sent-mark-utils'
+
+export { dispatchTextFingerprint, isIgnoredDispatchMarkText, summarizeDispatchCollapsedText }
 
 const RETURNED_STORAGE_KEY = 'orca.dispatch.returnedToGemini.v1'
 const SENT_STORAGE_KEY = 'orca.dispatch.sentToOrca.v1'
@@ -12,20 +21,6 @@ export type DispatchSentMarksSnapshot = {
 type AsyncMarksStorage = {
   load: (key: string) => Promise<string | null>
   save: (key: string, value: string) => Promise<void>
-}
-
-/** Deterministic FNV-1a 32-bit fingerprint over whitespace-normalized text (matches injected WebView JS). */
-export function dispatchTextFingerprint(raw: string): string {
-  const normalized = raw.replace(/\s+/g, ' ').trim()
-  if (!normalized) {
-    return ''
-  }
-  let hash = 0x811c9dc5
-  for (let i = 0; i < normalized.length; i += 1) {
-    hash ^= normalized.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(36)
 }
 
 const returnedMarks = new Set<string>()
@@ -54,7 +49,7 @@ function ingestList(target: Set<string>, raw: unknown): boolean {
   }
   let changed = false
   for (const item of raw) {
-    if (typeof item === 'string' && item.length > 0 && item.length <= 128 && !target.has(item)) {
+    if (isValidMarkEntry(item) && !target.has(item)) {
       target.add(item)
       changed = true
     }
@@ -146,12 +141,14 @@ export function registerDispatchSentMarksStorage(adapter: AsyncMarksStorage): vo
 export function markReturnedToGemini(text: string, messageId?: string | null): void {
   hydrateOnce()
   let changed = false
-  const fp = dispatchTextFingerprint(text)
-  if (fp && !returnedMarks.has(`fp:${fp}`)) {
-    returnedMarks.add(`fp:${fp}`)
-    changed = true
+  if (!isIgnoredDispatchMarkText(text)) {
+    const fp = dispatchTextFingerprint(text)
+    if (fp && !returnedMarks.has(`fp:${fp}`)) {
+      returnedMarks.add(`fp:${fp}`)
+      changed = true
+    }
   }
-  if (messageId && !returnedMarks.has(`id:${messageId}`)) {
+  if (messageId && isValidMarkEntry(`id:${messageId}`) && !returnedMarks.has(`id:${messageId}`)) {
     returnedMarks.add(`id:${messageId}`)
     changed = true
   }
@@ -163,8 +160,28 @@ export function markReturnedToGemini(text: string, messageId?: string | null): v
   notify(true)
 }
 
+export function unmarkReturnedToGemini(text: string, messageId?: string | null): void {
+  hydrateOnce()
+  let changed = false
+  const fp = dispatchTextFingerprint(text)
+  if (fp && returnedMarks.delete(`fp:${fp}`)) {
+    changed = true
+  }
+  if (messageId && returnedMarks.delete(`id:${messageId}`)) {
+    changed = true
+  }
+  if (!changed) {
+    return
+  }
+  persistKey(RETURNED_STORAGE_KEY, returnedMarks)
+  notify(true)
+}
+
 export function markSentToOrca(text: string): void {
   hydrateOnce()
+  if (isIgnoredDispatchMarkText(text)) {
+    return
+  }
   const fp = dispatchTextFingerprint(text)
   if (!fp || sentToOrcaMarks.has(fp)) {
     return
@@ -181,17 +198,23 @@ export function isMarkedReturnedToGemini(
   _marksVersion?: number
 ): boolean {
   hydrateOnce()
-  if (messageId && returnedMarks.has(`id:${messageId}`)) {
+  if (text && isIgnoredDispatchMarkText(text)) {
+    return false
+  }
+  if (messageId && isValidMarkEntry(`id:${messageId}`) && returnedMarks.has(`id:${messageId}`)) {
     return true
   }
   const fp = dispatchTextFingerprint(text)
-  return Boolean(fp && returnedMarks.has(`fp:${fp}`))
+  return Boolean(fp && !IGNORED_MARK_ENTRIES.has(fp) && returnedMarks.has(`fp:${fp}`))
 }
 
 export function isMarkedSentToOrca(text: string, _marksVersion?: number): boolean {
   hydrateOnce()
+  if (isIgnoredDispatchMarkText(text)) {
+    return false
+  }
   const fp = dispatchTextFingerprint(text)
-  return Boolean(fp && sentToOrcaMarks.has(fp))
+  return Boolean(fp && !IGNORED_MARK_ENTRIES.has(fp) && sentToOrcaMarks.has(fp))
 }
 
 export function exportDispatchSentMarks(): DispatchSentMarksSnapshot {
@@ -274,23 +297,4 @@ export function buildHydrateGeminiSentScript(): string {
     return 'false;'
   }
   return `(() => { if (typeof window.__orcaDispatchMarkSent === 'function') { ${JSON.stringify(fps)}.forEach(function(s){ window.__orcaDispatchMarkSent(s); }); return true; } return false; })();`
-}
-
-/** Extracts a concise single-line preview for collapsed sent/returned message cards. */
-export function summarizeDispatchCollapsedText(raw: string, maxLen = 42): string {
-  const lines = raw
-    .split(/\r?\n/)
-    .map((line) =>
-      line
-        .replace(/^\s*(?:[#>*+-]+|\d+[.)、])\s*/, '')
-        .replace(/[*_`~]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-    )
-    .filter(Boolean)
-  const picked = lines.slice(0, 4).find((line) => /【[^】]+】/.test(line)) ?? lines[0] ?? ''
-  if (!picked) {
-    return ''
-  }
-  return picked.length > maxLen ? `${picked.slice(0, maxLen).trimEnd()}…` : picked
 }

@@ -1,6 +1,9 @@
 import { ChevronRight, Forward, MessageSquarePlus, Undo2 } from 'lucide-react-native'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { summarizeDispatchCollapsedText } from '../../../../src/shared/dispatch/dispatch-sent-marks'
+import {
+  summarizeDispatchCollapsedText,
+  unmarkReturnedToGemini
+} from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import { splitTaskGoalSegments } from '../../../../src/shared/dispatch/dispatch-task-goal-highlight'
 import type { DispatchChatMessageItem } from '../../../../src/shared/dispatch/dispatch-chat-read'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
@@ -104,9 +107,19 @@ export function MobileRightChatMessageCard(props: {
             <Undo2 size={14} color={colors.textMuted} />
           </Pressable>
           {props.isReturned ? (
-            <Pressable onPress={() => props.onToggleExpand(false)}>
-              <Text style={styles.sentBadge}>✓ 已发回 Gemini · 收起 ▴</Text>
-            </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Pressable onPress={() => props.onToggleExpand(false)}>
+                <Text style={styles.sentBadge}>✓ 已发回 Gemini · 收起 ▴</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  unmarkReturnedToGemini(msg.text)
+                  props.onToggleExpand(false)
+                }}
+              >
+                <Text style={[styles.sentBadge, { color: colors.textMuted }]}>撤销</Text>
+              </Pressable>
+            </View>
           ) : null}
         </View>
       ) : null}

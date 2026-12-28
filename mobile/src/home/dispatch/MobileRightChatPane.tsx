@@ -319,7 +319,7 @@ export function MobileRightChatPane(props: {
               msg={msg}
               sessionId={sessionId}
               isReturned={
-                msg.role === 'assistant' && isMarkedReturnedToGemini(msg.text, msg.id, marksVersion)
+                msg.role === 'assistant' && isMarkedReturnedToGemini(msg.text, null, marksVersion)
               }
               isExpanded={Boolean(expandedIds[msg.id])}
               returnLabel={t('dispatch.sendReplyBackToGeminiShort', 'Send back to Gemini')}
@@ -328,8 +328,7 @@ export function MobileRightChatPane(props: {
                 returnMobileChatReplyToDispatchGemini(
                   sessionId,
                   msg.text,
-                  props.activeWindow ?? undefined,
-                  { messageId: msg.id }
+                  props.activeWindow ?? undefined
                 )
                 props.onSwitchToGemini?.()
               }}

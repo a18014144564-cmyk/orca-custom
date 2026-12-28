@@ -21,7 +21,11 @@ import {
   type AgentShowResult
 } from '../../../../src/shared/agent-conversations/agent-conversation-contracts'
 import { createNonSecureContextUuid } from '../../../../src/shared/identifiers/non-secure-context-uuid'
-import { markReturnedToGemini } from '../../../../src/shared/dispatch/dispatch-sent-marks'
+import {
+  isIgnoredDispatchMarkText,
+  markReturnedToGemini
+} from '../../../../src/shared/dispatch/dispatch-sent-marks'
+import { stripQuietBotMarker } from '../../../../src/shared/bot-quiet-result'
 import type { RpcClient } from '../../transport/rpc/rpc-client-contract'
 import type { SendRequestOptions } from '../../transport/rpc/unvalidated-rpc-request-port'
 import type { MobileHomeData } from '../use-mobile-home-data'
@@ -247,9 +251,11 @@ export async function readMobileDispatchWindowResult(
           (e): e is Extract<AgentReadResult['entries'][number], { kind: 'message' }> =>
             e.kind === 'message' && e.role === 'assistant'
         )
-        .slice(-3)
         .map((e) => e.text.trim())
+        .filter((t) => !isIgnoredDispatchMarkText(t))
+        .map((t) => stripQuietBotMarker(t).trim())
         .filter(Boolean)
+        .slice(-3)
       const tail = recentAssistantTexts.join('\n\n')
       if (tail) {
         if (options?.markReturned) {
@@ -265,8 +271,8 @@ export async function readMobileDispatchWindowResult(
       const fallbackMsg = shown.places?.find((p) =>
         p.lastAssistantMessage?.trim()
       )?.lastAssistantMessage
-      if (fallbackMsg?.trim()) {
-        const body = fallbackMsg.trim()
+      if (fallbackMsg?.trim() && !isIgnoredDispatchMarkText(fallbackMsg)) {
+        const body = stripQuietBotMarker(fallbackMsg.trim()).trim()
         if (options?.markReturned) {
           markReturnedToGemini(body)
         }

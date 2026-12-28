@@ -34,7 +34,8 @@ import {
   markReturnedToGemini,
   markSentToOrca,
   mergeDispatchSentMarks,
-  summarizeDispatchCollapsedText
+  summarizeDispatchCollapsedText,
+  unmarkReturnedToGemini
 } from './dispatch-sent-marks'
 import { mergeDispatchSyncPayloads, EMPTY_DISPATCH_SYNC_PAYLOAD } from './dispatch-sync'
 import { parseDispatchAgentRead } from './dispatch-chat-read'
@@ -775,5 +776,30 @@ describe('dispatch b73 helpers', () => {
     const injected = buildDispatchInjectScript('tok-collapse')
     expect(injected).toContain('orca-code-collapsed')
     expect(injected).toContain('orca-reply-collapsed')
+
+    markReturnedToGemini('NO_REPLY')
+    expect(isMarkedReturnedToGemini('NO_REPLY')).toBe(false)
+    const parsedQuiet = parseDispatchAgentRead(
+      'sess-quiet',
+      {
+        orcaSessionId: 'sess-quiet',
+        kind: 'chat',
+        agent: 'antigravity',
+        source: 'chat',
+        state: 'working',
+        limited: false,
+        entries: [
+          { kind: 'message', role: 'assistant', text: '真实进度汇报' },
+          { kind: 'message', role: 'assistant', text: 'NO_REPLY' }
+        ]
+      },
+      'working'
+    )
+    expect(parsedQuiet.messages.map((m) => m.text)).toEqual(['真实进度汇报'])
+
+    markReturnedToGemini('误转发测试', 'real-msg-42')
+    expect(isMarkedReturnedToGemini('误转发测试', 'real-msg-42')).toBe(true)
+    unmarkReturnedToGemini('误转发测试', 'real-msg-42')
+    expect(isMarkedReturnedToGemini('误转发测试', 'real-msg-42')).toBe(false)
   })
 })

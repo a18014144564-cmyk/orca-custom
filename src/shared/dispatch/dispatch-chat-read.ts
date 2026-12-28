@@ -2,7 +2,9 @@ import type {
   AgentReadEntry,
   AgentReadResult
 } from '../agent-conversations/agent-conversation-contracts'
+import { stripQuietBotMarker } from '../bot-quiet-result'
 import type { DispatchWindowStatus } from './dispatch-model'
+import { dispatchTextFingerprint, isIgnoredDispatchMarkText } from './dispatch-sent-marks'
 
 export type DispatchChatMessageItem = {
   id: string
@@ -84,18 +86,25 @@ export function parseDispatchAgentRead(
 ): ParsedDispatchChatRead {
   const messages: DispatchChatMessageItem[] = []
   const alerts: DispatchChatAlertItem[] = []
+  const seenCounts = new Map<string, number>()
   let lastMsgIdx = -1
 
   for (let idx = 0; idx < payload.entries.length; idx += 1) {
     const entry = payload.entries[idx]
     if (entry.kind === 'message' && (entry.role === 'user' || entry.role === 'assistant')) {
-      const text = entry.text.trim()
+      const rawText = entry.text.trim()
+      if (!rawText) {
+        continue
+      }
+      if (entry.role === 'assistant' && isIgnoredDispatchMarkText(rawText)) {
+        continue
+      }
+      const text = entry.role === 'assistant' ? stripQuietBotMarker(rawText).trim() : rawText
       if (text.length > 0) {
-        messages.push({
-          id: `${sessionId}_${messages.length}_${entry.role}`,
-          role: entry.role,
-          text
-        })
+        const keyBase = `${sessionId}_${entry.role}_${dispatchTextFingerprint(text)}`
+        const count = seenCounts.get(keyBase) ?? 0
+        seenCounts.set(keyBase, count + 1)
+        messages.push({ id: `${keyBase}_${count}`, role: entry.role, text })
         lastMsgIdx = idx
       }
     } else if (entry.kind === 'approval' || entry.kind === 'question') {

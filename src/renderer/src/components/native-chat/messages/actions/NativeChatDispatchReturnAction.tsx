@@ -7,7 +7,10 @@ import {
   returnChatReplyToDispatchGemini,
   useDispatchBindingForChat
 } from '@/components/dispatch/dispatch-return-bridge'
-import { useIsReturnedToGemini } from '../../../../../../shared/dispatch/dispatch-sent-marks'
+import {
+  unmarkReturnedToGemini,
+  useIsReturnedToGemini
+} from '../../../../../../shared/dispatch/dispatch-sent-marks'
 import { extractMessageImagesForGemini } from '@/components/dispatch/dispatch-return-images'
 
 export function NativeChatDispatchReturnAction({
@@ -81,13 +84,22 @@ export function NativeChatDispatchReturnAction({
       </Tooltip>
       {alreadyReturned ? (
         onCollapseReturned ? (
-          <button
-            type="button"
-            onClick={onCollapseReturned}
-            className="ml-0.5 inline-flex shrink-0 items-center rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 transition-colors hover:bg-emerald-500/20 dark:text-emerald-400"
-          >
-            ✓ 已发回 Gemini · 收起 ▴
-          </button>
+          <span className="ml-0.5 inline-flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={onCollapseReturned}
+              className="inline-flex shrink-0 items-center rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 transition-colors hover:bg-emerald-500/20 dark:text-emerald-400"
+            >
+              ✓ 已发回 Gemini · 收起 ▴
+            </button>
+            <button
+              type="button"
+              onClick={() => unmarkReturnedToGemini(markdown, messageId)}
+              className="inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              撤销
+            </button>
+          </span>
         ) : (
           <span className="ml-0.5 inline-flex shrink-0 items-center rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 dark:text-emerald-400">
             ✓ 已发回 Gemini
