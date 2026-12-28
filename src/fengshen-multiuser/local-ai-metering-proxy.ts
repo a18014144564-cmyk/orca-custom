@@ -34,8 +34,103 @@ export type UpstreamForwardFn = (args: {
   signal?: AbortSignal
 }) => Promise<UpstreamForwardResponse>
 
+export type UpstreamGatewayHealth = {
+  hasFallback: boolean
+  activeGateway: 'primary' | 'fallback'
+  primaryConsecutiveFailures: number
+  primaryCooldownRemainingMs: number
+  failoverSwitchCount: number
+  primaryRecoveryCount: number
+}
+
 const DEFAULT_TOKEN_TTL_MS = 2 * 60 * 60_000
 const MAX_PROXY_BODY_BYTES = 10 * 1024 * 1024
+const GATEWAY_UNAVAILABLE_STATUSES = new Set([502, 503, 504])
+
+function clampInteger(value: number | undefined, fallback: number, min: number, max: number): number {
+  const n = value ?? fallback
+  return Number.isNaN(n) ? fallback : Math.max(min, Math.min(max, Math.trunc(n)))
+}
+
+function buildUpstreamUrl(baseUrl: string, path: string): string {
+  const base = baseUrl.replace(/\/+$/, '')
+  return base.endsWith('/v1') && path.startsWith('/v1/') ? `${base}${path.slice(3)}` : `${base}${path}`
+}
+
+async function drainFailedGatewayBody(
+  body: UpstreamForwardResponse['body'],
+  attemptController: AbortController
+): Promise<void> {
+  if (Buffer.isBuffer(body)) {
+    return
+  }
+  const drain = async (): Promise<void> => {
+    let bytes = 0
+    for await (const chunk of body) {
+      bytes += chunk.byteLength
+      if (attemptController.signal.aborted || bytes >= 64 * 1024) {
+        attemptController.abort()
+        break
+      }
+    }
+  }
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<void>((resolve) => {
+    timeout = setTimeout(() => {
+      attemptController.abort()
+      resolve()
+    }, 250)
+  })
+  try {
+    await Promise.race([drain(), deadline])
+  } catch {
+    attemptController.abort()
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+async function forwardWithHeadersTimeout(
+  forwardFn: UpstreamForwardFn,
+  args: Parameters<UpstreamForwardFn>[0] & { signal: AbortSignal },
+  attemptController: AbortController,
+  timeoutMs: number
+): Promise<UpstreamForwardResponse> {
+  const { signal } = args
+  signal.throwIfAborted()
+  let onAbort: (() => void) | undefined
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  const timeout = setTimeout(
+    () => attemptController.abort(new Error('upstream_headers_timeout')),
+    timeoutMs
+  )
+  try {
+    const response = Promise.resolve()
+      .then(() => {
+        signal.throwIfAborted()
+        return forwardFn(args)
+      })
+      .then((upstreamResp) => {
+        if (signal.aborted) {
+          void drainFailedGatewayBody(upstreamResp.body, attemptController)
+          signal.throwIfAborted()
+        }
+        return upstreamResp
+      })
+    return await Promise.race([response, aborted])
+  } catch (error) {
+    attemptController.abort()
+    throw error
+  } finally {
+    clearTimeout(timeout)
+    if (onAbort) {
+      signal.removeEventListener('abort', onAbort)
+    }
+  }
+}
 
 const ALLOWED_AI_ENDPOINTS = new Set([
   'POST /v1/chat/completions',
@@ -265,11 +360,24 @@ export class LocalAiMeteringProxy {
   private readonly tokens = new Map<string, LocalProxyTokenRecord>()
   private readonly modelTierRoutes: Record<string, string[]>
   private readonly tierRoundRobinIndex = new Map<string, number>()
+  private readonly fallbackUpstreamBaseUrl: string
+  private readonly failoverCooldownMs: number
+  private readonly connectTimeoutMs: number
+  private readonly failoverFailureThreshold: number
+  private primaryConsecutiveFailures = 0
+  private primaryCooldownUntilMs = 0
+  private failoverSwitchCount = 0
+  private primaryRecoveryCount = 0
 
   constructor(
     private readonly options: {
       tenantAiKey: string
       upstreamBaseUrl: string
+      fallbackUpstreamBaseUrl?: string
+      fallbackTenantAiKey?: string
+      failoverCooldownMs?: number
+      connectTimeoutMs?: number
+      failoverFailureThreshold?: number
       quotaGuard: DailyTokenQuotaGuard
       checkUserActive?: ActiveStatusChecker
       upstreamForward?: UpstreamForwardFn
@@ -279,6 +387,43 @@ export class LocalAiMeteringProxy {
     }
   ) {
     this.modelTierRoutes = normalizeModelTierRoutes(options.modelTierRoutes)
+    this.fallbackUpstreamBaseUrl = options.fallbackUpstreamBaseUrl?.trim() ?? ''
+    this.failoverCooldownMs = clampInteger(options.failoverCooldownMs, 60_000, 5_000, 600_000)
+    this.connectTimeoutMs = clampInteger(options.connectTimeoutMs, 15_000, 2_000, 120_000)
+    this.failoverFailureThreshold = clampInteger(
+      options.failoverFailureThreshold,
+      2,
+      1,
+      Number.MAX_SAFE_INTEGER
+    )
+  }
+
+  getUpstreamHealth(): UpstreamGatewayHealth {
+    const hasFallback = Boolean(this.fallbackUpstreamBaseUrl)
+    const primaryCooldownRemainingMs = Math.max(0, this.primaryCooldownUntilMs - this.now())
+    return {
+      hasFallback,
+      activeGateway: hasFallback && primaryCooldownRemainingMs > 0 ? 'fallback' : 'primary',
+      primaryConsecutiveFailures: this.primaryConsecutiveFailures,
+      primaryCooldownRemainingMs,
+      failoverSwitchCount: this.failoverSwitchCount,
+      primaryRecoveryCount: this.primaryRecoveryCount
+    }
+  }
+
+  private recordPrimaryFailure(primaryWasInCooldown: boolean): void {
+    this.primaryConsecutiveFailures += 1
+    if (primaryWasInCooldown || this.primaryConsecutiveFailures >= this.failoverFailureThreshold) {
+      this.primaryCooldownUntilMs = this.now() + this.failoverCooldownMs
+    }
+  }
+
+  private recordPrimaryResponse(): void {
+    if (this.primaryConsecutiveFailures > 0 || this.primaryCooldownUntilMs !== 0) {
+      this.primaryRecoveryCount += 1
+    }
+    this.primaryConsecutiveFailures = 0
+    this.primaryCooldownUntilMs = 0
   }
 
   private now(): number {
@@ -623,12 +768,7 @@ export class LocalAiMeteringProxy {
     const attemptBodies = this.buildTierAttemptBodies(forwardBody, contentType)
     let activeForwardBody = forwardBody
 
-    const base = this.options.upstreamBaseUrl.replace(/\/+$/, '')
-    const reqPath = normalizedPath
-    const upstreamUrl =
-      base.endsWith('/v1') && reqPath.startsWith('/v1/')
-        ? `${base}${reqPath.slice(3)}`
-        : `${base}${reqPath}`
+    const upstreamUrl = buildUpstreamUrl(this.options.upstreamBaseUrl, normalizedPath)
 
     const forwardHeaders: Record<string, string> = {
       Authorization: `Bearer ${this.options.tenantAiKey}`,
@@ -670,6 +810,75 @@ export class LocalAiMeteringProxy {
     res.once('close', onClientClose)
 
     const forwardFn = this.options.upstreamForward ?? defaultUpstreamForward
+    const clientSignal = abortController.signal
+    const canRetry = (): boolean => !res.headersSent && !clientSignal.aborted && !res.destroyed
+    const hasFallback = Boolean(this.fallbackUpstreamBaseUrl)
+    let useFallback = hasFallback && this.now() < this.primaryCooldownUntilMs
+
+    const forwardCandidate = async (body: Buffer): Promise<UpstreamForwardResponse> => {
+      const args = {
+        upstreamUrl,
+        method: (req.method || 'POST').toUpperCase(),
+        headers: forwardHeaders,
+        body,
+        signal: clientSignal
+      }
+      if (!hasFallback) {
+        return forwardFn(args)
+      }
+
+      const forwardGateway = (fallback: boolean, controller: AbortController) =>
+        forwardWithHeadersTimeout(
+          forwardFn,
+          {
+            ...args,
+            upstreamUrl: fallback
+              ? buildUpstreamUrl(this.fallbackUpstreamBaseUrl, normalizedPath)
+              : upstreamUrl,
+            headers: fallback
+              ? {
+                  ...forwardHeaders,
+                  Authorization: `Bearer ${this.options.fallbackTenantAiKey || this.options.tenantAiKey}`
+                }
+              : forwardHeaders,
+            signal: AbortSignal.any([clientSignal, controller.signal])
+          },
+          controller,
+          this.connectTimeoutMs
+        )
+
+      if (!useFallback) {
+        const primaryWasInCooldown = this.primaryCooldownUntilMs !== 0
+        const primaryController = new AbortController()
+        let primaryResponse: UpstreamForwardResponse | undefined
+        try {
+          primaryResponse = await forwardGateway(false, primaryController)
+        } catch (error) {
+          if (!canRetry()) {
+            throw error
+          }
+        }
+        if (primaryResponse && !GATEWAY_UNAVAILABLE_STATUSES.has(primaryResponse.status)) {
+          this.recordPrimaryResponse()
+          return primaryResponse
+        }
+        if (!canRetry()) {
+          primaryController.abort()
+          throw new Error('upstream_replay_cancelled')
+        }
+        this.recordPrimaryFailure(primaryWasInCooldown)
+        if (primaryResponse) {
+          await drainFailedGatewayBody(primaryResponse.body, primaryController)
+          if (!canRetry()) {
+            throw new Error('upstream_replay_cancelled')
+          }
+        }
+        this.failoverSwitchCount += 1
+        useFallback = true
+      }
+      return forwardGateway(true, new AbortController())
+    }
+
     try {
       for (let attempt = 0; attempt < attemptBodies.length; attempt += 1) {
         if (abortController.signal.aborted || res.destroyed) {
@@ -683,23 +892,16 @@ export class LocalAiMeteringProxy {
         const hasNextCandidate = attempt + 1 < attemptBodies.length
         let upstreamResp: UpstreamForwardResponse
         try {
-          upstreamResp = await forwardFn({
-            upstreamUrl,
-            method: (req.method || 'POST').toUpperCase(),
-            headers: forwardHeaders,
-            body: candidateBody,
-            signal: abortController.signal
-          })
+          upstreamResp = await forwardCandidate(candidateBody)
         } catch (forwardError) {
-          if (
-            !res.headersSent &&
-            hasNextCandidate &&
-            !abortController.signal.aborted &&
-            !res.destroyed
-          ) {
+          if (hasNextCandidate && canRetry()) {
             continue
           }
           throw forwardError
+        }
+        if (clientSignal.aborted || res.destroyed) {
+          abortController.abort()
+          return
         }
 
         // 402 -> always return friendly Chinese JSON (never stream, never retry)
@@ -714,13 +916,7 @@ export class LocalAiMeteringProxy {
         }
 
         // 429 / 5xx -> drain the failed response body and auto-switch to the next candidate.
-        if (
-          (upstreamResp.status === 429 || upstreamResp.status >= 500) &&
-          !res.headersSent &&
-          hasNextCandidate &&
-          !abortController.signal.aborted &&
-          !res.destroyed
-        ) {
+        if ((upstreamResp.status === 429 || upstreamResp.status >= 500) && hasNextCandidate && canRetry()) {
           try {
             await collectBody(upstreamResp.body)
           } catch {
@@ -747,6 +943,9 @@ export class LocalAiMeteringProxy {
     } catch {
       if (meter.receivedBytes > 0 || meter.latestUsageTokens > 0) {
         recordUsageOnce(true)
+      }
+      if (clientSignal.aborted || res.destroyed) {
+        return
       }
       if (!res.headersSent) {
         sendJson(res, 502, {
