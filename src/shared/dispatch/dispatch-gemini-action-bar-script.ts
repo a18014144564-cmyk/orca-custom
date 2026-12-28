@@ -46,8 +46,11 @@ export function buildDispatchActionBarJsSnippet(): string {
       'body.dark-theme ~ #' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.32);}',
       '@media (prefers-color-scheme: dark){#' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.32);}}',
       '.orca-sent-pill[data-code-block="1"]{background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(52,211,153,0.36);}',
-      '.orca-code-collapsed{max-height:44px!important;overflow:hidden!important;border-radius:12px!important;opacity:0.78!important;cursor:pointer!important;}',
-      '.orca-reply-collapsed{display:block!important;max-height:46px!important;overflow:hidden!important;border-radius:10px!important;opacity:0.76!important;cursor:pointer!important;}'
+      'code-block.orca-code-collapsed,.orca-code-collapsed{display:block!important;max-height:48px!important;overflow:hidden!important;border-radius:12px!important;opacity:0.86!important;cursor:pointer!important;}',
+      '.orca-code-collapsed .formatted-code-block-internal-container,.orca-code-collapsed pre{display:none!important;}',
+      '.orca-code-collapsed .code-block-decoration .buttons,.orca-code-collapsed .code-block-decoration button{opacity:0!important;pointer-events:none!important;}',
+      '.orca-reply-collapsed{display:block!important;max-height:46px!important;overflow:hidden!important;border-radius:10px!important;opacity:0.78!important;cursor:pointer!important;}',
+      '.orca-reply-collapsed message-actions{display:none!important;}'
     ].join('');
     (document.head || document.documentElement).appendChild(style);
   }
@@ -251,13 +254,13 @@ export function buildDispatchActionBarJsSnippet(): string {
       const isCollapsed = isSent && !userExpandedSigs.has(codeSig);
       block.classList.toggle('orca-code-collapsed', isCollapsed);
       if (isSent) bindCollapsedClick(block, 'orca-code-collapsed', () => orcaFp(extractCodeBlockText(block)));
-      const bRect = block.getBoundingClientRect();
       if (isCollapsed) {
-        if (bRect.width > 120 && bRect.height > 20) {
+        const hRect = header.getBoundingClientRect();
+        if (hRect.width > 120 && hRect.height > 16) {
           placeBar(
             getOrCreateSentPill(block, true, codeSig, true),
-            Math.max(8, bRect.right - 128),
-            bRect.top + Math.max(4, (bRect.height - 22) / 2),
+            Math.max(8, hRect.right - 132),
+            hRect.top + Math.max(2, (hRect.height - 22) / 2),
             minTop,
             maxBottom
           );
@@ -270,14 +273,18 @@ export function buildDispatchActionBarJsSnippet(): string {
       const left = firstBtn ? Math.max(8, rect.left - 58) : Math.max(8, rect.right - 64);
       const top = rect.top + (rect.height - 26) / 2;
       placeBar(getOrCreateCodeBar(block), left, top, minTop, maxBottom);
-      if (isSent && bRect.width > 120 && bRect.height > 44) {
-        placeBar(
-          getOrCreateSentPill(block, true, codeSig, false),
-          Math.max(8, bRect.right - 128),
-          bRect.bottom - 24,
-          minTop,
-          maxBottom
-        );
+      if (isSent) {
+        const boxEl = block.querySelector('.code-block') || block;
+        const bRect = boxEl.getBoundingClientRect();
+        if (bRect.width > 120 && bRect.height > 44) {
+          placeBar(
+            getOrCreateSentPill(block, true, codeSig, false),
+            Math.max(8, bRect.right - 132),
+            bRect.bottom - 26,
+            minTop,
+            maxBottom
+          );
+        }
       }
     });
   }
