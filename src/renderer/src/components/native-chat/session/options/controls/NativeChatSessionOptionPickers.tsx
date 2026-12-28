@@ -39,6 +39,7 @@ import type { NativeChatHarnessSwitchControl } from '../structured/use-native-ch
 import { isAgentSessionProviderSwitchReleased } from '../../../../../../../shared/agent-session/lifecycle/provider-switch/agent-session-provider-switch-release'
 import { useNativeChatViewGuard } from '../../../pane/ownership/native-chat-view-memory'
 import { useNativeChatShownChat } from '../../../pane/ownership/use-native-chat-shown-chat'
+import { renderManagedSessionOptionPicker } from '../../../../fengshen-modules/GuanlanModelTierPicker'
 
 export type NativeChatSessionOptionPickersProps = {
   surface: SessionOptionsSurface | null
@@ -68,19 +69,12 @@ function withPendingValue(
     return descriptor
   }
   const { kind } = descriptor
+  const valueSource = 'dispatched'
   if (kind.type === 'select' && typeof pending.value === 'string') {
-    return {
-      ...descriptor,
-      valueSource: 'dispatched',
-      kind: { ...kind, currentValue: pending.value }
-    }
+    return { ...descriptor, valueSource, kind: { ...kind, currentValue: pending.value } }
   }
   if (kind.type === 'boolean' && typeof pending.value === 'boolean') {
-    return {
-      ...descriptor,
-      valueSource: 'dispatched',
-      kind: { ...kind, currentValue: pending.value }
-    }
+    return { ...descriptor, valueSource, kind: { ...kind, currentValue: pending.value } }
   }
   return descriptor
 }
@@ -171,11 +165,7 @@ function SessionOptionPopover(props: {
             { agent: structuredAgentLabel(queuedSwitch.agent) }
           )
         : null
-  const {
-    accessibleName,
-    tooltipLabel: baseTooltipLabel,
-    ariaDescription
-  } = sessionOptionTriggerCopy(
+  const { accessibleName, tooltipLabel, ariaDescription } = sessionOptionTriggerCopy(
     Boolean(harnessSwitch),
     modelLabel,
     optionsLabel,
@@ -224,12 +214,8 @@ function SessionOptionPopover(props: {
       <NativeChatSessionOptionPickerTrigger
         agentIcon={shownAgent}
         compactAgentIcon={shownAgent ?? props.agent}
-        modelLabel={modelLabel}
-        optionsLabel={optionsLabel}
-        tooltipLabel={baseTooltipLabel}
-        pendingSwitchHint={pendingSwitchHint}
-        accessibleName={accessibleName}
-        ariaDescription={ariaDescription}
+        {...{ modelLabel, optionsLabel, tooltipLabel, pendingSwitchHint }}
+        {...{ accessibleName, ariaDescription }}
         disabled={!canOpen}
         disabledReason={harnessSwitch ? null : (modelReason ?? optionsReason)}
         dispatched={
@@ -301,10 +287,7 @@ function SessionOptionPopover(props: {
         {harnessSwitch ? (
           open ? (
             <NativeChatHarnessSwitcherPopover
-              harnessSwitch={harnessSwitch}
-              model={model}
-              options={options}
-              pendingIds={pendingIds}
+              {...{ harnessSwitch, model, options, pendingIds }}
               cliUpdate={props.cliUpdate}
               onActiveCliUpdated={demandModelCatalog}
               onSetOption={set}
@@ -345,11 +328,8 @@ function SessionOptionPopover(props: {
               </NativeChatSessionOptionWriteGroup>
             )}
             <NativeChatSessionOptionRows
-              options={options}
+              {...{ options, pendingIds, onSet: set, onAction: act }}
               shownReason={model.settable ? null : modelReason}
-              pendingIds={pendingIds}
-              onSet={set}
-              onAction={act}
             />
           </>
         )}
@@ -358,14 +338,10 @@ function SessionOptionPopover(props: {
   )
 }
 
-function NativeChatSessionOptionPickersInner({
-  surface,
-  snapshot,
-  isWorking,
-  pickerRequest,
-  focusComposer,
-  ...popover
-}: NativeChatSessionOptionPickersProps): React.JSX.Element | null {
+function NativeChatSessionOptionPickersInner(
+  props: NativeChatSessionOptionPickersProps
+): React.JSX.Element | null {
+  const { surface, snapshot, isWorking, pickerRequest, focusComposer, ...popover } = props
   useUiLanguageRevision()
   // Kept with the chat tab: a view released while a pick is being set returns still showing it pending.
   const [pending, setPending] = useNativeChatViewGuard('session-option-picks', NO_PENDING_PICKS)
@@ -392,35 +368,31 @@ function NativeChatSessionOptionPickersInner({
       return next.size === 0 ? NO_PENDING_PICKS : next
     })
 
+  const picker = { model, surface, pending, isWorking, pickerRequest, focusComposer, markPending }
   return (
-    <div className="flex min-w-0 items-center text-chat-foreground-faint">
-      <SessionOptionPopover
-        // Another chat in this slot starts with its own closed picker.
-        key={shownChat}
-        demandModelCatalog={surface.demandModelCatalog}
-        checkCliUpdate={surface.checkCliUpdate}
-        cliUpdate={surface.cliUpdate}
-        model={model}
-        options={options}
-        isWorking={isWorking}
-        pendingIds={new Set(pending.keys())}
-        request={pickerRequest ?? null}
-        {...popover}
-        onSet={(descriptor, value) =>
-          runSessionOptionSurfaceCall(
-            { id: descriptor.id, value },
-            markPending(descriptor.id),
-            () => surface.setOption(descriptor.id, value)
-          )
-        }
-        onAction={(descriptor) =>
-          runSessionOptionSurfaceCall({ id: descriptor.id }, markPending(descriptor.id), () =>
-            surface.invokeAction(descriptor.id)
-          )
-        }
-        focusComposer={focusComposer}
-      />
-    </div>
+    renderManagedSessionOptionPicker(shownChat, picker, popover.defaultOpen) ?? (
+      <div className="flex min-w-0 items-center text-chat-foreground-faint">
+        <SessionOptionPopover
+          // Another chat in this slot starts with its own closed picker.
+          key={shownChat}
+          demandModelCatalog={surface.demandModelCatalog}
+          checkCliUpdate={surface.checkCliUpdate}
+          cliUpdate={surface.cliUpdate}
+          {...{ model, options, isWorking, pendingIds: new Set(pending.keys()) }}
+          request={pickerRequest ?? null}
+          {...popover}
+          onSet={({ id }, value) =>
+            runSessionOptionSurfaceCall({ id, value }, markPending(id), () =>
+              surface.setOption(id, value)
+            )
+          }
+          onAction={({ id }) =>
+            runSessionOptionSurfaceCall({ id }, markPending(id), () => surface.invokeAction(id))
+          }
+          focusComposer={focusComposer}
+        />
+      </div>
+    )
   )
 }
 

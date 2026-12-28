@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { ArrowUp, Check, ChevronDown, Plus } from 'lucide-react'
+import { ArrowUp, Plus } from 'lucide-react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
 import { appStoreActions } from '@/store/actions'
@@ -10,9 +10,9 @@ import { NativeChatPaneLifetime } from '../native-chat/pane/ownership/native-cha
 import { NativeChatViewTabContext } from '../native-chat/pane/ownership/native-chat-view-memory'
 import { getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
 import { CollectionDiagnosisChatView } from './CollectionDiagnosisChatView'
+import { GuanlanModelTierPicker } from './GuanlanModelTierPicker'
 import {
   DEFAULT_GUANLAN_MODEL_TIER,
-  GUANLAN_MODEL_TIERS,
   startNewManagedAdvisorChat,
   useManagedChatStore,
   type GuanlanModelTierValue
@@ -85,73 +85,6 @@ function useDismissibleMenu(open: boolean, onClose: () => void) {
     }
   }, [open, onClose])
   return { id, containerRef, triggerRef }
-}
-
-type ModelTierPickerProps = {
-  value: GuanlanModelTierValue
-  open: boolean
-  disabled: boolean
-  onOpenChange: (open: boolean) => void
-  onSelect: (value: GuanlanModelTierValue) => void
-}
-
-const tierCheck = <Check className="size-3.5 shrink-0 text-[#0D0D0D]" aria-hidden="true" />
-
-function GuanlanModelTierPicker(props: ModelTierPickerProps): React.JSX.Element {
-  const { value, open, disabled, onOpenChange, onSelect } = props
-  const menu = useDismissibleMenu(open, () => onOpenChange(false))
-  const activeLabel =
-    GUANLAN_MODEL_TIERS.find((tier) => tier.value === value)?.label ?? GUANLAN_MODEL_TIERS[0].label
-  return (
-    <div ref={menu.containerRef} className="relative shrink-0">
-      <button
-        ref={menu.triggerRef}
-        type="button"
-        disabled={disabled}
-        aria-label="选择模型档位"
-        title="选择模型档位"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menu.id : undefined}
-        className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-black/[0.1] bg-white px-2.5 text-xs font-medium text-[#333333] transition-colors hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
-        onClick={() => onOpenChange(!open)}
-      >
-        {activeLabel}
-        <ChevronDown className="size-3.5 text-[#666666]" aria-hidden="true" />
-      </button>
-      {open && (
-        <div
-          id={menu.id}
-          role="menu"
-          aria-label="选择模型档位"
-          className="absolute right-0 bottom-full z-20 mb-2 w-28 rounded-xl border border-black/[0.08] bg-white p-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
-        >
-          {GUANLAN_MODEL_TIERS.map((tier) => {
-            const selected = tier.value === value
-            return (
-              <button
-                key={tier.value}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                className={cn(
-                  'flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-black/[0.045]',
-                  selected ? 'font-medium text-[#0D0D0D]' : 'text-[#333333]'
-                )}
-                onClick={() => {
-                  onSelect(tier.value)
-                  onOpenChange(false)
-                }}
-              >
-                {tier.label}
-                {selected && tierCheck}
-              </button>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
 }
 
 function ManagedAdvisorWelcome(): React.JSX.Element {
