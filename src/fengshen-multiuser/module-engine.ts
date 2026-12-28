@@ -21,8 +21,11 @@ import type { FengshenUserContext } from './types'
 export const OFFICIAL_AUTHOR_LABEL = '观澜官方精选'
 export const MISSING_OFFLINE_COST_NOTICE = '财务那边暂未提供'
 export const MAX_ZERO_TOKEN_ROWS = 2000
+export const MAX_ZERO_TOKEN_QUERIES = 4
 
 export const SAFE_MODULE_ID_RE = /^[a-z0-9][a-z0-9_-]{1,62}$/
+export const SAFE_QUERY_KEY_RE = /^[a-z][a-z0-9_]{0,31}$/
+export const SAFE_VIEW_NAME_RE = /^[a-z][a-z0-9_]{1,63}$/
 const SAFE_TENANT_SLUG_RE = /^[a-z][a-z0-9_]{2,28}$/
 const SLUG_UID_COLLISION_RE = /_u[0-9]+(?:_|$)/
 const USER_DIR_NAME_RE = /^u_[1-9][0-9]*$/
@@ -228,6 +231,9 @@ export type DeclarativeModuleRecord = {
   tier: ModuleTier
   scope: ModuleScope
   sql?: string
+  queries?: Record<string, string>
+  requiredViews?: string[]
+  columnLabels?: Record<string, string>
   skillMd?: string
   paramsSchema?: Record<string, unknown>
   defaultParams?: Record<string, unknown>
@@ -269,6 +275,22 @@ export type ZeroTokenRunResult = {
   groups: UbDistrictGroup[]
   rows: ZeroTokenRunRow[]
   offlineCostNotice: string | null
+  datasets?: Record<string, ZeroTokenDatasetResult>
+  columnLabels?: Record<string, string>
+}
+
+export type ZeroTokenDatasetResult = {
+  columns: string[]
+  rows: ZeroTokenRunRow[]
+  rowCount: number
+  truncated: boolean
+}
+
+export type ModuleFilterOptionsResult = {
+  ok: true
+  cities: string[]
+  deliveryLines: string[]
+  sourceAccounts: string[]
 }
 
 export class ModulePolicyError extends Error {
@@ -397,6 +419,13 @@ function normalizeLoadedModule(raw: Record<string, unknown>): DeclarativeModuleR
       : typeof raw.tenant_name === 'string'
         ? raw.tenant_name
         : undefined
+  const queries = raw.queries as DeclarativeModuleRecord['queries']
+  const requiredViews = (
+    raw.requiredViews !== undefined ? raw.requiredViews : raw.required_views
+  ) as DeclarativeModuleRecord['requiredViews']
+  const columnLabels = (
+    raw.columnLabels !== undefined ? raw.columnLabels : raw.column_labels
+  ) as DeclarativeModuleRecord['columnLabels']
   const runCount = Number(raw.runCount ?? raw.run_count ?? 0) || 0
   const savedTokenRuns = Number(raw.savedTokenRuns ?? raw.saved_token_runs ?? 0) || 0
   const createdAt = Number(raw.createdAt ?? raw.created_at ?? Date.now()) || Date.now()
@@ -409,6 +438,9 @@ function normalizeLoadedModule(raw: Record<string, unknown>): DeclarativeModuleR
     tier: (raw.tier === 'skill' ? 'skill' : 'zero_token') as ModuleTier,
     scope: (raw.scope === 'official' || raw.scope === 'company' ? raw.scope : 'private') as ModuleScope,
     ...(typeof raw.sql === 'string' ? { sql: raw.sql } : {}),
+    ...(queries !== undefined ? { queries } : {}),
+    ...(requiredViews !== undefined ? { requiredViews } : {}),
+    ...(columnLabels !== undefined ? { columnLabels } : {}),
     ...(skillMd !== undefined ? { skillMd } : {}),
     ...(paramsSchema ? { paramsSchema } : {}),
     ...(defaultParams ? { defaultParams } : {}),
@@ -832,6 +864,64 @@ export function validateSkillMdSafety(text: string): void {
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false
+  }
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+function validRequiredViews(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 20 &&
+    [...value].every((view) => typeof view === 'string' && SAFE_VIEW_NAME_RE.test(view))
+  )
+}
+
+function validateColumnLabels(labels: unknown): void {
+  const invalidLabels = (): ModulePolicyError =>
+    new ModulePolicyError('invalid_column_labels', '字段标签格式无效或包含不安全内容。')
+  if (!isPlainObject(labels)) {
+    throw invalidLabels()
+  }
+  const entries = Object.entries(labels)
+  if (entries.length > 100) {
+    throw invalidLabels()
+  }
+  for (const [key, value] of entries) {
+    if (key.length > 100 || typeof value !== 'string' || value.length > 100) {
+      throw invalidLabels()
+    }
+    try {
+      validateOfflineReportLayout(value)
+      validateSkillMdSafety(value)
+    } catch {
+      throw invalidLabels()
+    }
+    if (SCRIPT_EXEC_PATTERNS.some((pattern) => pattern.test(value))) {
+      throw invalidLabels()
+    }
+  }
+}
+
+function validateModuleQueries(queries: unknown): void {
+  const entries = isPlainObject(queries) ? Object.entries(queries) : []
+  if (entries.length < 1 || entries.length > MAX_ZERO_TOKEN_QUERIES) {
+    throw new ModulePolicyError(
+      'invalid_queries_count',
+      `模块必须包含 1 至 ${MAX_ZERO_TOKEN_QUERIES} 条命名查询。`
+    )
+  }
+  for (const [key, sql] of entries) {
+    if (!SAFE_QUERY_KEY_RE.test(key)) {
+      throw new ModulePolicyError('invalid_query_key', '模块查询名称格式无效。')
+    }
+    validateReadonlySelectSql(sql as string)
+  }
+}
+
 export function validateNoExecutableModuleFiles(
   mod: Partial<DeclarativeModuleRecord>
 ): void {
@@ -893,12 +983,27 @@ export function validateNoExecutableModuleFiles(
     validateOfflineReportLayout(mod.reportLayout)
   }
 
+  if (mod.requiredViews !== undefined && !validRequiredViews(mod.requiredViews)) {
+    throw new ModulePolicyError('invalid_required_views', '模块依赖的数据视图列表格式无效。')
+  }
+  if (mod.columnLabels !== undefined) {
+    validateColumnLabels(mod.columnLabels)
+  }
+
   const tier = mod.tier ?? 'zero_token'
   if (tier === 'zero_token') {
-    validateReadonlySelectSql(mod.sql ?? '')
+    if (mod.queries !== undefined) {
+      validateModuleQueries(mod.queries)
+    }
+    if (mod.queries === undefined || (mod.sql !== undefined && mod.sql !== '')) {
+      validateReadonlySelectSql(mod.sql ?? '')
+    }
   } else if (tier === 'skill') {
     if (!mod.skillMd || !mod.skillMd.trim()) {
       throw new ModulePolicyError('empty_skill_md', 'AI 专员套路模块必须包含 SKILL.md 业务口径说明。')
+    }
+    if (mod.queries !== undefined) {
+      validateModuleQueries(mod.queries)
     }
   } else {
     throw new ModulePolicyError('invalid_tier', '模块档位仅支持 zero_token 或 skill。')
@@ -1100,11 +1205,9 @@ function scrubRecursive(value: unknown, scrubFn: (s: string) => string, keyHint 
     return value.map((item) => scrubRecursive(item, scrubFn, keyHint))
   }
   if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = scrubRecursive(v, scrubFn, k)
-    }
-    return out
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, scrubRecursive(item, scrubFn, key)])
+    )
   }
   return value
 }
@@ -1145,6 +1248,9 @@ export function computeModulePreviewDigest(mod: Partial<DeclarativeModuleRecord>
     description: mod.description ?? null,
     tier: mod.tier ?? null,
     sql: mod.sql ?? null,
+    ...(mod.queries !== undefined ? { queries: Object.entries(mod.queries) } : {}),
+    ...(mod.requiredViews !== undefined ? { requiredViews: mod.requiredViews } : {}),
+    ...(mod.columnLabels !== undefined ? { columnLabels: mod.columnLabels } : {}),
     skillMd: mod.skillMd ?? null,
     paramsSchema: mod.paramsSchema ?? null,
     defaultParams: mod.defaultParams ?? null,
@@ -1172,6 +1278,15 @@ function assertMatchingPreviewDigest(actualDigest: string, expectedDigest: unkno
   }
 }
 
+function scrubColumnLabels(
+  labels: Record<string, string>,
+  scrubText: (value: string) => string
+): Record<string, string> {
+  const scrubbed = scrubRecursive(labels, scrubText) as Record<string, string>
+  validateColumnLabels(scrubbed)
+  return scrubbed
+}
+
 export function desensitizeForCompanyShare(
   mod: DeclarativeModuleRecord
 ): DeclarativeModuleRecord {
@@ -1191,6 +1306,15 @@ export function desensitizeForCompanyShare(
     tier: mod.tier,
     scope: 'company',
     ...(mod.sql ? { sql: scrubSqlTokens(mod.sql, 1) } : {}),
+    ...(mod.queries
+      ? {
+          queries: Object.fromEntries(
+            Object.entries(mod.queries).map(([key, sql]) => [key, scrubSqlTokens(sql, 1)])
+          )
+        }
+      : {}),
+    ...(mod.requiredViews ? { requiredViews: [...mod.requiredViews] } : {}),
+    ...(mod.columnLabels ? { columnLabels: scrubColumnLabels(mod.columnLabels, scrubText) } : {}),
     ...(mod.skillMd ? { skillMd: scrubText(mod.skillMd) } : {}),
     ...(mod.paramsSchema
       ? { paramsSchema: scrubRecursive(mod.paramsSchema, scrubText) as Record<string, unknown> }
@@ -1242,6 +1366,15 @@ export function desensitizeForOfficialPromotion(
     tier: mod.tier,
     scope: 'official',
     ...(mod.sql ? { sql: scrubSqlTokens(mod.sql, 2, fps, explicitSet) } : {}),
+    ...(mod.queries
+      ? {
+          queries: Object.fromEntries(
+            Object.entries(mod.queries).map(([key, sql]) => [key, scrubSqlTokens(sql, 2, fps, explicitSet)])
+          )
+        }
+      : {}),
+    ...(mod.requiredViews ? { requiredViews: [...mod.requiredViews] } : {}),
+    ...(mod.columnLabels ? { columnLabels: scrubColumnLabels(mod.columnLabels, scrubText) } : {}),
     ...(mod.skillMd ? { skillMd: scrubText(mod.skillMd) } : {}),
     ...(mod.paramsSchema
       ? { paramsSchema: scrubRecursive(mod.paramsSchema, scrubText) as Record<string, unknown> }
@@ -1266,6 +1399,112 @@ export function desensitizeForOfficialPromotion(
 
 export const desensitizeForOfficialPublish = desensitizeForOfficialPromotion
 
+function isValidCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000-')) {
+    return false
+  }
+  const date = new Date(`${value}T00:00:00Z`)
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+}
+
+export function resolveValidatedModuleParams(
+  mod: Pick<DeclarativeModuleRecord, 'paramsSchema' | 'defaultParams'>,
+  callerParams?: Record<string, unknown>
+): Record<string, unknown> {
+  const merged = {
+    ...mod.defaultParams,
+    ...Object.fromEntries(
+      Object.entries(callerParams ?? {}).filter(([, value]) => value !== undefined)
+    )
+  }
+  const schema = mod.paramsSchema
+  if (!isPlainObject(schema)) {
+    return merged
+  }
+
+  const properties = isPlainObject(schema.properties) ? schema.properties : undefined
+  if (properties && schema.additionalProperties !== true) {
+    for (const key of Object.keys(merged)) {
+      if (!Object.prototype.hasOwnProperty.call(properties, key)) {
+        throw new ModulePolicyError('invalid_param_key', `未声明的模块参数：${key}。`)
+      }
+    }
+  }
+  if (Array.isArray(schema.required)) {
+    for (const key of schema.required) {
+      if (typeof key !== 'string') {
+        continue
+      }
+      const value = Object.prototype.hasOwnProperty.call(merged, key) ? merged[key] : undefined
+      if (value === undefined || value === null || value === '') {
+        throw new ModulePolicyError('missing_required_param', `缺少必填模块参数：${key}。`)
+      }
+    }
+  }
+
+  for (const [key, rule] of Object.entries(properties ?? {})) {
+    const value = Object.prototype.hasOwnProperty.call(merged, key) ? merged[key] : undefined
+    if (value === undefined || value === null || !isPlainObject(rule)) {
+      continue
+    }
+    const invalid = (): ModulePolicyError =>
+      new ModulePolicyError('invalid_param_value', `模块参数 ${key} 的值不符合定义。`)
+    switch (rule.type) {
+      case 'string':
+        if (
+          typeof value !== 'string' ||
+          (rule.format === 'date' && !isValidCalendarDate(value)) ||
+          (typeof rule.maxLength === 'number' && value.length > rule.maxLength)
+        ) {
+          throw invalid()
+        }
+        break
+      case 'integer':
+      case 'number':
+        if (
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          (rule.type === 'integer' && !Number.isInteger(value)) ||
+          (typeof rule.minimum === 'number' && value < rule.minimum) ||
+          (typeof rule.maximum === 'number' && value > rule.maximum)
+        ) {
+          throw invalid()
+        }
+        break
+      case 'boolean':
+        if (typeof value !== 'boolean') {
+          throw invalid()
+        }
+        break
+      case 'array':
+        if (
+          !Array.isArray(value) ||
+          value.length > 100 ||
+          ![...value].every(
+            (item) => typeof item === 'string' || (typeof item === 'number' && Number.isFinite(item))
+          )
+        ) {
+          throw invalid()
+        }
+        break
+    }
+    if (
+      Array.isArray(rule.enum) &&
+      !rule.enum.some(
+        (choice) =>
+          choice === value ||
+          (Array.isArray(choice) &&
+            Array.isArray(value) &&
+            choice.length === value.length &&
+            [...value].every((item, index) => item === choice[index]))
+      )
+    ) {
+      throw invalid()
+    }
+  }
+  return merged
+}
+
 export function bindReadonlySqlParams(
   sql: string,
   params: Record<string, unknown> = {}
@@ -1284,7 +1523,7 @@ export function bindReadonlySqlParams(
       continue
     }
     const key = tok.value.slice(1)
-    const val = params[key]
+    const val = Object.prototype.hasOwnProperty.call(params, key) ? params[key] : undefined
     if (val === undefined || val === null) {
       out.push('NULL')
     } else if (typeof val === 'boolean') {
@@ -1558,7 +1797,14 @@ function readModulesDir(dirPath: string): DeclarativeModuleRecord[] {
       const safePath = resolveSafeModuleFilePath(dirPath, stem)
       const parsed = JSON.parse(readFileSync(safePath, 'utf8')) as Record<string, unknown>
       if (parsed && typeof parsed === 'object' && parsed.id) {
-        results.push(normalizeLoadedModule(parsed))
+        const mod = normalizeLoadedModule(parsed)
+        if (mod.requiredViews !== undefined && !validRequiredViews(mod.requiredViews)) {
+          continue
+        }
+        if (mod.columnLabels !== undefined) {
+          validateColumnLabels(mod.columnLabels)
+        }
+        results.push(mod)
       }
     } catch {
       // Skip symlinks, escaping entries, invalid moduleIds, or unreadable files without breaking listing.
@@ -1575,6 +1821,19 @@ function assertNotOpsReadonly(user: Pick<FengshenUserContext, 'role'>): void {
       '普通运维协管员仅支持只读查看运行状态，无权访问模块库。'
     )
   }
+}
+
+export function hasRequiredViewsAccess(
+  actor: Pick<FengshenUserContext, 'allowedViews'>,
+  requiredViews?: readonly string[]
+): boolean {
+  if (!requiredViews || requiredViews.length === 0) {
+    return true
+  }
+  const allowed = new Set(
+    (actor.allowedViews ?? []).map((view) => String(view).trim().toLowerCase()).filter(Boolean)
+  )
+  return requiredViews.every((view) => allowed.has(view))
 }
 
 export class ThreeTierModuleEngine {
@@ -1616,6 +1875,9 @@ export class ThreeTierModuleEngine {
       tier: input.tier ?? 'zero_token',
       scope: 'private',
       ...(input.sql ? { sql: input.sql } : {}),
+      ...(input.queries !== undefined ? { queries: input.queries } : {}),
+      ...(input.requiredViews !== undefined ? { requiredViews: input.requiredViews } : {}),
+      ...(input.columnLabels !== undefined ? { columnLabels: input.columnLabels } : {}),
       ...(input.skillMd ? { skillMd: input.skillMd } : {}),
       ...(input.paramsSchema ? { paramsSchema: input.paramsSchema } : {}),
       ...(input.defaultParams ? { defaultParams: input.defaultParams } : {}),
@@ -1654,9 +1916,11 @@ export class ThreeTierModuleEngine {
     }>
   } {
     assertNotOpsReadonly(actor)
-    const official = readModulesDir(this.officialDir)
-    const company = readModulesDir(this.companyDir)
-    const mine = readModulesDir(this.privateDir(actor.userId))
+    const visible = (mod: DeclarativeModuleRecord): boolean =>
+      hasRequiredViewsAccess(actor, mod.requiredViews)
+    const official = readModulesDir(this.officialDir).filter(visible)
+    const company = readModulesDir(this.companyDir).filter(visible)
+    const mine = readModulesDir(this.privateDir(actor.userId)).filter(visible)
 
     if (!actor.isBoss) {
       return { official, company, private: mine }
@@ -1674,7 +1938,7 @@ export class ThreeTierModuleEngine {
       updatedAt: number
     }> = []
     for (const userDir of iterSafeUserDirs(join(this.tenantRoot, 'users'))) {
-      for (const mod of readModulesDir(join(userDir, 'my_modules'))) {
+      for (const mod of readModulesDir(join(userDir, 'my_modules')).filter(visible)) {
         employeePrivate.push({
           id: mod.id,
           title: mod.title,
@@ -1777,22 +2041,54 @@ export class ThreeTierModuleEngine {
     if (mod.tier !== 'zero_token') {
       throw new ModulePolicyError('not_zero_token', '该模块不是 0-Token 秒刷直跑模块。')
     }
+    if (!hasRequiredViewsAccess(args.actor, mod.requiredViews)) {
+      throw new ModulePolicyError(
+        'view_access_forbidden',
+        '当前岗位无权查看该报表所需的数据视图，已拦截运行。'
+      )
+    }
     if (!args.seatDatabaseUrl) {
       throw new ModulePolicyError('missing_seat_db', '缺少当前员工的只读数据连接。')
     }
 
-    const boundSql = bindReadonlySqlParams(mod.sql ?? '', args.params)
+    const mergedParams = resolveValidatedModuleParams(mod, args.params)
     const executor = args.sqlExecutor ?? defaultPsqlExecutor
-    const rawRows = await executor(args.seatDatabaseUrl, boundSql)
-    const rows = rawRows.slice(0, MAX_ZERO_TOKEN_ROWS)
+    let rows: ZeroTokenRunRow[]
+    let datasets: Record<string, ZeroTokenDatasetResult> | undefined
+    if (mod.queries !== undefined) {
+      const boundQueries = Object.entries(mod.queries).map(
+        ([key, sql]) => [key, bindReadonlySqlParams(sql, mergedParams)] as const
+      )
+      datasets = {}
+      for (const [key, boundSql] of boundQueries) {
+        const rawRows = await executor(args.seatDatabaseUrl, boundSql)
+        const datasetRows = rawRows.slice(0, MAX_ZERO_TOKEN_ROWS)
+        const columns = new Set<string>()
+        for (const row of datasetRows) {
+          for (const column of Object.keys(row)) {
+            columns.add(column)
+          }
+        }
+        datasets[key] = {
+          columns: [...columns],
+          rows: datasetRows,
+          rowCount: datasetRows.length,
+          truncated: rawRows.length >= MAX_ZERO_TOKEN_ROWS
+        }
+      }
+      rows = datasets[boundQueries[0]![0]]!.rows
+    } else {
+      const boundSql = bindReadonlySqlParams(mod.sql ?? '', mergedParams)
+      const rawRows = await executor(args.seatDatabaseUrl, boundSql)
+      rows = rawRows.slice(0, MAX_ZERO_TOKEN_ROWS)
+    }
     const { grouping, groups } = groupUbDistrictRows(rows)
-    const missingCost =
-      Boolean(mod.requiresOfflineCost) ||
-      rows.some((r) => 'offline_cost' in r || 'net_profit' in r)
-        ? rows.some((r) => r.offline_cost === null || r.offline_cost_missing === true)
-          ? MISSING_OFFLINE_COST_NOTICE
-          : null
-        : null
+    const hasMissingCost = (row: ZeroTokenRunRow): boolean =>
+      row.offline_cost === null || row.offline_cost_missing === true
+    const missingCost = datasets
+      ? Object.values(datasets).some((dataset) => dataset.rows.some(hasMissingCost))
+      : (Boolean(mod.requiresOfflineCost) || rows.some((r) => 'offline_cost' in r || 'net_profit' in r)) &&
+        rows.some(hasMissingCost)
 
     mod.runCount = (mod.runCount || 0) + 1
     mod.savedTokenRuns = (mod.savedTokenRuns || 0) + 1
@@ -1814,7 +2110,48 @@ export class ThreeTierModuleEngine {
       grouping,
       groups,
       rows,
-      offlineCostNotice: missingCost
+      offlineCostNotice: missingCost ? MISSING_OFFLINE_COST_NOTICE : null,
+      ...(datasets ? { datasets } : {}),
+      ...(mod.columnLabels ? { columnLabels: mod.columnLabels } : {})
+    }
+  }
+
+  async getFilterOptions(args: {
+    actor: FengshenUserContext
+    seatDatabaseUrl: string
+    sqlExecutor?: ReadonlySqlExecutor
+  }): Promise<ModuleFilterOptionsResult> {
+    assertNotOpsReadonly(args.actor)
+    if (!hasRequiredViewsAccess(args.actor, ['org_entity'])) {
+      return { ok: true, cities: [], deliveryLines: [], sourceAccounts: [] }
+    }
+    if (!args.seatDatabaseUrl) {
+      throw new ModulePolicyError('missing_seat_db', '缺少当前员工的只读数据连接。')
+    }
+
+    const sql = validateReadonlySelectSql(`SELECT DISTINCT
+      COALESCE(NULLIF(BTRIM(city_name::text), ''), '') AS city_name,
+      COALESCE(NULLIF(LOWER(BTRIM(business::text)), ''), '') AS business,
+      COALESCE(NULLIF(BTRIM(source_account::text), ''), '') AS source_account
+    FROM org_entity
+    ORDER BY city_name, business, source_account`)
+    const executor = args.sqlExecutor ?? defaultPsqlExecutor
+    const rows = await executor(args.seatDatabaseUrl, sql)
+    const optionsFor = (key: 'city_name' | 'business' | 'source_account'): string[] => {
+      const options = new Set<string>()
+      for (const row of rows) {
+        const value = row[key]
+        if (typeof value === 'string' && value.trim()) {
+          options.add(key === 'business' ? value.trim().toLowerCase() : value.trim())
+        }
+      }
+      return [...options].sort()
+    }
+    return {
+      ok: true,
+      cities: optionsFor('city_name'),
+      deliveryLines: optionsFor('business'),
+      sourceAccounts: optionsFor('source_account')
     }
   }
 
