@@ -4,6 +4,27 @@ import type { FengshenUserContext } from './types'
 
 export type PlatformAdminTier = 'superadmin' | 'ops_readonly'
 
+export type PlatformAdminQuotaWarningLevel = 'normal' | 'warning' | 'exhausted'
+
+export type PlatformAdminTenantQuotaUsage = {
+  monthlyQuota: number | null
+  usedToday: number
+  usedMonth: number
+  requestsMonth: number
+  remainingMonth: number | null
+  usagePercent: number | null
+  warningLevel: PlatformAdminQuotaWarningLevel
+}
+
+export type PlatformAdminQuotaSummary = {
+  quotaConfiguredTenantCount: number
+  warningTenantCount: number
+  exhaustedTenantCount: number
+  totalUsedToday: number
+  totalUsedMonth: number
+  totalRequestsMonth: number
+}
+
 export type PlatformAdminLoopbackOptions = {
   actor: FengshenUserContext
   authGateUrl: string
@@ -68,6 +89,8 @@ export function requirePlatformAdminTier(
   return tier
 }
 
+const MIN_PLATFORM_MONTHLY_QUOTA = 10_000
+const MAX_PLATFORM_MONTHLY_QUOTA = 1_000_000_000_000
 const ADMIN_PATH = '/internal/platform-admin'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/?$/
@@ -120,6 +143,11 @@ function nonnegativeInteger(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 }
 
+function isMonthlyQuota(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) &&
+    value >= MIN_PLATFORM_MONTHLY_QUOTA && value <= MAX_PLATFORM_MONTHLY_QUOTA
+}
+
 function retrySeconds(value: unknown): number | undefined {
   return nonnegativeInteger(
     typeof value === 'string' && value.length > 0 && !/[^0-9]/.test(value) ? Number(value) : value
@@ -130,6 +158,12 @@ function upstreamError(response: Response, body: Record<string, unknown>): Platf
   const detail = object(body.detail)
   const error = object(body.error)
   const code = body.code ?? detail.code ?? error.code ?? body.detail ?? body.error
+  if (response.status === 400 && code === 'invalid_monthly_quota') {
+    return new PlatformAdminBridgeError('invalid_monthly_quota', '月额度设置不合法，请重新输入。')
+  }
+  if (response.status === 404 && code === 'tenant_not_found') {
+    return new PlatformAdminBridgeError('tenant_not_found', '未找到对应客户。')
+  }
   if (response.status === 409 && code === 'cannot_disable_own_tenant') {
     return new PlatformAdminBridgeError(
       'cannot_disable_own_tenant',
@@ -264,6 +298,45 @@ function projectCollectionStatus(value: unknown, secret: string) {
   }
 }
 
+function projectQuotaUsage(value: unknown): PlatformAdminTenantQuotaUsage {
+  const q = object(value)
+  const rawQuota = q.monthlyQuota ?? q.monthly_quota ?? q.monthly_token_quota
+  const monthlyQuota = isMonthlyQuota(rawQuota) ? rawQuota : null
+  const usedToday = nonnegativeInteger(q.usedToday ?? q.used_today) ?? 0
+  const usedMonth = nonnegativeInteger(q.usedMonth ?? q.used_month) ?? 0
+  const requestsMonth = nonnegativeInteger(q.requestsMonth ?? q.requests_month) ?? 0
+  if (monthlyQuota === null) {
+    return {
+      monthlyQuota, usedToday, usedMonth, requestsMonth,
+      remainingMonth: null, usagePercent: null, warningLevel: 'normal'
+    }
+  }
+
+  const remainingMonth = nonnegativeInteger(q.remainingMonth ?? q.remaining_month) ??
+    Math.max(0, monthlyQuota - usedMonth)
+  const rawPercent = q.usagePercent ?? q.usage_percent
+  const usagePercent = typeof rawPercent === 'number' && Number.isFinite(rawPercent) && rawPercent >= 0
+    ? Math.round(Math.min(100, rawPercent) * 10) / 10
+    : Math.round((Math.min(usedMonth, monthlyQuota) / monthlyQuota) * 1000) / 10
+  const rawLevel = q.warningLevel ?? q.warning_level
+  const warningLevel = rawLevel === 'normal' || rawLevel === 'warning' || rawLevel === 'exhausted'
+    ? rawLevel
+    : usedMonth >= monthlyQuota ? 'exhausted' : usedMonth * 100 >= monthlyQuota * 80 ? 'warning' : 'normal'
+  return { monthlyQuota, usedToday, usedMonth, requestsMonth, remainingMonth, usagePercent, warningLevel }
+}
+
+function projectQuotaSummary(value: unknown): PlatformAdminQuotaSummary {
+  const q = object(value)
+  return {
+    quotaConfiguredTenantCount: nonnegativeInteger(q.quotaConfiguredTenantCount ?? q.quota_configured_tenant_count) ?? 0,
+    warningTenantCount: nonnegativeInteger(q.warningTenantCount ?? q.warning_tenant_count) ?? 0,
+    exhaustedTenantCount: nonnegativeInteger(q.exhaustedTenantCount ?? q.exhausted_tenant_count) ?? 0,
+    totalUsedToday: nonnegativeInteger(q.totalUsedToday ?? q.total_used_today) ?? 0,
+    totalUsedMonth: nonnegativeInteger(q.totalUsedMonth ?? q.total_used_month) ?? 0,
+    totalRequestsMonth: nonnegativeInteger(q.totalRequestsMonth ?? q.total_requests_month) ?? 0
+  }
+}
+
 function projectTenant(value: unknown, secret: string) {
   const tenant = object(value)
   const tenantId = normalizedUuid(tenant.tenant_id ?? tenant.tenantId ?? tenant.id)
@@ -277,7 +350,8 @@ function projectTenant(value: unknown, secret: string) {
     enabled: flag(tenant.enabled ?? tenant.is_enabled) ?? false,
     boundCityCount: nonnegativeInteger(tenant.bound_city_count ?? tenant.boundCityCount) ?? 0,
     inGuanlanScheduler: flag(tenant.in_guanlan_scheduler ?? tenant.inGuanlanScheduler) ?? false,
-    collectionStatus: projectCollectionStatus(tenant.collection_status ?? tenant.collectionStatus, secret)
+    collectionStatus: projectCollectionStatus(tenant.collection_status ?? tenant.collectionStatus, secret),
+    quotaUsage: projectQuotaUsage(tenant.quotaUsage ?? tenant.quota_usage)
   }
 }
 
@@ -353,6 +427,7 @@ export type PlatformAdminOverviewResult = {
   generatedAt: string | number | null
   actorTier: PlatformAdminTier
   tenants: NonNullable<ReturnType<typeof projectTenant>>[]
+  quotaSummary: PlatformAdminQuotaSummary
   scheduler: ReturnType<typeof projectScheduler>
   browserPool: ReturnType<typeof projectBrowserPool>
   backup: ReturnType<typeof projectBackup>
@@ -373,6 +448,7 @@ export async function fetchPlatformAdminOverviewLoopback(
     tenants: tenants
       .map((tenant) => projectTenant(tenant, options.hmacSecret))
       .filter((tenant) => tenant !== null),
+    quotaSummary: projectQuotaSummary(result.quotaSummary ?? result.quota_summary),
     scheduler: projectScheduler(result.scheduler),
     browserPool: projectBrowserPool(result.browser_pool ?? result.browserPool, options.hmacSecret),
     backup: projectBackup(result.backup),
@@ -420,6 +496,24 @@ export async function setPlatformAdminTenantStatusLoopback(
     body: { actor: wireActor(options.actor, tier), enabled }
   })
   return { ok: true as const, tenantId, enabled }
+}
+
+export async function setPlatformAdminTenantQuotaLoopback(
+  options: PlatformAdminLoopbackOptions & { tenantId: string; monthlyQuota: number | null }
+) {
+  const tier = requirePlatformAdminTier(options.actor, true)
+  const tenantId = requireTenantId(options.tenantId)
+  const monthlyQuota = options.monthlyQuota
+  if (monthlyQuota !== null && !isMonthlyQuota(monthlyQuota)) {
+    throw new PlatformAdminBridgeError(
+      'invalid_monthly_quota',
+      '月额度必须为不限量，或 10000 至 1000000000000 之间的整数。'
+    )
+  }
+  await requestPlatformAdmin(options, `${ADMIN_PATH}/tenants/${tenantId}/quota`, {
+    body: { actor: wireActor(options.actor, tier), monthly_token_quota: monthlyQuota }
+  })
+  return { ok: true as const, tenantId, monthlyQuota }
 }
 
 const CONFIG_KEYS = new Map([
