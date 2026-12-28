@@ -230,7 +230,7 @@ function timestamp(value: unknown): string | number | undefined {
 
 function tenantLabel(value: unknown, secret: string): string | undefined {
   return typeof value === 'string' && value.length <= 120 && !value.includes(secret) &&
-    !/[^\p{L}\p{M}\p{N} ._()（）·-]/u.test(value)
+    !/[^\p{L}\p{M}\p{N} ._()\uFF08\uFF09\u00B7-]/u.test(value)
     ? value
     : undefined
 }
@@ -256,7 +256,7 @@ function projectCollectionStatus(value: unknown, secret: string) {
     overallStatus: status === 'healthy' || status === 'warning' || status === 'locked' ||
       status === 'degraded' || status === 'critical' || status === 'error' ? status : 'unknown',
     alertSummary: typeof summary === 'string' && summary.length <= 120 && !summary.includes(secret) &&
-      /\p{Script=Han}/u.test(summary) && !/[^\p{Script=Han}0-9 ，。！？、；：（）]/u.test(summary)
+      /\p{Script=Han}/u.test(summary) && !/[^\p{Script=Han}0-9 \uFF0C\u3002\uFF01\uFF1F\u3001\uFF1B\uFF1A\uFF08\uFF09]/u.test(summary)
       ? summary
       : '暂无采集摘要',
     lastSuccessAt: isoTimestamp(collection.last_success_at ?? collection.lastSuccessAt),
