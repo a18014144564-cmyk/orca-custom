@@ -27,6 +27,7 @@ import {
   filterManagedRpcResult,
   lookupManagedRpcPolicy,
   readNestedStringField,
+  validateAiVaultDeleteSessionParams,
   validateAndRewriteFileRpcParams,
   validateCreateSessionRpcParams,
   validateResolveSessionTitlesParams,
@@ -527,6 +528,13 @@ export class FengshenMultiUserController {
         }
         // Fail-closed: unowned or other-user sessionId is ALWAYS refused (no first-come-first-served claiming).
         this.ownershipStore.assertSessionAccess(sessionId, user)
+
+        if (args.method === 'aiVault.deleteSession') {
+          validateAiVaultDeleteSessionParams({
+            tenantRoot: this.config.tenantRoot,
+            params
+          })
+        }
 
         if (policy.validatesVisualImageSrc) {
           validateVisualImageRpcParams({
@@ -1104,7 +1112,9 @@ export class FengshenMultiUserController {
           ok: false,
           code: error.code,
           message: error.message,
-          ...(error.retryAfterSeconds !== undefined && { retryAfterSeconds: error.retryAfterSeconds })
+          ...(error.retryAfterSeconds !== undefined && {
+            retryAfterSeconds: error.retryAfterSeconds
+          })
         }
       }
       if (request.method.startsWith('fengshen.collection.')) {

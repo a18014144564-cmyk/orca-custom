@@ -13,7 +13,13 @@ import {
   fetchFengshenCollectionStatus,
   type UiCollectionStatus
 } from './fengshen-rpc-client'
-import { resetToNewManagedChat, startNewManagedAdvisorChat } from './managed-chat-store'
+import {
+  deleteManagedChatSession,
+  resetToNewManagedChat,
+  selectManagedChatSession,
+  startCollectionDiagnosisChat,
+  startNewManagedAdvisorChat
+} from './managed-chat-store'
 import ManagedGuanlanShell from './ManagedGuanlanShell'
 import { ManagedSidebarNav } from './ManagedSidebarNav'
 import type { ModuleReportPage } from './ModuleReportPage'
@@ -32,14 +38,110 @@ vi.mock('../error-boundaries/RecoverableRenderErrorBoundary', () => ({
   RecoverableRenderErrorBoundary: ({ children }: { children: React.ReactNode }) => children
 }))
 vi.mock('./ManagedAdvisorChatSurface', () => ({ default: () => <p>参谋首页</p> }))
-vi.mock('./managed-chat-store', () => ({
-  groupChatSessionsByRecency: () => [],
-  useManagedChatStore: () => ({ sessions: [], activeSessionId: null }),
-  refreshManagedChatHistory: vi.fn(),
-  resetToNewManagedChat: vi.fn(),
-  selectManagedChatSession: vi.fn(),
-  startNewManagedAdvisorChat: vi.fn()
-}))
+const managedChatMock = vi.hoisted(() => {
+  type MockSession = {
+    sessionId: string
+    title: string
+    createdAt: number
+    kind?: 'advisor' | 'collection_diagnosis'
+  }
+  const state: { sessions: MockSession[]; activeSessionId: string | null } = {
+    sessions: [],
+    activeSessionId: null
+  }
+  const listeners = new Set<() => void>()
+  let snapshot: { sessions: MockSession[]; activeSessionId: string | null } = {
+    sessions: state.sessions,
+    activeSessionId: state.activeSessionId
+  }
+  function publish(): void {
+    snapshot = { sessions: state.sessions, activeSessionId: state.activeSessionId }
+    listeners.forEach((listener) => listener())
+  }
+  return {
+    state,
+    listeners,
+    publish,
+    getSnapshot: () => snapshot,
+    reset(): void {
+      state.sessions = []
+      state.activeSessionId = null
+      publish()
+    },
+    remove(id: string): void {
+      state.sessions = state.sessions.filter((item) => item.sessionId !== id)
+      if (state.activeSessionId === id) {
+        state.activeSessionId = null
+      }
+      publish()
+    }
+  }
+})
+
+vi.mock('./managed-chat-store', async () => {
+  const { useSyncExternalStore } = await import('react')
+  let counter = 0
+  function subscribe(listener: () => void): () => void {
+    managedChatMock.listeners.add(listener)
+    return () => {
+      managedChatMock.listeners.delete(listener)
+    }
+  }
+  function addSession(entry: {
+    sessionId: string
+    title: string
+    createdAt: number
+    kind?: 'advisor' | 'collection_diagnosis'
+  }): typeof entry {
+    managedChatMock.state.sessions = [entry, ...managedChatMock.state.sessions]
+    managedChatMock.state.activeSessionId = entry.sessionId
+    managedChatMock.publish()
+    return entry
+  }
+  return {
+    groupChatSessionsByRecency: <T extends { createdAt: number }>(sessions: readonly T[]) =>
+      sessions.length > 0
+        ? [
+            {
+              key: 'today',
+              label: '今天',
+              items: [...sessions].sort((a, b) => b.createdAt - a.createdAt)
+            }
+          ]
+        : [],
+    useManagedChatStore: () => useSyncExternalStore(subscribe, managedChatMock.getSnapshot),
+    refreshManagedChatHistory: vi.fn(),
+    resetToNewManagedChat: vi.fn(() => {
+      managedChatMock.state.activeSessionId = null
+      managedChatMock.publish()
+    }),
+    selectManagedChatSession: vi.fn((sessionId: string | null) => {
+      managedChatMock.state.activeSessionId = sessionId
+      managedChatMock.publish()
+    }),
+    startNewManagedAdvisorChat: vi.fn((options?: { title?: string }) => {
+      counter += 1
+      return addSession({
+        sessionId: `chat-${counter}`,
+        title: options?.title?.trim() || `参谋对话 ${counter}`,
+        createdAt: Date.now()
+      })
+    }),
+    startCollectionDiagnosisChat: vi.fn((options?: { title?: string }) => {
+      counter += 1
+      return addSession({
+        sessionId: `diag-${counter}`,
+        title: options?.title?.trim() || '数据采集诊断',
+        createdAt: Date.now(),
+        kind: 'collection_diagnosis'
+      })
+    }),
+    deleteManagedChatSession: vi.fn(async (sessionId: string) => {
+      managedChatMock.remove(sessionId)
+      return { ok: true }
+    })
+  }
+})
 vi.mock('./fengshen-rpc-client', () => ({
   callFengshenRpc: vi.fn(),
   fetchFengshenCollectionStatus: vi.fn(),
@@ -213,6 +315,7 @@ function expectMinimalBanner(): HTMLElement {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  managedChatMock.reset()
   resetCollectionStatusStore()
   vi.mocked(fetchFengshenCollectionStatus).mockResolvedValue(status('normal'))
   vi.mocked(callFengshenRpc).mockReset().mockResolvedValue({})
@@ -283,6 +386,102 @@ describe('观澜侧边栏', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(expand)
     expectMinimalBanner()
+  })
+
+  it('记录行删除按钮进入行内二次确认，取消不打开对话也不删除', () => {
+    startNewManagedAdvisorChat({ title: '库存周转分析' })
+    render(<ManagedSidebarNav />)
+    fireEvent.click(button('删除对话'))
+    expect(selectManagedChatSession).not.toHaveBeenCalled()
+    expect(screen.getByText('库存周转分析')).toBeTruthy()
+    expect(button('删除').className).toContain('bg-[#DC2626]')
+    expect(button('取消')).toBeTruthy()
+    fireEvent.click(button('取消'))
+    expect(deleteManagedChatSession).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '删除' })).toBeNull()
+    expect(screen.getByRole('button', { name: '库存周转分析' })).toBeTruthy()
+  })
+
+  it('确认删除调用存储，删除中禁用重复点击，成功后移出列表', async () => {
+    startNewManagedAdvisorChat({ title: '门店客流复盘' })
+    const id = managedChatMock.state.sessions[0].sessionId
+    let finishDelete: (result: { ok: boolean; error?: string }) => void = () => undefined
+    const pending = new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      finishDelete = resolve
+    })
+    vi.mocked(deleteManagedChatSession).mockImplementationOnce(async (sessionId: string) => {
+      const result = await pending
+      if (result.ok) {
+        managedChatMock.remove(sessionId)
+      }
+      return result
+    })
+    render(<ManagedSidebarNav />)
+    fireEvent.click(button('删除对话'))
+    fireEvent.click(button('删除'))
+    expect(deleteManagedChatSession).toHaveBeenCalledWith(id)
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '删除' })
+    const cancel = screen.getByRole<HTMLButtonElement>('button', { name: '取消' })
+    expect(confirm.disabled).toBe(true)
+    expect(cancel.disabled).toBe(true)
+    fireEvent.click(confirm)
+    fireEvent.click(cancel)
+    expect(deleteManagedChatSession).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      finishDelete({ ok: true })
+    })
+    expect(screen.queryByRole('button', { name: '门店客流复盘' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '删除' })).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('删除当前选中会话后自动回到新对话欢迎态', async () => {
+    startNewManagedAdvisorChat({ title: '旺季备货建议' })
+    const id = managedChatMock.state.sessions[0].sessionId
+    render(<ManagedSidebarNav />)
+    expect(screen.getByRole('button', { name: '旺季备货建议' }).getAttribute('aria-current')).toBe(
+      'page'
+    )
+    fireEvent.click(button('删除对话'))
+    await act(async () => {
+      fireEvent.click(button('删除'))
+    })
+    expect(deleteManagedChatSession).toHaveBeenCalledWith(id)
+    expect(screen.queryByRole('button', { name: '旺季备货建议' })).toBeNull()
+    expect(managedChatMock.state.activeSessionId).toBeNull()
+    expect(screen.getByRole('button', { name: '新对话' }).getAttribute('aria-current')).toBe('page')
+  })
+
+  it('诊断会话可正常触发行内删除', async () => {
+    startCollectionDiagnosisChat({ title: '采集异常诊断' })
+    const id = managedChatMock.state.sessions[0].sessionId
+    expect(id.startsWith('diag-')).toBe(true)
+    render(<ManagedSidebarNav />)
+    fireEvent.click(button('删除对话'))
+    await act(async () => {
+      fireEvent.click(button('删除'))
+    })
+    expect(deleteManagedChatSession).toHaveBeenCalledWith(id)
+    expect(screen.queryByRole('button', { name: '采集异常诊断' })).toBeNull()
+  })
+
+  it('删除失败保留记录并在列表顶部显示纯中文提示', async () => {
+    startNewManagedAdvisorChat({ title: '会员复购分析' })
+    vi.mocked(deleteManagedChatSession).mockResolvedValueOnce({
+      ok: false,
+      error: '删除对话失败，请稍后重试。'
+    })
+    render(<ManagedSidebarNav />)
+    fireEvent.click(button('删除对话'))
+    await act(async () => {
+      fireEvent.click(button('删除'))
+    })
+    expect(screen.getByRole('button', { name: '会员复购分析' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '取消' })).toBeNull()
+    const section = screen.getByRole('region', { name: '近期参谋记录' })
+    const alert = within(section).getByRole('alert')
+    expect(alert.textContent).toBe('删除对话失败，请稍后重试。')
+    expect(alert.textContent).not.toMatch(/[A-Za-z]/)
   })
 })
 

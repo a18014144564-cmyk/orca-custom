@@ -1,5 +1,5 @@
-import { realpathSync } from 'node:fs'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { lstatSync, realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { computeAgentSessionPayloadFingerprint } from '../shared/agent-session/lifecycle/operations/agent-session-mutation-envelope'
 import { isFloatingWorkspaceSelector } from '../shared/workspace/identity/floating-workspace-worktree'
@@ -63,10 +63,14 @@ export const FORBIDDEN_MANAGED_METHOD_MESSAGE = '托管模式下已禁用该操�
  *     mobileRelay.*, mobileWeb.*, settings.update & all settings mutations,
  *     files.browseServerDir, files.hostPathsExist, files.resolveTerminalPath,
  *     files.readChatImage, files.*TerminalArtifact*,
- *     aiVault.deleteSession, nativeChat.*, agent.* (CLI orchestration),
+ *     nativeChat.*, agent.* (CLI orchestration),
  *     agentSession.ensure (AttachParams), session.tabs.createTerminal,
  *     session.readTerminalScrollback, automation.*, skills.*, artifacts.*,
  *     clipboard.*, clientWrite.*, window.*, desktop.*
+ *
+ * `aiVault.deleteSession` IS whitelisted (session_scoped): protected by session ownership,
+ * `agent === 'opencode2'` only, and strict tenant `.local/share/opencode` path isolation
+ * (see `validateAiVaultDeleteSessionParams`).
  */
 export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyRule>> =
   Object.freeze({
@@ -201,6 +205,10 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
       kind: 'session_scoped',
       sessionIdFields: ['envelope.sessionId', 'sessionId'],
       consumesQuota: true
+    },
+    'aiVault.deleteSession': {
+      kind: 'session_scoped',
+      sessionIdFields: ['sessionId']
     },
 
     // 4. list_filtered: fail-closed server-side filtering against exact official schemas BEFORE staging
@@ -751,6 +759,81 @@ export function validateResolveSessionTitlesParams(args: {
   args.params.requests = safeRequests
 }
 
+function canonicalPathViaNearestExistingAncestor(targetPath: string): string {
+  let current = resolve(targetPath)
+  const rest: string[] = []
+  for (;;) {
+    try {
+      lstatSync(current)
+    } catch {
+      const parent = dirname(current)
+      if (parent === current) {
+        throw new MultiUserAccessError('path_escape', '无权操作当前企业范围外的会话文件。')
+      }
+      rest.unshift(basename(current))
+      current = parent
+      continue
+    }
+    try {
+      const canonical = realpathSync.native(current)
+      return rest.length === 0 ? canonical : join(canonical, ...rest)
+    } catch {
+      // Dangling symlink (lstat succeeds but realpath fails) or unreadable target: fail closed.
+      throw new MultiUserAccessError('path_escape', '无权操作当前企业范围外的会话文件。')
+    }
+  }
+}
+
+/**
+ * Strict guard for `aiVault.deleteSession` (after ownership `assertSessionAccess`):
+ *  - Only `agent === 'opencode2'` (参谋) transcripts may be deleted in managed mode.
+ *  - Requires a non-empty `sessionId` (1..512 chars trimmed) and non-empty `filePath`.
+ *  - Optional `#<sid>` suffix on `filePath` MUST strictly equal `sessionId`.
+ *  - The db path MUST canonically resolve strictly INSIDE the tenant's
+ *    `.local/share/opencode` directory (realpathSync.native, `..` traversal and
+ *    symlink/dangling-symlink escapes are rejected).
+ */
+export function validateAiVaultDeleteSessionParams(args: {
+  tenantRoot: string
+  params: Record<string, unknown>
+}): void {
+  if (args.params.agent !== 'opencode2') {
+    throw new MultiUserAccessError('forbidden', '当前仅支持删除参谋对话记录。')
+  }
+  const sessionId = typeof args.params.sessionId === 'string' ? args.params.sessionId.trim() : ''
+  const filePath = typeof args.params.filePath === 'string' ? args.params.filePath.trim() : ''
+  if (sessionId.length === 0 || sessionId.length > 512 || filePath.length === 0) {
+    throw new MultiUserAccessError('forbidden', '缺少有效的对话记录路径。')
+  }
+
+  let dbPath = filePath
+  const hashIdx = filePath.lastIndexOf('#')
+  if (hashIdx !== -1) {
+    const suffix = filePath.slice(hashIdx + 1)
+    if (suffix !== sessionId) {
+      throw new MultiUserAccessError('forbidden', '对话标识与文件路径不一致。')
+    }
+    dbPath = filePath.slice(0, hashIdx)
+  }
+
+  const allowedRoot = resolve(args.tenantRoot, '.local', 'share', 'opencode')
+  if (!isAbsolute(dbPath)) {
+    throw new MultiUserAccessError('path_escape', '无权操作当前企业范围外的会话文件。')
+  }
+  const canonicalAllowedRoot = canonicalPathViaNearestExistingAncestor(allowedRoot)
+  const canonicalDbPath = canonicalPathViaNearestExistingAncestor(dbPath)
+  const rel = relative(canonicalAllowedRoot, canonicalDbPath)
+  if (
+    rel === '' ||
+    rel === '..' ||
+    rel.startsWith('../') ||
+    rel.startsWith('..\\') ||
+    isAbsolute(rel)
+  ) {
+    throw new MultiUserAccessError('path_escape', '无权操作当前企业范围外的会话文件。')
+  }
+}
+
 /**
  * Extracts newly created sessionId(s) from a `session_create` RPC response so the server
  * authoritatively binds ownership to the authenticated creator.
@@ -930,7 +1013,22 @@ function filterAiVaultSessionRow(
       ? item.structuredSession.sessionId.trim()
       : null
   if (structuredSid) {
-    return ownershipStore.ownerOfSession(structuredSid) === user.userId
+    if (ownershipStore.ownerOfSession(structuredSid) !== user.userId) {
+      return false
+    }
+    const rawSid = typeof item.sessionId === 'string' ? item.sessionId.trim() : ''
+    if (rawSid && rawSid !== structuredSid) {
+      const rawOwner = ownershipStore.ownerOfSession(rawSid)
+      if (rawOwner !== undefined && rawOwner !== user.userId) {
+        return false
+      }
+      if (rawOwner === undefined) {
+        // Server-scanned row confirms this native `ses_xxx` id belongs to the caller's owned
+        // structuredSession: bind it so the caller can delete it via `aiVault.deleteSession`.
+        ownershipStore.bindCreatedSession(rawSid, user)
+      }
+    }
+    return true
   }
   const sid =
     typeof item.sessionId === 'string' && item.sessionId.trim().length > 0
