@@ -529,9 +529,9 @@ describe('collection schedule loopback', () => {
 
 describe('low-frequency schedule tasks', () => {
   const intervalNotSupportedMessage =
-    '商站点评价、人事与保险、骑手薪资、骑手超时和申诉与安全为每日整表同步，仅支持设置固定时间点，不支持按间隔轮采。'
+    '商站点评价、人事与保险、骑手薪资、骑手超时、申诉与安全和罗盘与月度规则为每日整表同步，仅支持设置固定时间点，不支持按间隔轮采。'
 
-  it.each(['evaluation', 'hr', 'salary', 'timeouts', 'risk'])('allows %s to toggle the switch', async (taskKey) => {
+  it.each(['evaluation', 'hr', 'salary', 'timeouts', 'risk', 'compass'])('allows %s to toggle the switch', async (taskKey) => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
       ok: true,
       data: { schedule: { enabled: false, schedule_mode: 'times', scheduled_times: ['06:00'] } }
@@ -558,7 +558,9 @@ describe('low-frequency schedule tasks', () => {
     ['timeouts', 'scheduledTimes'],
     ['timeouts', 'scheduled_times'],
     ['risk', 'scheduledTimes'],
-    ['risk', 'scheduled_times']
+    ['risk', 'scheduled_times'],
+    ['compass', 'scheduledTimes'],
+    ['compass', 'scheduled_times']
   ])('allows %s to set non-empty fixed times via %s', async (taskKey, field) => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
       ok: true,
@@ -576,7 +578,7 @@ describe('low-frequency schedule tasks', () => {
     })
   })
 
-  it.each(['evaluation', 'hr', 'salary', 'timeouts', 'risk'])('allows a single %s trigger', async (taskKey) => {
+  it.each(['evaluation', 'hr', 'salary', 'timeouts', 'risk', 'compass'])('allows a single %s trigger', async (taskKey) => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ ok: true, queued: true }))
     await expect(performCollectionActionLoopback({
       ...options, fetchImpl, input: { action: 'trigger', taskKey }
@@ -587,7 +589,7 @@ describe('low-frequency schedule tasks', () => {
     })
   })
 
-  it.each(['evaluation', 'hr', 'salary', 'timeouts', 'risk'])(
+  it.each(['evaluation', 'hr', 'salary', 'timeouts', 'risk', 'compass'])(
     'rejects intervals or empty fixed times for %s locally with a plain Chinese message',
     async (taskKey) => {
       const fetchImpl = vi.fn<typeof fetch>()
@@ -644,6 +646,33 @@ describe('low-frequency schedule tasks', () => {
     })
     await expect(updateCollectionScheduleLoopback({
       ...options, fetchImpl: blocked, input: { taskKey: 'risk', scheduledTimes: [] }
+    })).rejects.toMatchObject({ code: 'interval_not_supported' })
+    expect(blocked).not.toHaveBeenCalled()
+  })
+
+  it('whitelists the compass task key with its Chinese label and blocks interval updates with a message mentioning it', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      ok: true,
+      data: {
+        task_label: '罗盘与月度规则',
+        schedule: { schedule_mode: 'times', scheduled_times: ['07:30'] }
+      }
+    }))
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl, input: { taskKey: 'compass', scheduledTimes: ['07:30'] }
+    })).resolves.toEqual({
+      ok: true, action: 'update_schedule', taskKey: 'compass', taskLabel: '罗盘与月度规则', accountId: null,
+      schedule: { scheduleMode: 'times', scheduledTimes: ['07:30'] }
+    })
+    const blocked = vi.fn<typeof fetch>()
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl: blocked, input: { taskKey: 'compass', intervalMinutes: 60 }
+    })).rejects.toMatchObject({
+      code: 'interval_not_supported',
+      message: expect.stringContaining('罗盘与月度规则')
+    })
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl: blocked, input: { taskKey: 'compass', scheduledTimes: [] }
     })).rejects.toMatchObject({ code: 'interval_not_supported' })
     expect(blocked).not.toHaveBeenCalled()
   })
