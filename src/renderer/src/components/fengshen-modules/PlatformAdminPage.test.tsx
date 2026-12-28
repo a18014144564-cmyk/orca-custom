@@ -39,6 +39,17 @@ vi.mock('./dingtalk-status-store', () => ({
   refreshDingTalkStatus: vi.fn(),
   useDingTalkStore: () => ({ connection: { status: 'connected' }, loaded: true, checking: false })
 }))
+vi.mock('./usage-quota-store', () => ({
+  useUsageQuotaStore: () => ({
+    summary: null,
+    period: 'today',
+    loading: false,
+    loaded: true,
+    error: false
+  }),
+  getUsageQuotaSnapshot: () => ({ loading: false }),
+  refreshUsageQuota: vi.fn()
+}))
 vi.mock('./managed-chat-store', () => ({
   deleteManagedChatSession: vi.fn(),
   groupChatSessionsByRecency: () => [],
