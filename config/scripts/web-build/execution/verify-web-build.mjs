@@ -2,7 +2,9 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, dirname, extname, relative, resolve } from 'node:path'
 
 const args = process.argv.slice(2)
-const indexPath = resolve(args.find((arg) => arg !== '--skip-gzip-check') ?? 'out/web/web-index.html')
+const indexPath = resolve(
+  args.find((arg) => arg !== '--skip-gzip-check') ?? 'out/web/web-index.html'
+)
 const outDir = dirname(indexPath)
 const legacyLayout = /(?:^|[\\/])out[\\/]renderer$/.test(outDir)
 const skipGzipCheck = legacyLayout || args.includes('--skip-gzip-check')
@@ -93,6 +95,52 @@ async function addStaticDependencies(paths, knownClosure) {
   }
 }
 
+async function buildStaticImportGraph(paths) {
+  const graph = new Map()
+  for (const file of paths) {
+    if (extname(file) !== '.js') {
+      continue
+    }
+    const dependencies = new Set()
+    const source = await readFile(file, 'utf8')
+    for (const [, , specifier] of source.matchAll(moduleSyntax)) {
+      const dependency = localAsset(file, specifier)
+      if (dependency && extname(dependency) === '.js' && dependency !== file) {
+        dependencies.add(dependency)
+      }
+    }
+    graph.set(file, dependencies)
+  }
+  return graph
+}
+
+function findStaticImportCycles(graph) {
+  const cycles = []
+  const visited = new Set()
+  const onStack = new Set()
+  const stack = []
+  const visit = (file) => {
+    visited.add(file)
+    onStack.add(file)
+    stack.push(file)
+    for (const dependency of graph.get(file) ?? []) {
+      if (onStack.has(dependency)) {
+        cycles.push([...stack.slice(stack.indexOf(dependency)), dependency])
+      } else if (!visited.has(dependency)) {
+        visit(dependency)
+      }
+    }
+    stack.pop()
+    onStack.delete(file)
+  }
+  for (const file of graph.keys()) {
+    if (!visited.has(file)) {
+      visit(file)
+    }
+  }
+  return cycles
+}
+
 await addStaticDependencies(firstScreen)
 
 async function sizeOf(paths) {
@@ -130,7 +178,9 @@ console.log(
 
 const errors = []
 if (!skipGzipCheck && missingGz.length) {
-  errors.push(`Missing static gzip files:\n${missingGz.map((path) => `  ${relative(outDir, path)}.gz`).join('\n')}`)
+  errors.push(
+    `Missing static gzip files:\n${missingGz.map((path) => `  ${relative(outDir, path)}.gz`).join('\n')}`
+  )
 }
 if (!legacyLayout && process.env.VITE_ORCA_MANAGED === '1') {
   if (!html.includes('<title>观澜 · 经营参谋</title>') || !html.includes('guanlan-seal')) {
@@ -143,7 +193,9 @@ if (!legacyLayout && process.env.VITE_ORCA_MANAGED === '1') {
     /^(?:(?:de|es|fr|ja|ko|pt|ru|tr|zh-Hant)(?:-[\w-]+)?\.json|(?:ts|css|html|json|jsonc-aware-json|editor)\.worker[^/]*\.js|tree-sitter-[^/]+\.wasm)$/
   const unexpected = staticFiles.filter((path) => trimmedAsset.test(basename(path)))
   if (unexpected.length) {
-    errors.push(`Managed web contains desktop assets or trimmed locales:\n${unexpected.map((path) => `  ${relative(outDir, path)}`).join('\n')}`)
+    errors.push(
+      `Managed web contains desktop assets or trimmed locales:\n${unexpected.map((path) => `  ${relative(outDir, path)}`).join('\n')}`
+    )
   }
 
   const stage2Entries = [
@@ -164,7 +216,10 @@ if (!legacyLayout && process.env.VITE_ORCA_MANAGED === '1') {
     }
   }
 
-  const stage2 = new Set([...firstScreen, ...stage2Entries.flatMap((name) => entryChunks.get(name))])
+  const stage2 = new Set([
+    ...firstScreen,
+    ...stage2Entries.flatMap((name) => entryChunks.get(name))
+  ])
   await addStaticDependencies(stage2, firstScreen)
   const stage3 = new Set([...stage2, ...entryChunks.get('NativeChatView')])
   await addStaticDependencies(stage3, stage2)
@@ -182,6 +237,19 @@ if (!legacyLayout && process.env.VITE_ORCA_MANAGED === '1') {
   }
   if (stage3.size > 30) {
     errors.push(`Managed web Stage 3 has ${stage3.size} files; maximum is 30`)
+  }
+
+  const storeChunks = findEntryChunks('managed-store')
+  if (storeChunks.length) {
+    errors.push(
+      `Managed web must not emit a standalone managed-store chunk:\n${storeChunks.map((path) => `  ${relative(outDir, path)}`).join('\n')}`
+    )
+  }
+  const importGraph = await buildStaticImportGraph(stage3)
+  for (const cycle of findStaticImportCycles(importGraph)) {
+    errors.push(
+      `Managed web has a cross-chunk static import cycle:\n  ${cycle.map((path) => relative(outDir, path)).join(' -> ')}`
+    )
   }
 }
 if (errors.length) {
