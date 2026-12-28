@@ -1,5 +1,4 @@
-import { useId, useMemo } from 'react'
-import DOMPurify from 'dompurify'
+import { useEffect, useId, useState } from 'react'
 import { useTranslate } from '@/i18n/use-translate'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { INERT_HTML_FRAME_HEAD } from '@/lib/inert-html-frame-head'
@@ -7,14 +6,28 @@ import { INERT_HTML_FRAME_HEAD } from '@/lib/inert-html-frame-head'
 /** A full HTML page from a chat code block, rendered inert: no scripts, opaque origin, no network. */
 export function NativeChatHtmlPreview({ code }: { code: string }): React.JSX.Element {
   const t = useTranslate()
-  const srcDoc = useMemo(
-    () =>
-      `${INERT_HTML_FRAME_HEAD}${DOMPurify.sanitize(code, {
-        WHOLE_DOCUMENT: true,
-        USE_PROFILES: { html: true, svg: true, svgFilters: true }
-      })}`,
-    [code]
-  )
+  const [preview, setPreview] = useState<{ code: string; srcDoc: string } | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    void import('dompurify')
+      .then(({ default: DOMPurify }) => {
+        if (cancelled) {
+          return
+        }
+        const sanitized = DOMPurify.sanitize(code, {
+          WHOLE_DOCUMENT: true,
+          USE_PROFILES: { html: true, svg: true, svgFilters: true }
+        })
+        setPreview({ code, srcDoc: `${INERT_HTML_FRAME_HEAD}${sanitized}` })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [code])
+
+  const srcDoc = preview?.code === code ? preview.srcDoc : undefined
   return (
     <iframe
       title={t('components.native-chat.htmlPreview', 'HTML preview')}

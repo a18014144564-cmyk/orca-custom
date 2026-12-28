@@ -1,12 +1,4 @@
-import React, {
-  Suspense,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState
-} from 'react'
+import React, { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ArrowUp, Check, ChevronDown, Plus } from 'lucide-react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
@@ -30,42 +22,44 @@ import './guanlan-chat.css'
 
 const loadNativeChatView = () => import('../native-chat/NativeChatView')
 const NativeChatView = lazy(loadNativeChatView)
+type PrefetchLoader = () => Promise<unknown>
+let loadNativeChatViewImpl: PrefetchLoader = loadNativeChatView
 let nativeChatViewPrefetched = false
 
-const quickPrompts = [
-  {
-    label: '昨日商圈片盈亏',
-    prompt: '请帮我汇总昨天各商圈片的完单、收入和预估盈亏，挑出波动最大的 3 个站点并说明原因。'
-  },
-  {
-    label: '本月成本偏差',
-    prompt: '请帮我核对本月至今的线上账单与已录入的线下成本，看看哪些费用项偏差偏大。'
-  },
-  {
-    label: '昨日完单与出勤',
-    prompt: '请帮我看看昨天各商圈片和重点站点的完单量、出勤率及排班缺口。'
-  },
-  {
-    label: '早会重点 3 件事',
-    prompt: '请结合最新经营与考核情况，帮我整理今天早会最需要盯紧的 3 件事。'
-  }
-]
+export function resetManagedAdvisorChatPrefetchForTest(loader?: PrefetchLoader): void {
+  nativeChatViewPrefetched = false
+  loadNativeChatViewImpl = loader ?? loadNativeChatView
+}
+
+const pnlQuery = '请帮我汇总昨天各商圈片的完单、收入和预估盈亏，挑出波动最大的 3 个站点并说明原因。'
+const quickPrompts = Object.entries({
+  昨日商圈片盈亏: pnlQuery,
+  本月成本偏差: '请帮我核对本月至今的线上账单与已录入的线下成本，看看哪些费用项偏差偏大。',
+  昨日完单与出勤: '请帮我看看昨天各商圈片和重点站点的完单量、出勤率及排班缺口。',
+  '早会重点 3 件事': '请结合最新经营与考核情况，帮我整理今天早会最需要盯紧的 3 件事。'
+})
 
 const scenePages = [
   { label: '查看模板广场常用报表', open: () => appStoreActions.setActiveView('skills') },
   { label: '配置定时经营早报', open: () => appStoreActions.openAutomationsPage() },
   { label: '查看钉钉连接', open: () => appStoreActions.openPluginsPage() }
 ]
+const sceneItemProps = {
+  type: 'button',
+  className:
+    'block w-full rounded-lg px-2.5 py-2 text-left text-[13px] text-[#0D0D0D] transition-colors hover:bg-black/[0.045]'
+} as const
+const chatSurfaceProps = {
+  'data-guanlan-chat-surface': 'true',
+  className: 'flex h-full min-h-0 flex-1 flex-col bg-[#FFFFFF] text-[#0D0D0D]'
+}
+const loadingClass = 'flex flex-1 items-center justify-center text-xs text-[#666666]'
+const chatLoading = <div className={loadingClass}>正在打开参谋对话…</div>
 
-const sceneMenuItemClass =
-  'block w-full rounded-lg px-2.5 py-2 text-left text-[13px] text-[#0D0D0D] transition-colors hover:bg-black/[0.045]'
-
-function useDismissMenuOnOutsideOrEscape(
-  open: boolean,
-  containerRef: React.RefObject<HTMLDivElement | null>,
-  triggerRef: React.RefObject<HTMLButtonElement | null>,
-  onClose: () => void
-): void {
+function useDismissibleMenu(open: boolean, onClose: () => void) {
+  const id = useId()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) {
       return
@@ -89,50 +83,45 @@ function useDismissMenuOnOutsideOrEscape(
       document.removeEventListener('pointerdown', handleOutsidePress)
       document.removeEventListener('keydown', handleEscape)
     }
-  }, [open, containerRef, triggerRef, onClose])
+  }, [open, onClose])
+  return { id, containerRef, triggerRef }
 }
 
-function GuanlanModelTierPicker({
-  value,
-  open,
-  disabled,
-  onOpenChange,
-  onSelect
-}: {
+type ModelTierPickerProps = {
   value: GuanlanModelTierValue
   open: boolean
   disabled: boolean
   onOpenChange: (open: boolean) => void
   onSelect: (value: GuanlanModelTierValue) => void
-}): React.JSX.Element {
-  const menuId = useId()
-  const containerRef = useRef<HTMLDivElement>(null)
-  const triggerRef = useRef<HTMLButtonElement>(null)
+}
+
+const tierCheck = <Check className="size-3.5 shrink-0 text-[#0D0D0D]" aria-hidden="true" />
+
+function GuanlanModelTierPicker(props: ModelTierPickerProps): React.JSX.Element {
+  const { value, open, disabled, onOpenChange, onSelect } = props
+  const menu = useDismissibleMenu(open, () => onOpenChange(false))
   const activeLabel =
     GUANLAN_MODEL_TIERS.find((tier) => tier.value === value)?.label ?? GUANLAN_MODEL_TIERS[0].label
-
-  useDismissMenuOnOutsideOrEscape(open, containerRef, triggerRef, () => onOpenChange(false))
-
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={menu.containerRef} className="relative shrink-0">
       <button
-        ref={triggerRef}
+        ref={menu.triggerRef}
         type="button"
         disabled={disabled}
         aria-label="选择模型档位"
         title="选择模型档位"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
+        aria-controls={open ? menu.id : undefined}
         className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-black/[0.1] bg-white px-2.5 text-xs font-medium text-[#333333] transition-colors hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-50"
         onClick={() => onOpenChange(!open)}
       >
         {activeLabel}
         <ChevronDown className="size-3.5 text-[#666666]" aria-hidden="true" />
       </button>
-      {open ? (
+      {open && (
         <div
-          id={menuId}
+          id={menu.id}
           role="menu"
           aria-label="选择模型档位"
           className="absolute right-0 bottom-full z-20 mb-2 w-28 rounded-xl border border-black/[0.08] bg-white p-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
@@ -155,40 +144,46 @@ function GuanlanModelTierPicker({
                 }}
               >
                 {tier.label}
-                {selected ? (
-                  <Check className="size-3.5 shrink-0 text-[#0D0D0D]" aria-hidden="true" />
-                ) : null}
+                {selected && tierCheck}
               </button>
             )
           })}
         </div>
-      ) : null}
+      )}
     </div>
   )
 }
 
-function ManagedAdvisorWelcome({
-  creating,
-  error
-}: {
-  creating: boolean
-  error: string | null
-}): React.JSX.Element {
+function ManagedAdvisorWelcome(): React.JSX.Element {
+  const creating = useManagedChatStore((state) => state.creating)
+  const error = useManagedChatStore((state) => state.error)
   const user = useMemo(() => readStoredManagedUserSummary(), [])
   const isStationSeat = user.scope_mode === 'station' && !user.is_boss && user.role !== 'owner'
   const [draft, setDraft] = useState('')
-  const [sceneMenuOpen, setSceneMenuOpen] = useState(false)
-  const [selectedModel, setSelectedModel] = useState<GuanlanModelTierValue>(
-    DEFAULT_GUANLAN_MODEL_TIER
-  )
-  const [modelMenuOpen, setModelMenuOpen] = useState(false)
-  const sceneMenuId = useId()
-  const sceneMenuRef = useRef<HTMLDivElement>(null)
-  const sceneButtonRef = useRef<HTMLButtonElement>(null)
+  const [model, setModel] = useState<GuanlanModelTierValue>(DEFAULT_GUANLAN_MODEL_TIER)
+  const [openMenu, setOpenMenu] = useState<'scene' | 'model' | null>(null)
+  const sceneMenuOpen = openMenu === 'scene'
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const canSend = draft.trim().length > 0 && !creating
-
-  useLayoutEffect(() => {
+  useEffect(() => {
+    if (import.meta.env.VITE_ORCA_MANAGED !== '1' || nativeChatViewPrefetched) {
+      return
+    }
+    const prefetch = (): void => {
+      if (!nativeChatViewPrefetched) {
+        nativeChatViewPrefetched = true
+        void loadNativeChatViewImpl().catch(() => {})
+      }
+    }
+    const supportsIdle = typeof window.requestIdleCallback === 'function'
+    if (supportsIdle && typeof window.cancelIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(prefetch, { timeout: 1500 })
+      return () => window.cancelIdleCallback(idleId)
+    }
+    const timerId = window.setTimeout(prefetch, 800)
+    return () => window.clearTimeout(timerId)
+  }, [])
+  React.useLayoutEffect(() => {
     const editor = editorRef.current
     if (!editor || CSS.supports('field-sizing', 'content')) {
       return
@@ -198,25 +193,29 @@ function ManagedAdvisorWelcome({
       editor.style.height = `${editor.scrollHeight}px`
     }
   }, [draft])
+  const scene = useDismissibleMenu(sceneMenuOpen, () => setOpenMenu(null))
 
-  useDismissMenuOnOutsideOrEscape(sceneMenuOpen, sceneMenuRef, sceneButtonRef, () =>
-    setSceneMenuOpen(false)
-  )
-
-  function handleModelMenuOpenChange(open: boolean): void {
-    setModelMenuOpen(open)
-    if (open) {
-      setSceneMenuOpen(false)
-    }
+  function sendPrompt(options: { prompt: string; title?: string }): void {
+    setOpenMenu(null)
+    startNewManagedAdvisorChat({ ...options, model })
   }
-
-  function sendDraft(): void {
+  function sendDraft(event: React.SyntheticEvent): void {
+    event.preventDefault()
     if (canSend) {
-      setSceneMenuOpen(false)
-      setModelMenuOpen(false)
-      startNewManagedAdvisorChat({ prompt: draft, model: selectedModel })
+      sendPrompt({ prompt: draft })
     }
   }
+  const scenes = [
+    ...scenePages,
+    ...quickPrompts.slice(0, 2).map(([label, prompt]) => ({
+      label,
+      open: () => {
+        setDraft(prompt)
+        setOpenMenu(null)
+        editorRef.current?.focus()
+      }
+    }))
+  ]
 
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto scrollbar-sleek bg-white px-4 pt-8 pb-16 sm:px-6">
@@ -232,13 +231,9 @@ function ManagedAdvisorWelcome({
             {error}
           </p>
         ) : null}
-
         <form
           className="w-full rounded-[26px] border border-black/[0.11] bg-white px-4 pt-3.5 pb-3 shadow-[0_2px_12px_rgba(0,0,0,0.06)] transition-all focus-within:border-black/[0.24] focus-within:shadow-[0_4px_20px_rgba(0,0,0,0.08)] motion-reduce:transition-none"
-          onSubmit={(event) => {
-            event.preventDefault()
-            sendDraft()
-          }}
+          onSubmit={sendDraft}
         >
           <textarea
             ref={editorRef}
@@ -249,68 +244,41 @@ function ManagedAdvisorWelcome({
             className="block max-h-44 min-h-6 w-full resize-none bg-transparent text-base leading-6 text-[#0D0D0D] outline-none [field-sizing:content] placeholder:text-[#8E8E8E]"
             onChange={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (
-                event.key === 'Enter' &&
-                !event.shiftKey &&
-                !event.nativeEvent.isComposing &&
-                event.nativeEvent.keyCode !== 229
-              ) {
-                event.preventDefault()
-                sendDraft()
+              const { isComposing, keyCode } = event.nativeEvent
+              if (event.key === 'Enter' && !event.shiftKey && !isComposing && keyCode !== 229) {
+                sendDraft(event)
               }
             }}
           />
           <div className="mt-2 flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
-              <div ref={sceneMenuRef} className="relative shrink-0">
+              <div ref={scene.containerRef} className="relative shrink-0">
                 <button
-                  ref={sceneButtonRef}
+                  ref={scene.triggerRef}
                   type="button"
                   aria-label="快捷场景"
                   title="快捷场景"
                   aria-expanded={sceneMenuOpen}
-                  aria-controls={sceneMenuOpen ? sceneMenuId : undefined}
+                  aria-controls={sceneMenuOpen ? scene.id : undefined}
                   className="flex size-8 items-center justify-center rounded-full text-[#555555] transition-colors hover:bg-black/[0.06]"
-                  onClick={() => {
-                    setSceneMenuOpen((open) => !open)
-                    setModelMenuOpen(false)
-                  }}
+                  onClick={() => setOpenMenu((menu) => (menu === 'scene' ? null : 'scene'))}
                 >
                   <Plus className="size-[18px]" />
                 </button>
-                {sceneMenuOpen ? (
+                {sceneMenuOpen && (
                   <div
-                    id={sceneMenuId}
+                    id={scene.id}
                     role="group"
                     aria-label="快捷场景"
                     className="absolute bottom-full left-0 z-10 mb-2 max-h-[min(15rem,30dvh)] w-56 max-w-[calc(100vw-4rem)] overflow-y-auto scrollbar-sleek rounded-xl border border-black/[0.08] bg-white p-1.5 shadow-[0_4px_20px_rgba(0,0,0,0.08)]"
                   >
-                    {scenePages.map(({ label, open }) => (
-                      <button
-                        key={label}
-                        type="button"
-                        className={sceneMenuItemClass}
-                        onClick={open}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                    {quickPrompts.slice(0, 2).map(({ label, prompt }) => (
-                      <button
-                        key={label}
-                        type="button"
-                        className={sceneMenuItemClass}
-                        onClick={() => {
-                          setDraft(prompt)
-                          setSceneMenuOpen(false)
-                          editorRef.current?.focus()
-                        }}
-                      >
+                    {scenes.map(({ label, open }) => (
+                      <button key={label} {...sceneItemProps} onClick={open}>
                         {label}
                       </button>
                     ))}
                   </div>
-                ) : null}
+                )}
               </div>
               <span className="min-w-0 truncate rounded-full bg-[#F4F4F4] px-2.5 py-1 text-xs font-medium text-[#555555]">
                 {isStationSeat ? '所辖站点数据' : '全公司经营数据'}
@@ -318,11 +286,11 @@ function ManagedAdvisorWelcome({
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               <GuanlanModelTierPicker
-                value={selectedModel}
-                open={modelMenuOpen}
+                value={model}
+                open={openMenu === 'model'}
                 disabled={creating}
-                onOpenChange={handleModelMenuOpenChange}
-                onSelect={setSelectedModel}
+                onOpenChange={(open) => setOpenMenu(open ? 'model' : null)}
+                onSelect={setModel}
               />
               <button
                 type="submit"
@@ -341,18 +309,13 @@ function ManagedAdvisorWelcome({
             </div>
           </div>
         </form>
-
         <div className="flex flex-wrap items-center justify-center gap-2">
-          {quickPrompts.map(({ label, prompt }) => (
+          {quickPrompts.map(([label, prompt]) => (
             <button
               key={label}
               type="button"
               disabled={creating}
-              onClick={() => {
-                setSceneMenuOpen(false)
-                setModelMenuOpen(false)
-                startNewManagedAdvisorChat({ title: label, prompt, model: selectedModel })
-              }}
+              onClick={() => sendPrompt({ title: label, prompt })}
               className="rounded-full border border-black/[0.08] px-3 py-1.5 text-xs text-[#666666] transition-colors hover:bg-black/[0.04] hover:text-[#0D0D0D] disabled:opacity-50"
             >
               {label}
@@ -365,11 +328,9 @@ function ManagedAdvisorWelcome({
 }
 
 export default function ManagedAdvisorChatSurface(): React.JSX.Element {
-  const sessions = useManagedChatStore((state) => state.sessions)
-  const activeSessionId = useManagedChatStore((state) => state.activeSessionId)
-  const creating = useManagedChatStore((state) => state.creating)
-  const error = useManagedChatStore((state) => state.error)
-  const activeEntry = sessions.find((session) => session.sessionId === activeSessionId)
+  const activeEntry = useManagedChatStore((state) =>
+    state.sessions.find((session) => session.sessionId === state.activeSessionId)
+  )
   const isCollectionDiagnosis = activeEntry?.kind === 'collection_diagnosis'
   const binding = useMemo(
     () => (activeEntry && !isCollectionDiagnosis ? getActiveManagedRuntimeBinding() : null),
@@ -385,41 +346,14 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
       conversation: `${binding.executionHostId}:${activeEntry.sessionId}`
     }
   }, [activeEntry, binding])
-
-  useEffect(() => {
-    if (import.meta.env.VITE_ORCA_MANAGED !== '1' || nativeChatViewPrefetched) {
-      return
-    }
-    const prefetch = (): void => {
-      if (!nativeChatViewPrefetched) {
-        nativeChatViewPrefetched = true
-        void loadNativeChatView().catch(() => {})
-      }
-    }
-    if (
-      typeof window.requestIdleCallback === 'function' &&
-      typeof window.cancelIdleCallback === 'function'
-    ) {
-      const idleId = window.requestIdleCallback(prefetch, { timeout: 1500 })
-      return () => window.cancelIdleCallback(idleId)
-    }
-    const timerId = window.setTimeout(prefetch, 300)
-    return () => window.clearTimeout(timerId)
-  }, [])
-
   if (!activeEntry) {
-    return <ManagedAdvisorWelcome creating={creating} error={error} />
+    return <ManagedAdvisorWelcome />
   }
+  const { sessionId } = activeEntry
   if (isCollectionDiagnosis) {
     return (
-      <div
-        data-guanlan-chat-surface="true"
-        className="flex h-full min-h-0 flex-1 flex-col bg-[#FFFFFF] text-[#0D0D0D]"
-      >
-        <CollectionDiagnosisChatView
-          key={activeEntry.sessionId}
-          sessionId={activeEntry.sessionId}
-        />
+      <div {...chatSurfaceProps}>
+        <CollectionDiagnosisChatView key={sessionId} sessionId={sessionId} />
       </div>
     )
   }
@@ -430,28 +364,18 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
       </p>
     )
   }
-
   return (
-    <div
-      data-guanlan-chat-surface="true"
-      className="flex h-full min-h-0 flex-1 flex-col bg-[#FFFFFF] text-[#0D0D0D]"
-    >
+    <div {...chatSurfaceProps}>
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
         <NativeChatViewTabContext value={viewTab}>
           <NativeChatPaneLifetime isVisible shown conversationKey={viewTab.conversation}>
             <NativeChatHostOutageOwner target={binding.target}>
               <NativeChatComposerEditorOwner>
-                <Suspense
-                  fallback={
-                    <div className="flex flex-1 items-center justify-center text-xs text-[#666666]">
-                      正在打开参谋对话…
-                    </div>
-                  }
-                >
+                <Suspense fallback={chatLoading}>
                   <NativeChatView
                     mode="structured"
-                    tabId={activeEntry.sessionId}
-                    sessionId={activeEntry.sessionId}
+                    tabId={sessionId}
+                    sessionId={sessionId}
                     target={binding.target}
                     agent="opencode"
                     isVisible

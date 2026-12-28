@@ -1,5 +1,9 @@
-import React from 'react'
-import CommentMermaidBlock from './CommentMermaidBlock'
+import React, { Suspense } from 'react'
+import { lazyWithRetry } from '@/app-shell/startup/lazy-with-retry'
+
+const LazyCommentMermaidBlock = lazyWithRetry(() => import('./CommentMermaidBlock'), {
+  reloadKey: 'comment-mermaid-block'
+})
 
 export function isMermaidFence(className: string | undefined): boolean {
   return /\blanguage-mermaid\b/.test(className ?? '')
@@ -12,14 +16,17 @@ export function renderMermaidFence(
   renderEnabled = true,
   drawnSource?: React.ReactNode
 ): React.JSX.Element {
+  const content = String(children).trimEnd()
   return (
-    <CommentMermaidBlock
-      content={String(children).trimEnd()}
-      className={className}
-      pendingContent={pendingContent}
-      renderEnabled={renderEnabled}
-      drawnSource={drawnSource}
-    />
+    <Suspense fallback={<pre className={className}>{content}</pre>}>
+      <LazyCommentMermaidBlock
+        content={content}
+        className={className}
+        pendingContent={pendingContent}
+        renderEnabled={renderEnabled}
+        drawnSource={drawnSource}
+      />
+    </Suspense>
   )
 }
 

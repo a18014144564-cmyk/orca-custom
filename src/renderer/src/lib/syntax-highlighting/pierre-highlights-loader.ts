@@ -1,4 +1,3 @@
-import { init } from '@pierre/highlights/core'
 import highlightsWasmUrl from '@pierre/highlights/highlights.wasm?url'
 
 const LOAD_TIMEOUT_MS = 15_000
@@ -50,7 +49,8 @@ export function ensurePierreHighlightsLoaded(): Promise<void> {
   }
   loadPromise ??= fetchWasmBytes(highlightsWasmUrl)
     .then((bytes) => WebAssembly.compile(bytes))
-    .then((module) => {
+    .then(async (module) => {
+      const { init } = await import('@pierre/highlights/core')
       init(module)
       ready = true
       const listeners = [...readyListeners]
