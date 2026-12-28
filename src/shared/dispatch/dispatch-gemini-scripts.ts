@@ -228,7 +228,7 @@ ${buildDispatchActionBarJsSnippet()}
       if (replySent) bindCollapsedClick(node, 'orca-reply-collapsed', () => orcaFp(extractText(node)));
       if (replyCollapsed) {
         const nRect = node.getBoundingClientRect();
-        if (nRect.width > 120 && nRect.height > 20) placeBar(getOrCreateSentPill(node, false, replySig, true), Math.max(8, Math.min(window.innerWidth - 134, nRect.right - 130)), nRect.top + Math.max(4, (nRect.height - 22) / 2), minTop, maxBottom);
+        if (nRect.width > 120 && nRect.height > 20) placeSentPill(getOrCreateSentPill(node, false, replySig, true), nRect, minTop, maxBottom, true, 8);
         return;
       }
       attachCodeBlockBars(node, minTop, maxBottom);
@@ -238,7 +238,7 @@ ${buildDispatchActionBarJsSnippet()}
         const left = Math.min(window.innerWidth - 72, rect.right + 6);
         const top = rect.top + (rect.height - 28) / 2;
         placeBar(getOrCreateResponseBar(node), left, top, minTop, maxBottom);
-        if (replySent) placeBar(getOrCreateSentPill(node, false, replySig, false), Math.max(left + 74, Math.min(window.innerWidth - 134, node.getBoundingClientRect().right - 130)), top + 4, minTop, maxBottom);
+        if (replySent) placeSentPill(getOrCreateSentPill(node, false, replySig, false), { left: 0, right: node.getBoundingClientRect().right, top, bottom: top + 28, height: 28, width: 200 }, minTop, maxBottom, true, left + 70);
       }
     });
 

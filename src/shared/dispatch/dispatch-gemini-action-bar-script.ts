@@ -41,16 +41,18 @@ export function buildDispatchActionBarJsSnippet(): string {
       'body.dark-theme .orca-goal-hl,[data-theme="dark"] .orca-goal-hl{color:#fbbf24!important;font-weight:700!important;}',
       '@media (prefers-color-scheme: dark){.orca-goal-hl{color:#fbbf24!important;font-weight:700!important;}}',
       'code-block .orca-goal-hl,pre .orca-goal-hl,code .orca-goal-hl{color:#fbbf24!important;font-weight:700!important;background:rgba(251,191,36,0.14);border-radius:3px;padding:0 2px;}',
-      '.orca-sent-pill{position:fixed;top:0;left:0;pointer-events:auto;cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font:500 10px/1.35 system-ui,-apple-system,"PingFang SC",sans-serif;background:rgba(16,185,129,0.14);color:#059669;border:1px solid rgba(16,185,129,0.3);will-change:transform;transition:background-color .15s ease;}',
-      '.orca-sent-pill:hover{background:rgba(16,185,129,0.24);}',
-      'body.dark-theme ~ #' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.32);}',
-      '@media (prefers-color-scheme: dark){#' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.32);}}',
-      '.orca-sent-pill[data-code-block="1"]{background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(52,211,153,0.36);}',
-      'code-block.orca-code-collapsed,.orca-code-collapsed{display:block!important;max-height:48px!important;overflow:hidden!important;border-radius:12px!important;opacity:0.86!important;cursor:pointer!important;}',
+      '.orca-sent-pill{position:fixed;top:0;left:0;pointer-events:auto;cursor:pointer;user-select:none;white-space:nowrap;display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font:500 10px/1.35 system-ui,-apple-system,"PingFang SC",sans-serif;background:#ecfdf5;color:#059669;border:1px solid rgba(16,185,129,0.36);will-change:transform;transition:background-color .15s ease;}',
+      '.orca-sent-pill:hover{background:#d1fae5;}',
+      'body.dark-theme ~ #' + OVERLAY_ID + ' .orca-sent-pill{background:#0c261d;color:#34d399;border-color:rgba(52,211,153,0.42);}',
+      '@media (prefers-color-scheme: dark){#' + OVERLAY_ID + ' .orca-sent-pill{background:#0c261d;color:#34d399;border-color:rgba(52,211,153,0.42);}}',
+      '.orca-sent-pill[data-code-block="1"]{background:#0c261d;color:#34d399;border-color:rgba(52,211,153,0.42);}',
+      'code-block.orca-code-collapsed,.orca-code-collapsed{display:block!important;max-height:48px!important;overflow:hidden!important;border-radius:12px!important;opacity:0.9!important;cursor:pointer!important;}',
+      '.orca-code-collapsed .code-block-decoration{padding-right:138px!important;box-sizing:border-box!important;}',
       '.orca-code-collapsed .formatted-code-block-internal-container,.orca-code-collapsed pre{display:none!important;}',
       '.orca-code-collapsed .code-block-decoration .buttons,.orca-code-collapsed .code-block-decoration button{opacity:0!important;pointer-events:none!important;}',
-      '.orca-reply-collapsed{display:block!important;max-height:46px!important;overflow:hidden!important;border-radius:10px!important;opacity:0.78!important;cursor:pointer!important;}',
-      '.orca-reply-collapsed message-actions{display:none!important;}'
+      '.orca-reply-collapsed{display:block!important;box-sizing:border-box!important;height:42px!important;max-height:42px!important;overflow:hidden!important;padding:8px 138px 8px 12px!important;border-radius:10px!important;border:1px solid rgba(16,185,129,0.28)!important;background:rgba(16,185,129,0.08)!important;cursor:pointer!important;}',
+      '.orca-reply-collapsed *{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important;}',
+      '.orca-reply-collapsed message-actions,.orca-reply-collapsed .response-container-header{display:none!important;}'
     ].join('');
     (document.head || document.documentElement).appendChild(style);
   }
@@ -244,6 +246,15 @@ export function buildDispatchActionBarJsSnippet(): string {
     activeBarEls.add(bar);
   }
 
+  function placeSentPill(pill, boxRect, minTop, maxBottom, vCenter, minLeft) {
+    const pw = pill.offsetWidth || 118;
+    const ph = pill.offsetHeight || 22;
+    const maxRight = Math.min(window.innerWidth - 8, boxRect.right - 8);
+    const left = Math.max(minLeft || 8, maxRight - pw);
+    const top = vCenter ? boxRect.top + (boxRect.height - ph) / 2 : boxRect.bottom - ph - 6;
+    placeBar(pill, left, top, minTop, maxBottom);
+  }
+
   function attachCodeBlockBars(modelNode, minTop, maxBottom) {
     const blocks = modelNode.querySelectorAll('code-block');
     blocks.forEach((block) => {
@@ -256,15 +267,7 @@ export function buildDispatchActionBarJsSnippet(): string {
       if (isSent) bindCollapsedClick(block, 'orca-code-collapsed', () => orcaFp(extractCodeBlockText(block)));
       if (isCollapsed) {
         const hRect = header.getBoundingClientRect();
-        if (hRect.width > 120 && hRect.height > 16) {
-          placeBar(
-            getOrCreateSentPill(block, true, codeSig, true),
-            Math.max(8, hRect.right - 132),
-            hRect.top + Math.max(2, (hRect.height - 22) / 2),
-            minTop,
-            maxBottom
-          );
-        }
+        if (hRect.width > 120 && hRect.height > 16) placeSentPill(getOrCreateSentPill(block, true, codeSig, true), hRect, minTop, maxBottom, true, 8);
         return;
       }
       const firstBtn = header.querySelector('button');
@@ -274,17 +277,8 @@ export function buildDispatchActionBarJsSnippet(): string {
       const top = rect.top + (rect.height - 26) / 2;
       placeBar(getOrCreateCodeBar(block), left, top, minTop, maxBottom);
       if (isSent) {
-        const boxEl = block.querySelector('.code-block') || block;
-        const bRect = boxEl.getBoundingClientRect();
-        if (bRect.width > 120 && bRect.height > 44) {
-          placeBar(
-            getOrCreateSentPill(block, true, codeSig, false),
-            Math.max(8, bRect.right - 132),
-            bRect.bottom - 26,
-            minTop,
-            maxBottom
-          );
-        }
+        const bRect = (block.querySelector('.code-block') || block).getBoundingClientRect();
+        if (bRect.width > 120 && bRect.height > 44) placeSentPill(getOrCreateSentPill(block, true, codeSig, false), bRect, minTop, maxBottom, false, 8);
       }
     });
   }
