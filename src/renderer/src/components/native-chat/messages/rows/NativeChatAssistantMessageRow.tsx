@@ -1,7 +1,10 @@
 import { useContext, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { NativeChatInSubagentSheet } from '../../subagents/native-chat-subagent-sheet-context'
-import { NativeChatInDispatchPaneContext } from '../../pane/ownership/native-chat-dispatch-pane-context'
+import {
+  NativeChatDispatchArchivedIdsContext,
+  NativeChatInDispatchPaneContext
+} from '../../pane/ownership/native-chat-dispatch-pane-context'
 import { cn } from '@/lib/class-names'
 import { quietBotAnswer } from '../../../../../../shared/bot-quiet-result'
 import { useNativeChatBotAnswers } from './native-chat-bot-answer-context'
@@ -81,6 +84,8 @@ export function NativeChatAssistantMessageRow({
   const inBotChat = useNativeChatBotAnswers()
   const inSheet = useContext(NativeChatInSubagentSheet)
   const inDispatchPane = useContext(NativeChatInDispatchPaneContext)
+  const archivedIds = useContext(NativeChatDispatchArchivedIdsContext)
+  const isArchivedHistory = Boolean(archivedIds?.has(message.id))
   const unfoldedForFind = useContext(NativeChatBotFindUnfoldedContext)
   const [expandedReturned, setExpandedReturned] = useState(false)
   const quiet = quietBotAnswer(words, {
@@ -105,7 +110,7 @@ export function NativeChatAssistantMessageRow({
 
   const collapseReturned =
     inDispatchPane &&
-    alreadyReturnedToGemini &&
+    (alreadyReturnedToGemini || isArchivedHistory) &&
     !streaming &&
     !isSystem &&
     !inSheet &&
@@ -124,15 +129,41 @@ export function NativeChatAssistantMessageRow({
         <button
           type="button"
           onClick={() => setExpandedReturned(true)}
-          className="flex w-full items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-emerald-500/[0.12]"
+          className={cn(
+            'flex w-full items-center gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors',
+            alreadyReturnedToGemini
+              ? 'border-emerald-500/25 bg-emerald-500/[0.06] hover:bg-emerald-500/[0.12]'
+              : 'border-border bg-muted/40 hover:bg-muted/70'
+          )}
         >
-          <ChevronRight className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 dark:text-emerald-400">
-            ✓ 已发回 Gemini
+          <ChevronRight
+            className={cn(
+              'size-3.5 shrink-0',
+              alreadyReturnedToGemini
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-muted-foreground'
+            )}
+          />
+          <span
+            className={cn(
+              'inline-flex shrink-0 items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none',
+              alreadyReturnedToGemini
+                ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                : 'bg-muted text-muted-foreground'
+            )}
+          >
+            {alreadyReturnedToGemini ? '✓ 已发回 Gemini' : '历史回复'}
           </span>
           <span className="min-w-0 flex-1 truncate text-muted-foreground">{preview}</span>
           <NativeChatMessageTimestamp timestamp={message.timestamp} />
-          <span className="shrink-0 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+          <span
+            className={cn(
+              'shrink-0 text-[10px] font-medium',
+              alreadyReturnedToGemini
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-muted-foreground'
+            )}
+          >
             展开
           </span>
         </button>
@@ -199,7 +230,11 @@ export function NativeChatAssistantMessageRow({
                 messageId={message.id}
                 hasImages={hasImages}
                 onCollapseReturned={
-                  inDispatchPane && expandedReturned ? () => setExpandedReturned(false) : undefined
+                  inDispatchPane &&
+                  expandedReturned &&
+                  (alreadyReturnedToGemini || isArchivedHistory)
+                    ? () => setExpandedReturned(false)
+                    : undefined
                 }
               />
             </>

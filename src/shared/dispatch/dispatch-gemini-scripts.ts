@@ -216,16 +216,21 @@ ${buildDispatchActionBarJsSnippet()}
     const maxBottom = Math.max(minTop + 40, window.innerHeight - 86);
     activeBarEls.clear();
 
-    const nodes = document.querySelectorAll('model-response, [data-message-author-role="model"]');
+    const nodes = Array.from(document.querySelectorAll('model-response, [data-message-author-role="model"]'));
+    let lastSentNodeIdx = -1;
+    for (let i = nodes.length - 1; sentSigs.size > 0 && i >= 0; i--) {
+      if (sentSigs.has(orcaFp(extractText(nodes[i]))) || Array.from(nodes[i].querySelectorAll('code-block')).some((b) => sentSigs.has(orcaFp(extractCodeBlockText(b))))) { lastSentNodeIdx = i; break; }
+    }
     nodes.forEach((node, idx) => {
       if (isGenerating && idx === nodes.length - 1) return;
       const actionsRow = node.querySelector(ACTIONS_SELECTOR);
       if (!actionsRow) return;
-      const replySig = sentSigs.size > 0 ? orcaFp(extractText(node)) : '';
+      const replySig = orcaFp(extractText(node));
       const replySent = Boolean(replySig && sentSigs.has(replySig));
-      const replyCollapsed = replySent && !userExpandedSigs.has(replySig);
+      const archivedEarlier = idx < lastSentNodeIdx;
+      const replyCollapsed = (replySent || archivedEarlier) && Boolean(replySig) && !userExpandedSigs.has(replySig);
       node.classList.toggle('orca-reply-collapsed', replyCollapsed);
-      if (replySent) bindCollapsedClick(node, 'orca-reply-collapsed', () => orcaFp(extractText(node)));
+      if (replySent || archivedEarlier) bindCollapsedClick(node, 'orca-reply-collapsed', () => orcaFp(extractText(node)));
       if (replyCollapsed) {
         const nRect = node.getBoundingClientRect();
         if (nRect.width > 120 && nRect.height > 20) placeSentPill(getOrCreateSentPill(node, false, replySig, true), nRect, minTop, maxBottom, true, 8);
@@ -238,7 +243,7 @@ ${buildDispatchActionBarJsSnippet()}
         const left = Math.min(window.innerWidth - 72, rect.right + 6);
         const top = rect.top + (rect.height - 28) / 2;
         placeBar(getOrCreateResponseBar(node), left, top, minTop, maxBottom);
-        if (replySent) placeSentPill(getOrCreateSentPill(node, false, replySig, false), { left: 0, right: node.getBoundingClientRect().right, top, bottom: top + 28, height: 28, width: 200 }, minTop, maxBottom, true, left + 70);
+        if (replySent || archivedEarlier) placeSentPill(getOrCreateSentPill(node, false, replySig, false), { left: 0, right: node.getBoundingClientRect().right, top, bottom: top + 28, height: 28, width: 200 }, minTop, maxBottom, true, left + 70);
       }
     });
 

@@ -1,8 +1,8 @@
-import { useContext } from 'react'
+import { useContext, useState } from 'react'
 import { NativeChatSetupButton } from '../../host-access/NativeChatSetupButton'
 import { NativeChatTranscriptSignInNotice } from '../../host-access/NativeChatSignInRow'
 import { NativeChatUserBubble } from './NativeChatUserBubble'
-import { Clock, Goal, RotateCw } from 'lucide-react'
+import { ChevronRight, Clock, Goal, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
 import type { RuntimeFileOperationArgs } from '@/runtime/files/runtime-file-client-types'
@@ -21,6 +21,11 @@ import { NativeChatMessageTimestamp } from './NativeChatMessageTimestamp'
 import { useFoldedIntoBotRequest } from '../../bot-request-folded-mail'
 import { NATIVE_CHAT_ROW_LANDING_RING } from './native-chat-row-landing-ring'
 import { NativeChatBotFindUnfoldedContext } from '../../viewport/find/native-chat-find-query'
+import {
+  NativeChatDispatchArchivedIdsContext,
+  NativeChatInDispatchPaneContext
+} from '../../pane/ownership/native-chat-dispatch-pane-context'
+import { summarizeDispatchCollapsedText } from '../../../../../../shared/dispatch/dispatch-sent-marks'
 import { NativeChatAgentMessageCard } from './NativeChatAgentMessageCard'
 import { NativeChatAgentMessageSenders } from '../agent-senders/NativeChatAgentMessageSenders'
 import { NativeChatConnectorAskerTag } from '../../NativeChatConnectorAskerTag'
@@ -158,10 +163,44 @@ export function NativeChatUserMessageRow({
   // A bot request's answer shows on its card, not as a mailbox pointer.
   const folded = useFoldedIntoBotRequest(from)
   const unfoldedForFind = useContext(NativeChatBotFindUnfoldedContext)
+  const inDispatchPane = useContext(NativeChatInDispatchPaneContext)
+  const archivedIds = useContext(NativeChatDispatchArchivedIdsContext)
+  const [expandedArchived, setExpandedArchived] = useState(false)
+  const isArchivedInDispatch = Boolean(
+    inDispatchPane && !from && !temporary && !unfoldedForFind && archivedIds?.has(message.id)
+  )
   // A Slack message draws its markup; copy keeps `markdown`, its readable form.
   const drawn = message.drawnMarkdown
   if (folded && !unfoldedForFind) {
     return <div ref={rowRef} hidden />
+  }
+  if (isArchivedInDispatch && !expandedArchived) {
+    return (
+      <div
+        ref={rowRef}
+        data-native-chat-message-author="user"
+        className={cn(
+          'group relative flex w-full flex-col items-end select-none',
+          NATIVE_CHAT_ROW_LANDING_RING
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => setExpandedArchived(true)}
+          className="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/70"
+        >
+          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="inline-flex shrink-0 items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground">
+            已派指令
+          </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">
+            {summarizeDispatchCollapsedText(markdown) || '已发送指令'}
+          </span>
+          <NativeChatMessageTimestamp timestamp={message.timestamp} />
+          <span className="shrink-0 text-[10px] font-medium text-muted-foreground">展开</span>
+        </button>
+      </div>
+    )
   }
   // The quote a reply carries is for the agent; the user sees it as one compact line. Orca never
   // writes one into a connector asker's words, so text shaped like it there shows as typed.

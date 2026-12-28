@@ -23,6 +23,7 @@ const stylesSheet = themedStyleSheet((colors) => ({
     borderColor: colors.agentDone,
     backgroundColor: colors.bgPanel
   },
+  rowMuted: { borderColor: colors.borderSubtle },
   badge: {
     fontSize: 10,
     fontWeight: '600',
@@ -32,25 +33,28 @@ const stylesSheet = themedStyleSheet((colors) => ({
     borderRadius: 999,
     backgroundColor: colors.translucentFill
   },
+  badgeMuted: { color: colors.textMuted },
   preview: { flex: 1, fontSize: 12, color: colors.textMuted },
-  toggle: { fontSize: 11, fontWeight: '600', color: colors.agentDone }
+  toggle: { fontSize: 11, fontWeight: '600', color: colors.agentDone },
+  toggleMuted: { color: colors.textMuted }
 }))
 
 export function MobileCollapsedSentRow(props: {
   badge: string
   text: string
+  muted?: boolean
   onExpand: () => void
 }) {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   return (
-    <Pressable style={styles.row} onPress={props.onExpand}>
-      <ChevronRight size={13} color={colors.agentDone} />
-      <Text style={styles.badge}>{props.badge}</Text>
+    <Pressable style={[styles.row, props.muted && styles.rowMuted]} onPress={props.onExpand}>
+      <ChevronRight size={13} color={props.muted ? colors.textMuted : colors.agentDone} />
+      <Text style={[styles.badge, props.muted && styles.badgeMuted]}>{props.badge}</Text>
       <Text style={styles.preview} numberOfLines={1}>
         {summarizeDispatchCollapsedText(props.text) || props.badge}
       </Text>
-      <Text style={styles.toggle}>展开</Text>
+      <Text style={[styles.toggle, props.muted && styles.toggleMuted]}>展开</Text>
     </Pressable>
   )
 }
@@ -59,6 +63,7 @@ export function MobileRightChatMessageCard(props: {
   msg: DispatchChatMessageItem
   sessionId: string | null
   isReturned: boolean
+  isArchived?: boolean
   isExpanded: boolean
   returnLabel: string
   onToggleExpand: (next: boolean) => void
@@ -67,10 +72,12 @@ export function MobileRightChatMessageCard(props: {
   const colors = useMobileColors()
   const styles = useThemedStyles(chatStyles)
   const { msg } = props
-  if (props.isReturned && !props.isExpanded) {
+  const shouldFold = props.isReturned || Boolean(props.isArchived)
+  if (shouldFold && !props.isExpanded) {
     return (
       <MobileCollapsedSentRow
-        badge="✓ 已发回 Gemini"
+        badge={props.isReturned ? '✓ 已发回 Gemini' : msg.role === 'user' ? '已派指令' : '历史回复'}
+        muted={!props.isReturned}
         text={msg.text}
         onExpand={() => props.onToggleExpand(true)}
       />
@@ -79,19 +86,29 @@ export function MobileRightChatMessageCard(props: {
   return (
     <View style={[styles.bubble, msg.role === 'user' ? styles.userBubble : styles.agentBubble]}>
       {msg.role === 'user' ? (
-        splitTaskGoalSegments(msg.text).map((seg, idx) => (
-          <Text
-            key={idx}
-            selectable
-            style={
-              seg.kind === 'goal'
-                ? [styles.msgText, { color: colors.statusAmberText, fontWeight: '700' }]
-                : styles.msgText
-            }
-          >
-            {seg.text}
-          </Text>
-        ))
+        <>
+          {splitTaskGoalSegments(msg.text).map((seg, idx) => (
+            <Text
+              key={idx}
+              selectable
+              style={
+                seg.kind === 'goal'
+                  ? [styles.msgText, { color: colors.statusAmberText, fontWeight: '700' }]
+                  : styles.msgText
+              }
+            >
+              {seg.text}
+            </Text>
+          ))}
+          {props.isArchived ? (
+            <Pressable
+              style={{ alignSelf: 'flex-end' }}
+              onPress={() => props.onToggleExpand(false)}
+            >
+              <Text style={[styles.sentBadge, { color: colors.textMuted }]}>收起 ▴</Text>
+            </Pressable>
+          ) : null}
+        </>
       ) : (
         <Text selectable style={styles.msgText}>
           {msg.text}
@@ -120,6 +137,10 @@ export function MobileRightChatMessageCard(props: {
                 <Text style={[styles.sentBadge, { color: colors.textMuted }]}>撤销</Text>
               </Pressable>
             </View>
+          ) : props.isArchived ? (
+            <Pressable onPress={() => props.onToggleExpand(false)}>
+              <Text style={[styles.sentBadge, { color: colors.textMuted }]}>历史回复 · 收起 ▴</Text>
+            </Pressable>
           ) : null}
         </View>
       ) : null}
@@ -131,6 +152,7 @@ export function MobileRemoteGeminiMessageCard(props: {
   role: 'user' | 'model'
   text: string
   isSent: boolean
+  isArchived?: boolean
   isExpanded: boolean
   sendLabel: string
   newTabLabel: string
@@ -139,10 +161,12 @@ export function MobileRemoteGeminiMessageCard(props: {
 }) {
   const colors = useMobileColors()
   const styles = useThemedStyles(remoteStyles)
-  if (props.isSent && !props.isExpanded) {
+  const shouldFold = props.isSent || Boolean(props.isArchived)
+  if (shouldFold && !props.isExpanded) {
     return (
       <MobileCollapsedSentRow
-        badge="✓ 已发 Orca"
+        badge={props.isSent ? '✓ 已发 Orca' : props.role === 'user' ? '已发提问' : '历史回复'}
+        muted={!props.isSent}
         text={props.text}
         onExpand={() => props.onToggleExpand(true)}
       />

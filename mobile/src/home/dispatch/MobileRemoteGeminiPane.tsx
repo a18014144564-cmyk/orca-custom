@@ -323,19 +323,30 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
                 : t('dispatch.hubEmptyChat', 'Send a message below to chat via remote Gemini.')}
             </Text>
           ) : (
-            messages.map((msg) => (
-              <MobileRemoteGeminiMessageCard
-                key={msg.id}
-                role={msg.role}
-                text={msg.text}
-                isSent={msg.role === 'model' && isMarkedSentToOrca(msg.text, marksVersion)}
-                isExpanded={Boolean(expandedIds[msg.id])}
-                sendLabel={t('dispatch.sendToBound', 'Send to bound')}
-                newTabLabel={t('dispatch.newTabDispatch', 'New tab dispatch')}
-                onToggleExpand={(next) => setExpandedIds((prev) => ({ ...prev, [msg.id]: next }))}
-                onAction={onActionFromGemini}
-              />
-            ))
+            (() => {
+              let lastSentIdx = -1
+              for (let i = messages.length - 1; i >= 0; i -= 1) {
+                const m = messages[i]
+                if (m.role === 'model' && isMarkedSentToOrca(m.text, marksVersion)) {
+                  lastSentIdx = i
+                  break
+                }
+              }
+              return messages.map((msg, idx) => (
+                <MobileRemoteGeminiMessageCard
+                  key={msg.id}
+                  role={msg.role}
+                  text={msg.text}
+                  isSent={msg.role === 'model' && isMarkedSentToOrca(msg.text, marksVersion)}
+                  isArchived={idx < lastSentIdx}
+                  isExpanded={Boolean(expandedIds[msg.id])}
+                  sendLabel={t('dispatch.sendToBound', 'Send to bound')}
+                  newTabLabel={t('dispatch.newTabDispatch', 'New tab dispatch')}
+                  onToggleExpand={(next) => setExpandedIds((prev) => ({ ...prev, [msg.id]: next }))}
+                  onAction={onActionFromGemini}
+                />
+              ))
+            })()
           )}
           {sending ? (
             <Text style={styles.thinkingText}>

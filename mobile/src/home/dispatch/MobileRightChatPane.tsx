@@ -313,27 +313,38 @@ export function MobileRightChatPane(props: {
               : t('dispatch.splitEmptyTitle', 'Chat window not started yet')}
           </Text>
         ) : (
-          messages.map((msg) => (
-            <MobileRightChatMessageCard
-              key={msg.id}
-              msg={msg}
-              sessionId={sessionId}
-              isReturned={
-                msg.role === 'assistant' && isMarkedReturnedToGemini(msg.text, null, marksVersion)
+          (() => {
+            let lastReturnedIdx = -1
+            for (let i = messages.length - 1; i >= 0; i -= 1) {
+              const m = messages[i]
+              if (m.role === 'assistant' && isMarkedReturnedToGemini(m.text, null, marksVersion)) {
+                lastReturnedIdx = i
+                break
               }
-              isExpanded={Boolean(expandedIds[msg.id])}
-              returnLabel={t('dispatch.sendReplyBackToGeminiShort', 'Send back to Gemini')}
-              onToggleExpand={(next) => setExpandedIds((prev) => ({ ...prev, [msg.id]: next }))}
-              onReturn={() => {
-                returnMobileChatReplyToDispatchGemini(
-                  sessionId,
-                  msg.text,
-                  props.activeWindow ?? undefined
-                )
-                props.onSwitchToGemini?.()
-              }}
-            />
-          ))
+            }
+            return messages.map((msg, idx) => (
+              <MobileRightChatMessageCard
+                key={msg.id}
+                msg={msg}
+                sessionId={sessionId}
+                isReturned={
+                  msg.role === 'assistant' && isMarkedReturnedToGemini(msg.text, null, marksVersion)
+                }
+                isArchived={idx < lastReturnedIdx}
+                isExpanded={Boolean(expandedIds[msg.id])}
+                returnLabel={t('dispatch.sendReplyBackToGeminiShort', 'Send back to Gemini')}
+                onToggleExpand={(next) => setExpandedIds((prev) => ({ ...prev, [msg.id]: next }))}
+                onReturn={() => {
+                  returnMobileChatReplyToDispatchGemini(
+                    sessionId,
+                    msg.text,
+                    props.activeWindow ?? undefined
+                  )
+                  props.onSwitchToGemini?.()
+                }}
+              />
+            ))
+          })()
         )}
         <MobileRightChatFooter
           sessionId={sessionId}

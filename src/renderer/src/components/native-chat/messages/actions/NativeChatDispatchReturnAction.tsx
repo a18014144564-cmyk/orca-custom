@@ -105,6 +105,14 @@ export function NativeChatDispatchReturnAction({
             ✓ 已发回 Gemini
           </span>
         )
+      ) : onCollapseReturned ? (
+        <button
+          type="button"
+          onClick={onCollapseReturned}
+          className="ml-0.5 inline-flex shrink-0 items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          收起 ▴
+        </button>
       ) : null}
     </>
   )
