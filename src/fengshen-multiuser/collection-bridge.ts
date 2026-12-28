@@ -581,8 +581,11 @@ const SCHEDULE_TASK_LABELS = new Map([
   ['schedule', '排班'],
   ['ka', '门店达标'],
   ['roster', '人员名单'],
-  ['t1', '次日数据']
+  ['t1', '次日数据'],
+  ['evaluation', '商站点评价'],
+  ['hr', '人事与保险']
 ])
+const LOW_FREQUENCY_SCHEDULE_TASKS = new Set(['evaluation', 'hr'])
 const SCHEDULE_INPUT_FIELDS = new Set([
   'taskKey', 'task_key', 'accountId', 'account_id', 'enabled',
   'intervalMinutes', 'interval_minutes', 'scheduledTimes', 'scheduled_times'
@@ -611,6 +614,16 @@ export async function updateCollectionScheduleLoopback({
     throw new CollectionBridgeError('invalid_enabled', '请选择开启或关闭采集。')
   }
   const interval = params.intervalMinutes ?? params.interval_minutes
+  const times = params.scheduledTimes ?? params.scheduled_times
+  if (
+    LOW_FREQUENCY_SCHEDULE_TASKS.has(taskKey) &&
+    ((interval !== undefined && interval !== null) || (Array.isArray(times) && times.length === 0))
+  ) {
+    throw new CollectionBridgeError(
+      'interval_not_supported',
+      '商站点评价和人事与保险为每日整表同步，仅支持设置固定时间点，不支持按间隔轮采。'
+    )
+  }
   const intervalMinutes = readIntervalMinutes(interval, taskKey)
   if (interval !== undefined && interval !== null && intervalMinutes === undefined) {
     throw new CollectionBridgeError(
@@ -618,7 +631,6 @@ export async function updateCollectionScheduleLoopback({
       `采集间隔请填写${minimumInterval(taskKey)}到1440之间的整数，单位是分钟。`
     )
   }
-  const times = params.scheduledTimes ?? params.scheduled_times
   const scheduledTimes = readScheduledTimes(times)
   if (times !== undefined && times !== null && scheduledTimes === undefined) {
     throw new CollectionBridgeError(
