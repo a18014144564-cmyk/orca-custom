@@ -90,7 +90,9 @@ export default defineConfig({
         }
 
         const ids = [...this.getModuleIds()]
-        const readyAppPaths = new Set(readyAppEntries.map((path) => normalizeModuleId(resolve(path))))
+        const readyAppPaths = new Set(
+          readyAppEntries.map((path) => normalizeModuleId(resolve(path)))
+        )
         const chatViewPath = normalizeModuleId(resolve(chatViewEntry))
         const collectStaticModules = (
           modules: Set<string>,
@@ -191,13 +193,6 @@ export default defineConfig({
                     name: 'managed-vendor',
                     priority: 35,
                     test: (id: string) => readyAppModules.has(id) && nodeModules.test(id)
-                  },
-                  {
-                    name: 'managed-store',
-                    priority: 30,
-                    test: (id: string) =>
-                      readyAppModules.has(id) &&
-                      normalizeModuleId(id).includes('/src/renderer/src/store/')
                   },
                   {
                     name: 'managed-app-core',

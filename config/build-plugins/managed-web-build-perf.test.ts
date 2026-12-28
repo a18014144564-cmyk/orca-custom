@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process'
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import {
@@ -107,12 +109,19 @@ describe('managed web build trimming', () => {
   it.each([
     { path: 'components/sidebar/index', names: ['default'] },
     { path: 'components/app-rail/AppRail', names: ['AppRail'] },
-    { path: 'components/right-sidebar/right-sidebar-preload', names: ['RightSidebar'], preload: true },
+    {
+      path: 'components/right-sidebar/right-sidebar-preload',
+      names: ['RightSidebar'],
+      preload: true
+    },
     {
       path: 'components/terminal/workbench/TerminalWorkbenchContainer',
       names: ['TerminalWorkbenchContainer']
     },
-    { path: 'components/plain-ssh-terminal/PlainSshTerminalPanels', names: ['PlainSshTerminalPanels'] },
+    {
+      path: 'components/plain-ssh-terminal/PlainSshTerminalPanels',
+      names: ['PlainSshTerminalPanels']
+    },
     {
       path: 'components/worktree-jump/worktree-jump-palette-preload',
       names: ['WorktreeJumpPalette'],
@@ -222,7 +231,13 @@ describe('managed web build trimming', () => {
       ...Array.from({ length: 8 }, (_, i) => `assets/web-index-${i}.js`)
     ]
     const css = 'assets/web-index-style.css'
-    const deps = ['assets/i18n-lazy.js', 'assets/ts.worker-editor.js', ...core, css, 'assets/store.js']
+    const deps = [
+      'assets/i18n-lazy.js',
+      'assets/ts.worker-editor.js',
+      ...core,
+      css,
+      'assets/store.js'
+    ]
     expect(
       resolveManagedModulePreloadDependencies('assets/web-index.js', deps, {
         hostId: 'web-index.html',
@@ -279,6 +294,116 @@ describe('static web gzip', () => {
         expect(await readFile(join(dir, name), 'utf8')).toBe('untouched')
         await expect(access(join(dir, `${name}.gz`))).rejects.toMatchObject({ code: 'ENOENT' })
       }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+const verifyScriptPath = fileURLToPath(
+  new URL('../scripts/web-build/execution/verify-web-build.mjs', import.meta.url)
+)
+
+async function writeManagedFixture(chunks: Map<string, string>) {
+  const tmp = process.env.TMPDIR || process.env.TEMP || process.env.TMP || '/tmp'
+  const dir = await mkdtemp(join(tmp, 'managed-web-verify-'))
+  await mkdir(join(dir, 'assets'))
+  const html = [
+    '<!doctype html>',
+    '<html>',
+    '<head>',
+    '<title>观澜 · 经营参谋</title>',
+    '<link rel="icon" href="./assets/guanlan-seal.svg" />',
+    '<script type="module" src="./assets/web-index-boot.js"></script>',
+    '</head>',
+    '<body></body>',
+    '</html>'
+  ].join('\n')
+  await writeFile(join(dir, 'web-index.html'), html)
+  await writeFile(join(dir, 'assets/guanlan-seal.svg'), '<svg/>')
+  await writeFile(join(dir, 'assets/web-index-boot.js'), 'export const boot = 1\n')
+  for (const [name, source] of chunks) {
+    await writeFile(join(dir, 'assets', name), source)
+  }
+  return dir
+}
+
+function runVerifyWebBuild(indexPath: string) {
+  return new Promise<{ code: number; stderr: string }>((resolvePromise) => {
+    execFile(
+      process.execPath,
+      [verifyScriptPath, indexPath, '--skip-gzip-check'],
+      { env: { ...process.env, VITE_ORCA_MANAGED: '1' } },
+      (error, _stdout, stderr) => {
+        const code = typeof error?.code === 'number' ? error.code : error ? 1 : 0
+        resolvePromise({ code, stderr })
+      }
+    )
+  })
+}
+
+const acyclicManagedChunks = new Map([
+  ['App-abc123.js', "import { core } from './managed-app-core-abc123.js'\nconsole.log(core)\n"],
+  ['ManagedGuanlanShell-abc123.js', "import './App-abc123.js'\n"],
+  ['managed-app-core-abc123.js', 'export const core = 1\n'],
+  ['NativeChatView-abc123.js', "import './managed-chat-view-abc123.js'\n"],
+  ['managed-chat-view-abc123.js', 'export const chat = 1\n']
+])
+
+describe('managed web chunk cycle verification', () => {
+  it('keeps the store inside managed-app-core in the vite web config', async () => {
+    const source = await readFile(new URL('../vite.web.config.ts', import.meta.url), 'utf8')
+    expect(source).not.toContain("name: 'managed-store'")
+    expect(source).toContain("name: 'managed-app-core'")
+  })
+
+  it('passes verify-web-build for an acyclic managed build', async () => {
+    const dir = await writeManagedFixture(acyclicManagedChunks)
+    try {
+      const result = await runVerifyWebBuild(join(dir, 'web-index.html'))
+      expect(result.stderr).toBe('')
+      expect(result.code).toBe(0)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails verify-web-build on a cross-chunk static import cycle', async () => {
+    const chunks = new Map(acyclicManagedChunks)
+    chunks.set(
+      'managed-app-core-abc123.js',
+      "import './managed-other-abc123.js'\nexport const core = 1\n"
+    )
+    chunks.set(
+      'managed-other-abc123.js',
+      "import './managed-app-core-abc123.js'\nexport const other = 1\n"
+    )
+    const dir = await writeManagedFixture(chunks)
+    try {
+      const result = await runVerifyWebBuild(join(dir, 'web-index.html'))
+      expect(result.code).toBe(1)
+      expect(result.stderr).toContain('static import cycle')
+      const cyclePath = [
+        'managed-app-core-abc123.js',
+        'managed-other-abc123.js',
+        'managed-app-core-abc123.js'
+      ]
+        .map((name) => join('assets', name))
+        .join(' -> ')
+      expect(result.stderr).toContain(cyclePath)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails verify-web-build when a standalone managed-store chunk exists', async () => {
+    const chunks = new Map(acyclicManagedChunks)
+    chunks.set('managed-store-abc123.js', 'export const store = 1\n')
+    const dir = await writeManagedFixture(chunks)
+    try {
+      const result = await runVerifyWebBuild(join(dir, 'web-index.html'))
+      expect(result.code).toBe(1)
+      expect(result.stderr).toContain('managed-store')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
