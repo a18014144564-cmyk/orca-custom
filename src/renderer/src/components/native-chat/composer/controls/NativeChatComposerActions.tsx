@@ -5,6 +5,7 @@ import { ArrowUp, CircleStop, CornerDownRight, ListEnd, Loader2, Save, Square } 
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useTranslate } from '@/i18n/use-translate'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { getNativeChatSendShortcutLabel } from '@/lib/keyboard/native-chat-send-shortcut-label'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { useUiLanguageRevision } from '@/i18n/use-ui-language-revision'
@@ -115,6 +116,7 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
   launchPrompt = false
 }: NativeChatComposerActionsProps): React.JSX.Element {
   const t = useTranslate()
+  const managed = isManagedWebClient()
   useUiLanguageRevision()
   const sendShortcut = useAppStoreKey('settings', nativeChatSendShortcut)
   const saveReason =
@@ -236,20 +238,24 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
 
   const left: NativeChatComposerControl[] = [
     { id: 'attach', priority: 6, content: attach },
-    ...(roomReplies ? [{ id: 'room-replies', priority: 6, content: roomReplies }] : []),
-    {
-      id: 'permissions',
-      priority: 5,
-      content: (
-        <NativeChatComposerPermissionPicker
-          surface={sessionOptionsSurface}
-          snapshot={sessionOptionsSnapshot}
-          {...(agent ? { agent } : {})}
-          switchAgent={harnessSwitch?.pendingSwitch?.agent}
-        />
-      )
-    },
-    ...(mode
+    ...(!managed && roomReplies ? [{ id: 'room-replies', priority: 6, content: roomReplies }] : []),
+    ...(!managed
+      ? [
+          {
+            id: 'permissions',
+            priority: 5,
+            content: (
+              <NativeChatComposerPermissionPicker
+                surface={sessionOptionsSurface}
+                snapshot={sessionOptionsSnapshot}
+                {...(agent ? { agent } : {})}
+                switchAgent={harnessSwitch?.pendingSwitch?.agent}
+              />
+            )
+          }
+        ]
+      : []),
+    ...(!managed && mode
       ? [
           {
             id: 'plan',
@@ -261,7 +267,7 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
           }
         ]
       : []),
-    ...(onExitGoalMode
+    ...(!managed && onExitGoalMode
       ? [
           {
             id: 'goal',
@@ -303,7 +309,7 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
         />
       )
     },
-    ...(contextUsage || room?.holdsContextUsage
+    ...(!managed && (contextUsage || room?.holdsContextUsage)
       ? [
           {
             id: 'context',
@@ -318,7 +324,7 @@ export const NativeChatComposerActions = memo(function NativeChatComposerActions
         ]
       : []),
     { id: 'dictation', priority: 2, content: dictation },
-    ...(draftNotSaved
+    ...(!managed && draftNotSaved
       ? [{ id: 'draft', priority: 1, content: <NativeChatComposerDraftNotSavedIcon shown /> }]
       : []),
     ...(editSession

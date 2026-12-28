@@ -2,12 +2,17 @@ import { useState } from 'react'
 import { ShieldAlert, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTranslate } from '@/i18n/use-translate'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { readWebDeviceKeySupport } from '../runtime/security/web-device-key-support'
 import { webPairingSecurityGuidance } from './web-pairing-security-guidance'
 import { readStoredWebRuntimeEnvironment } from './web-runtime-environment'
 
 /** A small corner notice while this browser holds its pairing in a weaker form. */
 export function WebPairingSecurityNotice(): React.JSX.Element | null {
+  return isManagedWebClient() ? null : <PairingSecurityGuidance />
+}
+
+function PairingSecurityGuidance(): React.JSX.Element | null {
   const t = useTranslate()
   const [hidden, setHidden] = useState(false)
   const guidance = webPairingSecurityGuidance(

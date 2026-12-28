@@ -4,17 +4,8 @@ import type {
   NativeChatComposerInput
 } from '../editor/native-chat-composer-input'
 import { useNativeChatPickerCompletion } from './use-native-chat-picker-completion'
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction
-} from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import type { AgentType } from '../../../../../../shared/agent-status/contracts/agent-status-types'
 import { getNativeChatAgentProfile } from '../../../../../../shared/native-chat/input/commands/native-chat-agent-profiles'
 
@@ -58,7 +49,7 @@ export type NativeChatPickerState = {
   dismiss: (triggerKey: string) => void
   handleDraftOrCaretChange: (value: string, caret: number) => void
   /** Arrow-key highlight moves; a catalog refresh keeps the row they land on until the next edit. */
-  navigateSuggestion: Dispatch<SetStateAction<number>>
+  navigateSuggestion: React.Dispatch<React.SetStateAction<number>>
 }
 
 export function useNativeChatPickerState(args: {
@@ -85,10 +76,10 @@ export function useNativeChatPickerState(args: {
   skillsChecking?: boolean
   /** False in queued-message edit sessions so edits never write into a persisted draft's skill origin. */
   persistSkillOrigin?: boolean
-  textareaRef: RefObject<NativeChatComposerInput | null>
+  textareaRef: React.RefObject<NativeChatComposerInput | null>
   setDraft: (value: string) => void
-  setCaret: Dispatch<SetStateAction<number>>
-  setActiveSuggestion: Dispatch<SetStateAction<number>>
+  setCaret: React.Dispatch<React.SetStateAction<number>>
+  setActiveSuggestion: React.Dispatch<React.SetStateAction<number>>
 }): NativeChatPickerState {
   const {
     agent,
@@ -113,21 +104,18 @@ export function useNativeChatPickerState(args: {
     setCaret,
     setActiveSuggestion
   } = args
+  const managed = isManagedWebClient()
   const profile = useMemo(() => getNativeChatAgentProfile(agent), [agent])
   const disabledRef = useRef(disabled)
   useLayoutEffect(() => {
     disabledRef.current = disabled
   }, [disabled])
-  const skillPickerTriggered = !disabled && isSkillPickerTriggered(draft.slice(0, caret), profile)
-  const discovery = useNativeChatSkills(
-    agent,
-    terminalTabId,
-    skillPickerTriggered,
-    launchWorktreeId
-  )
+  const skillPickerTriggered =
+    !managed && !disabled && isSkillPickerTriggered(draft.slice(0, caret), profile)
+  const catalog = useNativeChatSkills(agent, terminalTabId, skillPickerTriggered, launchWorktreeId)
   const pickerCommands = useMemo(
-    () => nativeChatPickerCommands(agent, agentCommands, discovery.skills),
-    [agent, agentCommands, discovery.skills]
+    () => nativeChatPickerCommands(agent, agentCommands, catalog.skills),
+    [agent, agentCommands, catalog.skills]
   )
   const listboxId = `native-chat-picker-${useId().replaceAll(':', '')}`
   const dismissalContext = `${draftScopeKey}:${agent}`
@@ -144,15 +132,15 @@ export function useNativeChatPickerState(args: {
   const lastOpenKeyRef = useRef<string | null>(null)
   const derivedAutocomplete = useMemo<ComposerAutocomplete>(
     () =>
-      recalledFromHistory || disabled
+      managed || recalledFromHistory || disabled
         ? { mode: 'none' }
         : deriveComposerAutocomplete(
             draft,
             caret,
             pickerCommands,
-            discovery.skills,
+            catalog.skills,
             profile,
-            discovery,
+            catalog,
             dismissed?.context === dismissalContext ? dismissed.triggerKey : null,
             sessionSkills,
             commandAvailable,
@@ -160,12 +148,13 @@ export function useNativeChatPickerState(args: {
           ),
     [
       caret,
+      catalog,
       commandAvailable,
       disabled,
-      discovery,
       dismissalContext,
       dismissed,
       draft,
+      managed,
       mentionNameMatches,
       pickerCommands,
       profile,
@@ -240,7 +229,7 @@ export function useNativeChatPickerState(args: {
       ) {
         skillOriginRef.current = null
       }
-      if (!dismissed || dismissed.context !== dismissalContext) {
+      if (managed || !dismissed || dismissed.context !== dismissalContext) {
         return
       }
       if (handleMentionChange(value, dismissed.triggerKey)) {
@@ -255,9 +244,9 @@ export function useNativeChatPickerState(args: {
         value,
         nextCaret,
         pickerCommands,
-        discovery.skills,
+        catalog.skills,
         profile,
-        discovery,
+        catalog,
         null,
         sessionSkills,
         commandAvailable,
@@ -270,12 +259,13 @@ export function useNativeChatPickerState(args: {
     [
       clearDismissed,
       commandAvailable,
-      discovery,
+      catalog,
       dismissalContext,
       dismissed,
       draft,
       draftScopeKey,
       handleMentionChange,
+      managed,
       mentionNameMatches,
       pickerCommands,
       profile,
@@ -283,28 +273,24 @@ export function useNativeChatPickerState(args: {
     ]
   )
 
-  const readSkillOrigin = useCallback(
-    (value: string): string | null =>
-      resolveNativeChatSkillOrigin(draftScopeKey, value, skillOriginRef.current),
+  const readOrigin = useCallback(
+    (value: string) => resolveNativeChatSkillOrigin(draftScopeKey, value, skillOriginRef.current),
     [draftScopeKey]
   )
   const { classifySend, peekSendClassification } = useNativeChatSendClassification(
     agentCommands,
-    readSkillOrigin,
+    readOrigin,
     profile?.skillPrefix ?? null
   )
   const clearSkillOrigin = useCallback(() => {
     skillOriginRef.current = null
     onSkillOriginChange(null)
   }, [onSkillOriginChange])
-  const isPickedSkill = useCallback(
-    (value: string) => readSkillOrigin(value) !== null,
-    [readSkillOrigin]
-  )
+  const isPickedSkill = useCallback((value: string) => readOrigin(value) !== null, [readOrigin])
   return {
     autocomplete,
     listboxId,
-    retrySkills: discovery.retry,
+    retrySkills: catalog.retry,
     classifySend,
     peekSendClassification,
     clearSkillOrigin,
