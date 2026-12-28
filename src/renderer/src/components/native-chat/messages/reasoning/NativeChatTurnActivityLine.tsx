@@ -29,6 +29,15 @@ import { useNativeChatDisclosure } from '../disclosure/native-chat-disclosure-st
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner'
 import { useDesktopChatDisplayPrefs } from '../../chat-display-prefs'
 import { useRetryCountdownSeconds } from './use-retry-countdown-seconds'
+import { isManagedWebClient } from '../../../fengshen-modules/guanlan-analysis-steps'
+import {
+  MANAGED_COMPACTING_STATUS_COPY,
+  MANAGED_CONNECTING_STATUS_COPY,
+  MANAGED_RECONNECTING_COPY,
+  MANAGED_STOPPING_STATUS_COPY,
+  MANAGED_THINKING_STATUS_COPY,
+  sanitizeManagedTurnActivityText
+} from '../../managed-web-whitelabel'
 
 // Literal keys with literal fallbacks: a dynamic key registers no catalog reference.
 function statusLabel(
@@ -196,6 +205,23 @@ function localizedRetryStatus(
   }
 }
 
+function managedActivityLabel(resolved: NativeChatActiveTurnLabel): string {
+  switch (resolved.source) {
+    case 'waiting':
+      return resolved.delivering ? MANAGED_CONNECTING_STATUS_COPY : MANAGED_THINKING_STATUS_COPY
+    case 'activity':
+      return sanitizeManagedTurnActivityText(resolved.text)
+    case 'retry':
+      return MANAGED_RECONNECTING_COPY
+    case 'compacting':
+      return MANAGED_COMPACTING_STATUS_COPY
+    case 'status':
+      return resolved.key === 'stopping'
+        ? MANAGED_STOPPING_STATUS_COPY
+        : MANAGED_THINKING_STATUS_COPY
+  }
+}
+
 /** Keep the clock in the turn bar; this tail shows activity or discloses open reasoning. */
 export function NativeChatTurnActivityLine({
   line,
@@ -208,15 +234,17 @@ export function NativeChatTurnActivityLine({
   const t = useTranslate()
   const { showReasoning } = useDesktopChatDisplayPrefs()
   const resolved = describeNativeChatActiveTurnLabel(line)
-  const retryAt = resolved.source === 'retry' ? resolved.retry.retryAt : undefined
+  const managed = isManagedWebClient()
+  const retryAt = !managed && resolved.source === 'retry' ? resolved.retry.retryAt : undefined
   const remainingSeconds = useRetryCountdownSeconds(retryAt)
   const retryTooltip =
-    resolved.source === 'retry'
+    !managed && resolved.source === 'retry'
       ? ((resolved.retry.reason ? retryReasonLabel(resolved.retry.reason, t) : undefined) ??
         resolved.retry.rawMessage)
       : undefined
-  const label =
-    resolved.source === 'retry'
+  const label = managed
+    ? managedActivityLabel(resolved)
+    : resolved.source === 'retry'
       ? retryStatusLabel(resolved.retry, remainingSeconds, t)
       : resolved.source === 'activity'
         ? resolved.text

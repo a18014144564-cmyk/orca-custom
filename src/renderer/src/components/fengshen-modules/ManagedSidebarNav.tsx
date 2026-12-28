@@ -15,6 +15,7 @@ import { appStoreActions } from '@/store/actions'
 import { resolveLiveDataSyncBadgeState, useCollectionStatusStore } from './collection-status-store'
 import { DingTalkIcon } from './DingTalkIcon'
 import { GuanlanSealLogo } from './GuanlanBrand'
+import { GuanlanCompanyAvatar } from './GuanlanCompanyAvatar'
 import { refreshDingTalkStatus, useDingTalkStore } from './dingtalk-status-store'
 import { logoutManagedWebSession } from './fengshen-rpc-client'
 import {
@@ -97,28 +98,28 @@ function ManagedChatHistoryRow({
   onConfirmDelete,
   onCancelDelete
 }: ManagedChatHistoryRowProps): React.JSX.Element {
+  function stopAndRun(action: () => void): React.MouseEventHandler<HTMLButtonElement> {
+    return (event) => {
+      event.stopPropagation()
+      action()
+    }
+  }
+
   if (confirming) {
+    const buttonProps = { type: 'button', disabled: deleting } as const
     return (
       <div className="group relative flex items-center gap-1 rounded-lg px-2.5 py-1.5">
         <span className="min-w-0 flex-1 truncate text-[13px] text-[#444444]">{item.title}</span>
         <button
-          type="button"
-          disabled={deleting}
-          onClick={(event) => {
-            event.stopPropagation()
-            onConfirmDelete()
-          }}
+          {...buttonProps}
+          onClick={stopAndRun(onConfirmDelete)}
           className="shrink-0 rounded bg-[#DC2626] px-2 py-0.5 text-[11px] text-white hover:bg-[#B91C1C] disabled:opacity-60"
         >
           删除
         </button>
         <button
-          type="button"
-          disabled={deleting}
-          onClick={(event) => {
-            event.stopPropagation()
-            onCancelDelete()
-          }}
+          {...buttonProps}
+          onClick={stopAndRun(onCancelDelete)}
           className="shrink-0 rounded border border-black/10 bg-white px-2 py-0.5 text-[11px] text-[#555555] disabled:opacity-60"
         >
           取消
@@ -148,10 +149,7 @@ function ManagedChatHistoryRow({
         type="button"
         aria-label="删除对话"
         title="删除对话"
-        onClick={(event) => {
-          event.stopPropagation()
-          onRequestDelete()
-        }}
+        onClick={stopAndRun(onRequestDelete)}
         className={cn(
           'flex size-6 shrink-0 items-center justify-center rounded text-[#8E8E8E] transition-opacity hover:text-[#DC2626]',
           selected
@@ -191,11 +189,7 @@ function ManagedChatHistorySection({
     const res = await deleteManagedChatSession(sessionId)
     setDeletingSessionId(null)
     setConfirmingSessionId(null)
-    if (res.ok) {
-      setDeleteError(null)
-    } else {
-      setDeleteError(res.error || '删除对话失败，请稍后重试。')
-    }
+    setDeleteError(res.ok ? null : res.error || '删除对话失败，请稍后重试。')
   }
 
   return (
@@ -246,6 +240,7 @@ export function ManagedSidebarNav({
   const chatStore = useManagedChatStore()
   const dingtalkStore = useDingTalkStore()
   const dtConnected = dingtalkStore.connection.status === 'connected'
+  const dingTalkStatusTone = dtConnected ? 'font-medium text-emerald-600' : 'text-[#8E8E8E]'
 
   useEffect(() => {
     if (!dingtalkStore.loaded && !dingtalkStore.checking) {
@@ -376,14 +371,7 @@ export function ManagedSidebarNav({
               <Icon className="size-4 shrink-0" strokeWidth={1.75} />
               <span className="flex-1">{label}</span>
               {status ? (
-                <span
-                  className={cn(
-                    'shrink-0 text-[11px]',
-                    dtConnected ? 'font-medium text-emerald-600' : 'text-[#8E8E8E]'
-                  )}
-                >
-                  {status}
-                </span>
+                <span className={cn('shrink-0 text-[11px]', dingTalkStatusTone)}>{status}</span>
               ) : null}
             </button>
           ))}
@@ -399,12 +387,12 @@ export function ManagedSidebarNav({
 
       <div className="flex shrink-0 items-center justify-between gap-2 border-t border-black/[0.06] px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
-          <span
-            aria-hidden
-            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#0D0D0D] text-xs font-medium text-white"
-          >
-            {seat.avatarChar}
-          </span>
+          <GuanlanCompanyAvatar
+            size="sidebar"
+            popoverPlacement="top-left"
+            user={userSummary}
+            editable
+          />
           <span className="truncate text-[13px] font-medium">{seat.label}</span>
           <span className="shrink-0 text-[11px] text-[#666666]">{seat.roleTag}</span>
         </div>
