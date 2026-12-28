@@ -29,7 +29,7 @@ import {
   NativeChatModelCliUpdatePrompt,
   resolveModelCliUpdatePrompt
 } from './NativeChatModelCliUpdatePrompt'
-import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { managedWebModelChoices } from './native-chat-harness-switcher-managed-models'
 
 type NativeChatModelComboboxProps = {
   choices: readonly SessionOptionSelectChoice[]
@@ -57,13 +57,7 @@ export function NativeChatModelCombobox({
   cliUpdate,
   placeholder
 }: NativeChatModelComboboxProps): React.JSX.Element {
-  const choices = useMemo(
-    () =>
-      isManagedWebClient()
-        ? rawChoices.filter((choice) => choice.value.startsWith('tenant/'))
-        : rawChoices,
-    [rawChoices]
-  )
+  const choices = useMemo(() => managedWebModelChoices(rawChoices), [rawChoices])
   const t = useTranslate()
   const searchLabel =
     placeholder ?? t('components.native-chat.composer.searchModels', 'Search models…')

@@ -14,6 +14,8 @@ import {
   PiIcon
 } from './agent-icon-glyphs'
 import { AGENT_FAVICON_ASSETS } from './agent-favicon-assets'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { GuanlanSealLogo } from '@/components/fengshen-modules/GuanlanBrand'
 
 export function AgentIcon({
   agent,
@@ -59,6 +61,11 @@ export function AgentIcon({
     return <GrokIcon size={size} className={className} />
   }
   if (agent === 'opencode' || agent === 'opencode2') {
+    if (isManagedWebClient()) {
+      return (
+        <GuanlanSealLogo size={size} className={cn(mutedClass, 'rounded-[3px]')} title="观澜" />
+      )
+    }
     return <OpenCodeIcon size={size} className={className} />
   }
   const catalogEntry = getAgentCatalog().find((a) => a.id === agent)
