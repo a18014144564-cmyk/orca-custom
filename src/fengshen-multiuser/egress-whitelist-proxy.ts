@@ -2,14 +2,10 @@ import { chmodSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { connect as netConnect, createServer as createNetServer, isIP, type Server as NetServer, type Socket } from 'node:net'
 import { dirname } from 'node:path'
+import { DEFAULT_EGRESS_ALLOWLIST_HOSTS } from './types'
 
-export const DEFAULT_DINGTALK_EGRESS_ALLOWLIST: readonly string[] = [
-  'api.dingtalk.com',
-  'alidocs.dingtalk.com',
-  'login.dingtalk.com',
-  'gw.dingtalk.com',
-  'mcp.dingtalk.com'
-]
+// Deliberately excludes oapi.dingtalk.com so HTTPS CONNECT cannot bypass the /robot/send block.
+export const DEFAULT_DINGTALK_EGRESS_ALLOWLIST: readonly string[] = [...DEFAULT_EGRESS_ALLOWLIST_HOSTS]
 
 const ALLOWED_EXTERNAL_PORTS = new Set([80, 443])
 

@@ -92,6 +92,20 @@ import { isOpencodeAcpCommand, WarmStandbyPool } from './warm-standby-pool'
 
 const WARM_STANDBY_COOLDOWN_MS = 10_000
 
+function withoutFallbackGatewayCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const childEnv = { ...env }
+  for (const key of Object.keys(childEnv)) {
+    const upper = key.toUpperCase()
+    if (
+      upper === 'ORCA_UPSTREAM_AI_FALLBACK_API_KEY' ||
+      upper === 'ORCA_UPSTREAM_AI_FALLBACK_BASE_URL'
+    ) {
+      delete childEnv[key]
+    }
+  }
+  return childEnv
+}
+
 export type ActiveFengshenExecutionContext = {
   user: FengshenUserContext
   seatDatabaseUrl: string
@@ -184,6 +198,10 @@ export class FengshenMultiUserController {
     this.aiMeteringProxy = new LocalAiMeteringProxy({
       tenantAiKey: config.tenantAiKey,
       upstreamBaseUrl: config.upstreamAiBaseUrl,
+      fallbackUpstreamBaseUrl: config.upstreamAiFallbackBaseUrl,
+      fallbackTenantAiKey: config.upstreamAiFallbackApiKey,
+      failoverCooldownMs: config.upstreamAiFailoverCooldownMs,
+      connectTimeoutMs: config.upstreamAiConnectTimeoutMs,
       quotaGuard: this.quotaGuard,
       modelTierRoutes: config.modelTierRoutes,
       checkUserActive: async (user) => {
@@ -797,7 +815,7 @@ export class FengshenMultiUserController {
         localAiProxyUrl: ctx.localAiProxyUrl,
         egressProxyUrl: ctx.egressProxyUrl,
         proxySocketDir: ctx.proxySocketDir,
-        baseEnv: process.env,
+        baseEnv: withoutFallbackGatewayCredentials(process.env),
         canSpawn
       })
     })
@@ -1495,7 +1513,7 @@ export function applyFengshenSandboxToProviderSpec<
   const wrapped = buildBwrapSpawnSpec({
     program: unwrapped.program,
     programArgs: unwrapped.args,
-    baseEnv: spec.env,
+    baseEnv: withoutFallbackGatewayCredentials(spec.env),
     user: ctx.user,
     config: ctx.config,
     seatDatabaseUrl: ctx.seatDatabaseUrl,

@@ -58,6 +58,10 @@ export type MultiUserRuntimeConfig = {
   userWorkspaceQuotaMb: number
   tenantAiKey: string
   upstreamAiBaseUrl: string
+  upstreamAiFallbackBaseUrl?: string
+  upstreamAiFallbackApiKey?: string
+  upstreamAiFailoverCooldownMs?: number
+  upstreamAiConnectTimeoutMs?: number
   egressAllowlist: string[]
   activeRevalidateTtlMs: number
   authGateUrl: string
@@ -71,11 +75,14 @@ export const SANDBOX_AI_PORT = 18080
 export const SANDBOX_EGRESS_PORT = 18081
 export const SANDBOX_PG_PORT = 5432
 
+// Phase 2 P1-4: Exclude oapi.dingtalk.com by default to prevent blind CONNECT tunnels to /robot/send.
+// Legitimate group notifications are sent under host-side controls, not via sandbox CONNECT.
 export const DEFAULT_EGRESS_ALLOWLIST_HOSTS = [
   'api.dingtalk.com',
   'alidocs.dingtalk.com',
   'login.dingtalk.com',
-  'gw.dingtalk.com'
+  'gw.dingtalk.com',
+  'mcp.dingtalk.com'
 ]
 
 export const DEFAULT_MODEL_TIER_ROUTES: Readonly<Record<string, readonly string[]>> = {
@@ -227,6 +234,20 @@ export function readMultiUserRuntimeConfig(
     userWorkspaceQuotaMb: parseIntEnv(env.ORCA_USER_WORKSPACE_QUOTA_MB, 512, 16, 10_240),
     tenantAiKey: (env.ORCA_TENANT_AI_KEY || '').trim(),
     upstreamAiBaseUrl: (env.ORCA_UPSTREAM_AI_BASE_URL || 'http://127.0.0.1:3010/v1').trim(),
+    upstreamAiFallbackBaseUrl: (env.ORCA_UPSTREAM_AI_FALLBACK_BASE_URL || '').trim(),
+    upstreamAiFallbackApiKey: (env.ORCA_UPSTREAM_AI_FALLBACK_API_KEY || '').trim(),
+    upstreamAiFailoverCooldownMs: parseIntEnv(
+      env.ORCA_UPSTREAM_AI_FAILOVER_COOLDOWN_MS,
+      60_000,
+      5_000,
+      600_000
+    ),
+    upstreamAiConnectTimeoutMs: parseIntEnv(
+      env.ORCA_UPSTREAM_AI_CONNECT_TIMEOUT_MS,
+      15_000,
+      2_000,
+      120_000
+    ),
     egressAllowlist,
     activeRevalidateTtlMs: parseIntEnv(env.ORCA_ACTIVE_REVALIDATE_TTL_MS, 30_000, 100, 30_000),
     authGateUrl: (env.ORCA_AUTH_GATE_URL || 'http://127.0.0.1:6790').trim(),
