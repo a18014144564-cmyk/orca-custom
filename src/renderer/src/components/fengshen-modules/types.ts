@@ -63,6 +63,65 @@ export function resolveDataSyncBadgeState(user: ManagedUserSummary): DataSyncBad
 export type UiModuleTier = 'zero_token' | 'skill'
 export type UiModuleScope = 'official' | 'company' | 'private'
 
+export type UiModuleParamProperty = {
+  type?: string
+  format?: string
+  enum?: string[]
+  maxLength?: number
+  title?: string
+  description?: string
+}
+
+export type UiModuleParamsSchema = {
+  type?: string
+  properties?: Record<string, UiModuleParamProperty>
+  required?: string[]
+  additionalProperties?: boolean
+}
+
+export type UiThresholdRule = {
+  op: '>=' | '<=' | '>' | '<' | '='
+  value: number
+  color: 'green' | 'yellow' | 'red'
+}
+
+export type UiReportKpiCardConfig = {
+  field: string
+  title: string
+  thresholds?: UiThresholdRule[]
+}
+
+type UiReportSectionBase = { title: string; dataset: string }
+
+export type UiReportSection =
+  | (UiReportSectionBase & { type: 'kpi'; cards: UiReportKpiCardConfig[] })
+  | { type: 'note'; title?: string; text: string }
+  | (UiReportSectionBase & { type: 'line' | 'bar'; xField: string; yFields: string[] })
+  | (UiReportSectionBase & {
+      type: 'table'
+      columns?: string[]
+      freezeFirstColumn?: boolean
+      align?: string
+      compact?: boolean
+      groupUbDistrictRows?: boolean
+    })
+
+export type UiReportLayout = { sections?: UiReportSection[] }
+
+export type UiZeroTokenDatasetResult = {
+  columns: string[]
+  rows: Record<string, unknown>[]
+  rowCount: number
+  truncated: boolean
+}
+
+export type UiModuleFilterOptions = {
+  ok: true
+  cities: string[]
+  deliveryLines: string[]
+  sourceAccounts: string[]
+}
+
 export type UiModuleItem = {
   id: string
   title: string
@@ -70,6 +129,12 @@ export type UiModuleItem = {
   tier: UiModuleTier
   scope: UiModuleScope
   sql?: string
+  queries?: Record<string, string>
+  requiredViews?: string[]
+  columnLabels?: Record<string, string>
+  paramsSchema?: UiModuleParamsSchema
+  defaultParams?: Record<string, unknown>
+  reportLayout?: UiReportLayout
   skillMd?: string
   requiresOfflineCost?: boolean
   ownerUserId?: number
@@ -77,6 +142,37 @@ export type UiModuleItem = {
   authorLabel?: string
   runCount: number
   savedTokenRuns: number
+}
+
+export function sanitizeModuleRunParams(
+  mod: UiModuleItem | null | undefined,
+  rawParams: Record<string, unknown>
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(mod?.paramsSchema?.properties ?? {})
+      .filter(([key]) => Object.prototype.hasOwnProperty.call(rawParams, key) && rawParams[key] !== undefined)
+      .map(([key, property]) => [key, property.format === 'date' && rawParams[key] === '' ? null : rawParams[key]])
+  )
+}
+
+export function getModuleReportFilterKeys(mod?: UiModuleItem | null): {
+  start?: string
+  end?: string
+  city?: string
+  business?: string
+} {
+  const properties = Object.entries(mod?.paramsSchema?.properties ?? {})
+  const find = (aliases: string[], title: RegExp, date = false): string | undefined => {
+    const matches = properties.filter(([, property]) => !date || property.format === 'date')
+    return matches.find(([key]) => aliases.includes(key.replace(/_/g, '').toLowerCase()))?.[0]
+      ?? matches.find(([, property]) => title.test(property.title ?? ''))?.[0]
+  }
+  return {
+    start: find(['startdate', 'datestart', 'datefrom', 'fromdate', 'start', 'begin', 'begindate', 'bizdatestart'], /(?:起始|开始|起点|起算|起日)/, true),
+    end: find(['enddate', 'dateend', 'dateto', 'todate', 'end', 'bizdateend'], /(?:结束|截止|终止|终点|止日)/, true),
+    city: find(['city', 'cityname'], /城市/),
+    business: find(['deliveryline', 'business', 'businessline'], /业务线/)
+  }
 }
 
 export type UiEmployeePrivateShell = {
@@ -119,6 +215,8 @@ export type UiZeroTokenRunResult = {
   groups: UiUbDistrictGroup[]
   rows: Record<string, unknown>[]
   offlineCostNotice: string | null
+  datasets?: Record<string, UiZeroTokenDatasetResult>
+  columnLabels?: Record<string, string>
 }
 
 const RAW_LEAK_RE =
