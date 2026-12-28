@@ -10,7 +10,10 @@ import { useTranslate } from '@/i18n/use-translate'
 import { Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
-import { DispatchRemoteMessageActions } from './DispatchRemoteMessageActions'
+import {
+  DispatchRemoteCollapsedRow,
+  DispatchRemoteMessageActions
+} from './DispatchRemoteMessageActions'
 import { callRuntimeRpc } from '@/runtime/rpc/calls/runtime-rpc-call'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
 import type {
@@ -26,6 +29,10 @@ import {
 } from './dispatch-model'
 import { isSameGeminiUrl } from '../../../../shared/dispatch/dispatch-session-binding'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
+import {
+  isMarkedSentToOrca,
+  useDispatchSentMarksVersion
+} from '../../../../shared/dispatch/dispatch-sent-marks'
 import { DispatchRemoteGeminiLoginModal } from './DispatchRemoteGeminiLoginModal'
 
 type Props = {
@@ -74,6 +81,8 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
       onNoticeRef.current = onNotice
     }, [onHubLoginState, onNotice])
     const [messages, setMessages] = useState<GeminiHubMessage[]>([])
+    const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
+    const marksVersion = useDispatchSentMarksVersion()
     const [draft, setDraft] = useState('')
     const [loggedIn, setLoggedIn] = useState<boolean | null>(null)
     const [loading, setLoading] = useState(false)
@@ -305,22 +314,43 @@ export const DispatchRemoteGeminiPane = React.forwardRef<DispatchGeminiPaneHandl
                 : t('dispatch.hubEmptyChat', 'Send a message below to chat via remote Gemini.')}
             </div>
           ) : (
-            messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={cn(
-                  'flex flex-col gap-2 rounded-lg border p-3 text-xs leading-relaxed select-text',
-                  msg.role === 'user'
-                    ? 'ml-auto max-w-[82%] border-border bg-muted text-foreground'
-                    : 'mr-auto max-w-[92%] border-border bg-card text-foreground'
-                )}
-              >
-                <div className="break-words whitespace-pre-wrap">{msg.text}</div>
-                {msg.role === 'model' ? (
-                  <DispatchRemoteMessageActions text={msg.text} onAction={onActionFromGemini} />
-                ) : null}
-              </div>
-            ))
+            messages.map((msg) => {
+              const isSent = msg.role === 'model' && isMarkedSentToOrca(msg.text, marksVersion)
+              const isCollapsed = isSent && !expandedIds[msg.id]
+              if (isCollapsed) {
+                return (
+                  <DispatchRemoteCollapsedRow
+                    key={msg.id}
+                    text={msg.text}
+                    onExpand={() => setExpandedIds((prev) => ({ ...prev, [msg.id]: true }))}
+                  />
+                )
+              }
+              return (
+                <div
+                  key={msg.id}
+                  className={cn(
+                    'flex flex-col gap-2 rounded-lg border p-3 text-xs leading-relaxed select-text',
+                    msg.role === 'user'
+                      ? 'ml-auto max-w-[82%] border-border bg-muted text-foreground'
+                      : 'mr-auto max-w-[92%] border-border bg-card text-foreground'
+                  )}
+                >
+                  <div className="break-words whitespace-pre-wrap">{msg.text}</div>
+                  {msg.role === 'model' ? (
+                    <DispatchRemoteMessageActions
+                      text={msg.text}
+                      onAction={onActionFromGemini}
+                      onCollapseSent={
+                        isSent
+                          ? () => setExpandedIds((prev) => ({ ...prev, [msg.id]: false }))
+                          : undefined
+                      }
+                    />
+                  ) : null}
+                </div>
+              )
+            })
           )}
           {sending ? (
             <div className="mr-auto rounded-md border border-border bg-muted/40 px-3 py-2 text-2xs text-muted-foreground">

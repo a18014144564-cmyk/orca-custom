@@ -1,5 +1,7 @@
-import { useContext } from 'react'
+import { useContext, useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import { NativeChatInSubagentSheet } from '../../subagents/native-chat-subagent-sheet-context'
+import { NativeChatInDispatchPaneContext } from '../../pane/ownership/native-chat-dispatch-pane-context'
 import { cn } from '@/lib/class-names'
 import { quietBotAnswer } from '../../../../../../shared/bot-quiet-result'
 import { useNativeChatBotAnswers } from './native-chat-bot-answer-context'
@@ -21,7 +23,11 @@ import { NativeChatAgentControls } from '../actions/NativeChatAgentControls'
 import { NativeChatImageAttachments } from '../../media/images/NativeChatImageAttachments'
 import { NativeChatForkAction } from '../actions/NativeChatForkAction'
 import { NativeChatDispatchReturnAction } from '../actions/NativeChatDispatchReturnAction'
-import { useIsReturnedToGemini } from '../../../../../../shared/dispatch/dispatch-sent-marks'
+import { NativeChatMessageTimestamp } from './NativeChatMessageTimestamp'
+import {
+  summarizeDispatchCollapsedText,
+  useIsReturnedToGemini
+} from '../../../../../../shared/dispatch/dispatch-sent-marks'
 import type { useNativeChatWorkRun } from '../../tools/runs/use-native-chat-work-run'
 import { useTranslate } from '@/i18n/use-translate'
 import { NativeChatGalleryMessageContext } from '../../media/images/gallery/native-chat-image-gallery-context'
@@ -74,7 +80,9 @@ export function NativeChatAssistantMessageRow({
   const streaming = messageIsStreaming(message, activeTurnIsWorking, trailingRun)
   const inBotChat = useNativeChatBotAnswers()
   const inSheet = useContext(NativeChatInSubagentSheet)
+  const inDispatchPane = useContext(NativeChatInDispatchPaneContext)
   const unfoldedForFind = useContext(NativeChatBotFindUnfoldedContext)
+  const [expandedReturned, setExpandedReturned] = useState(false)
   const quiet = quietBotAnswer(words, {
     botAnswer: inBotChat && message.role === 'assistant' && !unfoldedForFind,
     streaming,
@@ -94,6 +102,43 @@ export function NativeChatAssistantMessageRow({
     (endsResponse ?? (words.length > 0 && !continuesTurn)) &&
     (words.length > 0 || hasImages) &&
     activeTurnIsWorking !== true
+
+  const collapseReturned =
+    inDispatchPane &&
+    alreadyReturnedToGemini &&
+    !streaming &&
+    !isSystem &&
+    !inSheet &&
+    !unfoldedForFind &&
+    !expandedReturned
+
+  if (collapseReturned) {
+    const preview =
+      summarizeDispatchCollapsedText(words) || (hasImages ? '图片回复' : '已发回 Gemini')
+    return (
+      <div
+        ref={rowRef}
+        data-native-chat-message-author="agent"
+        className={cn('group relative max-w-full select-none', NATIVE_CHAT_ROW_LANDING_RING)}
+      >
+        <button
+          type="button"
+          onClick={() => setExpandedReturned(true)}
+          className="flex w-full items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-emerald-500/[0.12]"
+        >
+          <ChevronRight className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+          <span className="inline-flex shrink-0 items-center rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 dark:text-emerald-400">
+            ✓ 已发回 Gemini
+          </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{preview}</span>
+          <NativeChatMessageTimestamp timestamp={message.timestamp} />
+          <span className="shrink-0 text-[10px] font-medium text-emerald-600 dark:text-emerald-400">
+            展开
+          </span>
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div
@@ -153,6 +198,9 @@ export function NativeChatAssistantMessageRow({
                 markdown={words}
                 messageId={message.id}
                 hasImages={hasImages}
+                onCollapseReturned={
+                  inDispatchPane && expandedReturned ? () => setExpandedReturned(false) : undefined
+                }
               />
             </>
           }

@@ -41,10 +41,13 @@ export function buildDispatchActionBarJsSnippet(): string {
       'body.dark-theme .orca-goal-hl,[data-theme="dark"] .orca-goal-hl{color:#fbbf24!important;font-weight:700!important;}',
       '@media (prefers-color-scheme: dark){.orca-goal-hl{color:#fbbf24!important;font-weight:700!important;}}',
       'code-block .orca-goal-hl,pre .orca-goal-hl,code .orca-goal-hl{color:#fbbf24!important;font-weight:700!important;background:rgba(251,191,36,0.14);border-radius:3px;padding:0 2px;}',
-      '.orca-sent-pill{position:fixed;top:0;left:0;pointer-events:none;display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border-radius:999px;font:500 10px/1.3 system-ui,-apple-system,"PingFang SC",sans-serif;background:rgba(16,185,129,0.14);color:#059669;border:1px solid rgba(16,185,129,0.28);will-change:transform;}',
-      'body.dark-theme ~ #' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.3);}',
-      '@media (prefers-color-scheme: dark){#' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.3);}}',
-      '.orca-sent-pill[data-code-block="1"]{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.32);}'
+      '.orca-sent-pill{position:fixed;top:0;left:0;pointer-events:auto;cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font:500 10px/1.35 system-ui,-apple-system,"PingFang SC",sans-serif;background:rgba(16,185,129,0.14);color:#059669;border:1px solid rgba(16,185,129,0.3);will-change:transform;transition:background-color .15s ease;}',
+      '.orca-sent-pill:hover{background:rgba(16,185,129,0.24);}',
+      'body.dark-theme ~ #' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.32);}',
+      '@media (prefers-color-scheme: dark){#' + OVERLAY_ID + ' .orca-sent-pill{background:rgba(16,185,129,0.18);color:#34d399;border-color:rgba(52,211,153,0.32);}}',
+      '.orca-sent-pill[data-code-block="1"]{background:rgba(16,185,129,0.2);color:#34d399;border-color:rgba(52,211,153,0.36);}',
+      '.orca-code-collapsed{max-height:44px!important;overflow:hidden!important;border-radius:12px!important;opacity:0.78!important;cursor:pointer!important;}',
+      '.orca-reply-collapsed{display:block!important;max-height:46px!important;overflow:hidden!important;border-radius:10px!important;opacity:0.76!important;cursor:pointer!important;}'
     ].join('');
     (document.head || document.documentElement).appendChild(style);
   }
@@ -124,6 +127,25 @@ export function buildDispatchActionBarJsSnippet(): string {
   const barTargets = new WeakMap();
   const SENT_STORAGE_KEY = '__orca_dispatch_sent_v1';
   const sentSigs = new Set();
+  const userExpandedSigs = new Set();
+
+  function toggleSentCollapse(sig) {
+    if (!sig) return;
+    if (userExpandedSigs.has(sig)) userExpandedSigs.delete(sig);
+    else userExpandedSigs.add(sig);
+    if (typeof syncOverlay === 'function') syncOverlay();
+  }
+
+  function bindCollapsedClick(node, cls, getSig) {
+    if (node.__orcaCollapseBound) return;
+    node.__orcaCollapseBound = true;
+    node.addEventListener('click', (e) => {
+      if (!node.classList.contains(cls)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      toggleSentCollapse(getSig());
+    }, true);
+  }
 
   function orcaFp(raw) {
     const normalized = String(raw || '').replace(/\\s+/g, ' ').trim();
@@ -144,6 +166,7 @@ export function buildDispatchActionBarJsSnippet(): string {
   window.__orcaDispatchMarkSent = function(sig) {
     if (!sig) return;
     sentSigs.add(sig);
+    userExpandedSigs.delete(sig);
     while (sentSigs.size > 120) {
       const first = sentSigs.values().next().value;
       if (first) sentSigs.delete(first); else break;
@@ -152,17 +175,24 @@ export function buildDispatchActionBarJsSnippet(): string {
     if (typeof syncOverlay === 'function') syncOverlay();
   };
 
-  function getOrCreateSentPill(targetNode, isCode) {
+  function getOrCreateSentPill(targetNode, isCode, sig, isCollapsed) {
     let pill = sentPills.get(targetNode);
     if (!pill) {
-      pill = document.createElement('span');
+      pill = document.createElement('button');
+      pill.type = 'button';
       pill.className = 'orca-sent-pill';
       if (isCode) pill.setAttribute('data-code-block', '1');
-      pill.textContent = '✓ 已发 Orca';
+      pill.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        toggleSentCollapse(pill.getAttribute('data-sig') || '');
+      });
       sentPills.set(targetNode, pill);
       barTargets.set(pill, targetNode);
       ensureOverlayRoot().appendChild(pill);
     }
+    pill.setAttribute('data-sig', sig || '');
+    pill.textContent = isCollapsed ? '✓ 已发 Orca · 展开 ▾' : '✓ 已发 Orca · 收起 ▴';
     return pill;
   }
 
@@ -216,23 +246,38 @@ export function buildDispatchActionBarJsSnippet(): string {
     blocks.forEach((block) => {
       const header = block.querySelector('.code-block-decoration');
       if (!header) return;
+      const codeSig = sentSigs.size > 0 ? orcaFp(extractCodeBlockText(block)) : '';
+      const isSent = Boolean(codeSig && sentSigs.has(codeSig));
+      const isCollapsed = isSent && !userExpandedSigs.has(codeSig);
+      block.classList.toggle('orca-code-collapsed', isCollapsed);
+      if (isSent) bindCollapsedClick(block, 'orca-code-collapsed', () => orcaFp(extractCodeBlockText(block)));
+      const bRect = block.getBoundingClientRect();
+      if (isCollapsed) {
+        if (bRect.width > 120 && bRect.height > 20) {
+          placeBar(
+            getOrCreateSentPill(block, true, codeSig, true),
+            Math.max(8, bRect.right - 128),
+            bRect.top + Math.max(4, (bRect.height - 22) / 2),
+            minTop,
+            maxBottom
+          );
+        }
+        return;
+      }
       const firstBtn = header.querySelector('button');
       const rect = (firstBtn || header).getBoundingClientRect();
       if (rect.width === 0 || rect.height === 0) return;
       const left = firstBtn ? Math.max(8, rect.left - 58) : Math.max(8, rect.right - 64);
       const top = rect.top + (rect.height - 26) / 2;
       placeBar(getOrCreateCodeBar(block), left, top, minTop, maxBottom);
-      if (sentSigs.size > 0 && sentSigs.has(orcaFp(extractCodeBlockText(block)))) {
-        const bRect = block.getBoundingClientRect();
-        if (bRect.width > 90 && bRect.height > 44) {
-          placeBar(
-            getOrCreateSentPill(block, true),
-            Math.max(8, bRect.right - 82),
-            bRect.bottom - 24,
-            minTop,
-            maxBottom
-          );
-        }
+      if (isSent && bRect.width > 120 && bRect.height > 44) {
+        placeBar(
+          getOrCreateSentPill(block, true, codeSig, false),
+          Math.max(8, bRect.right - 128),
+          bRect.bottom - 24,
+          minTop,
+          maxBottom
+        );
       }
     });
   }

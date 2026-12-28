@@ -275,3 +275,22 @@ export function buildHydrateGeminiSentScript(): string {
   }
   return `(() => { if (typeof window.__orcaDispatchMarkSent === 'function') { ${JSON.stringify(fps)}.forEach(function(s){ window.__orcaDispatchMarkSent(s); }); return true; } return false; })();`
 }
+
+/** Extracts a concise single-line preview for collapsed sent/returned message cards. */
+export function summarizeDispatchCollapsedText(raw: string, maxLen = 42): string {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^\s*(?:[#>*+-]+|\d+[.)、])\s*/, '')
+        .replace(/[*_`~]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    )
+    .filter(Boolean)
+  const picked = lines.slice(0, 4).find((line) => /【[^】]+】/.test(line)) ?? lines[0] ?? ''
+  if (!picked) {
+    return ''
+  }
+  return picked.length > maxLen ? `${picked.slice(0, maxLen).trimEnd()}…` : picked
+}

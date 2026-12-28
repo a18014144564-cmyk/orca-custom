@@ -221,24 +221,24 @@ ${buildDispatchActionBarJsSnippet()}
       if (isGenerating && idx === nodes.length - 1) return;
       const actionsRow = node.querySelector(ACTIONS_SELECTOR);
       if (!actionsRow) return;
+      const replySig = sentSigs.size > 0 ? orcaFp(extractText(node)) : '';
+      const replySent = Boolean(replySig && sentSigs.has(replySig));
+      const replyCollapsed = replySent && !userExpandedSigs.has(replySig);
+      node.classList.toggle('orca-reply-collapsed', replyCollapsed);
+      if (replySent) bindCollapsedClick(node, 'orca-reply-collapsed', () => orcaFp(extractText(node)));
+      if (replyCollapsed) {
+        const nRect = node.getBoundingClientRect();
+        if (nRect.width > 120 && nRect.height > 20) placeBar(getOrCreateSentPill(node, false, replySig, true), Math.max(8, Math.min(window.innerWidth - 134, nRect.right - 130)), nRect.top + Math.max(4, (nRect.height - 22) / 2), minTop, maxBottom);
+        return;
+      }
       attachCodeBlockBars(node, minTop, maxBottom);
       const btns = actionsRow.querySelectorAll('button');
-      const anchor = btns.length > 0 ? btns[btns.length - 1] : actionsRow;
-      const rect = anchor.getBoundingClientRect();
+      const rect = (btns.length > 0 ? btns[btns.length - 1] : actionsRow).getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
         const left = Math.min(window.innerWidth - 72, rect.right + 6);
         const top = rect.top + (rect.height - 28) / 2;
         placeBar(getOrCreateResponseBar(node), left, top, minTop, maxBottom);
-        if (sentSigs.size > 0 && sentSigs.has(orcaFp(extractText(node)))) {
-          const nRect = node.getBoundingClientRect();
-          placeBar(
-            getOrCreateSentPill(node, false),
-            Math.max(left + 74, Math.min(window.innerWidth - 86, nRect.right - 84)),
-            top + 4,
-            minTop,
-            maxBottom
-          );
-        }
+        if (replySent) placeBar(getOrCreateSentPill(node, false, replySig, false), Math.max(left + 74, Math.min(window.innerWidth - 134, node.getBoundingClientRect().right - 130)), top + 4, minTop, maxBottom);
       }
     });
 

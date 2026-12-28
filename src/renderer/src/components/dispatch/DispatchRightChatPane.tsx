@@ -10,6 +10,7 @@ import { structuredAgentSessionTargetForHost } from '@/runtime/native-chat/sessi
 import { NativeChatComposerEditorOwner } from '@/components/native-chat/composer/editor/native-chat-composer-editor-owner'
 import { NativeChatHostOutageOwner } from '@/components/native-chat/host-access/native-chat-host-outage-owner'
 import { NativeChatPaneLifetime } from '@/components/native-chat/pane/ownership/native-chat-pane-lifetime'
+import { NativeChatInDispatchPaneContext } from '@/components/native-chat/pane/ownership/native-chat-dispatch-pane-context'
 import { NativeChatViewTabContext } from '@/components/native-chat/pane/ownership/native-chat-view-memory'
 import {
   LOCAL_EXECUTION_HOST_ID,
@@ -325,24 +326,26 @@ export function DispatchRightChatPane({
               >
                 <NativeChatHostOutageOwner target={target}>
                   <NativeChatComposerEditorOwner>
-                    <Suspense
-                      fallback={
-                        <div className="m-auto text-xs text-muted-foreground">
-                          {t('dispatch.loadingChatPane', 'Loading chat window…')}
-                        </div>
-                      }
-                    >
-                      <NativeChatView
-                        key={conversationKey}
-                        mode="structured"
-                        tabId={tabId}
-                        sessionId={sessionId}
-                        agent={agent}
-                        isVisible={pageVisible}
-                        isFocusedGroup={pageVisible && isChatFocused}
-                        target={target}
-                      />
-                    </Suspense>
+                    <NativeChatInDispatchPaneContext value>
+                      <Suspense
+                        fallback={
+                          <div className="m-auto text-xs text-muted-foreground">
+                            {t('dispatch.loadingChatPane', 'Loading chat window…')}
+                          </div>
+                        }
+                      >
+                        <NativeChatView
+                          key={conversationKey}
+                          mode="structured"
+                          tabId={tabId}
+                          sessionId={sessionId}
+                          agent={agent}
+                          isVisible={pageVisible}
+                          isFocusedGroup={pageVisible && isChatFocused}
+                          target={target}
+                        />
+                      </Suspense>
+                    </NativeChatInDispatchPaneContext>
                   </NativeChatComposerEditorOwner>
                 </NativeChatHostOutageOwner>
               </NativeChatPaneLifetime>

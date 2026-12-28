@@ -13,11 +13,13 @@ import { extractMessageImagesForGemini } from '@/components/dispatch/dispatch-re
 export function NativeChatDispatchReturnAction({
   markdown,
   messageId,
-  hasImages = false
+  hasImages = false,
+  onCollapseReturned
 }: {
   markdown: string
   messageId?: string
   hasImages?: boolean
+  onCollapseReturned?: () => void
 }): React.JSX.Element | null {
   const t = useTranslate()
   const sessionId = useContext(NativeChatMarkdownImageOwnerContext)?.sessionId
@@ -78,9 +80,19 @@ export function NativeChatDispatchReturnAction({
         </TooltipContent>
       </Tooltip>
       {alreadyReturned ? (
-        <span className="ml-0.5 inline-flex shrink-0 items-center rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 dark:text-emerald-400">
-          ✓ 已发回 Gemini
-        </span>
+        onCollapseReturned ? (
+          <button
+            type="button"
+            onClick={onCollapseReturned}
+            className="ml-0.5 inline-flex shrink-0 items-center rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 transition-colors hover:bg-emerald-500/20 dark:text-emerald-400"
+          >
+            ✓ 已发回 Gemini · 收起 ▴
+          </button>
+        ) : (
+          <span className="ml-0.5 inline-flex shrink-0 items-center rounded-full bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium leading-none text-emerald-600 dark:text-emerald-400">
+            ✓ 已发回 Gemini
+          </span>
+        )
       ) : null}
     </>
   )

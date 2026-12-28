@@ -6,7 +6,7 @@ import React, {
   useState,
   type ComponentRef
 } from 'react'
-import { Forward, MessageSquarePlus, Send } from 'lucide-react-native'
+import { Send } from 'lucide-react-native'
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import {
   DEFAULT_GEMINI_URL,
@@ -29,6 +29,7 @@ import {
 } from '../../../../src/shared/dispatch/dispatch-sent-marks'
 import { mobileRemoteGeminiStyles as stylesSheet } from './mobile-remote-gemini-styles'
 import { MobileRemoteGeminiLoginModal } from './MobileRemoteGeminiLoginModal'
+import { MobileRemoteGeminiMessageCard } from './MobileCollapsedSentRow'
 import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
 
 type Props = {
@@ -81,6 +82,7 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
     }, [hubHost, onHubLoginState, onNotice])
     const hubHostId = hubHost?.hostId ?? null
     const [messages, setMessages] = useState<GeminiHubMessage[]>([])
+    const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
     const [draft, setDraft] = useState('')
     const [loggedIn, setLoggedIn] = useState<boolean | null>(null)
     const [loading, setLoading] = useState(false)
@@ -322,38 +324,17 @@ export const MobileRemoteGeminiPane = React.forwardRef<MobileDispatchGeminiHandl
             </Text>
           ) : (
             messages.map((msg) => (
-              <View
+              <MobileRemoteGeminiMessageCard
                 key={msg.id}
-                style={[
-                  styles.bubble,
-                  msg.role === 'user' ? styles.userBubble : styles.modelBubble
-                ]}
-              >
-                <Text selectable style={styles.msgText}>
-                  {msg.text}
-                </Text>
-                {msg.role === 'model' ? (
-                  <View style={styles.msgIconRow}>
-                    <Pressable
-                      style={styles.msgIconBtn}
-                      accessibilityLabel={t('dispatch.sendToBound', 'Send to bound')}
-                      onPress={() => onActionFromGemini('send-bound', msg.text)}
-                    >
-                      <Forward size={15} color={colors.textMuted} />
-                    </Pressable>
-                    <Pressable
-                      style={styles.msgIconBtn}
-                      accessibilityLabel={t('dispatch.newTabDispatch', 'New tab dispatch')}
-                      onPress={() => onActionFromGemini('new-tab', msg.text)}
-                    >
-                      <MessageSquarePlus size={15} color={colors.textMuted} />
-                    </Pressable>
-                    {isMarkedSentToOrca(msg.text, marksVersion) ? (
-                      <Text style={styles.sentBadge}>✓ 已发 Orca</Text>
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
+                role={msg.role}
+                text={msg.text}
+                isSent={msg.role === 'model' && isMarkedSentToOrca(msg.text, marksVersion)}
+                isExpanded={Boolean(expandedIds[msg.id])}
+                sendLabel={t('dispatch.sendToBound', 'Send to bound')}
+                newTabLabel={t('dispatch.newTabDispatch', 'New tab dispatch')}
+                onToggleExpand={(next) => setExpandedIds((prev) => ({ ...prev, [msg.id]: next }))}
+                onAction={onActionFromGemini}
+              />
             ))
           )}
           {sending ? (

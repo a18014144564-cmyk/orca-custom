@@ -33,7 +33,8 @@ import {
   isMarkedSentToOrca,
   markReturnedToGemini,
   markSentToOrca,
-  mergeDispatchSentMarks
+  mergeDispatchSentMarks,
+  summarizeDispatchCollapsedText
 } from './dispatch-sent-marks'
 import { mergeDispatchSyncPayloads, EMPTY_DISPATCH_SYNC_PAYLOAD } from './dispatch-sync'
 import { parseDispatchAgentRead } from './dispatch-chat-read'
@@ -768,5 +769,11 @@ describe('dispatch b73 helpers', () => {
 
     mergeDispatchSentMarks({ returnedToGemini: ['id:remote-msg-9'], sentToOrca: ['remoteFp'] })
     expect(isMarkedReturnedToGemini('unrelated', 'remote-msg-9')).toBe(true)
+    expect(summarizeDispatchCollapsedText('## 【任务目标】修复转发折叠\n其余内容')).toBe(
+      '【任务目标】修复转发折叠'
+    )
+    const injected = buildDispatchInjectScript('tok-collapse')
+    expect(injected).toContain('orca-code-collapsed')
+    expect(injected).toContain('orca-reply-collapsed')
   })
 })

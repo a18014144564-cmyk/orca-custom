@@ -7,7 +7,6 @@ import {
   Plus,
   RefreshCw,
   Send,
-  Undo2,
   X
 } from 'lucide-react-native'
 import {
@@ -36,7 +35,6 @@ import {
   type DispatchChatMessageItem
 } from '../../../../src/shared/dispatch/dispatch-chat-read'
 import { resolveMobileDispatchHost } from '../../../../src/shared/dispatch/dispatch-host-route'
-import { splitTaskGoalSegments } from '../../../../src/shared/dispatch/dispatch-task-goal-highlight'
 import {
   isMarkedReturnedToGemini,
   useDispatchSentMarksVersion
@@ -53,6 +51,7 @@ import {
 } from './mobile-dispatch-actions'
 import { returnMobileChatReplyToDispatchGemini } from './mobile-dispatch-return-bridge'
 import { MobileRightChatFooter } from './MobileRightChatFooter'
+import { MobileRightChatMessageCard } from './MobileCollapsedSentRow'
 import { mobileDispatchStatusDotColor } from './MobileDispatchTaskList'
 
 export function MobileRightChatPane(props: {
@@ -90,6 +89,7 @@ export function MobileRightChatPane(props: {
   const [sending, setSending] = useState(false)
   const [editingWinId, setEditingWinId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
 
   const loadMessages = useCallback(
     async (manual = false) => {
@@ -314,55 +314,26 @@ export function MobileRightChatPane(props: {
           </Text>
         ) : (
           messages.map((msg) => (
-            <View
+            <MobileRightChatMessageCard
               key={msg.id}
-              style={[styles.bubble, msg.role === 'user' ? styles.userBubble : styles.agentBubble]}
-            >
-              {msg.role === 'user' ? (
-                splitTaskGoalSegments(msg.text).map((seg, idx) => (
-                  <Text
-                    key={idx}
-                    selectable
-                    style={
-                      seg.kind === 'goal'
-                        ? [styles.msgText, { color: colors.statusAmberText, fontWeight: '700' }]
-                        : styles.msgText
-                    }
-                  >
-                    {seg.text}
-                  </Text>
-                ))
-              ) : (
-                <Text selectable style={styles.msgText}>
-                  {msg.text}
-                </Text>
-              )}
-              {msg.role === 'assistant' && sessionId ? (
-                <View style={styles.actionRow}>
-                  <Pressable
-                    style={styles.iconBtn}
-                    accessibilityLabel={t(
-                      'dispatch.sendReplyBackToGeminiShort',
-                      'Send back to Gemini'
-                    )}
-                    onPress={() => {
-                      returnMobileChatReplyToDispatchGemini(
-                        sessionId,
-                        msg.text,
-                        props.activeWindow ?? undefined,
-                        { messageId: msg.id }
-                      )
-                      props.onSwitchToGemini?.()
-                    }}
-                  >
-                    <Undo2 size={14} color={colors.textMuted} />
-                  </Pressable>
-                  {isMarkedReturnedToGemini(msg.text, msg.id, marksVersion) ? (
-                    <Text style={styles.sentBadge}>✓ 已发回 Gemini</Text>
-                  ) : null}
-                </View>
-              ) : null}
-            </View>
+              msg={msg}
+              sessionId={sessionId}
+              isReturned={
+                msg.role === 'assistant' && isMarkedReturnedToGemini(msg.text, msg.id, marksVersion)
+              }
+              isExpanded={Boolean(expandedIds[msg.id])}
+              returnLabel={t('dispatch.sendReplyBackToGeminiShort', 'Send back to Gemini')}
+              onToggleExpand={(next) => setExpandedIds((prev) => ({ ...prev, [msg.id]: next }))}
+              onReturn={() => {
+                returnMobileChatReplyToDispatchGemini(
+                  sessionId,
+                  msg.text,
+                  props.activeWindow ?? undefined,
+                  { messageId: msg.id }
+                )
+                props.onSwitchToGemini?.()
+              }}
+            />
           ))
         )}
         <MobileRightChatFooter
