@@ -5,7 +5,27 @@ import { callFengshenRpc } from './fengshen-rpc-client'
 import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
 import { resolveUiPlatformAdminTier, type UiPlatformAdminTier } from './ManagedSidebarNav'
 
+type QuotaUsage = {
+  monthlyQuota: number | null
+  usedToday: number
+  usedMonth: number
+  requestsMonth: number
+  remainingMonth: number | null
+  usagePercent: number | null
+  warningLevel: 'normal' | 'warning' | 'exhausted'
+}
+
+type QuotaSummary = {
+  quotaConfiguredTenantCount: number
+  warningTenantCount: number
+  exhaustedTenantCount: number
+  totalUsedToday: number
+  totalUsedMonth: number
+  totalRequestsMonth: number
+}
+
 type Tenant = {
+  quotaUsage?: QuotaUsage
   tenantId: string
   slug: string
   name: string
@@ -25,6 +45,7 @@ type Scheduler = {
 type Overview = {
   actorTier: UiPlatformAdminTier
   tenants: Tenant[]
+  quotaSummary?: QuotaSummary
   scheduler: Scheduler
   browserPool: { enabled: boolean; maxActive: number; activeCount: number }
   backup: {
@@ -43,6 +64,7 @@ type Operation = {
   refresh?: boolean
 }
 type StatusChange = { tenant: Tenant; label: string }
+type QuotaEdit = { tenantId: string; label: string; monthlyQuota: number | null }
 
 const rpcPrefix = 'fengshen.platformAdmin.'
 const buttonClass =
@@ -67,6 +89,15 @@ function formatTime(value: string | null): string {
 
 function formatCount(value: number): string {
   return Number.isSafeInteger(value) && value >= 0 ? String(value) : '未知'
+}
+
+function formatQuotaAmount(value: number): string {
+  if (!Number.isSafeInteger(value) || value < 0) return '未知'
+  if (value < 10_000) return value.toLocaleString('zh-CN')
+  if (value < 100_000_000) {
+    return `${(value / 10_000).toFixed(value % 10_000 === 0 ? 0 : 1).replace(/\.0$/, '')} 万`
+  }
+  return `${(value / 100_000_000).toFixed(2).replace(/\.?0+$/, '')} 亿`
 }
 
 function customerLabel(tenant: Tenant, index: number): string {
@@ -107,7 +138,9 @@ function collectionLabel(status: string): string {
 }
 
 function SummaryCards({ overview }: { overview: Overview }): React.JSX.Element {
-  const { tenants, browserPool, backup, aiGatewayHealth } = overview
+  const { tenants, browserPool, backup, aiGatewayHealth, quotaSummary } = overview
+  const warningCount = quotaSummary?.warningTenantCount ?? 0
+  const exhaustedCount = quotaSummary?.exhaustedTenantCount ?? 0
   const cards = [
     {
       title: '客户规模',
@@ -136,19 +169,65 @@ function SummaryCards({ overview }: { overview: Overview }): React.JSX.Element {
           ? '已配备用线路'
           : '单通道运行'
         : '暂不清楚是否有备用线路'
+    },
+    {
+      title: '平台 AI 额度',
+      value: `本月已用 ${formatQuotaAmount(quotaSummary?.totalUsedMonth ?? 0)}`,
+      detail: `今日已用 ${formatQuotaAmount(quotaSummary?.totalUsedToday ?? 0)} · 已设上限 ${formatCount(quotaSummary?.quotaConfiguredTenantCount ?? 0)} 家`,
+      extra: `临近预警 ${formatCount(warningCount)} 家 · 已用尽 ${formatCount(exhaustedCount)} 家`,
+      extraClass: exhaustedCount > 0
+        ? 'text-red-700 font-medium'
+        : warningCount > 0 ? 'text-amber-700 font-medium' : 'text-[#666666]'
     }
   ]
   return (
     <section aria-label="运行总览" className="grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-3">
-      {cards.map(({ title, value, detail, extra }) => (
+      {cards.map(({ title, value, detail, extra, extraClass }) => (
         <div key={title} className={panelClass}>
           <h2 className="text-sm text-[#555555]">{title}</h2>
           <p className="mt-2 font-semibold">{value}</p>
           {detail && <p className="mt-1 text-xs text-[#666666]">{detail}</p>}
-          {extra && <p className="mt-1 text-xs text-[#666666]">{extra}</p>}
+          {extra && <p className={`mt-1 text-xs ${extraClass ?? 'text-[#666666]'}`}>{extra}</p>}
         </div>
       ))}
     </section>
+  )
+}
+
+function TenantQuotaCell({ label, usage }: { label: string; usage: QuotaUsage | undefined }): React.JSX.Element {
+  const { monthlyQuota = null, usedMonth = 0, usagePercent, warningLevel = 'normal' } = usage ?? {}
+  const percent = typeof usagePercent === 'number' && Number.isFinite(usagePercent)
+    ? Math.min(100, Math.max(0, usagePercent))
+    : 0
+  const tone = {
+    exhausted: { bar: 'bg-red-500', badge: 'bg-red-100 text-red-800', text: '已用尽' },
+    warning: { bar: 'bg-amber-500', badge: 'bg-amber-100 text-amber-800', text: '临近上限' },
+    normal: { bar: 'bg-[#D97757]', badge: 'text-[#666666]', text: `${percent}%` }
+  }[warningLevel]
+  return (
+    <td className={`${cellClass} whitespace-nowrap`}>
+      {monthlyQuota === null ? (
+        <>
+          <div>本月已用 {formatQuotaAmount(usedMonth)}</div>
+          <span className="rounded-full bg-black/[0.06] px-2 py-0.5 text-xs text-[#666666]">不限量</span>
+        </>
+      ) : (
+        <>
+          <div>{formatQuotaAmount(usedMonth)} / {formatQuotaAmount(monthlyQuota)}</div>
+          <div
+            role="progressbar"
+            aria-label={`${label}本月额度占比`}
+            aria-valuenow={percent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="mx-auto my-1 h-1.5 w-20 overflow-hidden rounded-full bg-black/10"
+          >
+            <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${percent}%` }} />
+          </div>
+          <span className={`rounded-full px-2 py-0.5 text-xs ${tone.badge}`}>{tone.text}</span>
+        </>
+      )}
+    </td>
   )
 }
 
@@ -209,6 +288,91 @@ function ConfirmTenantStatus({
           </button>
         </div>
       </div>
+    </div>,
+    document.body
+  )
+}
+
+function EditTenantQuotaDialog({ edit, onCancel, onSave }: {
+  edit: QuotaEdit
+  onCancel: () => void
+  onSave: (monthlyQuota: number | null) => void
+}): React.JSX.Element {
+  const headingId = useId()
+  const descriptionId = useId()
+  const quotaId = useId()
+  const errorId = useId()
+  const firstRef = useRef<HTMLInputElement>(null)
+  const lastRef = useRef<HTMLButtonElement>(null)
+  const [unlimited, setUnlimited] = useState(edit.monthlyQuota === null)
+  const [value, setValue] = useState(String(edit.monthlyQuota ?? ''))
+  const [invalid, setInvalid] = useState(false)
+
+  useEffect(() => { firstRef.current?.focus() }, [])
+
+  return createPortal(
+    <div className="fixed inset-0 z-[100] grid place-items-center bg-black/30 p-4 [color-scheme:light]">
+      <form
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        aria-describedby={descriptionId}
+        className="w-full max-w-sm rounded-2xl bg-white p-5 text-[#0D0D0D] shadow-xl"
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            onCancel()
+          } else if (event.key === 'Tab') {
+            const [from, to] = event.shiftKey ? [firstRef, lastRef] : [lastRef, firstRef]
+            if (document.activeElement === from.current) {
+              event.preventDefault()
+              to.current?.focus()
+            }
+          }
+        }}
+        onSubmit={(event) => {
+          event.preventDefault()
+          const amount = Number(value)
+          const validAmount = /^\d+$/.test(value) && Number.isSafeInteger(amount) &&
+            amount >= 10_000 && amount <= 1_000_000_000_000
+          if (!unlimited && !validAmount) {
+            setInvalid(true)
+            return
+          }
+          onSave(unlimited ? null : amount)
+        }}
+      >
+        <h2 id={headingId} className="font-semibold">调整月额度</h2>
+        <p id={descriptionId} className="mt-2 break-words text-sm text-[#555555]">客户：{edit.label}</p>
+        <label className="mt-4 flex items-center gap-2 text-sm">
+          <input ref={firstRef} type="checkbox" checked={unlimited} onChange={(event) => {
+            setUnlimited(event.target.checked)
+            setInvalid(false)
+          }} />
+          不限量
+        </label>
+        <label htmlFor={quotaId} className="mt-3 block text-sm">月额度</label>
+        <input
+          id={quotaId}
+          type="text"
+          inputMode="numeric"
+          value={value}
+          disabled={unlimited}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
+          onChange={(event) => { setValue(event.target.value); setInvalid(false) }}
+          className="mt-1 w-full rounded-lg border border-black/10 px-3 py-1.5 text-sm disabled:bg-black/[0.04]"
+        />
+        {invalid && (
+          <p id={errorId} role="alert" className="mt-2 text-sm text-red-700">
+            请输入 10000 至 1000000000000 之间的整数，或勾选不限量。
+          </p>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={onCancel} className={buttonClass}>取消</button>
+          <button ref={lastRef} type="submit" className={buttonClass}>保存月额度</button>
+        </div>
+      </form>
     </div>,
     document.body
   )
@@ -297,9 +461,21 @@ export default function PlatformAdminPage(): React.JSX.Element {
   const [notice, setNotice] = useState<Notice>({ text: '正在读取运维状态…' })
   const [busy, setBusy] = useState(true)
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null)
+  const [quotaEdit, setQuotaEdit] = useState<QuotaEdit | null>(null)
+  const quotaTriggerRef = useRef<HTMLButtonElement>(null)
+  const refreshRef = useRef<HTMLButtonElement>(null)
   const inFlight = useRef(false)
   const isSuperadmin =
     overview?.actorTier === 'superadmin' && resolveUiPlatformAdminTier(user) !== 'ops_readonly'
+
+  useEffect(() => {
+    const trigger = quotaTriggerRef.current
+    if (quotaEdit === null && !busy && trigger) {
+      const target = trigger.isConnected ? trigger : refreshRef.current
+      target?.focus()
+      quotaTriggerRef.current = null
+    }
+  }, [quotaEdit, busy])
 
   const loadOverview = useCallback(async () => {
     try {
@@ -397,6 +573,20 @@ export default function PlatformAdminPage(): React.JSX.Element {
     })
   }
 
+  function saveTenantQuota(monthlyQuota: number | null): void {
+    if (!isSuperadmin || !quotaEdit || inFlight.current) return
+    const { tenantId } = quotaEdit
+    setQuotaEdit(null)
+    void runOperation({
+      perform: async () => {
+        await callFengshenRpc(`${rpcPrefix}setTenantQuota`, { tenantId, monthlyQuota })
+        return { text: '月额度已更新。' }
+      },
+      failure: '未能保存月额度，请稍后重试。',
+      refresh: true
+    })
+  }
+
   function saveScheduler(): void {
     if (!isSuperadmin || !draft) {
       return
@@ -419,7 +609,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
   }
 
   return (
-    <div inert={statusChange !== null} className="min-h-0 flex-1 overflow-y-auto bg-[#F9F9F9] p-3 sm:p-5">
+    <div inert={statusChange !== null || quotaEdit !== null} className="min-h-0 flex-1 overflow-y-auto bg-[#F9F9F9] p-3 sm:p-5">
       <div className="flex flex-col gap-4">
         <header className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -431,6 +621,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
             )}
           </div>
           <button
+            ref={refreshRef}
             type="button"
             disabled={busy}
             onClick={() => void refreshOverview()}
@@ -456,7 +647,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
                   <thead className="border-y border-black/10 text-[#555555]">
                     <tr>
                       <th scope="col" className={firstCellClass}>客户名称</th>
-                      {['服务状态', '绑定城市', '采集状态', '调度方式', '操作'].map((heading) => (
+                      {['服务状态', '绑定城市', '采集状态', '调度方式', '本月额度', '操作'].map((heading) => (
                         <th key={heading} scope="col" className={`${cellClass} whitespace-nowrap`}>{heading}</th>
                       ))}
                     </tr>
@@ -486,6 +677,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
                             </div>
                           </td>
                           <td className={cellClass}>{tenant.inGuanlanScheduler ? '观澜独立调度' : '老系统调度'}</td>
+                          <TenantQuotaCell label={label} usage={tenant.quotaUsage} />
                           <td className={cellClass}>
                             <div className="flex flex-wrap justify-center gap-1.5 whitespace-nowrap">
                               <button type="button" disabled={busy} onClick={() => triggerCollection(tenant.tenantId)} className={buttonClass}>
@@ -495,6 +687,17 @@ export default function PlatformAdminPage(): React.JSX.Element {
                                 <>
                                   <button type="button" disabled={busy} onClick={() => syncTenantSeats(tenant.tenantId)} className={buttonClass}>
                                     同步权限视图
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={(event) => {
+                                      quotaTriggerRef.current = event.currentTarget
+                                      setQuotaEdit({ tenantId: tenant.tenantId, label, monthlyQuota: tenant.quotaUsage?.monthlyQuota ?? null })
+                                    }}
+                                    className={buttonClass}
+                                  >
+                                    调整月额度
                                   </button>
                                   <button
                                     type="button"
@@ -515,7 +718,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
                       )
                     })}
                     {overview.tenants.length === 0 && (
-                      <tr><td colSpan={6} className={cellClass}>暂无客户</td></tr>
+                      <tr><td colSpan={7} className={cellClass}>暂无客户</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -529,6 +732,9 @@ export default function PlatformAdminPage(): React.JSX.Element {
       </div>
       {statusChange && (
         <ConfirmTenantStatus change={statusChange} onCancel={() => setStatusChange(null)} onConfirm={confirmTenantStatus} />
+      )}
+      {isSuperadmin && quotaEdit && (
+        <EditTenantQuotaDialog edit={quotaEdit} onCancel={() => setQuotaEdit(null)} onSave={saveTenantQuota} />
       )}
     </div>
   )

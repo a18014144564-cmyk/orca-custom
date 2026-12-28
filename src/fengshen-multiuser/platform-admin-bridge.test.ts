@@ -8,6 +8,7 @@ import { FengshenMultiUserController } from './hooks'
 import { NonceReplayCache, verifyHmacRequest } from './internal-hmac-server'
 import {
   fetchPlatformAdminOverviewLoopback,
+  setPlatformAdminTenantQuotaLoopback,
   setPlatformAdminTenantStatusLoopback,
   syncPlatformAdminTenantSeatsLoopback,
   triggerPlatformAdminCollectionLoopback,
@@ -24,7 +25,11 @@ const secret = 'test-platform-signing-secret'
 const databaseUrl = 'postgresql://seat:password@localhost/private_db'
 const gatewayUrl = 'https://gateway.invalid/v1'
 const gatewayKey = 'gateway-test-credential'
-const leaked = { databaseUrl, password: 'seat-leak', base_url: gatewayUrl, apiKey: gatewayKey, hmacSecret: secret }
+const leaked = {
+  databaseUrl, password: 'seat-leak', base_url: gatewayUrl, apiKey: gatewayKey, hmacSecret: secret,
+  employeeName: '测试员工姓名', employeeId: 'employee-private-id', databaseName: 'private_db',
+  chatContent: 'private-chat-content', filePath: '/private/employee.txt'
+}
 const admin: FengshenUserContext = {
   tenantId: actorTenantId.toUpperCase(),
   tenantSlug: 'platform',
@@ -63,8 +68,27 @@ const overview = {
       active_alert_kind: 'collection_delayed',
       ...leaked
     },
+    quota_usage: {
+      monthly_token_quota: 10_000,
+      used_today: 600,
+      used_month: 3_505,
+      requests_month: 12,
+      remaining_month: 6_495,
+      usage_percent: 35.06,
+      warning_level: 'normal',
+      ...leaked
+    },
     ...leaked
   }],
+  quota_summary: {
+    quota_configured_tenant_count: 1,
+    warning_tenant_count: 0,
+    exhausted_tenant_count: 0,
+    total_used_today: 600,
+    total_used_month: 3_505,
+    total_requests_month: 12,
+    ...leaked
+  },
   scheduler: {
     tenant_ids: [tenantId, databaseUrl],
     browser_pool_enabled: true,
@@ -131,7 +155,8 @@ const wireAdmin = {
   tenant_slug: admin.tenantSlug
 }
 
-it('signs the full query and exact body bytes for all five loopback methods', async () => {
+it('signs the full query and exact body bytes for all platform admin loopback methods', async () => {
+  const quotas = [25_000, 10_000, 1_000_000_000_000, null] as const
   const nonceCache = new NonceReplayCache()
   const seen: { method: string; path: string; body: unknown; verified: boolean }[] = []
   const server = createServer(async (req, res) => {
@@ -185,6 +210,10 @@ it('signs the full query and exact body bytes for all five loopback methods', as
       ...options, tenantId: tenantId.toUpperCase(), taskKey: 'orders', accountId: 42
     })).toEqual({ ok: true, tenantId, queued: true, taskKeys: ['orders', 'seat_sync'] })
     await setPlatformAdminTenantStatusLoopback({ ...options, tenantId, enabled: false })
+    for (const monthlyQuota of quotas) {
+      expect(await setPlatformAdminTenantQuotaLoopback({ ...options, tenantId: tenantId.toUpperCase(), monthlyQuota }))
+        .toEqual({ ok: true, tenantId, monthlyQuota })
+    }
     expect(await updatePlatformAdminSchedulerConfigLoopback({
       ...options,
       config: {
@@ -222,6 +251,10 @@ it('signs the full query and exact body bytes for all five loopback methods', as
         method: 'POST', path: `${tenantPath}/status`, verified: true,
         body: { actor: wireAdmin, enabled: false }
       },
+      ...quotas.map((monthlyQuota) => ({
+        method: 'POST', path: `${tenantPath}/quota`, verified: true,
+        body: { actor: wireAdmin, monthly_token_quota: monthlyQuota }
+      })),
       {
         method: 'POST', path: '/internal/platform-admin/scheduler-config', verified: true,
         body: {
@@ -251,8 +284,16 @@ it('signs the full query and exact body bytes for all five loopback methods', as
           alertSummary: '采集延迟，请关注',
           lastSuccessAt: '2026-12-28T08:15:00+00:00',
           activeAlertKind: 'collection_delayed'
+        },
+        quotaUsage: {
+          monthlyQuota: 10_000, usedToday: 600, usedMonth: 3_505, requestsMonth: 12,
+          remainingMonth: 6_495, usagePercent: 35.1, warningLevel: 'normal'
         }
       }],
+      quotaSummary: {
+        quotaConfiguredTenantCount: 1, warningTenantCount: 0, exhaustedTenantCount: 0,
+        totalUsedToday: 600, totalUsedMonth: 3_505, totalRequestsMonth: 12
+      },
       scheduler: { tenantIds: [tenantId], browserPoolEnabled: true, browserPoolMaxActive: 2, allowBrowserRefresh: true },
       browserPool: {
         enabled: true,
@@ -289,6 +330,82 @@ it('signs the full query and exact body bytes for all five loopback methods', as
       server.closeAllConnections()
     })
   }
+})
+
+it('projects quota warnings, unlimited tenants and missing or malformed counters', async () => {
+  const fetchImpl = vi.fn(async () => jsonResponse({
+    tenants: [
+      {
+        tenantId,
+        quotaUsage: {
+          monthlyQuota: 20_000, usedToday: 1_000, usedMonth: 16_000, requestsMonth: 100,
+          remainingMonth: -1, usagePercent: -1, warningLevel: leaked.employeeName, ...leaked
+        }
+      },
+      {
+        tenantId: actorTenantId,
+        quota_usage: { monthly_quota: 10_000, used_month: 12_000, ...leaked }
+      },
+      {
+        tenantId: 'ffb43210-1234-1234-abcd-123456789abd',
+        quotaUsage: {
+          monthlyQuota: null, usedToday: 30, usedMonth: 300, requestsMonth: 2,
+          remainingMonth: 10, usagePercent: 80, warningLevel: 'exhausted', ...leaked
+        }
+      },
+      { tenantId: 'ffb43210-1234-1234-abcd-123456789abe' },
+      {
+        tenantId: 'ffb43210-1234-1234-abcd-123456789abf',
+        quotaUsage: { monthlyQuota: 9_999, usedToday: -1, usedMonth: '25', requestsMonth: 2.5, ...leaked }
+      },
+      {
+        tenantId: 'ffb43210-1234-1234-abcd-123456789ab0',
+        quotaUsage: {
+          monthlyQuota: 10_000, usedMonth: 1, remainingMonth: 9_000,
+          usagePercent: 120, warningLevel: 'warning'
+        }
+      }
+    ],
+    quotaSummary: {
+      quotaConfiguredTenantCount: 3, warningTenantCount: 2, exhaustedTenantCount: 1,
+      totalUsedToday: -1, totalUsedMonth: 28_301, totalRequestsMonth: '102', ...leaked
+    }
+  }))
+  const result = await fetchPlatformAdminOverviewLoopback({ ...baseOptions, fetchImpl })
+  const emptyUsage = {
+    monthlyQuota: null, usedToday: 0, usedMonth: 0, requestsMonth: 0,
+    remainingMonth: null, usagePercent: null, warningLevel: 'normal'
+  }
+  expect(result.tenants.map(({ quotaUsage }) => quotaUsage)).toEqual([
+    {
+      monthlyQuota: 20_000, usedToday: 1_000, usedMonth: 16_000, requestsMonth: 100,
+      remainingMonth: 4_000, usagePercent: 80, warningLevel: 'warning'
+    },
+    {
+      monthlyQuota: 10_000, usedToday: 0, usedMonth: 12_000, requestsMonth: 0,
+      remainingMonth: 0, usagePercent: 100, warningLevel: 'exhausted'
+    },
+    { ...emptyUsage, usedToday: 30, usedMonth: 300, requestsMonth: 2 },
+    emptyUsage,
+    emptyUsage,
+    {
+      monthlyQuota: 10_000, usedToday: 0, usedMonth: 1, requestsMonth: 0,
+      remainingMonth: 9_000, usagePercent: 100, warningLevel: 'warning'
+    }
+  ])
+  expect(result.quotaSummary).toEqual({
+    quotaConfiguredTenantCount: 3, warningTenantCount: 2, exhaustedTenantCount: 1,
+    totalUsedToday: 0, totalUsedMonth: 28_301, totalRequestsMonth: 0
+  })
+})
+
+it('defaults a missing quota summary to zero counters', async () => {
+  const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }))
+  const result = await fetchPlatformAdminOverviewLoopback({ ...baseOptions, fetchImpl })
+  expect(result.quotaSummary).toEqual({
+    quotaConfiguredTenantCount: 0, warningTenantCount: 0, exhaustedTenantCount: 0,
+    totalUsedToday: 0, totalUsedMonth: 0, totalRequestsMonth: 0
+  })
 })
 
 it('omits invalid actor tenant identifiers and sends readonly flags even for a misflagged admin', async () => {
@@ -378,10 +495,12 @@ it('omits blank or overlong POST slugs and task key arrays with no valid identif
   }
 })
 
+const quotaRpc = ['setTenantQuota', { tenantId, monthlyQuota: 25_000 }] as const
 const rpcCases = [
   ['overview', {}],
   ['triggerCollection', { tenantId }],
   ['setTenantStatus', { tenantId, enabled: true }],
+  quotaRpc,
   ['updateSchedulerConfig', { config: { browserPoolMaxActive: 3 } }],
   ['syncTenantSeats', { tenantId }]
 ] as const
@@ -390,9 +509,28 @@ const bridgeCalls = [
   fetchPlatformAdminOverviewLoopback,
   triggerPlatformAdminCollectionLoopback,
   setPlatformAdminTenantStatusLoopback,
+  setPlatformAdminTenantQuotaLoopback,
   updatePlatformAdminSchedulerConfigLoopback,
   syncPlatformAdminTenantSeatsLoopback
 ] as const
+
+const invalidMonthlyQuotas = [undefined, 9_999, 1_000_000_000_001, -1, 10_000.5, '10000', true, NaN, Infinity]
+
+it('rejects an invalid tenant ID or monthly quota before fetching', async () => {
+  const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }))
+  const options = { ...baseOptions, fetchImpl, tenantId }
+  await expect(setPlatformAdminTenantQuotaLoopback({
+    ...options, tenantId: `${tenantId}\n`, monthlyQuota: 9_999
+  })).rejects.toMatchObject({ code: 'invalid_tenant_id' })
+  for (const monthlyQuota of invalidMonthlyQuotas) {
+    await expect(setPlatformAdminTenantQuotaLoopback({
+      ...options, monthlyQuota: monthlyQuota as number
+    })).rejects.toMatchObject({
+      code: 'invalid_monthly_quota', message: '月额度必须为不限量，或 10000 至 1000000000000 之间的整数。'
+    })
+  }
+  expect(fetchImpl).not.toHaveBeenCalled()
+})
 
 const employee = { ...admin, isSuperAdmin: false, role: 'employee' }
 const customerBoss = { ...employee, isBoss: true, role: 'boss' }
@@ -401,7 +539,7 @@ const misflagged = { ...admin, roleCodes: ['Ops_ReadOnly'] }
 
 it('rechecks permissions for direct bridge callers before fetching', async () => {
   const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }))
-  const input = { ...baseOptions, fetchImpl, tenantId, enabled: true, config: {} }
+  const input = { ...baseOptions, fetchImpl, tenantId, enabled: true, config: {}, monthlyQuota: 25_000 }
   for (const actor of [employee, customerBoss]) {
     for (const call of bridgeCalls) {
       await expect(call({ ...input, actor })).rejects.toMatchObject({ code: 'platform_admin_forbidden' })
@@ -426,7 +564,7 @@ it('enforces the role matrix and active-account check at the RPC boundary', asyn
     )
     type ActiveResult = Awaited<ReturnType<typeof controller.revalidator.ensureActive>>
     const revalidate = vi.spyOn(controller.revalidator, 'ensureActive').mockResolvedValue({ active: true } as ActiveResult)
-    const call = (actor: FengshenUserContext, [method, params]: (typeof rpcCases)[number]) =>
+    const call = (actor: FengshenUserContext, [method, params]: readonly [string, Record<string, unknown>]) =>
       controller.handleBuiltinRpc(
         { id: 'request', method: `fengshen.platformAdmin.${method}`, params },
         { userContext: actor, deviceId: 'device', boundAt: 0, lastSeenAt: 0 }
@@ -456,10 +594,33 @@ it('enforces the role matrix and active-account check at the RPC boundary', asyn
     }
 
     fetchImpl.mockClear()
+    revalidate.mockClear()
     for (const rpc of rpcCases) {
-      expect(await call(admin, rpc)).toMatchObject({ handled: true, ok: true })
+      const response = await call(admin, rpc)
+      expect(response).toMatchObject({ handled: true, ok: true })
+      if (rpc === quotaRpc) {
+        expect(response).toEqual({ handled: true, ok: true, result: { ok: true, ...quotaRpc[1] } })
+      }
     }
-    expect(fetchImpl).toHaveBeenCalledTimes(5)
+    expect(fetchImpl).toHaveBeenCalledTimes(rpcCases.length)
+    expect(revalidate).toHaveBeenCalledTimes(rpcCases.length)
+
+    fetchImpl.mockClear()
+    for (const monthlyQuota of invalidMonthlyQuotas) {
+      expect(await call(admin, ['setTenantQuota', { tenantId, monthlyQuota }])).toMatchObject({
+        handled: true, ok: false, code: 'invalid_monthly_quota'
+      })
+    }
+    expect(fetchImpl).not.toHaveBeenCalled()
+
+    for (const [status, code, message] of [
+      [400, 'invalid_monthly_quota', '月额度设置不合法，请重新输入。'],
+      [404, 'tenant_not_found', '未找到对应客户。']
+    ] as const) {
+      fetchImpl.mockResolvedValueOnce(jsonResponse({ detail: { code, message: databaseUrl, ...leaked } }, { status }))
+      expect(await call(admin, quotaRpc)).toEqual({ handled: true, ok: false, code, message })
+    }
+
     fetchImpl.mockResolvedValueOnce(jsonResponse({ retry_after_seconds: 19, ...leaked }, { status: 429 }))
     expect(await call(admin, rpcCases[1])).toMatchObject({
       handled: true, ok: false, code: 'platform_admin_rate_limited', retryAfterSeconds: 19
