@@ -126,34 +126,161 @@ export function computeOnTheHourJitterMs(
   return (value % (maxJitterSec + 1)) * 1000
 }
 
-type DailyUsageDiskState = {
-  version: 1
-  daily: Record<string, Record<string, { username: string; tokens: number }>>
-  customCaps: Record<string, number | null> // null = explicitly unlocked by boss
+export function toBeijingDateKey(now: Date = new Date()): string {
+  return new Date(now.getTime() + 8 * 60 * 60_000).toISOString().slice(0, 10)
+}
+
+export function toBeijingMonthKey(now: Date = new Date()): string {
+  return toBeijingDateKey(now).slice(0, 7)
+}
+
+const OPS_READONLY_ROLES = ['ops_readonly', 'ops_support', 'auditor_readonly']
+
+export function isOpsReadonlyUser(user: Pick<FengshenUserContext, 'role' | 'roleCodes'>): boolean {
+  return [user.role, ...user.roleCodes].some((role) =>
+    OPS_READONLY_ROLES.includes(role.trim().toLowerCase())
+  )
+}
+
+export function canManageTeamUsage(
+  user: Pick<FengshenUserContext, 'isBoss' | 'isSuperAdmin' | 'role' | 'roleCodes'>
+): boolean {
+  return (
+    !isOpsReadonlyUser(user) &&
+    (user.isBoss === true ||
+      user.isSuperAdmin === true ||
+      ['owner', 'admin', 'caopan'].includes(user.role.trim().toLowerCase()) ||
+      user.roleCodes.some((role) => ['boss', 'admin', 'caopan'].includes(role.trim().toLowerCase())))
+  )
+}
+
+export type UsageModelTier = 'simple' | 'pro' | 'ultra' | 'other'
+export type TierTokenBreakdown = Record<UsageModelTier, number>
+
+type UsageTotals = { tokens: number; requests: number; byTier: TierTokenBreakdown }
+export type DailyUserUsageRecord = UsageTotals & { username: string }
+export type MonthlyArchiveEntry = UsageTotals & { users: Record<string, DailyUserUsageRecord> }
+export type UsageDiskStateV2 = {
+  version: 2
+  daily: Record<string, Record<string, DailyUserUsageRecord>>
+  monthlyArchive: Record<string, MonthlyArchiveEntry>
+  customCaps: Record<string, number | null>
+  monthlyQuotaOverride?: number | null
+}
+
+export type UsageQuotaSummaryResult = {
+  period: 'today' | 'month'
+  dateKey: string
+  monthKey: string
+  canManageTeam: boolean
+  personal: {
+    usedToday: number
+    usedMonth: number
+    requestsToday: number
+    requestsMonth: number
+    dailyCap: number | null
+    remainingToday: number | null
+    capExceededToday: boolean
+  }
+  company: {
+    monthlyQuota: number | null
+    usedToday: number
+    usedMonth: number
+    requestsToday: number
+    requestsMonth: number
+    remainingMonth: number | null
+    usagePercent: number | null
+    quotaExceededMonth: boolean
+  }
+  tierBreakdown: TierTokenBreakdown | null
+  leaderboard: Array<{
+    rank: number
+    userId: number
+    displayName: string
+    requests: number
+    used: number
+    sharePercent: number
+    dailyCap: number | null
+    isCapExceeded: boolean
+  }> | null
 }
 
 export type TokenCapCheckResult =
   | { allowed: true; usedToday: number; cap: number | null }
-  | { allowed: false; usedToday: number; cap: number; message: string }
+  | {
+      allowed: false
+      usedToday: number
+      cap: number
+      message: string
+      reason?: 'company_monthly_quota_exceeded' | 'daily_token_cap_exceeded'
+    }
 
-/**
- * Tracks per-employee daily token usage against the company shared ORCA_TENANT_AI_KEY,
- * enforces a non-owner soft cap (unlockable by boss), and normalizes upstream 402 errors.
- */
+const USAGE_MODEL_TIERS = ['simple', 'pro', 'ultra', 'other'] as const
+
+function emptyUsageTotals(): UsageTotals {
+  return { tokens: 0, requests: 0, byTier: { simple: 0, pro: 0, ultra: 0, other: 0 } }
+}
+
+function addUsage(target: UsageTotals, source: UsageTotals): void {
+  target.tokens += source.tokens
+  target.requests += source.requests
+  for (const tier of USAGE_MODEL_TIERS) {
+    target.byTier[tier] += source.byTier[tier]
+  }
+}
+
+function addUserUsage(
+  users: Record<string, DailyUserUsageRecord>,
+  uid: string,
+  source: DailyUserUsageRecord
+): void {
+  if (!/^[1-9]\d*$/.test(uid)) {
+    return
+  }
+  const target = (users[uid] ??= { username: source.username, ...emptyUsageTotals() })
+  target.username = source.username
+  addUsage(target, source)
+}
+
+type PersistedDailyUsage = Record<
+  string,
+  Record<string, Pick<DailyUserUsageRecord, 'username' | 'tokens'> & Partial<UsageTotals>>
+>
+
+function normalizeDailyUsage(daily: PersistedDailyUsage): UsageDiskStateV2['daily'] {
+  const normalized: UsageDiskStateV2['daily'] = {}
+  for (const [dayKey, records] of Object.entries(daily)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey) || !records || typeof records !== 'object') {
+      continue
+    }
+    const users: Record<string, DailyUserUsageRecord> = {}
+    normalized[dayKey] = users
+    for (const [uid, rec] of Object.entries(records)) {
+      if (!/^[1-9]\d*$/.test(uid) || !rec || !Number.isFinite(rec.tokens) || rec.tokens < 0) {
+        continue
+      }
+      users[uid] = {
+        username: rec.username,
+        tokens: rec.tokens,
+        requests: rec.requests ?? (rec.tokens > 0 ? 1 : 0),
+        byTier: rec.byTier ?? { simple: 0, pro: 0, ultra: 0, other: rec.tokens }
+      }
+    }
+  }
+  return normalized
+}
+
 export class DailyTokenQuotaGuard {
   private readonly filePath: string
-  private state: DailyUsageDiskState = { version: 1, daily: {}, customCaps: {} }
+  private state: UsageDiskStateV2 = { version: 2, daily: {}, monthlyArchive: {}, customCaps: {} }
 
   constructor(
     tenantRoot: string,
-    private readonly defaultDailySoftCap = 200_000
+    private readonly defaultDailySoftCap = 200_000,
+    private readonly defaultMonthlyCompanyQuota: number | null = null
   ) {
     this.filePath = join(resolve(tenantRoot), 'usage_daily.json')
     this.load()
-  }
-
-  private todayKey(now = new Date()): string {
-    return now.toISOString().slice(0, 10)
   }
 
   private load(): void {
@@ -161,13 +288,19 @@ export class DailyTokenQuotaGuard {
       return
     }
     try {
-      const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<DailyUsageDiskState>
+      const parsed = JSON.parse(readFileSync(this.filePath, 'utf8')) as Partial<
+        Omit<UsageDiskStateV2, 'daily' | 'version'> & { daily: PersistedDailyUsage }
+      >
       if (parsed && typeof parsed === 'object') {
         this.state = {
-          version: 1,
-          daily: parsed.daily && typeof parsed.daily === 'object' ? parsed.daily : {},
+          version: 2,
+          daily: normalizeDailyUsage(parsed.daily ?? {}),
+          monthlyArchive: parsed.monthlyArchive ?? {},
           customCaps:
-            parsed.customCaps && typeof parsed.customCaps === 'object' ? parsed.customCaps : {}
+            parsed.customCaps && typeof parsed.customCaps === 'object' ? parsed.customCaps : {},
+          ...(parsed.monthlyQuotaOverride !== undefined && {
+            monthlyQuotaOverride: parsed.monthlyQuotaOverride
+          })
         }
       }
     } catch {
@@ -204,16 +337,46 @@ export class DailyTokenQuotaGuard {
     return this.defaultDailySoftCap
   }
 
+  effectiveMonthlyCompanyQuota(): number | null {
+    const override = this.state.monthlyQuotaOverride
+    return override === undefined ? this.defaultMonthlyCompanyQuota : override
+  }
+
+  private monthDayKeys(monthKey: string): string[] {
+    return Object.keys(this.state.daily).filter((dayKey) => dayKey.startsWith(`${monthKey}-`))
+  }
+
+  private companyMonthUsed(monthKey: string): number {
+    let used = this.state.monthlyArchive[monthKey]?.tokens ?? 0
+    for (const dayKey of this.monthDayKeys(monthKey)) {
+      for (const record of Object.values(this.state.daily[dayKey])) {
+        used += record.tokens
+      }
+    }
+    return used
+  }
+
   checkCanConsume(
     user: Pick<FengshenUserContext, 'userId' | 'isBoss'>,
     now = new Date()
   ): TokenCapCheckResult {
-    const day = this.todayKey(now)
-    const usedToday = this.state.daily[day]?.[String(user.userId)]?.tokens ?? 0
+    const dayKey = toBeijingDateKey(now)
+    const usedToday = this.state.daily[dayKey]?.[String(user.userId)]?.tokens ?? 0
+    const monthlyQuota = this.effectiveMonthlyCompanyQuota()
+    if (monthlyQuota !== null && this.companyMonthUsed(dayKey.slice(0, 7)) >= monthlyQuota) {
+      return {
+        allowed: false,
+        reason: 'company_monthly_quota_exceeded',
+        usedToday,
+        cap: monthlyQuota,
+        message: COMPANY_QUOTA_EXHAUSTED_MESSAGE
+      }
+    }
     const cap = this.effectiveCapFor(user)
     if (cap !== null && usedToday >= cap) {
       return {
         allowed: false,
+        reason: 'daily_token_cap_exceeded',
         usedToday,
         cap,
         message: '您今日参谋对话额度已达上限，请联系企业管理员调整今日额度。'
@@ -222,27 +385,55 @@ export class DailyTokenQuotaGuard {
     return { allowed: true, usedToday, cap }
   }
 
+  compactArchive(now = new Date(), retentionDays = 90): void {
+    const monthKey = toBeijingMonthKey(now)
+    const cutoffKey = toBeijingDateKey(new Date(now.getTime() - retentionDays * 24 * 60 * 60_000))
+    const expiredDays = Object.keys(this.state.daily)
+      .filter((dayKey) => dayKey < cutoffKey && dayKey.slice(0, 7) !== monthKey)
+      .sort()
+    for (const dayKey of expiredDays) {
+      const archiveMonthKey = dayKey.slice(0, 7)
+      const archive = (this.state.monthlyArchive[archiveMonthKey] ??= {
+        ...emptyUsageTotals(),
+        users: {}
+      })
+      for (const [uid, record] of Object.entries(this.state.daily[dayKey])) {
+        addUsage(archive, record)
+        addUserUsage(archive.users, uid, record)
+      }
+      delete this.state.daily[dayKey]
+    }
+  }
+
   recordUsage(
     user: Pick<FengshenUserContext, 'userId' | 'username'>,
     tokens: number,
-    now = new Date()
+    now = new Date(),
+    tier: UsageModelTier = 'other'
   ): number {
+    const dayKey = toBeijingDateKey(now)
+    const uid = String(user.userId)
     if (!Number.isFinite(tokens) || tokens <= 0) {
-      return this.state.daily[this.todayKey(now)]?.[String(user.userId)]?.tokens ?? 0
+      return this.state.daily[dayKey]?.[uid]?.tokens ?? 0
     }
-    const day = this.todayKey(now)
-    const dayMap = (this.state.daily[day] ??= {})
-    const key = String(user.userId)
-    const prev = dayMap[key]?.tokens ?? 0
-    const next = prev + Math.round(tokens)
-    dayMap[key] = { username: user.username, tokens: next }
+    const users = (this.state.daily[dayKey] ??= {})
+    const record = (users[uid] ??= { username: user.username, ...emptyUsageTotals() })
+    const roundedTokens = Math.round(tokens)
+    record.username = user.username
+    record.tokens += roundedTokens
+    record.requests += 1
+    record.byTier[tier] += roundedTokens
+    this.compactArchive(now)
     this.persist()
-    return next
+    return record.tokens
   }
 
   setUserDailyCap(actor: FengshenUserContext, targetUserId: number, newCap: number | null): void {
-    if (!actor.isBoss) {
+    if (!canManageTeamUsage(actor)) {
       throw new Error('仅企业管理员（老板）可调整员工每日算力上限。')
+    }
+    if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+      throw new Error('员工用户 ID 必须为正整数。')
     }
     if (newCap !== null && (!Number.isInteger(newCap) || newCap <= 0)) {
       throw new Error('每日额度上限必须为正整数或 null（不限）。')
@@ -251,13 +442,109 @@ export class DailyTokenQuotaGuard {
     this.persist()
   }
 
+  getUsageSummary(
+    actor: FengshenUserContext,
+    period: 'today' | 'month' = 'month',
+    now = new Date()
+  ): UsageQuotaSummaryResult {
+    const dateKey = toBeijingDateKey(now)
+    const monthKey = toBeijingMonthKey(now)
+    const canManageTeam = canManageTeamUsage(actor)
+    const actorId = String(actor.userId)
+    const todayUsers = this.state.daily[dateKey] ?? {}
+    const monthUsers: Record<string, DailyUserUsageRecord> = {}
+    const today = emptyUsageTotals()
+    const month = emptyUsageTotals()
+    const personalMonth = emptyUsageTotals()
+    const collectMonthUser = (uid: string, record: DailyUserUsageRecord): void => {
+      if (uid === actorId) {
+        addUsage(personalMonth, record)
+      }
+      if (canManageTeam && period === 'month') {
+        addUserUsage(monthUsers, uid, record)
+      }
+    }
+    const archived = this.state.monthlyArchive[monthKey]
+    if (archived) {
+      addUsage(month, archived)
+      for (const [uid, record] of Object.entries(archived.users)) {
+        collectMonthUser(uid, record)
+      }
+    }
+    for (const dayKey of this.monthDayKeys(monthKey).sort()) {
+      for (const [uid, record] of Object.entries(this.state.daily[dayKey])) {
+        addUsage(month, record)
+        if (dayKey === dateKey) {
+          addUsage(today, record)
+        }
+        collectMonthUser(uid, record)
+      }
+    }
+
+    const usedToday = todayUsers[actorId]?.tokens ?? 0
+    const dailyCap = this.effectiveCapFor(actor)
+    const monthlyQuota = this.effectiveMonthlyCompanyQuota()
+    const selectedTotals = period === 'today' ? today : month
+    const selectedUsers = period === 'today' ? todayUsers : monthUsers
+    return {
+      period,
+      dateKey,
+      monthKey,
+      canManageTeam,
+      personal: {
+        usedToday,
+        usedMonth: personalMonth.tokens,
+        requestsToday: todayUsers[actorId]?.requests ?? 0,
+        requestsMonth: personalMonth.requests,
+        dailyCap,
+        remainingToday: dailyCap === null ? null : Math.max(0, dailyCap - usedToday),
+        capExceededToday: dailyCap !== null && usedToday >= dailyCap
+      },
+      company: {
+        monthlyQuota,
+        usedToday: today.tokens,
+        usedMonth: month.tokens,
+        requestsToday: today.requests,
+        requestsMonth: month.requests,
+        remainingMonth: monthlyQuota === null ? null : Math.max(0, monthlyQuota - month.tokens),
+        usagePercent: monthlyQuota === null ? null : (month.tokens / monthlyQuota) * 100,
+        quotaExceededMonth: monthlyQuota !== null && month.tokens >= monthlyQuota
+      },
+      tierBreakdown: canManageTeam ? selectedTotals.byTier : null,
+      leaderboard: canManageTeam
+        ? Object.entries(selectedUsers)
+            .sort(([uidA, a], [uidB, b]) => b.tokens - a.tokens || Number(uidA) - Number(uidB))
+            .map(([uid, record], index) => {
+              const userId = Number(uid)
+              const cap = this.effectiveCapFor({
+                userId,
+                isBoss: userId === actor.userId && actor.isBoss
+              })
+              return {
+                rank: index + 1,
+                userId,
+                displayName: record.username,
+                requests: record.requests,
+                used: record.tokens,
+                sharePercent:
+                  selectedTotals.tokens > 0
+                    ? Math.min(100, Math.round((record.tokens / selectedTotals.tokens) * 1000) / 10)
+                    : 0,
+                dailyCap: cap,
+                isCapExceeded: cap !== null && (todayUsers[uid]?.tokens ?? 0) >= cap
+              }
+            })
+        : null
+    }
+  }
+
   getDailyLeaderboard(now = new Date()): Array<{
     userId: number
     username: string
     tokens: number
     cap: number | null
   }> {
-    const dayMap = this.state.daily[this.todayKey(now)] ?? {}
+    const dayMap = this.state.daily[toBeijingDateKey(now)] ?? {}
     return Object.entries(dayMap)
       .map(([uidStr, rec]) => {
         const uid = Number.parseInt(uidStr, 10)

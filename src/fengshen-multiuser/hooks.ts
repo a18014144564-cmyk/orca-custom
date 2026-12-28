@@ -37,8 +37,10 @@ import {
 import {
   DailyTokenQuotaGuard,
   HeavyProcessQueue,
+  canManageTeamUsage,
   computeOnTheHourJitterMs,
-  formatFriendlyQuotaError
+  formatFriendlyQuotaError,
+  isOpsReadonlyUser
 } from './concurrency-and-quota'
 import {
   DingTalkQuotaTracker,
@@ -164,6 +166,7 @@ export class FengshenMultiUserController {
   private internalServer: FengshenInternalHmacServer | null = null
   private activeHost: FengshenRpcServerBridgeHost | null = null
   private readonly platformAdminFetch?: typeof fetch
+  private readonly nowFn: () => number
 
   constructor(
     config: MultiUserRuntimeConfig = readMultiUserRuntimeConfig(),
@@ -175,9 +178,14 @@ export class FengshenMultiUserController {
   ) {
     this.config = config
     this.platformAdminFetch = options?.platformAdminFetch
+    this.nowFn = options?.nowFn ?? (() => Date.now())
     this.deviceStore = new AuthDeviceStore(config.tenantRoot)
     this.ownershipStore = new PrivateResourceOwnershipStore(config.tenantRoot)
-    this.quotaGuard = new DailyTokenQuotaGuard(config.tenantRoot, config.dailyTokenSoftCap)
+    this.quotaGuard = new DailyTokenQuotaGuard(
+      config.tenantRoot,
+      config.dailyTokenSoftCap,
+      config.monthlyTokenQuota ?? null
+    )
     this.heavyQueue = new HeavyProcessQueue(config.maxHeavyConcurrency)
     this.globalSemaphore = new GlobalSlotSemaphore({
       slotsDir: config.globalSlotsDir,
@@ -217,6 +225,7 @@ export class FengshenMultiUserController {
       failoverCooldownMs: config.upstreamAiFailoverCooldownMs,
       connectTimeoutMs: config.upstreamAiConnectTimeoutMs,
       quotaGuard: this.quotaGuard,
+      nowFn: this.nowFn,
       modelTierRoutes: config.modelTierRoutes,
       checkUserActive: async (user) => {
         const res = await this.revalidator.ensureActive(user)
@@ -601,7 +610,7 @@ export class FengshenMultiUserController {
           })
         }
         if (policy.consumesQuota) {
-          const capCheck = this.quotaGuard.checkCanConsume(user)
+          const capCheck = this.quotaGuard.checkCanConsume(user, new Date(this.nowFn()))
           if (!capCheck.allowed) {
             return { ok: false, code: 'quota_exceeded', message: capCheck.message }
           }
@@ -958,6 +967,62 @@ export class FengshenMultiUserController {
     const user = binding.userContext
     try {
       switch (request.method) {
+        case 'fengshen.usage.summary':
+        case 'fengshen.usage.setEmployeeDailyCap': {
+          await this.requireActiveCollectionUser(user)
+          if (isOpsReadonlyUser(user)) {
+            return {
+              handled: true,
+              ok: false,
+              code: 'ops_readonly_forbidden',
+              message: '运维巡检账号无权查看企业员工额度明细。'
+            }
+          }
+          if (request.method === 'fengshen.usage.summary') {
+            const period = p.period === undefined ? 'month' : p.period
+            if (period !== 'today' && period !== 'month') {
+              return {
+                handled: true,
+                ok: false,
+                code: 'invalid_period',
+                message: '统计周期必须为 today 或 month。'
+              }
+            }
+            return {
+              handled: true,
+              ok: true,
+              result: this.quotaGuard.getUsageSummary(user, period, new Date(this.nowFn()))
+            }
+          }
+          if (!canManageTeamUsage(user)) {
+            return {
+              handled: true,
+              ok: false,
+              code: 'usage_manage_forbidden',
+              message: '仅企业管理员可调整成员每日额度上限。'
+            }
+          }
+          const { targetUserId, dailyCap } = p
+          if (
+            typeof targetUserId !== 'number' ||
+            !Number.isSafeInteger(targetUserId) ||
+            targetUserId <= 0 ||
+            (dailyCap !== null &&
+              (typeof dailyCap !== 'number' ||
+                !Number.isInteger(dailyCap) ||
+                dailyCap < 1 ||
+                dailyCap > 100_000_000))
+          ) {
+            return {
+              handled: true,
+              ok: false,
+              code: 'invalid_params',
+              message: '员工 ID 必须为正安全整数，每日额度必须为 1 至 100000000 的整数或 null。'
+            }
+          }
+          this.quotaGuard.setUserDailyCap(user, targetUserId, dailyCap)
+          return { handled: true, ok: true, result: { ok: true, targetUserId, dailyCap } }
+        }
         case 'fengshen.platformAdmin.overview':
         case 'fengshen.platformAdmin.triggerCollection':
         case 'fengshen.platformAdmin.setTenantStatus':

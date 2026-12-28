@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
-import type { DailyTokenQuotaGuard } from './concurrency-and-quota'
+import type { DailyTokenQuotaGuard, UsageModelTier } from './concurrency-and-quota'
 import {
   COMPANY_QUOTA_EXHAUSTED_MESSAGE,
   cloneDefaultModelTierRoutes,
@@ -249,6 +249,23 @@ function normalizeModelTierRoutes(
     }
   }
   return normalized
+}
+
+function classifyUsageModelTier(
+  requestedModel: string | undefined,
+  modelTierRoutes: Record<string, string[]>
+): UsageModelTier {
+  const model = requestedModel?.trim()
+  if (!model) {
+    return 'other'
+  }
+  const tiers = ['simple', 'pro', 'ultra'] as const
+  for (const tier of tiers) {
+    if (model === `guanlan-${tier}`) {
+      return tier
+    }
+  }
+  return tiers.find((tier) => modelTierRoutes[`guanlan-${tier}`]?.includes(model)) ?? 'other'
 }
 
 function injectStreamUsageOption(body: Buffer, contentType: string | undefined): Buffer {
@@ -557,26 +574,27 @@ export class LocalAiMeteringProxy {
     }
   }
 
-  private buildTierAttemptBodies(forwardBody: Buffer, contentType: string | undefined): Buffer[] {
-    if (forwardBody.length === 0) {
-      return [forwardBody]
-    }
-    if (contentType && !contentType.toLowerCase().includes('json')) {
-      return [forwardBody]
+  private prepareTierAttempts(
+    forwardBody: Buffer,
+    contentType: string | undefined
+  ): { bodies: Buffer[]; tier: UsageModelTier } {
+    if (forwardBody.length === 0 || (contentType && !contentType.toLowerCase().includes('json'))) {
+      return { bodies: [forwardBody], tier: 'other' }
     }
     let parsed: unknown
     try {
       parsed = JSON.parse(forwardBody.toString('utf8'))
     } catch {
-      return [forwardBody]
+      return { bodies: [forwardBody], tier: 'other' }
     }
     if (!isPlainJsonObject(parsed) || typeof parsed.model !== 'string') {
-      return [forwardBody]
+      return { bodies: [forwardBody], tier: 'other' }
     }
     const tierKey = parsed.model.trim()
+    const tier = classifyUsageModelTier(tierKey, this.modelTierRoutes)
     const candidates = this.modelTierRoutes[tierKey]
     if (!candidates || candidates.length === 0) {
-      return [forwardBody]
+      return { bodies: [forwardBody], tier }
     }
     const startIdx = this.tierRoundRobinIndex.get(tierKey) ?? 0
     this.tierRoundRobinIndex.set(tierKey, (startIdx + 1) % candidates.length)
@@ -589,7 +607,7 @@ export class LocalAiMeteringProxy {
       parsed.model = candidate
       bodies.push(Buffer.from(JSON.stringify(parsed), 'utf8'))
     }
-    return bodies.length > 0 ? bodies : [forwardBody]
+    return { bodies: bodies.length > 0 ? bodies : [forwardBody], tier }
   }
 
   private async authenticateAndPrepareRequest(
@@ -636,12 +654,12 @@ export class LocalAiMeteringProxy {
       rec.expiresAt = this.now() + (this.options.tokenTtlMs ?? DEFAULT_TOKEN_TTL_MS)
     }
 
-    // 2. Per-employee daily token soft cap check BEFORE forwarding to upstream New API
-    const capCheck = this.options.quotaGuard.checkCanConsume(rec.user)
+    const capCheck = this.options.quotaGuard.checkCanConsume(rec.user, new Date(this.now()))
     if (!capCheck.allowed) {
-      sendJson(res, 429, {
+      const companyExhausted = capCheck.reason === 'company_monthly_quota_exceeded'
+      sendJson(res, companyExhausted ? 402 : 429, {
         ok: false,
-        code: 'daily_token_cap_exceeded',
+        code: companyExhausted ? 'company_quota_exhausted' : 'daily_token_cap_exceeded',
         error: capCheck.message
       })
       return null
@@ -765,7 +783,10 @@ export class LocalAiMeteringProxy {
     const contentType =
       typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined
     const forwardBody = injectStreamUsageOption(rawBody, contentType)
-    const attemptBodies = this.buildTierAttemptBodies(forwardBody, contentType)
+    const { bodies: attemptBodies, tier: requestTier } = this.prepareTierAttempts(
+      forwardBody,
+      contentType
+    )
     let activeForwardBody = forwardBody
 
     const upstreamUrl = buildUpstreamUrl(this.options.upstreamBaseUrl, normalizedPath)
@@ -795,7 +816,11 @@ export class LocalAiMeteringProxy {
             ? Math.max(1, Math.ceil((activeForwardBody.length + meter.receivedBytes) / 4))
             : 0
       if (tokens > 0) {
-        this.options.quotaGuard.recordUsage(rec.user, tokens)
+        if (requestTier === 'other') {
+          this.options.quotaGuard.recordUsage(rec.user, tokens)
+        } else {
+          this.options.quotaGuard.recordUsage(rec.user, tokens, new Date(this.now()), requestTier)
+        }
       }
     }
 

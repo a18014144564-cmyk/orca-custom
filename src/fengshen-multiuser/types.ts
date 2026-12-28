@@ -51,6 +51,7 @@ export type MultiUserRuntimeConfig = {
   warmStandbyOpencodeBin: string
   cronHourlyMaxJitterSec: number
   dailyTokenSoftCap: number
+  monthlyTokenQuota?: number | null
   subprocessTimeoutMs: number
   agentTaskTimeoutMs: number
   subprocessMemLimitKb: number
@@ -189,6 +190,9 @@ export function readMultiUserRuntimeConfig(
         .filter(Boolean)
     : [...DEFAULT_EGRESS_ALLOWLIST_HOSTS]
 
+  const rawMonthlyQuota = env.ORCA_MONTHLY_TOKEN_QUOTA?.trim() ?? ''
+  const monthlyQuota = /^\d+$/.test(rawMonthlyQuota) ? Number(rawMonthlyQuota) : 0
+
   return {
     enabled,
     tenantRoot,
@@ -217,6 +221,8 @@ export function readMultiUserRuntimeConfig(
     warmStandbyOpencodeBin: (env.ORCA_WARM_STANDBY_OPENCODE_BIN || '/usr/local/bin/opencode').trim(),
     cronHourlyMaxJitterSec: parseIntEnv(env.ORCA_CRON_HOURLY_JITTER_SEC, 180, 0, 600),
     dailyTokenSoftCap: parseIntEnv(env.ORCA_DAILY_TOKEN_SOFT_CAP, 200_000, 1_000, 100_000_000),
+    monthlyTokenQuota:
+      monthlyQuota > 0 ? Math.max(10_000, Math.min(1_000_000_000_000, monthlyQuota)) : null,
     subprocessTimeoutMs: parseIntEnv(env.ORCA_SUBPROCESS_TIMEOUT_MS, 180_000, 5_000, 600_000),
     agentTaskTimeoutMs: parseIntEnv(env.ORCA_AGENT_TASK_TIMEOUT_MS, 900_000, 30_000, 3_600_000),
     subprocessMemLimitKb: parseMemoryLimitEnv(
