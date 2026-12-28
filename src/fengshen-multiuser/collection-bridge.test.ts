@@ -529,9 +529,9 @@ describe('collection schedule loopback', () => {
 
 describe('low-frequency schedule tasks', () => {
   const intervalNotSupportedMessage =
-    '商站点评价、人事与保险和骑手薪资为每日整表同步，仅支持设置固定时间点，不支持按间隔轮采。'
+    '商站点评价、人事与保险、骑手薪资和骑手超时为每日整表同步，仅支持设置固定时间点，不支持按间隔轮采。'
 
-  it.each(['evaluation', 'hr', 'salary'])('allows %s to toggle the switch', async (taskKey) => {
+  it.each(['evaluation', 'hr', 'salary', 'timeouts'])('allows %s to toggle the switch', async (taskKey) => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
       ok: true,
       data: { schedule: { enabled: false, schedule_mode: 'times', scheduled_times: ['06:00'] } }
@@ -554,7 +554,9 @@ describe('low-frequency schedule tasks', () => {
     ['hr', 'scheduledTimes'],
     ['hr', 'scheduled_times'],
     ['salary', 'scheduledTimes'],
-    ['salary', 'scheduled_times']
+    ['salary', 'scheduled_times'],
+    ['timeouts', 'scheduledTimes'],
+    ['timeouts', 'scheduled_times']
   ])('allows %s to set non-empty fixed times via %s', async (taskKey, field) => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
       ok: true,
@@ -572,7 +574,7 @@ describe('low-frequency schedule tasks', () => {
     })
   })
 
-  it.each(['evaluation', 'hr', 'salary'])('allows a single %s trigger', async (taskKey) => {
+  it.each(['evaluation', 'hr', 'salary', 'timeouts'])('allows a single %s trigger', async (taskKey) => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ ok: true, queued: true }))
     await expect(performCollectionActionLoopback({
       ...options, fetchImpl, input: { action: 'trigger', taskKey }
@@ -583,7 +585,7 @@ describe('low-frequency schedule tasks', () => {
     })
   })
 
-  it.each(['evaluation', 'hr', 'salary'])(
+  it.each(['evaluation', 'hr', 'salary', 'timeouts'])(
     'rejects intervals or empty fixed times for %s locally with a plain Chinese message',
     async (taskKey) => {
       const fetchImpl = vi.fn<typeof fetch>()

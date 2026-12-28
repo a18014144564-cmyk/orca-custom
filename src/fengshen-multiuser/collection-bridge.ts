@@ -584,9 +584,10 @@ const SCHEDULE_TASK_LABELS = new Map([
   ['t1', '次日数据'],
   ['evaluation', '商站点评价'],
   ['hr', '人事与保险'],
-  ['salary', '骑手薪资']
+  ['salary', '骑手薪资'],
+  ['timeouts', '骑手超时']
 ])
-const LOW_FREQUENCY_SCHEDULE_TASKS = new Set(['evaluation', 'hr', 'salary'])
+const LOW_FREQUENCY_SCHEDULE_TASKS = new Set(['evaluation', 'hr', 'salary', 'timeouts'])
 const SCHEDULE_INPUT_FIELDS = new Set([
   'taskKey', 'task_key', 'accountId', 'account_id', 'enabled',
   'intervalMinutes', 'interval_minutes', 'scheduledTimes', 'scheduled_times'
@@ -622,7 +623,7 @@ export async function updateCollectionScheduleLoopback({
   ) {
     throw new CollectionBridgeError(
       'interval_not_supported',
-      '商站点评价、人事与保险和骑手薪资为每日整表同步，仅支持设置固定时间点，不支持按间隔轮采。'
+      '商站点评价、人事与保险、骑手薪资和骑手超时为每日整表同步，仅支持设置固定时间点，不支持按间隔轮采。'
     )
   }
   const intervalMinutes = readIntervalMinutes(interval, taskKey)
