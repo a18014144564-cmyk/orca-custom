@@ -5,12 +5,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CollectionBridgeError,
   buildCollectionAdvisorContext,
+  canManageCollectionUser,
+  diagnoseCollectionLoopback,
   fetchCollectionStatusLoopback,
   isCollectionTroubleshootingQuery,
   issueRemoteLoginTicketLoopback,
   performCollectionActionLoopback,
   recheckRemoteLoginLoopback,
   syncUserCollectionAdvisorContextFile,
+  updateCollectionScheduleLoopback,
   type CollectionStatusPayload
 } from './collection-bridge'
 import { FengshenMultiUserController } from './hooks'
@@ -76,6 +79,47 @@ const status: CollectionStatusPayload = {
   ]
 }
 
+const multiCityStatus = {
+  ...status,
+  overallStatus: 'normal',
+  accounts: [
+    {
+      accountId: 'hangzhou-1',
+      agencyName: '杭州代理商',
+      status: 'normal',
+      statusLabel: '运行正常',
+      lastSuccessAt: '2026-05-03T01:00:00Z',
+      enabledTaskCount: 2,
+      succeededTaskCount: 2,
+      attentionTaskCount: 0,
+      tasks: [
+        { task_key: 'roster', task_label: '人员名单', status: 'success', status_label: '已同步', last_success_at: '2026-05-03T01:00:00Z' },
+        { taskKey: 'ka', taskLabel: 'KA门店达标', status: 'success', statusLabel: '已同步' },
+        { taskKey: '../other', taskLabel: '需要过滤' }
+      ]
+    },
+    {
+      account_id: 'private_city-2',
+      agency_name: 'Cookie：/private/path',
+      status: 'needs_attention',
+      status_label: '数据库堆栈',
+      last_success_at: 'noVNC bad date',
+      enabled_task_count: 1.5,
+      succeeded_task_count: Number.MAX_SAFE_INTEGER + 1,
+      attention_task_count: -1,
+      tasks: [{ taskKey: 'realtime', taskLabel: 'HMAC令牌', status: 'failed', statusLabel: '接口报错' }]
+    },
+    { accountId: '../other', agencyName: '不能显示的城市' },
+    { accountId: 'a'.repeat(33) },
+    { accountId: 'no spaces' }
+  ],
+  tasks: [
+    { taskKey: 'realtime', taskLabel: '实时经营', status: 'success', statusLabel: '已同步', enabled: true, scheduleMode: 'interval', intervalMinutes: 10 },
+    { task_key: 'attendance', task_label: '考勤', status: 'pending', enabled: false, schedule_mode: 'times', interval_minutes: null, scheduled_times: ['18:00', '09:00', '09:00'] },
+    { taskKey: 'schedule', taskLabel: 'SQL 排班', enabled: 'false', statusLabel: '数据库故障', scheduleMode: 'cron', intervalMinutes: 29, scheduledTimes: ['24:00'] }
+  ]
+}
+
 const roots: string[] = []
 
 function tenantRoot(): string {
@@ -132,6 +176,46 @@ describe('collection loopback', () => {
     expect(request?.body).toBeUndefined()
     expect(result.diagnosis.reason).toBeNull()
     expect(result.tasks[0]?.failureSummary).toBeNull()
+    expect(result.accounts).toEqual([])
+  })
+
+  it('normalizes city and task status without returning unsafe account IDs or labels', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ data: multiCityStatus }))
+    const result = await fetchCollectionStatusLoopback({ ...options, fetchImpl })
+    expect(result.accounts).toEqual([
+      {
+        accountId: 'hangzhou-1', agencyName: '杭州代理商', status: 'normal', statusLabel: '运行正常',
+        lastSuccessAt: '2026-05-03T01:00:00.000Z', enabledTaskCount: 2, succeededTaskCount: 2, attentionTaskCount: 0,
+        tasks: [
+          { taskKey: 'roster', taskLabel: '人员名单', status: 'success', statusLabel: '已同步', lastSuccessAt: '2026-05-03T01:00:00.000Z' },
+          { taskKey: 'ka', taskLabel: '门店达标', status: 'success', statusLabel: '已同步', lastSuccessAt: null }
+        ]
+      },
+      {
+        accountId: 'private_city-2', agencyName: '', status: 'needs_attention', statusLabel: '',
+        lastSuccessAt: null, enabledTaskCount: 0, succeededTaskCount: 0, attentionTaskCount: 0,
+        tasks: [{ taskKey: 'realtime', taskLabel: '', status: 'failed', statusLabel: '', lastSuccessAt: null }]
+      }
+    ])
+    expect(result.tasks).toMatchObject([
+      { taskKey: 'realtime', name: '实时经营', enabled: true, statusLabel: '已同步', scheduleMode: 'interval', intervalMinutes: 10 },
+      { taskKey: 'attendance', name: '考勤', enabled: false, scheduleMode: 'times', intervalMinutes: null, scheduledTimes: ['09:00', '18:00'] },
+      { taskKey: 'schedule', name: '' }
+    ])
+    expect(Object.keys(result.tasks[2]!)).toEqual(['taskKey', 'name', 'status', 'lastSuccessAt', 'failureSummary'])
+  })
+
+  it('preserves legacy diagnosis fields and sanitizes optional city and task details', async () => {
+    const diagnosis = { reason: '登录已过期。', suggestion: '请重新登录。', suggestedAction: 'relogin_required' }
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ diagnosis }))
+      .mockResolvedValueOnce(jsonResponse({ ...multiCityStatus, diagnosis }))
+    await expect(diagnoseCollectionLoopback({ ...options, fetchImpl })).resolves.toEqual(diagnosis)
+    const detailed = await diagnoseCollectionLoopback({ ...options, fetchImpl })
+    expect(detailed).toMatchObject(diagnosis)
+    expect(detailed.accounts?.map((account) => account.accountId)).toEqual(['hangzhou-1', 'private_city-2'])
+    expect(detailed.tasks?.[1]?.scheduledTimes).toEqual(['09:00', '18:00'])
+    expect(JSON.stringify(detailed)).not.toMatch(/HMAC|Cookie|数据库|SQL|private\/path/)
   })
 
   it.each([
@@ -195,6 +279,44 @@ describe('collection loopback', () => {
     })
   })
 
+  it.each(['accountId', 'account_id'])('targets one city with %s', async (field) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({ data: {
+        queued: true, account_id: 'city_1', account_ids: ['city_1', '../other'],
+        task_keys: ['attendance', '../other'], message: '已安排补采。', debug: 'SQL error'
+      } })
+    )
+    await expect(performCollectionActionLoopback({
+      ...options, fetchImpl, input: { action: 'trigger', [field]: 'city_1' }
+    })).resolves.toEqual({
+      ok: true, queued: true, accountId: 'city_1', accountIds: ['city_1'],
+      taskKeys: ['attendance'], message: '已安排补采。'
+    })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+      action: 'trigger', account_id: 'city_1', tenant_id: 'tenant-1', tenant_slug: 'tenant-a',
+      actor: authorizedActor
+    })
+  })
+
+  it.each([undefined, null, ''])('omits the city when the target is %s', async (accountId) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ ok: true }))
+    await performCollectionActionLoopback({ ...options, fetchImpl, input: { action: 'trigger', accountId } })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).not.toHaveProperty('account_id')
+  })
+
+  it.each(['../other', 'city one', 'a'.repeat(33), 'city\n', 7, false])(
+    'rejects invalid city targets without contacting upstream: %j',
+    async (accountId) => {
+      const fetchImpl = vi.fn<typeof fetch>()
+      for (const field of ['accountId', 'account_id']) {
+        await expect(performCollectionActionLoopback({
+          ...options, fetchImpl, input: { action: 'trigger', [field]: accountId }
+        })).rejects.toMatchObject({ code: 'invalid_account_id', message: '指定的城市企业账号格式无效。' })
+      }
+      expect(fetchImpl).not.toHaveBeenCalled()
+    }
+  )
+
   it.each([
     ['cloud', 'cloud_managed'],
     ['cloud_managed', 'cloud_managed'],
@@ -247,6 +369,162 @@ describe('collection loopback', () => {
       })
     }
   )
+})
+
+describe('collection schedule loopback', () => {
+  it.each([
+    { taskKey: 'realtime', intervalMinutes: 10 },
+    { taskKey: 'attendance', intervalMinutes: 30 },
+    { taskKey: 'schedule', intervalMinutes: 1440 }
+  ])('updates $taskKey at $intervalMinutes minutes', async ({ taskKey, intervalMinutes }) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      ok: true,
+      data: {
+        task_key: taskKey, account_id: null,
+        schedule: { schedule_mode: 'interval', interval_minutes: intervalMinutes }
+      }
+    }))
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl, input: { taskKey, intervalMinutes }
+    })).resolves.toEqual({
+      ok: true, action: 'update_schedule', taskKey, accountId: null,
+      schedule: { scheduleMode: 'interval', intervalMinutes }
+    })
+    const [url, request] = fetchImpl.mock.calls[0]!
+    expect(url).toBe(`${authGateUrl}/internal/collection/schedule`)
+    expect(JSON.parse(String(request?.body))).toEqual({
+      task_key: taskKey, interval_minutes: intervalMinutes, tenant_id: 'tenant-1',
+      tenant_slug: 'tenant-a', actor: authorizedActor
+    })
+  })
+
+  it('signs canonical fixed times and only the bound actor for a city schedule', async () => {
+    const signer = vi.spyOn(internalHmac, 'signHmacHeaders')
+    const scheduledTimes = ['00:00', '06:30', '09:00', '18:00', '23:59']
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      message: '采集时间已调整。',
+      retry_after_seconds: 15,
+      result: {
+        accountId: 'city_1', taskLabel: 'KA门店达标',
+        schedule: { enabled: true, scheduleMode: 'times', scheduledTimes }
+      }
+    }))
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl,
+      input: {
+        task_key: 'ka', accountId: 'city_1', scheduled_times: ['23:59', ...scheduledTimes],
+        tenant_id: 'wrong', tenantSlug: 'wrong', user_id: 99, actor: { user_id: 99 },
+        role: 'owner', isBoss: true, roleCodes: ['boss'], isSuperAdmin: true
+      }
+    })).resolves.toEqual({
+      ok: true, action: 'update_schedule', taskKey: 'ka', taskLabel: '门店达标', accountId: 'city_1',
+      message: '采集时间已调整。', retryAfterSeconds: 15,
+      schedule: { scheduleMode: 'times', enabled: true, scheduledTimes }
+    })
+    const [url, request] = fetchImpl.mock.calls[0]!
+    const path = '/internal/collection/schedule'
+    expect(url).toBe(`${authGateUrl}${path}`)
+    const body = String(request?.body)
+    expect(JSON.parse(body)).toEqual({
+      task_key: 'ka', account_id: 'city_1', scheduled_times: scheduledTimes, tenant_id: 'tenant-1',
+      tenant_slug: 'tenant-a', actor: authorizedActor
+    })
+    expect(signer).toHaveBeenCalledWith(hmacSecret, 'POST', path, Buffer.from(body))
+    expect(request).toMatchObject({
+      method: 'POST', redirect: 'error',
+      headers: { ...signer.mock.results[0]?.value, 'Content-Type': 'application/json' }
+    })
+  })
+
+  it.each([undefined, null, ''])('updates only the switch with no target (%s)', async (account_id) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({
+      schedule: { enabled: false, schedule_mode: null }, task_label: 'SQL 调试信息'
+    }))
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl, input: { taskKey: 'roster', account_id, enabled: false, interval_minutes: null, scheduled_times: null }
+    })).resolves.toEqual({
+      ok: true, action: 'update_schedule', taskKey: 'roster', accountId: null,
+      schedule: { enabled: false, scheduleMode: null }
+    })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+      task_key: 'roster', enabled: false, tenant_id: 'tenant-1', tenant_slug: 'tenant-a', actor: authorizedActor
+    })
+  })
+
+  it('allows clearing fixed times while setting an interval', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ ok: true }))
+    await updateCollectionScheduleLoopback({
+      ...options, fetchImpl, input: { taskKey: 't1', intervalMinutes: 30, scheduledTimes: [] }
+    })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toMatchObject({
+      task_key: 't1', interval_minutes: 30, scheduled_times: []
+    })
+  })
+
+  it.each([
+    { fields: { scheduleMode: 'times', enabled: true }, code: 'unknown_schedule_fields' },
+    { fields: { task_key: 'operations', enabled: true }, code: 'invalid_task_key' },
+    { fields: { task_key: null, enabled: false }, code: 'invalid_task_key' },
+    { fields: { accountId: 'city one', enabled: true }, code: 'invalid_account_id' },
+    { fields: { account_id: 12, enabled: true }, code: 'invalid_account_id' },
+    { fields: { enabled: 'false' }, code: 'invalid_enabled' },
+    { fields: { enabled: null }, code: 'invalid_enabled' },
+    { fields: { task_key: 'realtime', interval_minutes: 9 }, code: 'invalid_interval_minutes' },
+    { fields: { intervalMinutes: 29 }, code: 'invalid_interval_minutes' },
+    { fields: { intervalMinutes: 1441 }, code: 'invalid_interval_minutes' },
+    { fields: { intervalMinutes: 30.5 }, code: 'invalid_interval_minutes' },
+    { fields: { intervalMinutes: '30' }, code: 'invalid_interval_minutes' },
+    { fields: { scheduledTimes: ['9:00'] }, code: 'invalid_scheduled_times' },
+    { fields: { scheduledTimes: ['24:00'] }, code: 'invalid_scheduled_times' },
+    { fields: { scheduledTimes: ['09:60'] }, code: 'invalid_scheduled_times' },
+    { fields: { scheduledTimes: ['09:00\n'] }, code: 'invalid_scheduled_times' },
+    { fields: { scheduledTimes: '09:00' }, code: 'invalid_scheduled_times' },
+    { fields: { scheduledTimes: Array(7).fill('09:00') }, code: 'invalid_scheduled_times' },
+    { fields: { intervalMinutes: 30, scheduledTimes: ['09:00'] }, code: 'conflicting_schedule_mode' },
+    { fields: {}, code: 'empty_schedule_update' },
+    { fields: { intervalMinutes: null, scheduledTimes: null }, code: 'empty_schedule_update' }
+  ])('rejects $code without contacting upstream: $fields', async ({ fields, code }) => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl, input: { task_key: 'attendance', ...fields }
+    })).rejects.toMatchObject({ code, message: expect.stringMatching(/^[^a-zA-Z]+$/) })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { statusCode: 400, code: 'invalid_collection_request', message: '这项采集操作无法执行，请检查选项后重试。' },
+    { statusCode: 403, code: 'forbidden', message: '只有企业管理员可以执行这项采集操作。' },
+    { statusCode: 409, code: 'collection_conflict', message: '当前状态不适合执行此操作，请刷新状态后重试。' },
+    { statusCode: 503, code: 'collection_unavailable', message: '采集服务暂不可用，请稍后重试。' }
+  ])('uses a friendly fallback for $statusCode when cloud details are unsafe', async ({ statusCode, code, message }) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ error: 'SQL /private' }, statusCode))
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl, input: { taskKey: 'attendance', enabled: true }
+    })).rejects.toMatchObject({ code, message })
+  })
+
+  it.each([
+    { statusCode: 403, error: { code: 'admin_required', message: '只有企业管理员可以调整采集计划。' } },
+    { statusCode: 409, error: { code: 'schedule_conflict', message: '正在采集，请稍后再调整。' } }
+  ])('preserves safe business errors for $statusCode', async ({ statusCode, error }) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse({ error }, statusCode))
+    await expect(updateCollectionScheduleLoopback({
+      ...options, fetchImpl, input: { taskKey: 'realtime', enabled: true }
+    })).rejects.toMatchObject(error)
+  })
+
+  it('keeps 429 cooldown seconds without leaking the upstream message', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ error: { code: 'schedule_cooldown', message: 'HMAC /private', retry_after_seconds: 42 } }, 429))
+      .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '17' } }))
+    const input = { taskKey: 'attendance', enabled: true }
+    await expect(updateCollectionScheduleLoopback({ ...options, fetchImpl, input })).rejects.toMatchObject({
+      code: 'schedule_cooldown', message: '操作太频繁，请稍等片刻再试。', retryAfterSeconds: 42
+    })
+    await expect(updateCollectionScheduleLoopback({ ...options, fetchImpl, input })).rejects.toMatchObject({
+      code: 'collection_rate_limited', retryAfterSeconds: 17
+    })
+  })
 })
 
 describe('remote login loopback', () => {
@@ -379,11 +657,19 @@ describe('remote login loopback', () => {
 })
 
 describe('managed collection endpoints', () => {
-  const methods = ['status', 'diagnose', 'action', 'advisorContext'].map(
+  const readMethods = ['status', 'diagnose', 'advisorContext'].map(
     (name) => `fengshen.collection.${name}`
   )
+  const managementRequests = [
+    { method: 'fengshen.collection.action', route: 'action', params: { action: 'trigger', accountId: 'city_1' }, body: { action: 'trigger', account_id: 'city_1' } },
+    { method: 'fengshen.collection.schedule', route: 'schedule', params: { taskKey: 'attendance', enabled: true }, body: { task_key: 'attendance', enabled: true } }
+  ]
+  const forgedIdentity = {
+    actor: { user_id: 999 }, tenant_id: 'wrong', tenantSlug: 'wrong', userId: 999,
+    role: 'owner', role_codes: ['boss'], isBoss: true, is_super_admin: true
+  }
 
-  function setUp() {
+  function setUp(overrides: Partial<FengshenUserContext> = {}) {
     const root = tenantRoot()
     const controller = new FengshenMultiUserController(
       {
@@ -396,7 +682,7 @@ describe('managed collection endpoints', () => {
       },
       { statusFetcher: null }
     )
-    const user = { ...actor }
+    const user = { ...actor, ...overrides }
     const binding = {
       deviceId: 'employee-device',
       userContext: user,
@@ -406,7 +692,7 @@ describe('managed collection endpoints', () => {
     return { controller, binding, user }
   }
 
-  it('allows the four methods and forwards only the authenticated employee identity', async () => {
+  it('allows employees to read status, diagnosis and advisor context as themselves', async () => {
     const { controller, binding, user } = setUp()
     const ensureActive = vi
       .spyOn(controller.revalidator, 'ensureActive')
@@ -417,66 +703,83 @@ describe('managed collection endpoints', () => {
       .mockResolvedValueOnce(
         jsonResponse({ diagnosis: { reason: '登录已过期。', suggestedAction: 'relogin_required' } })
       )
-      .mockResolvedValueOnce(
-        jsonResponse({ code: 'admin_required', error: '只有管理员可以触发采集。' }, 403)
-      )
       .mockResolvedValueOnce(jsonResponse(status))
     vi.stubGlobal('fetch', fetchImpl)
-    for (const method of methods) {
-      const params = {
-        action: 'trigger',
-        tenantId: 999,
-        tenant_id: 999,
-        userId: 999,
-        role: 'owner',
-        actor: { user_id: 999 }
-      }
-      const guard = controller.guardRpcRequest({ deviceId: binding.deviceId, method, params })
-      expect(guard).toEqual({ ok: true, binding })
-      const result = await controller.handleBuiltinRpc({ id: method, method, params }, binding)
-      if (method === 'fengshen.collection.action') {
-        expect(result).toEqual({
-          handled: true,
-          ok: false,
-          code: 'admin_required',
-          message: '只有管理员可以触发采集。'
-        })
-      } else {
-        expect(result).toMatchObject({ handled: true, ok: true })
-      }
+    for (const method of readMethods) {
+      const params = forgedIdentity
+      expect(controller.guardRpcRequest({ deviceId: binding.deviceId, method, params })).toEqual({ ok: true, binding })
+      await expect(controller.handleBuiltinRpc({ id: method, method, params }, binding)).resolves.toMatchObject({ handled: true, ok: true })
       expect(ensureActive).toHaveBeenLastCalledWith(user)
     }
-    expect(ensureActive).toHaveBeenCalledTimes(4)
+    expect(ensureActive).toHaveBeenCalledTimes(3)
     expect(fetchImpl.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual([
-      '/internal/collection/status',
-      '/internal/collection/diagnose',
-      '/internal/collection/action',
-      '/internal/collection/status'
+      '/internal/collection/status', '/internal/collection/diagnose', '/internal/collection/status'
     ])
-    for (const index of [1, 2]) {
-      expect(JSON.parse(String(fetchImpl.mock.calls[index]?.[1]?.body))).toEqual({
-        tenant_id: 'tenant-1',
-        tenant_slug: 'tenant-a',
-        actor: authorizedActor,
-        ...(index === 2 ? { action: 'trigger' } : {})
+    expect(JSON.parse(String(fetchImpl.mock.calls[1]?.[1]?.body))).toEqual({
+      tenant_id: 'tenant-1', tenant_slug: 'tenant-a', actor: authorizedActor
+    })
+    for (const index of [0, 2]) {
+      expect(Object.fromEntries(new URL(String(fetchImpl.mock.calls[index]?.[0])).searchParams)).toEqual({
+        tenant_id: 'tenant-1', tenant_slug: 'tenant-a', user_id: '17'
       })
     }
-    for (const index of [0, 3]) {
-      expect(
-        Object.fromEntries(new URL(String(fetchImpl.mock.calls[index]?.[0])).searchParams)
-      ).toEqual({
-        tenant_id: 'tenant-1',
-        tenant_slug: 'tenant-a',
-        user_id: '17'
+    for (const method of ['fengshen.collection.remoteLogin', 'fengshen.collection.scheduleAnything']) {
+      expect(controller.guardRpcRequest({ deviceId: binding.deviceId, method, params: {} })).toMatchObject({ ok: false })
+    }
+  })
+
+  it.each(managementRequests)('whitelists $method but denies employees locally even with forged roles', async ({ method, params }) => {
+    const { controller, binding, user } = setUp()
+    const fetchImpl = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchImpl)
+    const ensureActive = vi.spyOn(controller.revalidator, 'ensureActive')
+      .mockResolvedValue({ active: true, scopeChanged: false })
+    const input = { ...params, ...forgedIdentity }
+    expect(controller.guardRpcRequest({ deviceId: binding.deviceId, method, params: input })).toEqual({ ok: true, binding })
+    await expect(controller.handleBuiltinRpc({ id: method, method, params: input }, binding)).resolves.toEqual({
+      handled: true, ok: false, code: 'collection_manage_forbidden',
+      message: '仅企业老板、操盘手或具备采集管理权限的管理员可执行此操作。'
+    })
+    expect(canManageCollectionUser(user)).toBe(false)
+    expect(ensureActive).toHaveBeenCalledOnce()
+    expect(ensureActive).toHaveBeenCalledWith(user)
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  const managers: { label: string; overrides: Partial<FengshenUserContext> }[] = [
+    { label: 'boss flag', overrides: { isBoss: true } },
+    { label: 'super admin flag', overrides: { isSuperAdmin: true } },
+    { label: 'owner role', overrides: { role: 'owner' } },
+    { label: 'admin role', overrides: { role: 'admin' } },
+    { label: 'caopan role', overrides: { role: 'caopan' } },
+    { label: 'boss role code', overrides: { roleCodes: ['employee', 'boss'] } },
+    { label: 'caopan role code', overrides: { roleCodes: ['caopan'] } },
+    { label: 'admin role code', overrides: { roleCodes: ['admin'] } }
+  ]
+
+  it.each(managers)('allows $label to manage via signed loopback without trusting request identities', async ({ overrides }) => {
+    const { controller, binding, user } = setUp(overrides)
+    const signer = vi.spyOn(internalHmac, 'signHmacHeaders')
+    const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async () => jsonResponse({ ok: true }))
+    vi.stubGlobal('fetch', fetchImpl)
+    const ensureActive = vi.spyOn(controller.revalidator, 'ensureActive')
+      .mockResolvedValue({ active: true, scopeChanged: false })
+    expect(canManageCollectionUser(user)).toBe(true)
+    for (const [index, { method, route, params, body }] of managementRequests.entries()) {
+      await expect(controller.handleBuiltinRpc({ id: method, method, params: { ...params, ...forgedIdentity } }, binding)).resolves.toMatchObject({ handled: true, ok: true })
+      expect(ensureActive).toHaveBeenNthCalledWith(index + 1, user)
+      const path = `/internal/collection/${route}`
+      const [url, request] = fetchImpl.mock.calls[index]!
+      expect(url).toBe(`${authGateUrl}${path}`)
+      expect(JSON.parse(String(request?.body))).toEqual({
+        ...body, tenant_id: 'tenant-1', tenant_slug: 'tenant-a', actor: authorizedActor
+      })
+      expect(signer).toHaveBeenNthCalledWith(index + 1, hmacSecret, 'POST', path, Buffer.from(String(request?.body)))
+      expect(request).toMatchObject({
+        redirect: 'error', headers: { ...signer.mock.results[index]?.value, 'Content-Type': 'application/json' }
       })
     }
-    expect(
-      controller.guardRpcRequest({
-        deviceId: binding.deviceId,
-        method: 'fengshen.collection.remoteLogin',
-        params: {}
-      })
-    ).toMatchObject({ ok: false })
+    expect(fetchImpl).toHaveBeenCalledTimes(managementRequests.length)
   })
 
   it.each(remoteMethods)(
@@ -547,30 +850,32 @@ describe('managed collection endpoints', () => {
     )
   })
 
-  it.each(['agentSession.send', 'agentSession.sendRecorded'])(
-    'starts troubleshooting in the background without modifying %s',
-    async (method) => {
-      const { controller, binding, user } = setUp()
-      controller.ownershipStore.bindCreatedSession('employee-session', user)
-      const advisor = vi
-        .spyOn(controller, 'getAdvisorCollectionContext')
-        .mockRejectedValue(new Error('collection service unavailable'))
-      const params = {
-        sessionId: 'employee-session',
-        body: { blocks: [{ type: 'text', text: '数据怎么没更新？' }] }
-      }
-      const original = JSON.stringify(params)
-      expect(controller.guardRpcRequest({ deviceId: binding.deviceId, method, params })).toEqual({
-        ok: true,
-        binding
-      })
-      expect(JSON.stringify(params)).toBe(original)
-      expect(advisor).not.toHaveBeenCalled()
-      await Promise.resolve()
-      expect(advisor).toHaveBeenCalledOnce()
-      expect(advisor).toHaveBeenCalledWith(user)
+  it.each([
+    ['agentSession.send', '数据怎么没更新？'],
+    ['agentSession.sendRecorded', '各城市采集进度'],
+    ['agentSession.send', '帮我补采杭州考勤'],
+    ['agentSession.sendRecorded', '调整采集定时']
+  ])('starts background refresh for %s without modifying the chat request: %s', async (method, text) => {
+    const { controller, binding, user } = setUp()
+    controller.ownershipStore.bindCreatedSession('employee-session', user)
+    const advisor = vi
+      .spyOn(controller, 'getAdvisorCollectionContext')
+      .mockRejectedValue(new Error('collection service unavailable'))
+    const params = {
+      sessionId: 'employee-session',
+      body: { blocks: [{ type: 'text', text }] }
     }
-  )
+    const original = JSON.stringify(params)
+    expect(controller.guardRpcRequest({ deviceId: binding.deviceId, method, params })).toEqual({
+      ok: true,
+      binding
+    })
+    expect(JSON.stringify(params)).toBe(original)
+    expect(advisor).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(advisor).toHaveBeenCalledOnce()
+    expect(advisor).toHaveBeenCalledWith(user)
+  })
 
   it('does not reach the collection service for an inactive employee', async () => {
     const { controller, binding } = setUp()
@@ -580,7 +885,8 @@ describe('managed collection endpoints', () => {
     })
     const fetchImpl = vi.fn<typeof fetch>()
     vi.stubGlobal('fetch', fetchImpl)
-    for (const method of [...methods, ...remoteMethods.map((entry) => entry.method)]) {
+    const protectedMethods = [...managementRequests, ...remoteMethods].map(({ method }) => method)
+    for (const method of [...readMethods, ...protectedMethods]) {
       await expect(
         controller.handleBuiltinRpc({ id: method, method }, binding)
       ).resolves.toMatchObject({ handled: true, ok: false, code: 'unauthorized' })
@@ -596,7 +902,14 @@ describe('read-only advisor collection context', () => {
     '同步失败',
     '数据没刷新',
     '采集状态',
-    '为什么没有更新报表？'
+    '为什么没有更新报表？',
+    '各城市采集进度',
+    '全国采集状态',
+    '杭州城市的同步情况',
+    '帮我补采杭州考勤',
+    '调整采集定时',
+    '采集频率',
+    '定时采集'
   ])('detects %s', (text) => {
     expect(isCollectionTroubleshootingQuery(text)).toBe(true)
   })
@@ -629,6 +942,35 @@ describe('read-only advisor collection context', () => {
       /noVNC|WebSocket|Django|Cron|0-Token|HMAC|PostgreSQL|RPC|SQL|\/private/i
     )
     expect(existsSync(join(otherWorkspace, '.guanlan-collection-status.md'))).toBe(false)
+  })
+
+  it('writes sanitized city progress and schedule sections only for the current employee', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(multiCityStatus))
+    const context = buildCollectionAdvisorContext(await fetchCollectionStatusLoopback({ ...options, fetchImpl }))
+    expect(context.accountsSummary).toContain('共2个城市，正常1个，需关注1个。')
+    expect(context.accountsSummary).toContain('杭州代理商：运行正常，最近成功同步于2026年5月3日')
+    expect(context.accountsSummary).toContain('已绑定城市2：需关注，暂未查到成功同步的时间。')
+    expect(context.scheduleSummary).toContain('实时经营：已开启，每隔10分钟采集一次。')
+    expect(context.scheduleSummary).toContain('考勤：已关闭，每天09:00、18:00采集。')
+    const root = tenantRoot()
+    const filename = '.guanlan-collection-status.md'
+    const workspace = ensureUserDirectories(root, actor.userId).workspaceDir
+    const otherWorkspace = ensureUserDirectories(root, 18).workspaceDir
+    const target = join(workspace, filename)
+    expect(existsSync(join(otherWorkspace, filename))).toBe(false)
+    syncUserCollectionAdvisorContextFile(root, actor.userId, context)
+    const markdown = readFileSync(target, 'utf8')
+    expect(markdown).toContain('## 各城市采集进度')
+    expect(markdown).toContain('## 采集计划')
+    for (const line of `${context.accountsSummary}\n${context.scheduleSummary}`.split('\n')) {
+      expect(markdown).toContain(line)
+    }
+    expect(markdown).not.toMatch(/[a-zA-Z]|数据库|堆栈|令牌|路径|不能显示的城市|\/private/)
+    expect(existsSync(join(otherWorkspace, filename))).toBe(false)
+    expect(readdirSync(workspace).filter((name) => name.startsWith(filename))).toEqual([filename])
+    if (process.platform !== 'win32') {
+      expect(fs.statSync(target).mode & 0o777).toBe(0o444)
+    }
   })
 
   it('keeps regex literals pure ASCII for the orcad bundle check', () => {

@@ -52,6 +52,7 @@ import {
 import {
   CollectionBridgeError,
   buildCollectionAdvisorContext,
+  canManageCollectionUser,
   diagnoseCollectionLoopback,
   fetchCollectionStatusLoopback,
   isCollectionTroubleshootingQuery,
@@ -59,6 +60,7 @@ import {
   performCollectionActionLoopback,
   recheckRemoteLoginLoopback,
   syncUserCollectionAdvisorContextFile,
+  updateCollectionScheduleLoopback,
   type CollectionAdvisorContext
 } from './collection-bridge'
 import { LocalPgUdsBridge, SandboxEgressWhitelistProxy } from './egress-whitelist-proxy'
@@ -892,7 +894,7 @@ export class FengshenMultiUserController {
   ): Promise<
     | { handled: false }
     | { handled: true; ok: true; result: unknown }
-    | { handled: true; ok: false; code: string; message: string }
+    | { handled: true; ok: false; code: string; message: string; retryAfterSeconds?: number }
   > {
     if (!request.method.startsWith('fengshen.')) {
       return { handled: false }
@@ -908,17 +910,32 @@ export class FengshenMultiUserController {
       }
       if (
         request.method === 'fengshen.collection.status' ||
-        request.method === 'fengshen.collection.diagnose' ||
-        request.method === 'fengshen.collection.action'
+        request.method === 'fengshen.collection.diagnose'
       ) {
         await this.requireActiveCollectionUser(user)
         const options = this.collectionLoopbackOptions(user)
         const result =
           request.method === 'fengshen.collection.status'
             ? await fetchCollectionStatusLoopback(options)
-            : request.method === 'fengshen.collection.diagnose'
-              ? await diagnoseCollectionLoopback(options)
-              : await performCollectionActionLoopback({ ...options, input: p })
+            : await diagnoseCollectionLoopback(options)
+        return { handled: true, ok: true, result }
+      }
+      if (
+        request.method === 'fengshen.collection.action' ||
+        request.method === 'fengshen.collection.schedule'
+      ) {
+        await this.requireActiveCollectionUser(user)
+        if (!canManageCollectionUser(user)) {
+          throw new CollectionBridgeError(
+            'collection_manage_forbidden',
+            '仅企业老板、操盘手或具备采集管理权限的管理员可执行此操作。'
+          )
+        }
+        const options = { ...this.collectionLoopbackOptions(user), input: p }
+        const result =
+          request.method === 'fengshen.collection.schedule'
+            ? await updateCollectionScheduleLoopback(options)
+            : await performCollectionActionLoopback(options)
         return { handled: true, ok: true, result }
       }
       if (
@@ -1082,7 +1099,13 @@ export class FengshenMultiUserController {
       return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
     } catch (error) {
       if (error instanceof CollectionBridgeError) {
-        return { handled: true, ok: false, code: error.code, message: error.message }
+        return {
+          handled: true,
+          ok: false,
+          code: error.code,
+          message: error.message,
+          ...(error.retryAfterSeconds !== undefined && { retryAfterSeconds: error.retryAfterSeconds })
+        }
       }
       if (request.method.startsWith('fengshen.collection.')) {
         return {
