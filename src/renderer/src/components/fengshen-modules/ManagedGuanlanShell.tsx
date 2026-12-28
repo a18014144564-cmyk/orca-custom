@@ -12,15 +12,17 @@ import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { RecoverableRenderErrorBoundary } from '../error-boundaries/RecoverableRenderErrorBoundary'
-import { ManagedSidebarNav } from './ManagedSidebarNav'
+import { ManagedSidebarNav, resolveUiPlatformAdminTier } from './ManagedSidebarNav'
 import { refreshManagedChatHistory } from './managed-chat-store'
 import { refreshGlobalCollectionStatus } from './collection-status-store'
+import { readStoredManagedUserSummary } from './types'
 
 const FengshenModulesPage = lazy(() => import('./FengshenModulesPage'))
 const FengshenCronPage = lazy(() => import('./FengshenCronPage'))
 const FengshenDingTalkPage = lazy(() => import('./FengshenDingTalkPage'))
 const FengshenCollectionPage = lazy(() => import('./FengshenCollectionPage'))
 const ManagedAdvisorChatSurface = lazy(() => import('./ManagedAdvisorChatSurface'))
+const PlatformAdminPage = lazy(() => import('./PlatformAdminPage'))
 
 const DESKTOP_QUERY = '(min-width: 768px)'
 
@@ -111,6 +113,11 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
 
   let page = <ManagedAdvisorChatSurface />
   switch (activeView) {
+    case 'settings':
+      if (resolveUiPlatformAdminTier(readStoredManagedUserSummary()) !== null) {
+        page = <PlatformAdminPage />
+      }
+      break
     case 'skills':
       page = <FengshenModulesPage />
       break

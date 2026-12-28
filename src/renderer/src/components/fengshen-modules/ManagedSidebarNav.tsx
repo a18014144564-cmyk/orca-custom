@@ -6,6 +6,7 @@ import {
   LogOut,
   MessageSquarePlus,
   PanelLeftClose,
+  ShieldCheck,
   Trash2
 } from 'lucide-react'
 import { cn } from '@/lib/class-names'
@@ -27,6 +28,24 @@ import {
 import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
 
 const CHINESE_CHARACTER = /[\u4e00-\u9fff]/
+
+export type UiPlatformAdminTier = 'superadmin' | 'ops_readonly'
+
+export function resolveUiPlatformAdminTier(user: ManagedUserSummary): UiPlatformAdminTier | null {
+  const { role, role_codes, ops_readonly } = user as ManagedUserSummary & {
+    role_codes?: string[]
+    ops_readonly?: boolean
+  }
+  if (
+    ops_readonly === true ||
+    (typeof role === 'string' && role.trim().toLowerCase() === 'ops_readonly') ||
+    (Array.isArray(role_codes) &&
+      role_codes.some((code) => typeof code === 'string' && code.toLowerCase() === 'ops_readonly'))
+  ) {
+    return 'ops_readonly'
+  }
+  return user.is_superadmin === true ? 'superadmin' : null
+}
 
 export function resolveFriendlySeatDisplay(user: ManagedUserSummary): {
   label: string
@@ -272,6 +291,14 @@ export function ManagedSidebarNav({
       status: dtConnected ? '已连接' : '未绑定'
     }
   ]
+  if (resolveUiPlatformAdminTier(userSummary) !== null) {
+    navItems.push({
+      label: '平台运维',
+      icon: ShieldCheck,
+      selected: activeView === 'settings',
+      action: () => appStoreActions.setActiveView('settings')
+    })
+  }
 
   return (
     <div className="flex h-full min-h-0 w-[260px] flex-col bg-[#F9F9F9] text-[#0D0D0D]">

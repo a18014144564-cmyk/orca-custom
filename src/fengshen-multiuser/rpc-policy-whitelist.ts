@@ -310,7 +310,12 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'fengshen.collection.schedule': { kind: 'fengshen_custom' },
     'fengshen.collection.remoteLoginTicket': { kind: 'fengshen_custom' },
     'fengshen.collection.remoteLoginRecheck': { kind: 'fengshen_custom' },
-    'fengshen.collection.advisorContext': { kind: 'fengshen_custom' }
+    'fengshen.collection.advisorContext': { kind: 'fengshen_custom' },
+    'fengshen.platformAdmin.overview': { kind: 'fengshen_custom' },
+    'fengshen.platformAdmin.triggerCollection': { kind: 'fengshen_custom' },
+    'fengshen.platformAdmin.setTenantStatus': { kind: 'fengshen_custom' },
+    'fengshen.platformAdmin.updateSchedulerConfig': { kind: 'fengshen_custom' },
+    'fengshen.platformAdmin.syncTenantSeats': { kind: 'fengshen_custom' }
   })
 
 export function lookupManagedRpcPolicy(method: string): ManagedRpcPolicyRule | null {
