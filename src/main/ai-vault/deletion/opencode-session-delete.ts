@@ -1,9 +1,10 @@
+import { existsSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
-import { dirname, isAbsolute, posix, resolve } from 'node:path'
-import type {
-  AiVaultDatabaseRowAgent,
-  AiVaultDeleteSessionResult
-} from '../../../shared/ai-vault/contracts/ai-vault-session-deletion'
+import { dirname, isAbsolute, join, posix, resolve } from 'node:path'
+import type { AiVaultDeleteSessionResult } from '../../../shared/ai-vault/contracts/ai-vault-session-deletion'
+import { splitOrcaJournalSessionPath } from '../../../shared/ai-vault/session-display/orca-journal-session-path'
+import { hasAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
+import { buildOpenCodeSqliteCandidatePath } from '../../../shared/agent-session/lifecycle/provider-handles/opencode-sqlite-session-path'
 import {
   LOCAL_EXECUTION_HOST_ID,
   normalizeExecutionHostId,
@@ -17,18 +18,33 @@ import {
   resolveOpenCodeDataDirectory,
   resolveOpenCodeDatabasePath
 } from '../../opencode/accounts/opencode-data-directory'
+import { tableExists } from '../../opencode-usage/schema-helpers'
+import { getProfileUserDataPath } from '../../orca-profiles/profile-storage-paths'
+import { journalDomainDatabasePath } from '../../native-chat/agent-session-journal/database/journal-host-database'
+import { getStructuredAgentSessionHost } from '../../native-chat/agent-session-wire/host/structured-agent-session-registry'
+import SyncDatabase from '../../sqlite/sync-database'
 import { isENOENT } from '../../filesystem/local-file-io/filesystem-path-containment'
 import {
   deleteOpenCodeSessionWithCli,
   OPENCODE_DELETE_SESSION_ID_PATTERN
 } from './session-delete-command'
 
+export type OpenCodeDeletableAgent = 'opencode' | 'opencode2'
+
 export type OpenCodeHostSessionDeleteArgs = {
-  agent: AiVaultDatabaseRowAgent
+  agent: OpenCodeDeletableAgent
   filePath: string
   sessionId?: string
   executionHostId?: ExecutionHostId
   wslHomeDirs: readonly string[]
+}
+
+/** Only OpenCode SQLite stores are deletable; legacy directory/JSON stores stay untouched. */
+export function isOpenCodeSqliteDeleteCandidate(filePath: string): boolean {
+  const trimmed = filePath.trim()
+  const hashIdx = trimmed.indexOf('#')
+  const dbPath = hashIdx === -1 ? trimmed : trimmed.slice(0, hashIdx)
+  return /\.(db|sqlite|sqlite3)$/i.test(dbPath)
 }
 
 /** Delete one OpenCode row through `opencode session delete`, pointing it at this row's store. */
@@ -67,6 +83,187 @@ export async function deleteHostOpenCodeSession(
   }
   console.warn('[ai-vault] OpenCode session delete failed:', result.error)
   return { outcome: 'failed', agent, error: result.error }
+}
+
+/** Delete an Orca journal chat: evict the live host, forget SQLite rows, then clean opencode.db. */
+export async function deleteHostOrcaJournalSession(args: {
+  agent: OpenCodeDeletableAgent
+  filePath: string
+  sessionId?: string
+  executionHostId?: ExecutionHostId
+  wslHomeDirs: readonly string[]
+  journalDbPath?: string
+}): Promise<{ result: AiVaultDeleteSessionResult; extraCachePaths: string[] }> {
+  const reject = (
+    reason: 'non-local-host' | 'invalid-path' | 'path-outside-known-roots'
+  ): { result: AiVaultDeleteSessionResult; extraCachePaths: string[] } => ({
+    result: { outcome: 'rejected', agent: args.agent, reason },
+    extraCachePaths: []
+  })
+  if (normalizeExecutionHostId(args.executionHostId) !== LOCAL_EXECUTION_HOST_ID) {
+    return reject('non-local-host')
+  }
+  const parsed = splitOrcaJournalSessionPath(args.filePath)
+  if (!parsed) {
+    return reject('invalid-path')
+  }
+  const { dbPath, orcaSessionId } = parsed
+  const allowedJournalDb =
+    args.journalDbPath ??
+    (hasAppEnvironment()
+      ? journalDomainDatabasePath(getProfileUserDataPath())
+      : process.env.ORCA_USER_DATA
+        ? journalDomainDatabasePath(process.env.ORCA_USER_DATA)
+        : null)
+  if (!allowedJournalDb) {
+    return reject('path-outside-known-roots')
+  }
+
+  let realDbPath: string | null
+  try {
+    realDbPath = await realpath(dbPath)
+  } catch (error) {
+    if (!isENOENT(error)) {
+      return reject('path-outside-known-roots')
+    }
+    realDbPath = null
+  }
+  if (realDbPath !== null) {
+    const realAllowedDb = await realpath(allowedJournalDb).catch(() => null)
+    const isFile = (await stat(realDbPath).catch(() => null))?.isFile() ?? false
+    if (!isFile || realAllowedDb === null || realDbPath !== realAllowedDb) {
+      return reject('path-outside-known-roots')
+    }
+  } else {
+    // Already gone: accept only when it targets the allowed db and the real parent dirs match.
+    const dbParent = await realpath(dirname(resolve(dbPath))).catch(() => null)
+    const allowedParent = await realpath(dirname(resolve(allowedJournalDb))).catch(() => null)
+    if (
+      resolve(dbPath) !== resolve(allowedJournalDb) ||
+      dbParent === null ||
+      dbParent !== allowedParent
+    ) {
+      return reject('path-outside-known-roots')
+    }
+  }
+
+  const recordNativeIds: string[] = []
+  const host = getStructuredAgentSessionHost()
+  if (host && !host.deps.store.readOnly) {
+    const record = host.deps.store.getRecord(orcaSessionId)
+    if (record) {
+      recordNativeIds.push(...record.providerHandleChain.map((link) => link.handle.nativeId))
+    }
+    if (host.hasSession(orcaSessionId)) {
+      await host.close(orcaSessionId, 'evict', { evictedBy: 'chat-delete' }).catch(() => undefined)
+    }
+    if (record) {
+      await host
+        .serialize(orcaSessionId, async () => {
+          await host.deps.store.forgetChat({
+            chatId: orcaSessionId,
+            sessionIds: [orcaSessionId],
+            conversations: record.providerHandleChain.map((link) => ({
+              provider: record.provider,
+              providerSessionId: link.handle.nativeId
+            }))
+          })
+          host.mutations.removeStatus([{ sessionId: orcaSessionId, agent: record.provider }])
+        })
+        .catch(() => undefined)
+    }
+  }
+
+  let adoptedNativeId: string | null = null
+  if (realDbPath !== null) {
+    try {
+      adoptedNativeId = forgetJournalChatInSqlite(realDbPath, orcaSessionId)
+    } catch (error) {
+      return {
+        result: { outcome: 'failed', agent: args.agent, error: errorMessage(error) },
+        extraCachePaths: []
+      }
+    }
+  }
+
+  const extraCachePaths: string[] = []
+  const nativeIds = new Set<string>()
+  for (const id of [args.sessionId, adoptedNativeId, ...recordNativeIds]) {
+    if (typeof id === 'string') {
+      const trimmedId = id.trim()
+      if (/^ses/i.test(trimmedId) && OPENCODE_DELETE_SESSION_ID_PATTERN.test(trimmedId)) {
+        nativeIds.add(trimmedId)
+      }
+    }
+  }
+  const defaultOpenCodeDb =
+    resolveOpenCodeDatabasePath() ?? join(resolveOpenCodeDataDirectory(), 'opencode.db')
+  for (const sesId of nativeIds) {
+    extraCachePaths.push(
+      defaultOpenCodeDb,
+      buildOpenCodeSqliteCandidatePath(defaultOpenCodeDb, sesId)
+    )
+    if (existsSync(defaultOpenCodeDb)) {
+      await deleteHostOpenCodeSession({
+        agent: args.agent,
+        filePath: defaultOpenCodeDb,
+        sessionId: sesId,
+        executionHostId: args.executionHostId,
+        wslHomeDirs: args.wslHomeDirs
+      }).catch(() => undefined)
+    }
+  }
+  return { result: { outcome: 'deleted' }, extraCachePaths }
+}
+
+function forgetJournalChatInSqlite(realDbPath: string, orcaSessionId: string): string | null {
+  const db = new SyncDatabase(realDbPath, { fileMustExist: true, timeout: 5000 })
+  try {
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      let adoptedNativeId: string | null = null
+      if (tableExists(db, 'agent_session_records')) {
+        const row: unknown = db
+          .prepare('SELECT adopted_native_id FROM agent_session_records WHERE session_id = ?')
+          .get(orcaSessionId)
+        if (
+          row !== null &&
+          typeof row === 'object' &&
+          'adopted_native_id' in row &&
+          typeof row.adopted_native_id === 'string'
+        ) {
+          adoptedNativeId = row.adopted_native_id
+        }
+      }
+      for (const table of [
+        'agent_session_records',
+        'journal_chat_state',
+        'journal_items',
+        'agent_session_tabs',
+        'journal_settlements',
+        'journal_input_end_observations',
+        'journal_submission_attempts',
+        'journal_send_receipts',
+        'journal_provider_activity'
+      ]) {
+        if (tableExists(db, table)) {
+          db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(orcaSessionId)
+        }
+      }
+      if (tableExists(db, 'agent_session_store_meta')) {
+        db.prepare(
+          'INSERT OR REPLACE INTO agent_session_store_meta (key, value) VALUES (?, ?)'
+        ).run(`journal.forgotten-chat:${orcaSessionId}`, '{"deletedByAiVault":true}')
+      }
+      db.exec('COMMIT')
+      return adoptedNativeId
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+  } finally {
+    db.close()
+  }
 }
 
 // A scanned row stores the database path and the session id separately; older clients used db#id.

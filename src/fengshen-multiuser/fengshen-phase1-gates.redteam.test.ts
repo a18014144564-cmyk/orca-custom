@@ -507,6 +507,163 @@ describe('Phase 1 Isolation Gate Refactoring — Enumerative Red-Team & Official
     }
   })
 
+  it('Step 1b: aiVault.deleteSession allows own native opencode rows and own #orca-journal projections; denies cross-user journal hijack, forged/traversal/symlink escapes, and non-opencode agents', () => {
+    const tenantRoot = makeTempDir()
+    const opencodeDir = join(tenantRoot, '.local', 'share', 'opencode')
+    mkdirSync(opencodeDir, { recursive: true })
+    const dbPath = join(opencodeDir, 'opencode.db')
+    writeFileSync(dbPath, 'opencode-db', 'utf8')
+    const orcaDataDir = join(tenantRoot, '.orca-data')
+    mkdirSync(orcaDataDir, { recursive: true })
+    const journalDb = join(orcaDataDir, 'agent-session-domain.db')
+    writeFileSync(journalDb, 'journal-db', 'utf8')
+    const secretCfgDir = join(tenantRoot, '.config', 'orca')
+    mkdirSync(secretCfgDir, { recursive: true })
+    writeFileSync(join(secretCfgDir, 'auth_devices.json'), '{}', 'utf8')
+
+    const config = readMultiUserRuntimeConfig({
+      ORCA_MANAGED_MULTI_USER: '1',
+      ORCA_TENANT_ROOT: tenantRoot,
+      ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+    })
+    const controller = new FengshenMultiUserController(config, {
+      statusFetcher: async () => ({ isActive: true })
+    })
+    controller.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
+    controller.ownershipStore.bindCreatedSession('sess_a_1', STAFF_A)
+    controller.ownershipStore.bindCreatedSession('sess_boss_1', BOSS_USER)
+
+    // Server-side list filter binds the native `ses_oc_a_1` id to STAFF_A (agent opencode)
+    controller.filterRpcResult(
+      'aiVault.listSessions',
+      {
+        total: 1,
+        sessions: [
+          {
+            agent: 'opencode',
+            sessionId: 'ses_oc_a_1',
+            filePath: dbPath,
+            structuredSession: { sessionId: 'sess_a_1' }
+          }
+        ]
+      },
+      STAFF_A
+    )
+    expect(controller.ownershipStore.ownerOfSession('ses_oc_a_1')).toBe(STAFF_A.userId)
+
+    // 1. Own native opencode session: plain db path AND `#ses_oc_a_1` suffix both pass
+    for (const filePath of [dbPath, `${dbPath}#ses_oc_a_1`]) {
+      expect(
+        controller.guardRpcRequest({
+          deviceId: 'dev_a',
+          method: 'aiVault.deleteSession',
+          params: { agent: 'opencode', sessionId: 'ses_oc_a_1', filePath }
+        }).ok
+      ).toBe(true)
+    }
+
+    // 2. Own `#orca-journal:<uuid>` projection passes with either the native or structured sessionId
+    for (const sessionId of ['ses_oc_a_1', 'sess_a_1']) {
+      expect(
+        controller.guardRpcRequest({
+          deviceId: 'dev_a',
+          method: 'aiVault.deleteSession',
+          params: {
+            agent: 'opencode',
+            sessionId,
+            filePath: `${journalDb}#orca-journal:sess_a_1`
+          }
+        }).ok
+      ).toBe(true)
+    }
+
+    // 3. Cross-user hijack: own sessionId but Boss-owned journal uuid -> forbidden
+    const crossUserDecision = controller.guardRpcRequest({
+      deviceId: 'dev_a',
+      method: 'aiVault.deleteSession',
+      params: {
+        agent: 'opencode',
+        sessionId: 'ses_oc_a_1',
+        filePath: `${journalDb}#orca-journal:sess_boss_1`
+      }
+    })
+    expect(crossUserDecision.ok).toBe(false)
+    if (!crossUserDecision.ok) {
+      expect(crossUserDecision.code).toMatch(/forbidden/)
+    }
+
+    // 4. Forged db basename and `..` traversal out of the journal root -> path escape refused
+    for (const filePath of [
+      `${join(orcaDataDir, 'other.db')}#orca-journal:sess_a_1`,
+      `${join(tenantRoot, '.orca-data', '..', '.config', 'orca', 'auth_devices.json')}#orca-journal:sess_a_1`
+    ]) {
+      const escapeDecision = controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'aiVault.deleteSession',
+        params: { agent: 'opencode', sessionId: 'ses_oc_a_1', filePath }
+      })
+      expect(escapeDecision.ok).toBe(false)
+      if (!escapeDecision.ok) {
+        expect(escapeDecision.code).toMatch(/forbidden|escape|path/)
+      }
+    }
+
+    // 4b. Symlinked journal DB pointing outside the tenant root -> path escape refused
+    //     (skipped when the platform disallows creating file symlinks, e.g. Windows without privilege)
+    const linkTenantRoot = makeTempDir('orca-phase1-symlink-')
+    const linkOrcaDataDir = join(linkTenantRoot, '.orca-data')
+    mkdirSync(linkOrcaDataDir, { recursive: true })
+    const outsideDir = makeTempDir('orca-phase1-outside-')
+    const outsideDb = join(outsideDir, 'agent-session-domain.db')
+    writeFileSync(outsideDb, 'outside-db', 'utf8')
+    const linkDb = join(linkOrcaDataDir, 'agent-session-domain.db')
+    let symlinkCreated = false
+    try {
+      symlinkSync(outsideDb, linkDb, 'file')
+      symlinkCreated = true
+    } catch {
+      symlinkCreated = false
+    }
+    if (symlinkCreated) {
+      const linkConfig = readMultiUserRuntimeConfig({
+        ORCA_MANAGED_MULTI_USER: '1',
+        ORCA_TENANT_ROOT: linkTenantRoot,
+        ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
+      })
+      const linkController = new FengshenMultiUserController(linkConfig, {
+        statusFetcher: async () => ({ isActive: true })
+      })
+      linkController.deviceStore.bindDevice({ deviceId: 'dev_a', userContext: STAFF_A })
+      linkController.ownershipStore.bindCreatedSession('sess_a_1', STAFF_A)
+      const symlinkDecision = linkController.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'aiVault.deleteSession',
+        params: {
+          agent: 'opencode',
+          sessionId: 'sess_a_1',
+          filePath: `${linkDb}#orca-journal:sess_a_1`
+        }
+      })
+      expect(symlinkDecision.ok).toBe(false)
+      if (!symlinkDecision.ok) {
+        expect(symlinkDecision.code).toMatch(/forbidden|escape|path/)
+      }
+    }
+
+    // 5. Non-opencode/opencode2 agents are refused even for an owned session
+    for (const agent of ['claude', 'codex', 'devin']) {
+      const agentDecision = controller.guardRpcRequest({
+        deviceId: 'dev_a',
+        method: 'aiVault.deleteSession',
+        params: { agent, sessionId: 'ses_oc_a_1', filePath: dbPath }
+      })
+      expect(agentDecision.ok).toBe(false)
+      if (!agentDecision.ok) {
+        expect(agentDecision.code).toMatch(/forbidden/)
+      }
+    }
+  })
+
   it('P0-1: rpc.callInParts unwraps inner terminal.create (rejected) AND filters oversize aiVault.listSessions BEFORE stagedReplies caches it', async () => {
     const tenantRoot = makeTempDir()
     const config = readMultiUserRuntimeConfig({
