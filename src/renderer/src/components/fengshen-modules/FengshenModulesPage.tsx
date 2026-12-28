@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { callFengshenRpc } from './fengshen-rpc-client'
@@ -10,14 +10,18 @@ import {
   type ModuleTypeFilter
 } from './ModuleDirectoryView'
 import { ModulePromotionReviewPage } from './ModulePromotionReviewPage'
+import { formatReportCellValue, reportChineseTitle, resolveChineseColumnLabel } from './ModuleReportCharts'
 import { ModuleReportPage } from './ModuleReportPage'
 import {
   buildBossPromoteConfirmPayload,
+  getModuleReportFilterKeys,
   readStoredManagedUserSummary,
+  sanitizeModuleRunParams,
   sanitizeUiErrorMessage,
   type UiBossPromoteConfirmPayload,
   type UiBossPromotionPreview,
   type UiEmployeePrivateShell,
+  type UiModuleFilterOptions,
   type UiModuleItem,
   type UiModuleTier,
   type UiSuperadminGlobalItem,
@@ -47,13 +51,44 @@ export type FengshenModulesPageProps = {
   onBossPromote?: (payload: UiBossPromoteConfirmPayload) => Promise<UiModuleItem>
 }
 
-function buildModulePrompt(mod: UiModuleItem, result?: UiZeroTokenRunResult | null): string {
+function buildModulePrompt(
+  mod: UiModuleItem,
+  result?: UiZeroTokenRunResult | null,
+  activeParams?: Record<string, unknown>
+): string {
   const scopeText =
     mod.scope === 'official' ? '观澜官方精选' : mod.scope === 'company' ? '本公司共享' : '我的私有'
   const header = `【已带入模板 · ${scopeText}】${mod.title}`
-  if (result) {
-    return `${header}\n请基于本次查询到的 ${result.rowCount} 条站点/商圈数据，帮我拆解关键波动原因、异常站队与可执行改进建议。`
+  const context: string[] = []
+  const summary = result?.datasets?.summary?.rows[0]
+  const keys = getModuleReportFilterKeys(mod)
+  if (activeParams && Object.values(keys).some(Boolean)) {
+    const start = keys.start ? activeParams[keys.start] : null
+    const end = keys.end ? activeParams[keys.end] : null
+    const city = keys.city ? activeParams[keys.city] : null
+    const business = keys.business ? activeParams[keys.business] : null
+    const period = start || end ? `${start || '默认起始日期'} 至 ${end || '默认截止日期'}` : '默认区间'
+    const businessLabel = business === 'zs' || business === 'ub' ? formatReportCellValue('business', business) : '全部业务线'
+    context.push(`筛选条件：${period}；城市：${city && city !== 'all' ? city : '全部城市'}；业务线：${businessLabel}`)
   }
+  if (result) {
+    if (summary) {
+      const labels = { ...mod.columnLabels, ...result.columnLabels }
+      const cardLabels = new Map<string, string>()
+      for (const section of mod.reportLayout?.sections ?? []) {
+        if (section.type === 'kpi' && section.dataset === 'summary') {
+          for (const card of section.cards) cardLabels.set(card.field, card.title)
+        }
+      }
+      const metrics = Object.entries(summary)
+        .filter(([key, value]) => key !== 'date_range_text' && (value == null || typeof value !== 'object'))
+        .map(([key, value]) => `${reportChineseTitle(cardLabels.get(key), resolveChineseColumnLabel(key, labels))}：${formatReportCellValue(key, value)}`)
+      if (summary.date_range_text) context.push(`实际统计区间：${formatReportCellValue('date_range_text', summary.date_range_text)}`)
+      if (metrics.length) context.push(`关键指标摘要：${metrics.join('；')}`)
+    }
+    return [header, ...context, `请基于本次查询到的 ${result.rowCount} 条站点/商圈数据，帮我拆解关键波动原因、异常站队与可执行改进建议。`].join('\n')
+  }
+  if (context.length) return [header, ...context, '请按当前筛选条件分析我所辖商圈与站点数据。'].join('\n')
   const detail = mod.skillMd?.trim() || mod.description?.trim() || ''
   return detail
     ? `${header}\n请按以下模板思路分析我所辖商圈与站点数据：\n${detail}`
@@ -87,6 +122,11 @@ export default function FengshenModulesPage({
   const [runningReport, setRunningReport] = useState(false)
   const [reportResult, setReportResult] = useState<UiZeroTokenRunResult | null>(null)
   const [reportError, setReportError] = useState<string | null>(null)
+  const [reportParams, setReportParams] = useState<Record<string, unknown>>({})
+  const [filterOptions, setFilterOptions] = useState<UiModuleFilterOptions | null>(null)
+  const [loadingFilterOptions, setLoadingFilterOptions] = useState(false)
+  const filterOptionsCache = useRef<Promise<UiModuleFilterOptions> | null>(null)
+  const reportRequest = useRef(0)
 
   const [savingTemplate, setSavingTemplate] = useState(false)
   const [sharingTemplate, setSharingTemplate] = useState(false)
@@ -119,23 +159,43 @@ export default function FengshenModulesPage({
     void loadModules()
   }, [loadModules])
 
+  const loadReportFilterOptions = async (): Promise<void> => {
+    if (filterOptionsCache.current) return
+    setLoadingFilterOptions(true)
+    try {
+      filterOptionsCache.current = callFengshenRpc<UiModuleFilterOptions>('fengshen.modules.filterOptions', {}, 15_000)
+      const options = await filterOptionsCache.current
+      if (options?.ok) setFilterOptions(options)
+      else filterOptionsCache.current = null
+    } catch {
+      filterOptionsCache.current = null
+    } finally {
+      setLoadingFilterOptions(false)
+    }
+  }
+
   const runReportModule = useCallback(
-    async (mod: UiModuleItem): Promise<void> => {
-      setRoute({ view: 'report', module: mod })
+    async (mod: UiModuleItem, nextParams?: Record<string, unknown>): Promise<void> => {
+      const params = sanitizeModuleRunParams(mod, nextParams ?? mod.defaultParams ?? {})
+      const request = ++reportRequest.current
+      setReportParams(params)
       setReportError(null)
       setRunningReport(true)
       try {
         const result = await callFengshenRpc<UiZeroTokenRunResult>(
           'fengshen.modules.runZeroToken',
-          { scope: mod.scope, moduleId: mod.id, params: {} },
+          { scope: mod.scope, moduleId: mod.id, params },
           30_000
         )
+        if (request !== reportRequest.current) return
         setReportResult(result)
         void loadModules()
       } catch (err) {
-        setReportError(sanitizeUiErrorMessage(err, '报表查询遇到临时波动，请稍后重试。'))
+        if (request === reportRequest.current) {
+          setReportError(sanitizeUiErrorMessage(err, '报表查询遇到临时波动，请稍后重试。'))
+        }
       } finally {
-        setRunningReport(false)
+        if (request === reportRequest.current) setRunningReport(false)
       }
     },
     [loadModules]
@@ -236,8 +296,12 @@ export default function FengshenModulesPage({
     }
   }
 
-  const bringToChat = (mod: UiModuleItem, result?: UiZeroTokenRunResult | null): void => {
-    void startNewManagedAdvisorChat({ title: mod.title, prompt: buildModulePrompt(mod, result) })
+  const bringToChat = (
+    mod: UiModuleItem,
+    result?: UiZeroTokenRunResult | null,
+    params?: Record<string, unknown>
+  ): void => {
+    void startNewManagedAdvisorChat({ title: mod.title, prompt: buildModulePrompt(mod, result, params) })
   }
 
   if (route.view === 'report') {
@@ -248,9 +312,21 @@ export default function FengshenModulesPage({
         result={reportResult}
         loading={runningReport}
         error={reportError}
-        onBack={() => setRoute({ view: 'directory' })}
-        onRerun={() => void runReportModule(route.module)}
-        onBringToChat={() => bringToChat(route.module, reportResult)}
+        filterOptions={filterOptions}
+        loadingFilterOptions={loadingFilterOptions}
+        activeParams={reportParams}
+        onApplyParams={(params) => {
+          const changed = Object.keys(params).length !== Object.keys(reportParams).length
+            || Object.entries(params).some(([key, value]) => !Object.is(value, reportParams[key]))
+          if (changed) setReportResult(null)
+          void runReportModule(route.module, params)
+        }}
+        onBack={() => {
+          reportRequest.current += 1
+          setRoute({ view: 'directory' })
+        }}
+        onRerun={() => void runReportModule(route.module, reportParams)}
+        onBringToChat={() => bringToChat(route.module, reportResult, reportParams)}
       />
     )
   }
@@ -361,7 +437,9 @@ export default function FengshenModulesPage({
             setRoute({ view: 'detail', module: mod })
           }}
           onRunReport={(mod) => {
+            setRoute({ view: 'report', module: mod })
             setReportResult(null)
+            void loadReportFilterOptions()
             void runReportModule(mod)
           }}
           onOpenBossReview={(item) => void handleOpenBossReview(item)}
