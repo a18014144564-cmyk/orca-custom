@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
-import { realpath, stat } from 'node:fs/promises'
-import { dirname, isAbsolute, join, posix, resolve } from 'node:path'
+import { lstat, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, posix, resolve } from 'node:path'
 import type { AiVaultDeleteSessionResult } from '../../../shared/ai-vault/contracts/ai-vault-session-deletion'
 import { splitOrcaJournalSessionPath } from '../../../shared/ai-vault/session-display/orca-journal-session-path'
 import { hasAppEnvironment } from '../../../shared/app-lifecycle/app-environment'
@@ -119,6 +119,13 @@ export async function deleteHostOrcaJournalSession(args: {
     return reject('path-outside-known-roots')
   }
 
+  const resolvedAllowedDb = resolve(allowedJournalDb)
+  const allowedParentReal = await realpath(dirname(resolvedAllowedDb)).catch(() => null)
+  if (allowedParentReal === null) {
+    return reject('path-outside-known-roots')
+  }
+  const expectedRealDb = join(allowedParentReal, basename(resolvedAllowedDb))
+
   let realDbPath: string | null
   try {
     realDbPath = await realpath(dbPath)
@@ -129,19 +136,17 @@ export async function deleteHostOrcaJournalSession(args: {
     realDbPath = null
   }
   if (realDbPath !== null) {
-    const realAllowedDb = await realpath(allowedJournalDb).catch(() => null)
-    const isFile = (await stat(realDbPath).catch(() => null))?.isFile() ?? false
-    if (!isFile || realAllowedDb === null || realDbPath !== realAllowedDb) {
+    const st = await lstat(dbPath).catch(() => null)
+    if (st === null || st.isSymbolicLink() || !st.isFile() || realDbPath !== expectedRealDb) {
       return reject('path-outside-known-roots')
     }
   } else {
     // Already gone: accept only when it targets the allowed db and the real parent dirs match.
     const dbParent = await realpath(dirname(resolve(dbPath))).catch(() => null)
-    const allowedParent = await realpath(dirname(resolve(allowedJournalDb))).catch(() => null)
     if (
-      resolve(dbPath) !== resolve(allowedJournalDb) ||
+      resolve(dbPath) !== resolvedAllowedDb ||
       dbParent === null ||
-      dbParent !== allowedParent
+      dbParent !== allowedParentReal
     ) {
       return reject('path-outside-known-roots')
     }
