@@ -4,7 +4,6 @@ import {
   Database,
   Gauge,
   Layers,
-  LogOut,
   MessageSquarePlus,
   PanelLeftClose,
   ShieldCheck,
@@ -16,18 +15,18 @@ import { appStoreActions } from '@/store/actions'
 import { resolveLiveDataSyncBadgeState, useCollectionStatusStore } from './collection-status-store'
 import { DingTalkIcon } from './DingTalkIcon'
 import { GuanlanSealLogo } from './GuanlanBrand'
-import { GuanlanCompanyAvatar } from './GuanlanCompanyAvatar'
+import { SidebarAccountQuotaCard } from './SidebarAccountQuotaCard'
 import { refreshDingTalkStatus, useDingTalkStore } from './dingtalk-status-store'
-import { logoutManagedWebSession } from './fengshen-rpc-client'
 import {
   deleteManagedChatSession,
   groupChatSessionsByRecency,
   resetToNewManagedChat,
   selectManagedChatSession,
-  useManagedChatStore,
-  type ManagedChatSessionEntry
+  useManagedChatStore
 } from './managed-chat-store'
-import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
+import type { ManagedChatSessionEntry } from './managed-chat-store'
+import { readStoredManagedUserSummary } from './types'
+import type { ManagedUserSummary } from './types'
 
 const CHINESE_CHARACTER = /[\u4e00-\u9fff]/
 
@@ -395,27 +394,12 @@ export function ManagedSidebarNav({
         />
       </div>
 
-      <div className="flex shrink-0 items-center justify-between gap-2 border-t border-black/[0.06] px-3 py-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <GuanlanCompanyAvatar
-            size="sidebar"
-            popoverPlacement="top-left"
-            user={userSummary}
-            editable
-          />
-          <span className="truncate text-[13px] font-medium">{seat.label}</span>
-          <span className="shrink-0 text-[11px] text-[#666666]">{seat.roleTag}</span>
-        </div>
-        <button
-          type="button"
-          aria-label="退出登录"
-          title="退出登录"
-          onClick={() => logoutManagedWebSession()}
-          className={iconButtonClass}
-        >
-          <LogOut className="size-4" />
-        </button>
-      </div>
+      <SidebarAccountQuotaCard
+        userSummary={userSummary}
+        seat={seat}
+        showQuota={adminTier !== 'ops_readonly'}
+        onOpenQuota={() => navigate(() => appStoreActions.setActiveView('activity'))}
+      />
     </div>
   )
 }
