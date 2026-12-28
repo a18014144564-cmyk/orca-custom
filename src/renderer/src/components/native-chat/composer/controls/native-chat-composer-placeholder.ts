@@ -5,6 +5,11 @@ import {
   NATIVE_CHAT_TURN_STATUS_COPY,
   NATIVE_CHAT_COMPOSER_PLACEHOLDER
 } from '../../../../../../shared/native-chat/transcript/turns/native-chat-turn-status'
+import { isManagedWebClient } from '../../../fengshen-modules/guanlan-analysis-steps'
+import {
+  MANAGED_COMPOSER_PLACEHOLDER,
+  MANAGED_CONNECTING_STATUS_COPY
+} from '../../managed-web-whitelabel'
 
 export function nativeChatComposerPlaceholder(
   hasPty: boolean,
@@ -12,6 +17,12 @@ export function nativeChatComposerPlaceholder(
   afterStop?: NativeChatAfterStopSend,
   t: Translate = translate
 ): string {
+  if (isManagedWebClient()) {
+    if (!hasPty) {
+      return MANAGED_CONNECTING_STATUS_COPY
+    }
+    return canSend ? MANAGED_COMPOSER_PLACEHOLDER : '当前会话正在其他设备输入中…'
+  }
   if (!hasPty) {
     return t(
       'components.native-chat.composer.noPty',

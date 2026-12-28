@@ -8,6 +8,56 @@ export const MANAGED_RECONNECTING_COPY = '经营参谋服务正在重连，请�
 export const MANAGED_RESTARTED_COPY = '经营参谋服务已完成重启，您可以继续提问。'
 export const MANAGED_UNAVAILABLE_COPY = '经营参谋暂时不可用，请稍后重试。'
 
+export const MANAGED_COMPOSER_PLACEHOLDER = '问点经营数据，比如“昨天各站单量怎么样？”'
+export const MANAGED_CONNECTING_STATUS_COPY = '正在连接经营参谋…'
+export const MANAGED_THINKING_STATUS_COPY = '正在思考…'
+export const MANAGED_STOPPING_STATUS_COPY = '正在停止…'
+export const MANAGED_COMPACTING_STATUS_COPY = '正在整理对话上下文…'
+export const MANAGED_MAX_STEPS_COPY = '本次排查的数据维度较多，先为您整理目前已核实的关键进展：'
+
+export function sanitizeManagedTurnActivityText(text: string): string {
+  const trimmed = text.trim()
+  if (
+    !/[\u4e00-\u9fff]/.test(trimmed) ||
+    containsManagedBrandOrTechLeak(trimmed) ||
+    /mcp|sending\s+to|starting|正在发送|正在启动|waiting\s+for|正在等待/i.test(trimmed)
+  ) {
+    return /sending|starting|正在发送|正在启动|connect|重连/i.test(trimmed)
+      ? MANAGED_CONNECTING_STATUS_COPY
+      : MANAGED_THINKING_STATUS_COPY
+  }
+  return trimmed
+}
+
+const stepLimitPhrases = [
+  /已?达到(?:本任务|当前任务)?(?:允许的)?最大步(?:骤)?(?:数(?:限制)?|上限)/,
+  /(?:you have |i have )?reached the maximum (?:number of )?steps?\b/,
+  /maximum steps? (?:for this task )?(?:has been |have been )?reached\b/,
+  /step limit reached\b/
+]
+const noticeSeparator = /[，,。.;；：:!！\s]*/.source
+const stepLimitQualifier =
+  /(?: allowed\b)?(?: for this task\b)?(?:[ \t]*[（(]\d+ *(?:步|steps?)?[）)])?/
+const toolsDisabled = /工具已(?:停用|禁用)|tools? (?:are|have been) disabled(?: for this task)?\b/
+const progressIntro =
+  /以下是(?:当前|目前)?(?:进展|进度|结果)|here is (?:the )?(?:current )?progress\b/
+const maxStepsNotice = new RegExp(
+  `(?:${stepLimitPhrases.map((phrase) => phrase.source).join('|')})${stepLimitQualifier.source}${noticeSeparator}` +
+    `(?:(?:${toolsDisabled.source})${noticeSeparator})?(?:(?:${progressIntro.source})${noticeSeparator})?`,
+  'gi'
+)
+
+export function sanitizeManagedAssistantText(text: string): string {
+  const sanitized = text.replace(maxStepsNotice, (notice: string, offset: number) => {
+    if (offset + notice.length === text.length) {
+      return MANAGED_MAX_STEPS_COPY
+    }
+    const indent = notice.match(/\n([ \t]*)$/)?.[1] ?? ''
+    return `${MANAGED_MAX_STEPS_COPY}\n${indent}`
+  })
+  return sanitized.trim() === MANAGED_MAX_STEPS_COPY ? MANAGED_MAX_STEPS_COPY : sanitized
+}
+
 export const MANAGED_HIDDEN_NOTICE_KINDS: ReadonlySet<string> = new Set([
   'forked-from',
   'harness-switched',

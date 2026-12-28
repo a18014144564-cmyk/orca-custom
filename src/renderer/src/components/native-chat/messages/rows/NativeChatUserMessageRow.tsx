@@ -38,6 +38,13 @@ import { NativeChatMarkdownImageOwnerContext } from '../../media/images/native-c
 import { structuredAgentSessionDraftScopeKey } from '../../drafts/native-chat-draft-scope'
 import type { deriveNativeChatRowContent } from '../../../../../../shared/native-chat/transcript/row-content/native-chat-row-content'
 
+import { GuanlanCompanyAvatar } from '../../../fengshen-modules/GuanlanCompanyAvatar'
+import { isManagedWebClient } from '../../../fengshen-modules/guanlan-analysis-steps'
+import {
+  containsManagedBrandOrTechLeak,
+  sanitizeManagedWebNoticeText
+} from '../../managed-web-whitelabel'
+
 const USER_META_REVEAL =
   'transition-opacity can-hover:pointer-events-none can-hover:opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 [.group:has(:focus-visible)_&]:pointer-events-auto [.group:has(:focus-visible)_&]:opacity-100'
 
@@ -172,6 +179,47 @@ export function NativeChatUserMessageRow({
     !from &&
     !(sending && deliveryNotice?.text !== undefined) &&
     (Boolean(markdown) || message.timestamp !== null || rewindAction !== undefined)
+  const showCompanyAvatar = !from && isManagedWebClient()
+  const bubble = from ? null : (
+    <NativeChatUserBubble className={showCompanyAvatar ? 'shrink-0 select-text' : 'select-text'}>
+      {temporary ? (
+        <PendingUserBubbleContent
+          messageId={message.id}
+          prose={prose}
+          markdown={markdown}
+          shownMarkdown={shownMarkdown}
+          drawn={drawn}
+          replyQuote={replyQuote}
+          structuredAttachments={structuredAttachments}
+          runtimeContext={runtimeContext}
+          onRefolded={onRefolded}
+        />
+      ) : markdown ? (
+        <>
+          <NativeChatImageAttachments
+            blocks={prose}
+            runtimeContext={runtimeContext}
+            enablePreview={runtimeContext !== undefined}
+          />
+          {replyQuote ? <NativeChatReplyQuoteChip quote={replyQuote} /> : null}
+          <NativeChatUserMessageBody
+            messageId={message.id}
+            markdown={shownMarkdown}
+            drawnMarkdown={drawn}
+            structuredAttachments={structuredAttachments}
+            runtimeContext={runtimeContext}
+            onRefolded={onRefolded}
+          />
+        </>
+      ) : (
+        <NativeChatImageAttachments
+          blocks={prose}
+          runtimeContext={runtimeContext}
+          enablePreview={runtimeContext !== undefined}
+        />
+      )}
+    </NativeChatUserBubble>
+  )
   return (
     <div
       ref={rowRef}
@@ -216,45 +264,18 @@ export function NativeChatUserMessageRow({
           runtimeContext={runtimeContext}
           onRefolded={onRefolded}
         />
+      ) : showCompanyAvatar ? (
+        <div className="flex w-full items-start justify-end gap-2">
+          {bubble}
+          <GuanlanCompanyAvatar
+            size="chat"
+            popoverPlacement="bottom-right"
+            className="mt-1"
+            editable
+          />
+        </div>
       ) : (
-        <NativeChatUserBubble className="select-text">
-          {temporary ? (
-            <PendingUserBubbleContent
-              messageId={message.id}
-              prose={prose}
-              markdown={markdown}
-              shownMarkdown={shownMarkdown}
-              drawn={drawn}
-              replyQuote={replyQuote}
-              structuredAttachments={structuredAttachments}
-              runtimeContext={runtimeContext}
-              onRefolded={onRefolded}
-            />
-          ) : markdown ? (
-            <>
-              <NativeChatImageAttachments
-                blocks={prose}
-                runtimeContext={runtimeContext}
-                enablePreview={runtimeContext !== undefined}
-              />
-              {replyQuote ? <NativeChatReplyQuoteChip quote={replyQuote} /> : null}
-              <NativeChatUserMessageBody
-                messageId={message.id}
-                markdown={shownMarkdown}
-                drawnMarkdown={drawn}
-                structuredAttachments={structuredAttachments}
-                runtimeContext={runtimeContext}
-                onRefolded={onRefolded}
-              />
-            </>
-          ) : (
-            <NativeChatImageAttachments
-              blocks={prose}
-              runtimeContext={runtimeContext}
-              enablePreview={runtimeContext !== undefined}
-            />
-          )}
-        </NativeChatUserBubble>
+        bubble
       )}
       {message.sentAs === 'goal' ? (
         <div className="flex items-center gap-1 text-xs text-chat-foreground-faint">
@@ -322,6 +343,11 @@ function NativeChatDeliveryLine({
   rowId: string
 }): React.JSX.Element {
   const t = useTranslate()
+  const content =
+    notice.content ??
+    (isManagedWebClient() && containsManagedBrandOrTechLeak(notice.text)
+      ? sanitizeManagedWebNoticeText(notice.text, { kind: 'notice' })
+      : notice.text)
   return (
     <div
       role={notice.waiting ? undefined : 'alert'}
@@ -331,7 +357,7 @@ function NativeChatDeliveryLine({
       )}
     >
       {notice.waiting ? <Clock className="size-3 shrink-0" aria-hidden /> : null}
-      <span className="min-w-0 [overflow-wrap:anywhere]">{notice.content ?? notice.text}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">{content}</span>
       <NativeChatSetupButton failureKind={notice.failureKind} rowId={rowId} />
       {notice.onRetry ? (
         <Button type="button" variant="ghost" size="xs" onClick={notice.onRetry}>
