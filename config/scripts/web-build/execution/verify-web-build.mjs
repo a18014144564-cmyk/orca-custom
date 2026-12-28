@@ -78,28 +78,46 @@ for (const [, rawTag, attributes] of html.matchAll(/<!--[\s\S]*?-->|<(link|scrip
 const moduleSyntax =
   /(?:\bimport\s*(?:(?:[\w$]+(?:\s*,\s*)?)?(?:\{[^{}]*\}|\*\s*as\s+[\w$]+)?\s*\bfrom\s*)?|\bexport\s*(?:\{[^{}]*\}|\*(?:\s*as\s+[\w$]+)?)\s*from\s*)(["'])(\.\.?\/[^"'\r\n]+)\1|\/\/[^\r\n]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g
 
-for (const file of firstScreen) {
-  if (extname(file) !== '.js') {
-    continue
-  }
-  const source = await readFile(file, 'utf8')
-  for (const [, , specifier] of source.matchAll(moduleSyntax)) {
-    const dependency = localAsset(file, specifier)
-    if (dependency && extname(dependency) === '.js') {
-      firstScreen.add(dependency)
+async function addStaticDependencies(paths, knownClosure) {
+  for (const file of paths) {
+    if (knownClosure?.has(file) || extname(file) !== '.js') {
+      continue
+    }
+    const source = await readFile(file, 'utf8')
+    for (const [, , specifier] of source.matchAll(moduleSyntax)) {
+      const dependency = localAsset(file, specifier)
+      if (dependency && extname(dependency) === '.js') {
+        paths.add(dependency)
+      }
     }
   }
 }
+
+await addStaticDependencies(firstScreen)
 
 async function sizeOf(paths) {
   const sizes = await Promise.all([...paths].map(async (path) => (await stat(path)).size))
   return sizes.reduce((sum, size) => sum + size, 0)
 }
 
-const firstScreenGzip = [...firstScreen].map((path) => `${path}.gz`)
+function sizeOfGzip(paths) {
+  const sidecars = [...paths].map((path) => `${path}.gz`)
+  return sidecars.every((path) => files.has(path)) ? sizeOf(sidecars) : 'n/a (missing .gz)'
+}
+
+function findEntryChunks(name) {
+  const pattern = new RegExp(`^${name}-[\\w-]+\\.js$`)
+  return staticFiles.filter((path) => pattern.test(basename(path)))
+}
+
+async function logStage(name, paths) {
+  const [rawBytes, gzipBytes] = await Promise.all([sizeOf(paths), sizeOfGzip(paths)])
+  console.log(`Web ${name}: ${paths.size} files, raw bytes: ${rawBytes}, gzip bytes: ${gzipBytes}`)
+}
+
 const [firstScreenRawBytes, firstScreenGzipBytes, totalRawBytes] = await Promise.all([
   sizeOf(firstScreen),
-  firstScreenGzip.every((path) => files.has(path)) ? sizeOf(firstScreenGzip) : 'n/a (missing .gz)',
+  sizeOfGzip(firstScreen),
   sizeOf(staticFiles)
 ])
 console.log(`Web HTML modulepreloads: ${modulePreloads}`)
@@ -126,6 +144,44 @@ if (!legacyLayout && process.env.VITE_ORCA_MANAGED === '1') {
   const unexpected = staticFiles.filter((path) => trimmedAsset.test(basename(path)))
   if (unexpected.length) {
     errors.push(`Managed web contains desktop assets or trimmed locales:\n${unexpected.map((path) => `  ${relative(outDir, path)}`).join('\n')}`)
+  }
+
+  const stage2Entries = [
+    'App',
+    'web-preload-api',
+    'I18nProvider',
+    'WebPairingSecurityNotice',
+    'ManagedGuanlanShell',
+    'ManagedAdvisorChatSurface'
+  ]
+  const requiredEntries = ['App', 'ManagedGuanlanShell', 'NativeChatView']
+  const entryChunks = new Map(
+    [...stage2Entries, 'NativeChatView'].map((name) => [name, findEntryChunks(name)])
+  )
+  for (const name of requiredEntries) {
+    if (!entryChunks.get(name).length) {
+      errors.push(`Managed web is missing the ${name}-*.js entry chunk`)
+    }
+  }
+
+  const stage2 = new Set([...firstScreen, ...stage2Entries.flatMap((name) => entryChunks.get(name))])
+  await addStaticDependencies(stage2, firstScreen)
+  const stage3 = new Set([...stage2, ...entryChunks.get('NativeChatView')])
+  await addStaticDependencies(stage3, stage2)
+  const stage3Increment = new Set([...stage3].filter((path) => !stage2.has(path)))
+
+  await logStage('Stage 2', stage2)
+  await logStage('Stage 3', stage3)
+  await logStage('Stage 3 increment', stage3Increment)
+
+  if (stage2.size > 25) {
+    errors.push(`Managed web Stage 2 has ${stage2.size} files; maximum is 25`)
+  }
+  if (stage3Increment.size > 5) {
+    errors.push(`Managed web Stage 3 adds ${stage3Increment.size} files; maximum is 5`)
+  }
+  if (stage3.size > 30) {
+    errors.push(`Managed web Stage 3 has ${stage3.size} files; maximum is 30`)
   }
 }
 if (errors.length) {

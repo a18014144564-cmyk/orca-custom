@@ -28,7 +28,9 @@ import {
 import { readStoredManagedUserSummary } from './types'
 import './guanlan-chat.css'
 
-const NativeChatView = lazy(() => import('../native-chat/NativeChatView'))
+const loadNativeChatView = () => import('../native-chat/NativeChatView')
+const NativeChatView = lazy(loadNativeChatView)
+let nativeChatViewPrefetched = false
 
 const quickPrompts = [
   {
@@ -383,6 +385,27 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
       conversation: `${binding.executionHostId}:${activeEntry.sessionId}`
     }
   }, [activeEntry, binding])
+
+  useEffect(() => {
+    if (import.meta.env.VITE_ORCA_MANAGED !== '1' || nativeChatViewPrefetched) {
+      return
+    }
+    const prefetch = (): void => {
+      if (!nativeChatViewPrefetched) {
+        nativeChatViewPrefetched = true
+        void loadNativeChatView().catch(() => {})
+      }
+    }
+    if (
+      typeof window.requestIdleCallback === 'function' &&
+      typeof window.cancelIdleCallback === 'function'
+    ) {
+      const idleId = window.requestIdleCallback(prefetch, { timeout: 1500 })
+      return () => window.cancelIdleCallback(idleId)
+    }
+    const timerId = window.setTimeout(prefetch, 300)
+    return () => window.clearTimeout(timerId)
+  }, [])
 
   if (!activeEntry) {
     return <ManagedAdvisorWelcome creating={creating} error={error} />
