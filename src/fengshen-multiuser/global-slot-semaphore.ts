@@ -193,6 +193,35 @@ export class GlobalSlotSemaphore {
     return null
   }
 
+  async tryAcquireOnce(
+    tenantSlug = '',
+    options?: { reserveFreeSlots?: number }
+  ): Promise<GlobalSlotLease | null> {
+    const required = 1 + Math.max(0, Math.ceil(options?.reserveFreeSlots ?? 0))
+    if (!Number.isFinite(required) || required > this.maxSlots || !this.ensureDir()) {
+      return null
+    }
+    const leases: GlobalSlotLease[] = []
+    try {
+      for (let slotIndex = 0; slotIndex < this.maxSlots; slotIndex += 1) {
+        const lease = this.useLinuxFlock
+          ? await this.tryAcquireFlockSlot(slotIndex)
+          : this.tryAcquireAtomicLockfileSlot(slotIndex, tenantSlug)
+        if (lease) {
+          leases.push(lease)
+          if (leases.length === required) {
+            return leases.shift()!
+          }
+        }
+      }
+      return null
+    } finally {
+      for (const lease of leases) {
+        lease.release()
+      }
+    }
+  }
+
   async acquire(tenantSlug = '', signal?: AbortSignal): Promise<GlobalSlotLease> {
     if (!this.ensureDir()) {
       return {

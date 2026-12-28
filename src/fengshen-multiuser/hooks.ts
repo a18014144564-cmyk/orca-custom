@@ -85,6 +85,9 @@ import {
   type MultiUserRuntimeConfig,
   type PersistedDeviceBinding
 } from './types'
+import { isOpencodeAcpCommand, WarmStandbyPool } from './warm-standby-pool'
+
+const WARM_STANDBY_COOLDOWN_MS = 10_000
 
 export type ActiveFengshenExecutionContext = {
   user: FengshenUserContext
@@ -118,6 +121,7 @@ export class FengshenMultiUserController {
   readonly quotaGuard: DailyTokenQuotaGuard
   readonly heavyQueue: HeavyProcessQueue
   readonly globalSemaphore: GlobalSlotSemaphore
+  readonly warmStandbyPool: WarmStandbyPool
   readonly moduleEngine: ThreeTierModuleEngine
   readonly dingtalkQuota: DingTalkQuotaTracker
   readonly cronGuard: ManagedCronJobGuard
@@ -127,6 +131,8 @@ export class FengshenMultiUserController {
   readonly pgUdsBridge: LocalPgUdsBridge
   readonly activeProcessesByUser = new Map<number, Set<TrackableProcessHandle>>()
   private readonly advisorCollectionRefreshes = new Set<number>()
+  private readonly warmStandbyCooldowns = new Map<number, number>()
+  private warmStandbyStopping = false
   private internalServer: FengshenInternalHmacServer | null = null
   private activeHost: FengshenRpcServerBridgeHost | null = null
 
@@ -146,6 +152,7 @@ export class FengshenMultiUserController {
       slotsDir: config.globalSlotsDir,
       maxSlots: config.globalMaxSlots
     })
+    this.warmStandbyPool = new WarmStandbyPool(config, this.globalSemaphore)
     this.moduleEngine = new ThreeTierModuleEngine({ tenantRoot: config.tenantRoot })
     this.dingtalkQuota = new DingTalkQuotaTracker(config.tenantRoot)
     this.cronGuard = new ManagedCronJobGuard(config.tenantRoot)
@@ -240,6 +247,8 @@ export class FengshenMultiUserController {
     pausedCronJobIds: string[]
     killedProcessCount: number
   } {
+    this.warmStandbyPool.evictUser(userId)
+    this.warmStandbyCooldowns.delete(userId)
     const revokedDeviceIds = this.deviceStore.revokeUser(userId)
     if (revokedDeviceIds.length > 0 && this.activeHost) {
       const idSet = new Set(revokedDeviceIds)
@@ -321,6 +330,7 @@ export class FengshenMultiUserController {
             pairedDeviceId: device.deviceId,
             scope: 'runtime'
           })
+          this.scheduleWarmStandby(device.deviceId)
           return {
             available: true,
             pairingUrl,
@@ -338,10 +348,14 @@ export class FengshenMultiUserController {
         deactivateUser: (userId, reason) => this.deactivateUserImmediately(userId, reason)
       }
     )
+    this.warmStandbyStopping = false
     return this.internalServer.start()
   }
 
   async stop(): Promise<void> {
+    this.warmStandbyStopping = true
+    this.warmStandbyPool.disposeAll()
+    this.warmStandbyCooldowns.clear()
     this.revalidator.stopPeriodicSweep()
     if (this.internalServer) {
       await this.internalServer.stop()
@@ -422,7 +436,17 @@ export class FengshenMultiUserController {
     if (!auth.ok) {
       return auth
     }
-    return this.guardRpcRequest(args)
+    const result = this.guardRpcRequest(args)
+    if (
+      result.ok &&
+      (args.method === 'aiVault.listSessions' || args.method === 'agentSession.list')
+    ) {
+      const { userId } = result.binding.userContext
+      if (!this.warmStandbyPool.hasUser(userId) && !this.activeProcessesByUser.has(userId)) {
+        this.scheduleWarmStandby(result.binding.deviceId)
+      }
+    }
+    return result
   }
 
   /**
@@ -707,6 +731,66 @@ export class FengshenMultiUserController {
       () => this.globalSemaphore.run(tenantSlug, () => fn(), signal),
       signal
     )
+  }
+
+  private scheduleWarmStandby(deviceId: string): void {
+    if (!this.warmStandbyStopping && this.warmStandbyPool.enabled) {
+      setImmediate(() => {
+        void this.triggerWarmStandbyForBinding(deviceId).catch(() => undefined)
+      }).unref?.()
+    }
+  }
+
+  private async triggerWarmStandbyForBinding(deviceId: string): Promise<void> {
+    if (this.warmStandbyStopping || !this.warmStandbyPool.enabled) {
+      return
+    }
+    const binding = this.deviceStore.resolve(deviceId)
+    if (!binding) {
+      return
+    }
+    const { userContext: user } = binding
+    const { userId } = user
+    const canSpawn = (): boolean =>
+      !this.warmStandbyStopping && !this.activeProcessesByUser.has(userId)
+    if (this.warmStandbyPool.hasUser(userId) || !canSpawn()) {
+      return
+    }
+    const now = Date.now()
+    if (now < (this.warmStandbyCooldowns.get(userId) ?? 0)) {
+      return
+    }
+    for (const [id, expiresAt] of this.warmStandbyCooldowns) {
+      if (expiresAt <= now) {
+        this.warmStandbyCooldowns.delete(id)
+      }
+    }
+    this.warmStandbyCooldowns.set(userId, now + WARM_STANDBY_COOLDOWN_MS)
+    const active = await this.revalidator.ensureActive(user)
+    if (!active.active || !canSpawn()) {
+      return
+    }
+    const current = this.deviceStore.resolve(deviceId)
+    if (
+      !current ||
+      current.seatDatabaseUrl !== binding.seatDatabaseUrl ||
+      JSON.stringify(current.userContext) !== JSON.stringify(user)
+    ) {
+      return
+    }
+    await this.runWithBinding(current, () => {
+      const ctx = executionContextStorage.getStore()!
+      return this.warmStandbyPool.warmupForUser({
+        user: ctx.user,
+        seatDatabaseUrl: ctx.seatDatabaseUrl,
+        localAiProxyToken: ctx.localAiProxyToken,
+        localAiProxyUrl: ctx.localAiProxyUrl,
+        egressProxyUrl: ctx.egressProxyUrl,
+        proxySocketDir: ctx.proxySocketDir,
+        baseEnv: process.env,
+        canSpawn
+      })
+    })
   }
 
   runWithBinding<T>(binding: PersistedDeviceBinding, fn: () => Promise<T>): Promise<T> {
@@ -1287,6 +1371,35 @@ function unwrapSupervisedProviderCommand(spec: {
     return { program: spec.command, args: [] }
   }
   return { program: spec.program, args: spec.args }
+}
+
+export function tryTakeWarmStandbyProviderChild(
+  spec: Parameters<typeof unwrapSupervisedProviderCommand>[0] & { lifetime?: string }
+) {
+  const controller = activeController
+  const ctx = executionContextStorage.getStore()
+  if (
+    !controller?.config.enabled ||
+    !controller.config.warmStandbyEnabled ||
+    !ctx ||
+    ctx.config !== controller.config ||
+    !Number.isInteger(ctx.user?.userId) ||
+    ctx.user.userId <= 0 ||
+    spec.lifetime !== 'session'
+  ) {
+    return null
+  }
+  const { program, args } = unwrapSupervisedProviderCommand(spec)
+  if (!isOpencodeAcpCommand(program, args)) {
+    return null
+  }
+  const child = controller.warmStandbyPool.takeForUser({
+    user: ctx.user,
+    seatDatabaseUrl: ctx.seatDatabaseUrl,
+    targetProgram: program,
+    args
+  })
+  return child ? { child, timeoutMs: null, tracked: true as const } : null
 }
 
 /**
