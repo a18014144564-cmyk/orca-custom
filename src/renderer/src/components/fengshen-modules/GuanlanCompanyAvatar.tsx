@@ -13,7 +13,7 @@ type GuanlanCompanyAvatarProps = {
 }
 
 const avatarSizes = {
-  sidebar: ['size-8', 'text-[13px]', 'text-[12px] tracking-[-0.02em]'],
+  sidebar: ['size-7', 'text-[12px]', 'text-[11px] tracking-[-0.04em]'],
   chat: [
     'size-[26px] sm:size-7',
     'text-[12px] sm:text-[13px]',
