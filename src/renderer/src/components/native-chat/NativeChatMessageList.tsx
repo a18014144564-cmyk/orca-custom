@@ -50,13 +50,16 @@ import {
 import { useNativeChatReaderScrollInput } from './viewport/scroll/native-chat-reader-scroll-input'
 import { useNativeChatMessageListHandle } from './messages/actions/use-native-chat-reveal-latest'
 import { NativeChatBotFindUnfoldedContext } from './viewport/find/native-chat-find-query'
-
 import { useNativeChatTurnDiffs } from './tools/diffs/use-native-chat-turn-diffs'
 import { useNativeChatTurnOpenedPullRequests } from './tools/pull-requests/use-native-chat-turn-opened-pull-requests'
 import { NativeChatPullRequestChangeContext } from './tools/pull-requests/NativeChatOpenedPullRequestCard'
 import { useNativeChatTranscriptTail } from './conversation/slots/native-chat-transcript-tail-row'
 import { useRereadWorkersOnNewRows } from './native-chat-workers-context'
 import { NativeChatBotHomeScope } from './NativeChatBotHomeScope'
+import {
+  GuanlanTurnAnalysisContext,
+  useGuanlanTurnAnalysis
+} from '../fengshen-modules/GuanlanAnalysisProgressCard'
 
 const NO_SLOTS: readonly NativeChatTranscriptSlot[] = []
 
@@ -159,14 +162,7 @@ export function NativeChatMessageList({
     agent: session.agent
   })
   const { measureContent, typography } = useNativeChatRowTypography(contentRef, isVisible)
-  const {
-    slots: allSlots,
-    foldedTurnOf,
-    liveLine,
-    forkPoint,
-    botChat,
-    unfoldedForFind
-  } = useNativeChatTranscriptSlots({
+  const transcript = useNativeChatTranscriptSlots({
     timedRows,
     typography,
     agentName: session.agent,
@@ -194,6 +190,15 @@ export function NativeChatMessageList({
       delivering
     }
   })
+  const {
+    slots: allSlots,
+    foldedTurnOf,
+    liveLine,
+    forkPoint,
+    botChat,
+    unfoldedForFind
+  } = transcript
+  const botFindUnfolded = botChat ? unfoldedForFind : undefined
   useNativeChatSideChatForkPointReport(forkPoint)
   // A message waiting behind the live turn draws after that turn's live activity, not inside it.
   const { slots, waitingSlots } = useMemo(
@@ -207,6 +212,7 @@ export function NativeChatMessageList({
       ),
     [allSlots, journalItems, stopping, journalSubmissions, latestTurn, hostWork]
   )
+  const guanlanTurn = useGuanlanTurnAnalysis(turnRows.messages, turnRows.turnKeys, stopping, slots)
   const navigationRequest = useNativeChatNavigationRequest(slots, transcriptKey, isVisible)
   const newRows = useNativeChatNewRowsMarker(
     slots,
@@ -342,23 +348,18 @@ export function NativeChatMessageList({
         <div className="relative flex min-h-0 flex-1 flex-col bg-chat-pane">
           {scope.header}
           <NativeChatTranscriptViewport
-            scrollRef={scrollRef}
+            {...{ scrollRef, toolRunScroll, forwardedGesture: readerInput.forwardedGesture }}
             scrollerProps={{ onScroll, ...readerInput.scrollerProps }}
-            toolRunScroll={toolRunScroll}
-            forwardedGesture={readerInput.forwardedGesture}
             // An older window's end isn't the latest, so the jump stays offered there.
             showJump={showJump || session.returnToLive !== undefined}
             onJump={navigation.jumpToLatest}
-            label={scope.regionLabel}
-            memoryKey={transcriptKey}
+            {...{ label: scope.regionLabel, memoryKey: transcriptKey }}
             overlays={
               <>
                 <NativeChatMessageRail
                   key={session.transcriptIdentity ?? session.sessionId}
-                  rail={rail}
-                  onSelect={navigation.selectRailItem}
-                  pendingId={navigation.pendingRailId}
-                  listEnabled={isVisible}
+                  {...{ rail, listEnabled: isVisible }}
+                  {...{ onSelect: navigation.selectRailItem, pendingId: navigation.pendingRailId }}
                 />
                 <NativeChatNewRowsAnnouncement marked={newRows.marker !== undefined} />
               </>
@@ -368,24 +369,18 @@ export function NativeChatMessageList({
               <NativeChatOlderHistoryRow olderHistory={olderHistory} loadingEarlier={paging} />
             )}
             <div className={nativeChatTranscriptOuterClass(scope.inSheet)}>
-              <NativeChatTranscriptColumn
-                ref={measureContent}
-                botFindUnfolded={botChat ? unfoldedForFind : undefined}
-              >
-                <NativeChatBotFindUnfoldedContext value={botChat ? unfoldedForFind : undefined}>
+              <NativeChatTranscriptColumn ref={measureContent} botFindUnfolded={botFindUnfolded}>
+                <NativeChatBotFindUnfoldedContext value={botFindUnfolded}>
                   {scope.lead}
-                  <NativeChatTranscriptItems
-                    transcriptKey={transcriptKey}
-                    navigationRequest={navigationRequest}
-                    slots={slots}
-                    timedRows={timedRows}
-                    loadedMessageIds={loadedMessageIds}
-                    context={rowContext}
-                    window={transcriptWindow}
-                    isFollowingEnd={transcriptScroll.isFollowingEnd}
-                    newRowsMarker={newRows.marker}
-                  />
-                  {liveLine ? (
+                  <GuanlanTurnAnalysisContext value={guanlanTurn}>
+                    <NativeChatTranscriptItems
+                      {...{ transcriptKey, slots, timedRows, loadedMessageIds }}
+                      {...{ navigationRequest, context: rowContext, window: transcriptWindow }}
+                      isFollowingEnd={transcriptScroll.isFollowingEnd}
+                      newRowsMarker={newRows.marker}
+                    />
+                  </GuanlanTurnAnalysisContext>
+                  {liveLine && guanlanTurn?.hasActiveCard ? null : liveLine ? (
                     <NativeChatTurnActivityLine line={liveLine} context={rowContext} />
                   ) : tailRow === 'awaiting-input' ? (
                     <NativeChatAwaitingInputRow subject={null} pending />
@@ -398,13 +393,13 @@ export function NativeChatMessageList({
             </div>
           </NativeChatTranscriptViewport>
           {workerChip}
-          <NativeChatDockedTaskList
-            key={session.sessionId}
-            messages={turnRows.structureMessages ?? turnRows.messages}
-            turnKeys={turnRows.turnKeys}
-            isWorking={working}
-            inline={scope.inSheet}
-          />
+          {!guanlanTurn && (
+            <NativeChatDockedTaskList
+              key={session.sessionId}
+              messages={turnRows.structureMessages ?? turnRows.messages}
+              {...{ turnKeys: turnRows.turnKeys, isWorking: working, inline: scope.inSheet }}
+            />
+          )}
         </div>
       </NativeChatPullRequestChangeContext.Provider>
     </NativeChatBotHomeScope>

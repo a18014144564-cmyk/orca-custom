@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
 import { startStructuredAgentLaunch } from '@/lib/agent-session/launch/structured-agent-session-launch'
 import ManagedAdvisorChatSurface, {
@@ -59,8 +59,8 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
 
   it('默认选中简单档位，发送提问时透传该档位', () => {
     render(<ManagedAdvisorChatSurface />)
-    const trigger = screen.getByRole('button', { name: '选择模型档位' })
-    expect(trigger.textContent).toContain('简单')
+    const trigger = screen.getByRole('button', { name: '选择参谋模式' })
+    expect(trigger.textContent).toContain('观澜 · 简单')
     fireEvent.change(screen.getByLabelText('经营提问'), { target: { value: '今天整体盈亏如何' } })
     fireEvent.click(screen.getByRole('button', { name: '发送提问' }))
     expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1)
@@ -76,16 +76,19 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
 
   it('展开菜单仅显示中文三档，切换为高级后发送透传对应档位', () => {
     render(<ManagedAdvisorChatSurface />)
-    const trigger = screen.getByRole('button', { name: '选择模型档位' })
+    const trigger = screen.getByRole('button', { name: '选择参谋模式' })
     fireEvent.click(trigger)
     const items = screen.getAllByRole('menuitemradio')
-    expect(items.map((item) => item.textContent)).toEqual(['简单', '高级', '超级'])
+    expect(items).toHaveLength(3)
+    expect(screen.getByText('日常查数、快速汇总与简单问答')).toBeTruthy()
+    expect(screen.getByText('盈亏归因、多表对比与常规经营分析')).toBeTruthy()
+    expect(screen.getByText('复杂经营诊断、策略推演与深度方案')).toBeTruthy()
     expect(items[0].getAttribute('aria-checked')).toBe('true')
     expect(items[1].getAttribute('aria-checked')).toBe('false')
     expect(items[2].getAttribute('aria-checked')).toBe('false')
-    fireEvent.click(screen.getByRole('menuitemradio', { name: '高级' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^高级/ }))
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(trigger.textContent).toContain('高级')
+    expect(trigger.textContent).toContain('观澜 · 高级')
     fireEvent.change(screen.getByLabelText('经营提问'), { target: { value: '本周成本偏差大吗' } })
     fireEvent.click(screen.getByRole('button', { name: '发送提问' }))
     expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1)
@@ -101,8 +104,11 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
 
   it('切换为超级后点击快捷提问透传对应档位与提问', () => {
     render(<ManagedAdvisorChatSurface />)
-    fireEvent.click(screen.getByRole('button', { name: '选择模型档位' }))
-    fireEvent.click(screen.getByRole('menuitemradio', { name: '超级' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择参谋模式' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^超级/ }))
+    expect(screen.getByRole('button', { name: '选择参谋模式' }).textContent).toContain(
+      '观澜 · 超级'
+    )
     fireEvent.click(screen.getByRole('button', { name: '昨日商圈片盈亏' }))
     expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1)
     expect(startStructuredAgentLaunch).toHaveBeenCalledWith(
@@ -116,23 +122,27 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
   })
 
   it('点击外部区域关闭档位菜单', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     render(<ManagedAdvisorChatSurface />)
-    fireEvent.click(screen.getByRole('button', { name: '选择模型档位' }))
-    expect(screen.getByRole('menu', { name: '选择模型档位' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '选择参谋模式' }))
+    expect(screen.getByRole('menu', { name: '选择参谋模式' })).toBeTruthy()
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
-  it('焦点位于菜单项时按 Escape 关闭菜单并还原焦点到触发按钮', () => {
+  it('焦点位于菜单项时按 Escape 关闭菜单并还原焦点到触发按钮', async () => {
     render(<ManagedAdvisorChatSurface />)
-    const trigger = screen.getByRole('button', { name: '选择模型档位' })
+    const trigger = screen.getByRole('button', { name: '选择参谋模式' })
     fireEvent.click(trigger)
     const items = screen.getAllByRole('menuitemradio')
     items[1].focus()
     expect(document.activeElement).toBe(items[1])
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(document.activeElement).toBe(trigger)
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
   })
 
   it('未传档位或档位为空白时均回退到简单档位', () => {
@@ -250,11 +260,11 @@ describe('ManagedAdvisorChatSurface 欢迎页预取', () => {
 
     expect(mockLoader).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('alert')).toBeNull()
-    const trigger = screen.getByRole('button', { name: '选择模型档位' })
+    const trigger = screen.getByRole('button', { name: '选择参谋模式' })
     fireEvent.click(trigger)
-    fireEvent.click(screen.getByRole('menuitemradio', { name: '高级' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^高级/ }))
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(trigger.textContent).toContain('高级')
+    expect(trigger.textContent).toContain('观澜 · 高级')
   })
 
   it('非托管欢迎页不安排预取', () => {

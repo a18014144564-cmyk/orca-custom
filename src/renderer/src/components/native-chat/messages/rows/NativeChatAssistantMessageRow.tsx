@@ -24,6 +24,7 @@ import type { useNativeChatWorkRun } from '../../tools/runs/use-native-chat-work
 import { useTranslate } from '@/i18n/use-translate'
 import { NativeChatGalleryMessageContext } from '../../media/images/gallery/native-chat-image-gallery-context'
 import { useDesktopChatDisplayPrefs } from '../../chat-display-prefs'
+import { isManagedWebClient } from '../../../fengshen-modules/guanlan-analysis-steps'
 
 function messageIsStreaming(
   message: NativeChatMessage,
@@ -64,7 +65,8 @@ export function NativeChatAssistantMessageRow({
   } = props
   const { prose, hasImages } = content
   const { showToolDetails } = useDesktopChatDisplayPrefs()
-  const toolRun = showToolDetails ? toolRunProps(props, content, run) : null
+  const toolRun =
+    !isManagedWebClient() && showToolDetails ? toolRunProps(props, content, run) : null
   const isSystem = message.role === 'system'
   // The same words slot construction chooses the turn's action holder by; Copy needs them.
   const words = nativeChatAgentRowWords(message, t)
