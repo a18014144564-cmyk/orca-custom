@@ -45,6 +45,7 @@ vi.mock('./fengshen-rpc-client', () => ({
   fetchFengshenCollectionStatus: vi.fn(),
   diagnoseFengshenCollection: vi.fn(),
   performFengshenCollectionAction: vi.fn(),
+  updateFengshenCollectionSchedule: vi.fn(),
   recheckFengshenRemoteLogin: vi.fn()
 }))
 vi.mock('./RemoteLoginModal', () => ({
