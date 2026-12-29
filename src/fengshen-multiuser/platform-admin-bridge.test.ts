@@ -183,6 +183,7 @@ function expectOnboardProjection(result: unknown, overrides: Record<string, unkn
     companyName: onboardInput.companyName,
     slug: onboardInput.slug,
     bossUsername: onboardInput.bossUsername,
+    bossName: '',
     tempPassword,
     monthlyQuota: onboardInput.monthlyQuota,
     browserReady: true,
@@ -321,8 +322,9 @@ it('signs the full query and exact body bytes for all platform admin loopback me
           actor: wireAdmin,
           company_name: onboardInput.companyName,
           slug: onboardInput.slug,
-          boss_username: onboardInput.bossUsername,
-          monthly_quota: onboardInput.monthlyQuota,
+           boss_username: onboardInput.bossUsername,
+           boss_name: '',
+           monthly_quota: onboardInput.monthlyQuota,
           agency_id: onboardInput.agencyId
         }
       }
@@ -772,6 +774,7 @@ it('normalizes omitted quota and blank agency and uses the longer onboarding tim
       company_name: onboardInput.companyName,
       slug: onboardInput.slug,
       boss_username: onboardInput.bossUsername,
+      boss_name: '',
       monthly_quota: null,
       agency_id: null
     })

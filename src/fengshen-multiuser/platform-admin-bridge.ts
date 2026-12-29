@@ -1,5 +1,6 @@
 import { signHmacHeaders } from './internal-hmac-server'
 import type { UpstreamGatewayHealth } from './local-ai-metering-proxy'
+import { hasSensitiveNameKeyword } from './persona-store'
 import type { FengshenUserContext } from './types'
 
 export type PlatformAdminTier = 'superadmin' | 'ops_readonly'
@@ -36,6 +37,8 @@ export type PlatformAdminOnboardTenantInput = {
   companyName: string
   slug: string
   bossUsername: string
+  bossName?: string | null
+  boss_name?: string | null
   monthlyQuota?: number | null
   agencyId?: string | null
 }
@@ -46,6 +49,7 @@ export type PlatformAdminOnboardTenantResult = {
   slug: string
   companyName: string
   bossUsername: string
+  bossName: string
   tempPassword: string
   monthlyQuota: number | null
   browserReady: boolean
@@ -179,6 +183,7 @@ const ONBOARD_INPUT_MESSAGES = {
   invalid_company_name: '客户名称格式不正确，请输入 2 至 60 个常规字符。',
   invalid_slug: '专属短码仅支持 3 至 29 位小写字母、数字和下划线，且不能使用系统保留名。',
   invalid_boss_username: '老板登录账号需以字母开头，长度 3 至 40 位。',
+  invalid_boss_name: '老板姓名格式不正确，请填写 1 至 30 个常规字符。',
   invalid_monthly_quota: '初始月度额度必须为不限量，或 10000 至 1000000000000 之间的整数。',
   invalid_agency_id: '代理商编号必须为纯数字。'
 }
@@ -583,7 +588,24 @@ const RESERVED_ONBOARD_SLUGS = new Set([
   'admin', 'system', 'orca', 'agent_poc', 'platform', 'default'
 ])
 
-function normalizeOnboardInput(input: PlatformAdminOnboardTenantInput): Required<PlatformAdminOnboardTenantInput> {
+function normalizeBossName(value: unknown): string {
+  if (value === undefined || value === null) {
+    return ''
+  }
+  const trimmed = typeof value === 'string' ? value.trim() : ''
+  if (
+    typeof value !== 'string' ||
+    Array.from(trimmed).length > 30 ||
+    (trimmed !== '' && /[\p{Cc}\u2028\u2029]/u.test(value)) ||
+    /[`$"';\\\u2018\u2019\u201C\u201D]/.test(trimmed.normalize('NFKC')) ||
+    hasSensitiveNameKeyword(trimmed)
+  ) {
+    throw new PlatformAdminBridgeError('invalid_onboard_input', ONBOARD_INPUT_MESSAGES.invalid_boss_name)
+  }
+  return trimmed
+}
+
+function normalizeOnboardInput(input: PlatformAdminOnboardTenantInput) {
   const source = object(input)
   const companyName = typeof source.companyName === 'string' ? source.companyName.trim() : ''
   if (
@@ -621,26 +643,29 @@ function normalizeOnboardInput(input: PlatformAdminOnboardTenantInput): Required
       throw invalidOnboardInput('invalid_agency_id')
     }
   }
-  return { companyName, slug, bossUsername, monthlyQuota, agencyId }
+  const bossName = normalizeBossName(source.bossName === undefined ? source.boss_name : source.bossName)
+  return { companyName, slug, bossUsername, bossName, monthlyQuota, agencyId }
 }
 
 export async function onboardPlatformAdminTenantLoopback(
   options: PlatformAdminLoopbackOptions & { input: PlatformAdminOnboardTenantInput }
 ): Promise<PlatformAdminOnboardTenantResult> {
   const tier = requirePlatformAdminTier(options.actor, true)
-  const { companyName, slug, bossUsername, monthlyQuota, agencyId } = normalizeOnboardInput(options.input)
+  const { companyName, slug, bossUsername, bossName, monthlyQuota, agencyId } = normalizeOnboardInput(options.input)
   const result = await requestPlatformAdmin(options, ONBOARD_PATH, {
     body: {
       actor: wireActor(options.actor, tier),
       company_name: companyName,
       slug,
       boss_username: bossUsername,
+      boss_name: bossName,
       monthly_quota: monthlyQuota,
       agency_id: agencyId
     }
   }, 95_000)
   const tenantId = normalizedUuid(result.tenant_id ?? result.tenantId)
   const tempPassword = result.temp_password ?? result.tempPassword
+  const returnedBossName = result.boss_name ?? result.bossName ?? ''
   const returnedQuota = result.monthly_quota === undefined ? result.monthlyQuota : result.monthly_quota
   const browserReady = flag(result.browser_ready)
   const browserReadyAlias = flag(result.browserReady)
@@ -652,6 +677,7 @@ export async function onboardPlatformAdminTenantLoopback(
     !tempPassword.trim() || /[\p{Cc}\u2028\u2029]/u.test(tempPassword) || tempPassword.includes(options.hmacSecret) ||
     result.slug !== slug || (result.company_name ?? result.companyName) !== companyName ||
     (result.boss_username ?? result.bossUsername) !== bossUsername || returnedQuota !== monthlyQuota ||
+    typeof returnedBossName !== 'string' || (returnedBossName !== '' && returnedBossName !== bossName) ||
     (browserReady === undefined && browserReadyAlias === undefined) ||
     (schedulerAdded === undefined && schedulerAddedAlias === undefined)
   ) {
@@ -663,6 +689,7 @@ export async function onboardPlatformAdminTenantLoopback(
     slug,
     companyName,
     bossUsername,
+    bossName: returnedBossName,
     tempPassword,
     monthlyQuota,
     browserReady: browserReady === true || browserReadyAlias === true,

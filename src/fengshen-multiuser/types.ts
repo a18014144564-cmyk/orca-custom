@@ -8,6 +8,7 @@ export type FengshenUserContext = {
   tenantSlug: string
   userId: number
   username: string
+  displayName?: string
   role: string
   roleCodes: string[]
   isBoss: boolean
@@ -304,11 +305,20 @@ export function normalizeIncomingUserContext(raw: unknown): FengshenUserContext 
       ? (rawPreds as Record<string, unknown>)
       : undefined
   const scopeHash = String(obj.scopeHash ?? obj.scope_hash ?? '').trim()
+  const rawDisplayName = obj.displayName ?? obj.display_name
+  const displayName =
+    typeof rawDisplayName === 'string'
+      ? Array.from(rawDisplayName.replace(/[\p{Cc}\u2028\u2029]/gu, '').trim())
+          .slice(0, 60)
+          .join('')
+          .trimEnd()
+      : ''
   return {
     tenantId,
     tenantSlug,
     userId,
     username,
+    displayName: displayName || username,
     role,
     roleCodes,
     isBoss,

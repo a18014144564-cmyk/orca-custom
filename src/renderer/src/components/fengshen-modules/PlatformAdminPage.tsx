@@ -384,6 +384,7 @@ type OnboardResult = {
   slug: string
   companyName: string
   bossUsername: string
+  bossName?: string
   tempPassword: string
   monthlyQuota: number | null
   browserReady: boolean
@@ -398,6 +399,7 @@ const onboardFields = [
   { key: 'companyName', label: '客户名称', hint: '必填，2～60 个字符' },
   { key: 'slug', label: '专属短码', hint: '3～29 位小写字母、数字或下划线，须以字母开头' },
   { key: 'bossUsername', label: '老板登录账号', hint: '以字母开头，3～40 位字母、数字、下划线、点或短横线' },
+  { key: 'bossName', label: '老板姓名（选填）', hint: '1 至 30 个常规字符，用于首次登录后个性化称呼，留空可稍后填写' },
   { key: 'monthlyQuota', label: '初始月度额度', hint: '限量时填写 10000 至 1000000000000 之间的整数' },
   { key: 'agencyId', label: '代理商编号', hint: '选填，填写后老板首次远程扫码即可直接解锁采集' }
 ] as const
@@ -414,12 +416,13 @@ function OnboardTenantDialog({ onClose, onOpened }: {
   const firstRef = useRef<HTMLInputElement>(null)
   const mounted = useRef(false)
   const inFlight = useRef(false)
-  const [fields, setFields] = useState({ companyName: '', slug: '', bossUsername: '', monthlyQuota: '', agencyId: '' })
+  const [fields, setFields] = useState({ companyName: '', slug: '', bossUsername: '', bossName: '', monthlyQuota: '', agencyId: '' })
   const [unlimited, setUnlimited] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<OnboardResult | null>(null)
   const [copyNotice, setCopyNotice] = useState('')
+  const hasBossName = Boolean(result?.bossName?.trim())
   const loginUrl = typeof window !== 'undefined' && window.location?.origin
     ? `${window.location.origin}/orca/`
     : '/orca/'
@@ -444,6 +447,7 @@ function OnboardTenantDialog({ onClose, onOpened }: {
     event.preventDefault()
     if (inFlight.current || result) return
     const companyName = fields.companyName.trim()
+    const bossName = fields.bossName.trim()
     const { slug, bossUsername, agencyId } = fields
     const amount = Number(fields.monthlyQuota)
     const nameLength = Array.from(companyName).length
@@ -453,6 +457,8 @@ function OnboardTenantDialog({ onClose, onOpened }: {
       setError('专属短码不合要求或已被系统保留，请换一个。')
     } else if (!/^[a-zA-Z][a-zA-Z0-9_.-]{2,39}$/.test(bossUsername)) {
       setError('老板登录账号格式不正确，请按提示填写。')
+    } else if (bossName && (Array.from(bossName).length > 30 || unsafeCompanyText.test(fields.bossName) || /[$;]|\bcodex\b/i.test(bossName))) {
+      setError('请填写 1 至 30 个常规字符的老板姓名，不要使用引号、特殊控制字符或敏感词。')
     } else if (!unlimited && (!/^[0-9]+$/.test(fields.monthlyQuota) ||
       !Number.isSafeInteger(amount) || amount < 10_000 || amount > 1_000_000_000_000)) {
       setError('初始月度额度须为 10000 至 1000000000000 之间的整数，或勾选不限量。')
@@ -464,7 +470,7 @@ function OnboardTenantDialog({ onClose, onOpened }: {
       setError('')
       try {
         const opened = await callFengshenRpc<OnboardResult>(`${rpcPrefix}onboardTenant`, {
-          companyName, slug, bossUsername, monthlyQuota: unlimited ? null : amount, agencyId: agencyId || null
+          companyName, slug, bossUsername, bossName, monthlyQuota: unlimited ? null : amount, agencyId: agencyId || null
         })
         if (mounted.current) {
           setResult(opened)
@@ -488,6 +494,7 @@ function OnboardTenantDialog({ onClose, onOpened }: {
     try {
       await navigator.clipboard.writeText([
         `客户名称：${result.companyName}`, `登录网址：${loginUrl}`, `老板账号：${result.bossUsername}`,
+        ...(hasBossName ? [`老板姓名：${result.bossName}`] : []),
         `一次性初始密码：${result.tempPassword}`,
         '首次登录后建议及时修改密码，并按提示完成远程扫码登录解锁自动采集。'
       ].join('\n'))
@@ -534,6 +541,7 @@ function OnboardTenantDialog({ onClose, onOpened }: {
               <dt>客户名称</dt><dd>{result.companyName}</dd>
               <dt>登录网址</dt><dd>{loginUrl}</dd>
               <dt>老板账号</dt><dd>{result.bossUsername}</dd>
+              {hasBossName && <><dt>老板姓名</dt><dd>{result.bossName}</dd></>}
               <dt>一次性初始密码</dt><dd className="select-all font-mono font-bold">{result.tempPassword}</dd>
               <dt>开通状态摘要</dt>
               <dd>
@@ -567,7 +575,7 @@ function OnboardTenantDialog({ onClose, onOpened }: {
                     </div>
                     <input
                       ref={key === 'companyName' ? firstRef : undefined} id={id} type="text" value={fields[key]}
-                      required={key !== 'agencyId' && (key !== 'monthlyQuota' || !unlimited)}
+                       required={key !== 'agencyId' && key !== 'bossName' && (key !== 'monthlyQuota' || !unlimited)}
                       inputMode={key === 'monthlyQuota' || key === 'agencyId' ? 'numeric' : undefined}
                       autoComplete="off" aria-describedby={`${id}-hint`} disabled={submitting || (key === 'monthlyQuota' && unlimited)}
                       onChange={(event) => { setFields({ ...fields, [key]: event.target.value }); setError('') }}
