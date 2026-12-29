@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { RefreshCw } from 'lucide-react'
 import { callFengshenRpc } from './fengshen-rpc-client'
@@ -171,7 +171,7 @@ function SummaryCards({ overview }: { overview: Overview }): React.JSX.Element {
         : '暂不清楚是否有备用线路'
     },
     {
-      title: '平台 AI 额度',
+      title: '平台参谋额度',
       value: `本月已用 ${formatQuotaAmount(quotaSummary?.totalUsedMonth ?? 0)}`,
       detail: `今日已用 ${formatQuotaAmount(quotaSummary?.totalUsedToday ?? 0)} · 已设上限 ${formatCount(quotaSummary?.quotaConfiguredTenantCount ?? 0)} 家`,
       extra: `临近预警 ${formatCount(warningCount)} 家 · 已用尽 ${formatCount(exhaustedCount)} 家`,
@@ -378,6 +378,221 @@ function EditTenantQuotaDialog({ edit, onCancel, onSave }: {
   )
 }
 
+type OnboardResult = {
+  ok: true
+  tenantId: string
+  slug: string
+  companyName: string
+  bossUsername: string
+  tempPassword: string
+  monthlyQuota: number | null
+  browserReady: boolean
+  schedulerAdded: boolean
+}
+
+const reservedCodePattern =
+  /^(?:root|ubuntu|postgres|fengshen|fs-staging|www-data|nobody|admin|superadmin|system|orca|opencode|agent_poc|platform|default|public|template0|template1|information_schema|guanlan|api|www)$/
+
+const unsafeCompanyText = /[\p{Cc}\p{Cf}'"`‘’“”＇＂「」『』/\\]|密码|密钥|口令|fs_db_|tenant_id|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?:^|[^a-z0-9])(?:token|slug|uuid|pg|sql|hmac|orca|opencode|gpt|claude|deepseek|gemini|qwen|glm|kimi|llama|mistral|grok)(?=$|[^a-z0-9])/iu
+const onboardFields = [
+  { key: 'companyName', label: '客户名称', hint: '必填，2～60 个字符' },
+  { key: 'slug', label: '专属短码', hint: '3～29 位小写字母、数字或下划线，须以字母开头' },
+  { key: 'bossUsername', label: '老板登录账号', hint: '以字母开头，3～40 位字母、数字、下划线、点或短横线' },
+  { key: 'monthlyQuota', label: '初始月度额度', hint: '限量时填写 10000 至 1000000000000 之间的整数' },
+  { key: 'agencyId', label: '代理商编号', hint: '选填，填写后老板首次远程扫码即可直接解锁采集' }
+] as const
+const onboardPrimaryClass =
+  'rounded-lg border border-[#A6472C] bg-[#A6472C] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#903B23] disabled:cursor-not-allowed disabled:opacity-50'
+
+function OnboardTenantDialog({ onClose, onOpened }: {
+  onClose: () => void
+  onOpened: () => void
+}): React.JSX.Element {
+  const dialogId = useId()
+  const dialogRef = useRef<HTMLFormElement>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const firstRef = useRef<HTMLInputElement>(null)
+  const mounted = useRef(false)
+  const inFlight = useRef(false)
+  const [fields, setFields] = useState({ companyName: '', slug: '', bossUsername: '', monthlyQuota: '', agencyId: '' })
+  const [unlimited, setUnlimited] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  const [result, setResult] = useState<OnboardResult | null>(null)
+  const [copyNotice, setCopyNotice] = useState('')
+  const loginUrl = typeof window !== 'undefined' && window.location?.origin
+    ? `${window.location.origin}/orca/`
+    : '/orca/'
+
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useLayoutEffect(() => {
+    const target = result ? headingRef.current : submitting ? dialogRef.current : firstRef.current
+    target?.focus()
+  }, [result, submitting])
+
+  function close(): void {
+    if (inFlight.current) return
+    setResult(null)
+    onClose()
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault()
+    if (inFlight.current || result) return
+    const companyName = fields.companyName.trim()
+    const { slug, bossUsername, agencyId } = fields
+    const amount = Number(fields.monthlyQuota)
+    const nameLength = Array.from(companyName).length
+    if (nameLength < 2 || nameLength > 60 || unsafeCompanyText.test(fields.companyName)) {
+      setError('请填写 2 至 60 个字符的客户名称，不要使用引号、特殊控制字符或敏感词。')
+    } else if (!/^[a-z][a-z0-9_]{2,28}$/.test(slug) || reservedCodePattern.test(slug) || /_u[0-9]|^(?:pg_|fs_db_)/.test(slug)) {
+      setError('专属短码不合要求或已被系统保留，请换一个。')
+    } else if (!/^[a-zA-Z][a-zA-Z0-9_.-]{2,39}$/.test(bossUsername)) {
+      setError('老板登录账号格式不正确，请按提示填写。')
+    } else if (!unlimited && (!/^[0-9]+$/.test(fields.monthlyQuota) ||
+      !Number.isSafeInteger(amount) || amount < 10_000 || amount > 1_000_000_000_000)) {
+      setError('初始月度额度须为 10000 至 1000000000000 之间的整数，或勾选不限量。')
+    } else if (agencyId && !/^[0-9]{1,32}$/.test(agencyId)) {
+      setError('代理商编号只能填写 1 至 32 位数字。')
+    } else {
+      inFlight.current = true
+      setSubmitting(true)
+      setError('')
+      try {
+        const opened = await callFengshenRpc<OnboardResult>(`${rpcPrefix}onboardTenant`, {
+          companyName, slug, bossUsername, monthlyQuota: unlimited ? null : amount, agencyId: agencyId || null
+        })
+        if (mounted.current) {
+          setResult(opened)
+          onOpened()
+        }
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message.trim() : ''
+        const safe = message.length <= 80 && /\p{Script=Han}/u.test(message) &&
+          /^[\p{Script=Han}0-9 ，。！？、：；（）「」《》～…]+$/u.test(message)
+        if (mounted.current) setError(safe ? message : '未能开通客户空间，请检查输入后重试。')
+      } finally {
+        inFlight.current = false
+        if (mounted.current) setSubmitting(false)
+      }
+    }
+  }
+
+  async function copyDelivery(): Promise<void> {
+    if (!result) return
+    let message = '已复制交付信息'
+    try {
+      await navigator.clipboard.writeText([
+        `客户名称：${result.companyName}`, `登录网址：${loginUrl}`, `老板账号：${result.bossUsername}`,
+        `一次性初始密码：${result.tempPassword}`,
+        '首次登录后建议及时修改密码，并按提示完成远程扫码登录解锁自动采集。'
+      ].join('\n'))
+    } catch {
+      message = '请手动选中上方内容复制'
+    }
+    if (mounted.current) setCopyNotice(message)
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[100] grid place-items-center bg-black/30 p-4 [color-scheme:light]">
+      <form
+        ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={dialogId} tabIndex={-1} noValidate
+        className="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 text-[#0D0D0D] shadow-xl"
+        onSubmit={(event) => void submit(event)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            close()
+          } else if (event.key === 'Tab') {
+            const controls = dialogRef.current?.querySelectorAll<HTMLElement>('input:not([disabled]), button:not([disabled])')
+            const first = controls?.[0]
+            const last = controls?.[controls.length - 1]
+            const active = document.activeElement
+            if (!first || active === headingRef.current || active === dialogRef.current ||
+              active === (event.shiftKey ? first : last)) {
+              event.preventDefault()
+              const target = event.shiftKey ? last : first
+              target?.focus()
+            }
+          }
+        }}
+      >
+        <h2 ref={headingRef} id={dialogId} tabIndex={-1} className="font-semibold">
+          {result ? '客户空间已开通' : '新增客户'}
+        </h2>
+        {result ? (
+          <>
+            <p className="mt-3 rounded-lg bg-amber-100 p-3 text-sm font-medium text-amber-950">
+              初始密码仅显示这一次，关闭后无法再次查看，请立即复制并妥善发给客户老板。
+            </p>
+            <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 break-all text-sm">
+              <dt>客户名称</dt><dd>{result.companyName}</dd>
+              <dt>登录网址</dt><dd>{loginUrl}</dd>
+              <dt>老板账号</dt><dd>{result.bossUsername}</dd>
+              <dt>一次性初始密码</dt><dd className="select-all font-mono font-bold">{result.tempPassword}</dd>
+              <dt>开通状态摘要</dt>
+              <dd>
+                月额度：{result.monthlyQuota === null ? '不限量' : formatQuotaAmount(result.monthlyQuota)}<br />
+                {result.schedulerAdded ? '定时采集已接入' : '定时采集待接入'}<br />
+                {result.browserReady ? '托管浏览器已就绪' : '托管浏览器尚未就绪'}
+              </dd>
+            </dl>
+            {copyNotice && <p role="status" className="mt-3 text-sm">{copyNotice}</p>}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => void copyDelivery()} className={onboardPrimaryClass}>一键复制交付信息</button>
+              <button type="button" onClick={close} className={buttonClass}>我已保存并关闭</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="mt-3 space-y-3 text-sm">
+              {onboardFields.map(({ key, label, hint }) => {
+                const id = `${dialogId}-${key}`
+                return (
+                  <div key={key}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label htmlFor={id}>{label}</label>
+                      {key === 'monthlyQuota' && (
+                        <label htmlFor={`${dialogId}-unlimited`} className="flex items-center gap-2">
+                          <input id={`${dialogId}-unlimited`} type="checkbox" checked={unlimited} disabled={submitting}
+                            onChange={(event) => { setUnlimited(event.target.checked); setError('') }} />
+                          不限量
+                        </label>
+                      )}
+                    </div>
+                    <input
+                      ref={key === 'companyName' ? firstRef : undefined} id={id} type="text" value={fields[key]}
+                      required={key !== 'agencyId' && (key !== 'monthlyQuota' || !unlimited)}
+                      inputMode={key === 'monthlyQuota' || key === 'agencyId' ? 'numeric' : undefined}
+                      autoComplete="off" aria-describedby={`${id}-hint`} disabled={submitting || (key === 'monthlyQuota' && unlimited)}
+                      onChange={(event) => { setFields({ ...fields, [key]: event.target.value }); setError('') }}
+                      className="mt-1 w-full rounded-lg border border-black/10 px-3 py-1.5 disabled:bg-black/[0.04]"
+                    />
+                    <p id={`${id}-hint`} className="mt-1 text-xs text-[#555555]">{hint}</p>
+                  </div>
+                )
+              })}
+            </div>
+            {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button type="button" disabled={submitting} onClick={close} className={buttonClass}>取消</button>
+              <button type="submit" disabled={submitting} className={onboardPrimaryClass}>
+                {submitting ? '正在开通独立空间，请稍候…' : '开通客户空间'}
+              </button>
+            </div>
+          </>
+        )}
+      </form>
+    </div>,
+    document.body
+  )
+}
+
 function SchedulerSettings({
   tenants,
   draft,
@@ -462,9 +677,12 @@ export default function PlatformAdminPage(): React.JSX.Element {
   const [busy, setBusy] = useState(true)
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null)
   const [quotaEdit, setQuotaEdit] = useState<QuotaEdit | null>(null)
+  const [onboardOpen, setOnboardOpen] = useState(false)
+  const onboardTrigger = useRef<HTMLButtonElement | null>(null)
   const quotaTriggerRef = useRef<HTMLButtonElement>(null)
   const refreshRef = useRef<HTMLButtonElement>(null)
   const inFlight = useRef(false)
+  const overviewRequest = useRef(0)
   const isSuperadmin =
     overview?.actorTier === 'superadmin' && resolveUiPlatformAdminTier(user) !== 'ops_readonly'
 
@@ -477,18 +695,33 @@ export default function PlatformAdminPage(): React.JSX.Element {
     }
   }, [quotaEdit, busy])
 
-  const loadOverview = useCallback(async () => {
+  useLayoutEffect(() => {
+    const trigger = onboardTrigger.current
+    if (!onboardOpen && trigger) {
+      (trigger.isConnected ? trigger : refreshRef.current)?.focus()
+      onboardTrigger.current = null
+    }
+  }, [onboardOpen])
+
+  const loadOverview = useCallback(async (keepCurrentOnError = false) => {
+    const request = ++overviewRequest.current
     try {
       const next = await callFengshenRpc<Overview>(`${rpcPrefix}overview`, {})
+      if (request !== overviewRequest.current) return true
       setOverview(next)
+      if (next.actorTier !== 'superadmin') setOnboardOpen(false)
       setDraft({
         ...next.scheduler,
         browserPoolMaxActive: Math.min(6, Math.max(1, next.scheduler.browserPoolMaxActive))
       })
       return true
     } catch {
-      setOverview(null)
-      setDraft(null)
+      if (request !== overviewRequest.current) return true
+      if (!keepCurrentOnError) {
+        setOverview(null)
+        setDraft(null)
+        setOnboardOpen(false)
+      }
       return false
     }
   }, [])
@@ -609,7 +842,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
   }
 
   return (
-    <div inert={statusChange !== null || quotaEdit !== null} className="min-h-0 flex-1 overflow-y-auto bg-[#F9F9F9] p-3 sm:p-5">
+    <div inert={statusChange !== null || quotaEdit !== null || onboardOpen} className="min-h-0 flex-1 overflow-y-auto bg-[#F9F9F9] p-3 sm:p-5">
       <div className="flex flex-col gap-4">
         <header className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -620,16 +853,29 @@ export default function PlatformAdminPage(): React.JSX.Element {
               </span>
             )}
           </div>
-          <button
-            ref={refreshRef}
-            type="button"
-            disabled={busy}
-            onClick={() => void refreshOverview()}
-            className={`${buttonClass} inline-flex items-center gap-2`}
-          >
-            <RefreshCw aria-hidden="true" className="size-3.5" />
-            刷新状态
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {overview && isSuperadmin && (
+              <button
+                type="button" disabled={busy} className={onboardPrimaryClass}
+                onClick={(event) => {
+                  onboardTrigger.current = event.currentTarget
+                  setOnboardOpen(true)
+                }}
+              >
+                新增客户
+              </button>
+            )}
+            <button
+              ref={refreshRef}
+              type="button"
+              disabled={busy}
+              onClick={() => void refreshOverview()}
+              className={`${buttonClass} inline-flex items-center gap-2`}
+            >
+              <RefreshCw aria-hidden="true" className="size-3.5" />
+              刷新状态
+            </button>
+          </div>
         </header>
         <p
           role={notice.error ? 'alert' : 'status'}
@@ -735,6 +981,13 @@ export default function PlatformAdminPage(): React.JSX.Element {
       )}
       {isSuperadmin && quotaEdit && (
         <EditTenantQuotaDialog edit={quotaEdit} onCancel={() => setQuotaEdit(null)} onSave={saveTenantQuota} />
+      )}
+      {overview && isSuperadmin && onboardOpen && (
+        <OnboardTenantDialog onClose={() => setOnboardOpen(false)} onOpened={() => {
+          void loadOverview(true).then((refreshed) => {
+            if (!refreshed) setNotice({ text: refreshFailure, error: true })
+          })
+        }} />
       )}
     </div>
   )

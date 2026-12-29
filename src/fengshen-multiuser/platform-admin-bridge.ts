@@ -32,6 +32,26 @@ export type PlatformAdminLoopbackOptions = {
   fetchImpl?: typeof fetch
 }
 
+export type PlatformAdminOnboardTenantInput = {
+  companyName: string
+  slug: string
+  bossUsername: string
+  monthlyQuota?: number | null
+  agencyId?: string | null
+}
+
+export type PlatformAdminOnboardTenantResult = {
+  ok: true
+  tenantId: string
+  slug: string
+  companyName: string
+  bossUsername: string
+  tempPassword: string
+  monthlyQuota: number | null
+  browserReady: boolean
+  schedulerAdded: boolean
+}
+
 type SchedulerTenantIds = string | readonly string[]
 type EnvBoolean = boolean | 'true' | 'false' | '1' | '0'
 
@@ -154,10 +174,51 @@ function retrySeconds(value: unknown): number | undefined {
   )
 }
 
-function upstreamError(response: Response, body: Record<string, unknown>): PlatformAdminBridgeError {
+const ONBOARD_PATH = `${ADMIN_PATH}/tenants/onboard`
+const ONBOARD_INPUT_MESSAGES = {
+  invalid_company_name: '客户名称格式不正确，请输入 2 至 60 个常规字符。',
+  invalid_slug: '专属短码仅支持 3 至 29 位小写字母、数字和下划线，且不能使用系统保留名。',
+  invalid_boss_username: '老板登录账号需以字母开头，长度 3 至 40 位。',
+  invalid_monthly_quota: '初始月度额度必须为不限量，或 10000 至 1000000000000 之间的整数。',
+  invalid_agency_id: '代理商编号必须为纯数字。'
+}
+const ONBOARD_FAILED = '新客户空间开通失败，已自动回滚未生效配置，请稍后重试。'
+const ONBOARD_UNAVAILABLE = '开户服务暂不可用，请稍后再试。'
+const ONBOARD_ERRORS = new Map<string, readonly [number, string]>([
+  ...Object.entries(ONBOARD_INPUT_MESSAGES).map(([code, message]) => [code, [400, message]] as const),
+  ['invalid_onboard_input', [400, '开户参数不正确，请检查后重试。']],
+  ['invalid_payload', [400, '开户请求格式不正确，请重试。']],
+  ['invalid_json', [400, '开户请求格式不正确，请重试。']],
+  ['duplicate_slug', [409, '该专属短码已被占用，请更换后重试。']],
+  ['duplicate_username', [409, '该老板登录账号已存在，请更换后重试。']],
+  ['duplicate_company_name', [409, '该客户名称已存在，请更换后重试。']],
+  ['rollback_incomplete', [500, '开户未完成且清理异常，请联系技术支持核查。']],
+  ['control_db_failed', [500, ONBOARD_FAILED]],
+  ['tenant_db_v12_failed', [500, ONBOARD_FAILED]],
+  ['orca_runtime_failed', [500, ONBOARD_FAILED]],
+  ['hosted_browser_scheduler_failed', [500, ONBOARD_FAILED]],
+  ['boss_seat_failed', [500, ONBOARD_FAILED]],
+  ['precheck_failed', [500, ONBOARD_FAILED]],
+  ['no_free_ports', [503, '服务器可用端口已满，暂无法开通新客户。']],
+  ['onboard_unavailable', [503, ONBOARD_UNAVAILABLE]],
+  ['control_db_unavailable', [503, ONBOARD_UNAVAILABLE]],
+  ['create_script_unavailable', [503, ONBOARD_UNAVAILABLE]]
+])
+
+function invalidOnboardInput(code: keyof typeof ONBOARD_INPUT_MESSAGES): PlatformAdminBridgeError {
+  return new PlatformAdminBridgeError(code, ONBOARD_INPUT_MESSAGES[code])
+}
+
+function upstreamError(path: string, response: Response, body: Record<string, unknown>): PlatformAdminBridgeError {
   const detail = object(body.detail)
   const error = object(body.error)
   const code = body.code ?? detail.code ?? error.code ?? body.detail ?? body.error
+  if (path === ONBOARD_PATH && typeof code === 'string') {
+    const mapped = ONBOARD_ERRORS.get(code)
+    if (mapped && mapped[0] === response.status) {
+      return new PlatformAdminBridgeError(code, mapped[1])
+    }
+  }
   if (response.status === 400 && code === 'invalid_monthly_quota') {
     return new PlatformAdminBridgeError('invalid_monthly_quota', '月额度设置不合法，请重新输入。')
   }
@@ -195,7 +256,8 @@ async function requestPlatformAdmin(
   path: string,
   request:
     | { query: ReturnType<typeof wireQueryActor> }
-    | { body: Record<string, unknown> }
+    | { body: Record<string, unknown> },
+  timeoutMs = 10_000
 ): Promise<Record<string, unknown>> {
   const endpoint = LOOPBACK.exec(options.authGateUrl)
   const port = Number(endpoint?.[1])
@@ -231,7 +293,7 @@ async function requestPlatformAdmin(
       headers,
       body,
       redirect: 'error',
-      signal: AbortSignal.timeout(10_000)
+      signal: AbortSignal.timeout(timeoutMs)
     })
   } catch {
     throw unavailable()
@@ -240,7 +302,7 @@ async function requestPlatformAdmin(
   const json: unknown = await response.json().catch(() => null)
   const body = object(json)
   if (!response.ok || body.ok === false) {
-    throw upstreamError(response, body)
+    throw upstreamError(path, response, body)
   }
   if (body !== json) {
     throw unavailable()
@@ -514,6 +576,98 @@ export async function setPlatformAdminTenantQuotaLoopback(
     body: { actor: wireActor(options.actor, tier), monthly_token_quota: monthlyQuota }
   })
   return { ok: true as const, tenantId, monthlyQuota }
+}
+
+const RESERVED_ONBOARD_SLUGS = new Set([
+  'root', 'ubuntu', 'postgres', 'fengshen', 'fs-staging', 'www-data', 'nobody',
+  'admin', 'system', 'orca', 'agent_poc', 'platform', 'default'
+])
+
+function normalizeOnboardInput(input: PlatformAdminOnboardTenantInput): Required<PlatformAdminOnboardTenantInput> {
+  const source = object(input)
+  const companyName = typeof source.companyName === 'string' ? source.companyName.trim() : ''
+  if (
+    companyName.length < 2 || companyName.length > 60 ||
+    Array.from(companyName).some((char) => {
+      const code = char.charCodeAt(0)
+      return code <= 0x1f || code === 0x7f || code === 0x2028 || code === 0x2029
+    }) ||
+    /[`$"';\\\u2018\u2019\u201c\u201d]/.test(companyName) ||
+    /\u5bc6\u7801|\u5bc6\u94a5|\u53e3\u4ee4|\u4ee4\u724c/.test(companyName)
+  ) {
+    throw invalidOnboardInput('invalid_company_name')
+  }
+  const { slug, bossUsername, agencyId: rawAgencyId } = source
+  if (
+    typeof slug !== 'string' || !/^[a-z][a-z0-9_]{2,28}$/.test(slug) ||
+    /_u[0-9]+(?:_|$)/.test(slug) || RESERVED_ONBOARD_SLUGS.has(slug)
+  ) {
+    throw invalidOnboardInput('invalid_slug')
+  }
+  if (typeof bossUsername !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_.-]{2,39}$/.test(bossUsername)) {
+    throw invalidOnboardInput('invalid_boss_username')
+  }
+  const monthlyQuota = source.monthlyQuota ?? null
+  if (monthlyQuota !== null && !isMonthlyQuota(monthlyQuota)) {
+    throw invalidOnboardInput('invalid_monthly_quota')
+  }
+  let agencyId: string | null = null
+  if (rawAgencyId !== undefined && rawAgencyId !== null) {
+    if (typeof rawAgencyId !== 'string') {
+      throw invalidOnboardInput('invalid_agency_id')
+    }
+    agencyId = rawAgencyId.trim() || null
+    if (agencyId !== null && !/^[0-9]{1,32}$/.test(agencyId)) {
+      throw invalidOnboardInput('invalid_agency_id')
+    }
+  }
+  return { companyName, slug, bossUsername, monthlyQuota, agencyId }
+}
+
+export async function onboardPlatformAdminTenantLoopback(
+  options: PlatformAdminLoopbackOptions & { input: PlatformAdminOnboardTenantInput }
+): Promise<PlatformAdminOnboardTenantResult> {
+  const tier = requirePlatformAdminTier(options.actor, true)
+  const { companyName, slug, bossUsername, monthlyQuota, agencyId } = normalizeOnboardInput(options.input)
+  const result = await requestPlatformAdmin(options, ONBOARD_PATH, {
+    body: {
+      actor: wireActor(options.actor, tier),
+      company_name: companyName,
+      slug,
+      boss_username: bossUsername,
+      monthly_quota: monthlyQuota,
+      agency_id: agencyId
+    }
+  }, 95_000)
+  const tenantId = normalizedUuid(result.tenant_id ?? result.tenantId)
+  const tempPassword = result.temp_password ?? result.tempPassword
+  const returnedQuota = result.monthly_quota === undefined ? result.monthlyQuota : result.monthly_quota
+  const browserReady = flag(result.browser_ready)
+  const browserReadyAlias = flag(result.browserReady)
+  const schedulerAdded = flag(result.scheduler_added)
+  const schedulerAddedAlias = flag(result.schedulerAdded)
+  if (
+    result.ok !== true || !tenantId ||
+    typeof tempPassword !== 'string' || tempPassword.length < 8 || tempPassword.length > 128 ||
+    !tempPassword.trim() || /[\p{Cc}\u2028\u2029]/u.test(tempPassword) || tempPassword.includes(options.hmacSecret) ||
+    result.slug !== slug || (result.company_name ?? result.companyName) !== companyName ||
+    (result.boss_username ?? result.bossUsername) !== bossUsername || returnedQuota !== monthlyQuota ||
+    (browserReady === undefined && browserReadyAlias === undefined) ||
+    (schedulerAdded === undefined && schedulerAddedAlias === undefined)
+  ) {
+    throw unavailable()
+  }
+  return {
+    ok: true,
+    tenantId,
+    slug,
+    companyName,
+    bossUsername,
+    tempPassword,
+    monthlyQuota,
+    browserReady: browserReady === true || browserReadyAlias === true,
+    schedulerAdded: schedulerAdded === true || schedulerAddedAlias === true
+  }
 }
 
 const CONFIG_KEYS = new Map([
