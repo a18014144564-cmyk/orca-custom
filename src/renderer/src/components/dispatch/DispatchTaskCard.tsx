@@ -1,6 +1,10 @@
 import React, { useState } from 'react'
-import { ArrowUpRight, Pencil, Trash2, X } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, ChevronRight, Pencil, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/class-names'
+import {
+  toggleDispatchTaskCollapsed,
+  useIsDispatchTaskCollapsed
+} from '../../../../shared/dispatch/dispatch-collapsed-tasks'
 import {
   dispatchStatusLabel,
   resolveDispatchTaskStatus,
@@ -59,6 +63,8 @@ export function DispatchTaskCard({
   const taskStatus = resolveDispatchTaskStatus(task)
   const isSelected = task.id === activeTaskId
   const subtitle = cleanGeminiSubtitle(task)
+  const hasWindows = task.windows.length > 0
+  const isCollapsed = useIsDispatchTaskCollapsed(task.id)
 
   const commitRename = () => {
     setEditing(false)
@@ -97,6 +103,25 @@ export function DispatchTaskCard({
         className="flex flex-col gap-0.5"
       >
         <div className="flex items-center gap-1.5">
+          {hasWindows ? (
+            <button
+              type="button"
+              title={isCollapsed ? '展开子窗口' : '折叠子窗口'}
+              aria-label={isCollapsed ? '展开子窗口' : '折叠子窗口'}
+              aria-expanded={!isCollapsed}
+              onClick={(e) => {
+                e.stopPropagation()
+                toggleDispatchTaskCollapsed(task.id)
+              }}
+              className="-ml-1 flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground"
+            >
+              {isCollapsed ? (
+                <ChevronRight className="size-3" />
+              ) : (
+                <ChevronDown className="size-3" />
+              )}
+            </button>
+          ) : null}
           <span className={cn('size-1.5 shrink-0 rounded-full', dotClass(taskStatus))} />
           {editing ? (
             <input
@@ -129,6 +154,19 @@ export function DispatchTaskCard({
               {task.title}
             </span>
           )}
+          {hasWindows && isCollapsed && !editing ? (
+            <button
+              type="button"
+              title="展开子窗口"
+              onClick={(e) => {
+                e.stopPropagation()
+                toggleDispatchTaskCollapsed(task.id)
+              }}
+              className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:bg-background hover:text-foreground"
+            >
+              {task.windows.length}
+            </button>
+          ) : null}
           {task.unread ? (
             <span className="size-1.5 shrink-0 rounded-full bg-agent-question" />
           ) : null}
@@ -179,7 +217,7 @@ export function DispatchTaskCard({
           </div>
         ) : null}
       </div>
-      {task.windows.length > 0 ? (
+      {hasWindows && !isCollapsed ? (
         <div className="ml-1.5 flex flex-col gap-0.5 border-l border-border/70 pl-2">
           {sortDispatchWindowsForDisplay(task.windows).map(({ win, index: idx }) => {
             const isActiveWin = isSelected && idx === task.activeWindowIndex

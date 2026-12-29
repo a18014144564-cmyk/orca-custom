@@ -28,7 +28,13 @@ import {
   mergeDispatchSyncPayloads,
   type DispatchSyncPayload
 } from '../../../../src/shared/dispatch/dispatch-sync'
+import { registerDispatchCollapsedTasksStorage } from '../../../../src/shared/dispatch/dispatch-collapsed-tasks'
 import { registerDispatchSentMarksStorage } from '../../../../src/shared/dispatch/dispatch-sent-marks'
+
+registerDispatchCollapsedTasksStorage({
+  load: (key) => AsyncStorage.getItem(key),
+  save: (key, value) => AsyncStorage.setItem(key, value)
+})
 
 registerDispatchSentMarksStorage({
   load: (key) => AsyncStorage.getItem(key),

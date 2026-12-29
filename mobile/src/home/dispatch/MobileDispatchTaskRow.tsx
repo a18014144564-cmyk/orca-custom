@@ -1,6 +1,18 @@
-import { ArrowUpRight, Check, Pencil, Trash2, X } from 'lucide-react-native'
+import {
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Pencil,
+  Trash2,
+  X
+} from 'lucide-react-native'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import {
+  toggleDispatchTaskCollapsed,
+  useIsDispatchTaskCollapsed
+} from '../../../../src/shared/dispatch/dispatch-collapsed-tasks'
 import {
   dispatchStatusLabel,
   formatGeminiShortLabel,
@@ -59,6 +71,8 @@ export function MobileDispatchTaskRow({
   const status = resolveDispatchTaskStatus(task)
   const selected = task.id === activeTaskId
   const subtitle = cleanSubtitle(task)
+  const hasWindows = task.windows.length > 0
+  const isCollapsed = useIsDispatchTaskCollapsed(task.id)
 
   const commit = () => {
     setEditing(false)
@@ -73,6 +87,22 @@ export function MobileDispatchTaskRow({
       <Pressable style={styles.rowHeader} onPress={() => !editing && onSelectTask(task.id)}>
         <View style={styles.rowTop}>
           <View style={styles.titleRow}>
+            {hasWindows ? (
+              <Pressable
+                hitSlop={8}
+                style={styles.collapseBtn}
+                onPress={(e) => {
+                  e.stopPropagation()
+                  toggleDispatchTaskCollapsed(task.id)
+                }}
+              >
+                {isCollapsed ? (
+                  <ChevronRight size={14} color={colors.textMuted} />
+                ) : (
+                  <ChevronDown size={14} color={colors.textMuted} />
+                )}
+              </Pressable>
+            ) : null}
             <View style={[styles.statusDot, { backgroundColor: dotColor(status) }]} />
             {editing ? (
               <TextInput
@@ -88,6 +118,18 @@ export function MobileDispatchTaskRow({
                 {task.title}
               </Text>
             )}
+            {hasWindows && isCollapsed && !editing ? (
+              <Pressable
+                hitSlop={6}
+                style={styles.collapsedCountBadge}
+                onPress={(e) => {
+                  e.stopPropagation()
+                  toggleDispatchTaskCollapsed(task.id)
+                }}
+              >
+                <Text style={styles.collapsedCountText}>{task.windows.length}</Text>
+              </Pressable>
+            ) : null}
             {task.unread && !editing ? (
               <View style={[styles.unreadDot, { backgroundColor: colors.agentQuestion }]} />
             ) : null}
@@ -150,7 +192,7 @@ export function MobileDispatchTaskRow({
           </Text>
         ) : null}
       </Pressable>
-      {task.windows.length > 0 ? (
+      {hasWindows && !isCollapsed ? (
         <View style={styles.windowList}>
           {sortDispatchWindowsForDisplay(task.windows).map(({ win, index: idx }) => {
             const isActiveWin = selected && idx === task.activeWindowIndex
@@ -233,6 +275,18 @@ const stylesSheet = themedStyleSheet((colors) => ({
   rowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   rowActions: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   titleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  collapseBtn: {
+    marginLeft: -2,
+    padding: 2,
+    borderRadius: 4
+  },
+  collapsedCountBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 999,
+    backgroundColor: colors.translucentFill
+  },
+  collapsedCountText: { fontSize: 10, fontWeight: '600', color: colors.textMuted },
   renameInput: {
     flex: 1,
     fontSize: 13,

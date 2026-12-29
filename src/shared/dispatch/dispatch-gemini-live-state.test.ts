@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isDispatchTaskCollapsed,
+  registerDispatchCollapsedTasksStorage,
+  resetDispatchCollapsedTasksForTests,
+  setDispatchTaskCollapsed,
+  toggleDispatchTaskCollapsed
+} from './dispatch-collapsed-tasks'
+import {
   filterDispatchTasks,
   resolveDispatchTaskStatus,
   sortDispatchTasksForDisplay,
@@ -80,5 +87,36 @@ describe('dispatch live Gemini status integration', () => {
       ['w-opt', 1],
       ['w-dev', 0]
     ])
+  })
+
+  it('toggles, persists, and hydrates manual collapsed task state without clobbering earlier toggles', async () => {
+    resetDispatchCollapsedTasksForTests()
+    const store = new Map<string, string>()
+    let resolveLoad: ((val: string | null) => void) | null = null
+    registerDispatchCollapsedTasksStorage({
+      load: () =>
+        new Promise<string | null>((resolve) => {
+          resolveLoad = resolve
+        }),
+      save: async (key, value) => {
+        store.set(key, value)
+      }
+    })
+
+    // User manually expands task-a before async hydration completes, and collapses task-b
+    setDispatchTaskCollapsed('task-a', false)
+    expect(toggleDispatchTaskCollapsed('task-b')).toBe(true)
+    expect(isDispatchTaskCollapsed('task-b')).toBe(true)
+
+    // Disk had task-a and task-c collapsed
+    resolveLoad?.(JSON.stringify(['task-a', 'task-c']))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(isDispatchTaskCollapsed('task-a')).toBe(false)
+    expect(isDispatchTaskCollapsed('task-b')).toBe(true)
+    expect(isDispatchTaskCollapsed('task-c')).toBe(true)
+    expect(store.get('orca.dispatch.collapsedTasks.v1')).toContain('task-b')
+    resetDispatchCollapsedTasksForTests()
   })
 })
