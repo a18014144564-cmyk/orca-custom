@@ -7,13 +7,16 @@ import { expect, it, vi } from 'vitest'
 import { FengshenMultiUserController } from './hooks'
 import { NonceReplayCache, verifyHmacRequest } from './internal-hmac-server'
 import {
+  PlatformAdminBridgeError,
   fetchPlatformAdminOverviewLoopback,
+  onboardPlatformAdminTenantLoopback,
   setPlatformAdminTenantQuotaLoopback,
   setPlatformAdminTenantStatusLoopback,
   syncPlatformAdminTenantSeatsLoopback,
   triggerPlatformAdminCollectionLoopback,
   updatePlatformAdminSchedulerConfigLoopback,
   type PlatformAdminLoopbackOptions,
+  type PlatformAdminOnboardTenantInput,
   type PlatformAdminSchedulerUpdateInput
 } from './platform-admin-bridge'
 import { lookupManagedRpcPolicy } from './rpc-policy-whitelist'
@@ -155,6 +158,44 @@ const wireAdmin = {
   tenant_slug: admin.tenantSlug
 }
 
+const onboardPath = '/internal/platform-admin/tenants/onboard'
+const onboardInput = {
+  companyName: '观澜新客户', slug: 'guanlan_new', bossUsername: 'Customer.Boss', monthlyQuota: 25_000, agencyId: '0042'
+} satisfies PlatformAdminOnboardTenantInput
+const tempPassword = 'synthetic-temp-password'
+const onboardResponse = {
+  ok: true,
+  tenant_id: tenantId.toUpperCase(),
+  company_name: onboardInput.companyName,
+  slug: onboardInput.slug,
+  boss_username: onboardInput.bossUsername,
+  temp_password: tempPassword,
+  monthly_quota: onboardInput.monthlyQuota,
+  browser_ready: true,
+  scheduler_added: false,
+  ...leaked
+}
+
+function expectOnboardProjection(result: unknown, overrides: Record<string, unknown> = {}): void {
+  const expected = {
+    ok: true,
+    tenantId,
+    companyName: onboardInput.companyName,
+    slug: onboardInput.slug,
+    bossUsername: onboardInput.bossUsername,
+    tempPassword,
+    monthlyQuota: onboardInput.monthlyQuota,
+    browserReady: true,
+    schedulerAdded: false,
+    ...overrides
+  }
+  const projected = result as Record<string, unknown>
+  expect(Object.keys(projected).sort()).toEqual(Object.keys(expected).sort())
+  for (const [key, value] of Object.entries(expected)) {
+    expect(projected[key] === value, key).toBe(true)
+  }
+}
+
 it('signs the full query and exact body bytes for all platform admin loopback methods', async () => {
   const quotas = [25_000, 10_000, 1_000_000_000_000, null] as const
   const nonceCache = new NonceReplayCache()
@@ -173,6 +214,8 @@ it('signs the full query and exact body bytes for all platform admin loopback me
       res.writeHead(ok ? 200 : 403, { 'content-type': 'application/json' })
       if (method === 'GET') {
         res.end(JSON.stringify(overview))
+      } else if (path === onboardPath) {
+        res.end(JSON.stringify(onboardResponse))
       } else if (path.endsWith('/sync-seats')) {
         res.end(JSON.stringify(seatSync))
       } else if (path.endsWith('/scheduler-config')) {
@@ -233,6 +276,10 @@ it('signs the full query and exact body bytes for all platform admin loopback me
       ddlRebuiltCount: 2,
       scopeRowsUpdatedCount: 3
     })
+    expectOnboardProjection(await onboardPlatformAdminTenantLoopback({
+      ...options,
+      input: { ...onboardInput, companyName: ` ${onboardInput.companyName} `, agencyId: ' 0042 ' }
+    }))
     const query = new URLSearchParams({
       user_id: String(wireAdmin.user_id),
       username: wireAdmin.username,
@@ -267,7 +314,18 @@ it('signs the full query and exact body bytes for all platform admin loopback me
           }
         }
       },
-      { method: 'POST', path: `${tenantPath}/sync-seats`, body: { actor: wireAdmin }, verified: true }
+      { method: 'POST', path: `${tenantPath}/sync-seats`, body: { actor: wireAdmin }, verified: true },
+      {
+        method: 'POST', path: onboardPath, verified: true,
+        body: {
+          actor: wireAdmin,
+          company_name: onboardInput.companyName,
+          slug: onboardInput.slug,
+          boss_username: onboardInput.bossUsername,
+          monthly_quota: onboardInput.monthlyQuota,
+          agency_id: onboardInput.agencyId
+        }
+      }
     ])
     expect(result).toEqual({
       generatedAt: overview.generated_at,
@@ -496,13 +554,15 @@ it('omits blank or overlong POST slugs and task key arrays with no valid identif
 })
 
 const quotaRpc = ['setTenantQuota', { tenantId, monthlyQuota: 25_000 }] as const
+const onboardRpc = ['onboardTenant', onboardInput] as const
 const rpcCases = [
   ['overview', {}],
   ['triggerCollection', { tenantId }],
   ['setTenantStatus', { tenantId, enabled: true }],
   quotaRpc,
   ['updateSchedulerConfig', { config: { browserPoolMaxActive: 3 } }],
-  ['syncTenantSeats', { tenantId }]
+  ['syncTenantSeats', { tenantId }],
+  onboardRpc
 ] as const
 
 const bridgeCalls = [
@@ -511,7 +571,8 @@ const bridgeCalls = [
   setPlatformAdminTenantStatusLoopback,
   setPlatformAdminTenantQuotaLoopback,
   updatePlatformAdminSchedulerConfigLoopback,
-  syncPlatformAdminTenantSeatsLoopback
+  syncPlatformAdminTenantSeatsLoopback,
+  onboardPlatformAdminTenantLoopback
 ] as const
 
 const invalidMonthlyQuotas = [undefined, 9_999, 1_000_000_000_001, -1, 10_000.5, '10000', true, NaN, Infinity]
@@ -539,7 +600,7 @@ const misflagged = { ...admin, roleCodes: ['Ops_ReadOnly'] }
 
 it('rechecks permissions for direct bridge callers before fetching', async () => {
   const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }))
-  const input = { ...baseOptions, fetchImpl, tenantId, enabled: true, config: {}, monthlyQuota: 25_000 }
+  const input = { ...baseOptions, fetchImpl, tenantId, enabled: true, config: {}, monthlyQuota: 25_000, input: onboardInput }
   for (const actor of [employee, customerBoss]) {
     for (const call of bridgeCalls) {
       await expect(call({ ...input, actor })).rejects.toMatchObject({ code: 'platform_admin_forbidden' })
@@ -596,8 +657,18 @@ it('enforces the role matrix and active-account check at the RPC boundary', asyn
     fetchImpl.mockClear()
     revalidate.mockClear()
     for (const rpc of rpcCases) {
+      if (rpc === onboardRpc) {
+        fetchImpl.mockResolvedValueOnce(jsonResponse(onboardResponse))
+      }
       const response = await call(admin, rpc)
-      expect(response).toMatchObject({ handled: true, ok: true })
+      if (rpc === onboardRpc) {
+        expect(response.handled && response.ok).toBe(true)
+        if (response.handled && response.ok) {
+          expectOnboardProjection(response.result)
+        }
+      } else {
+        expect(response).toMatchObject({ handled: true, ok: true })
+      }
       if (rpc === quotaRpc) {
         expect(response).toEqual({ handled: true, ok: true, result: { ok: true, ...quotaRpc[1] } })
       }
@@ -621,6 +692,12 @@ it('enforces the role matrix and active-account check at the RPC boundary', asyn
       expect(await call(admin, quotaRpc)).toEqual({ handled: true, ok: false, code, message })
     }
 
+    fetchImpl.mockResolvedValueOnce(jsonResponse({ detail: { code: 'duplicate_slug', tempPassword, ...leaked } }, { status: 409 }))
+    const onboardError = await call(admin, onboardRpc)
+    expect(JSON.stringify(onboardError) === JSON.stringify({
+      handled: true, ok: false, code: 'duplicate_slug', message: '该专属短码已被占用，请更换后重试。'
+    })).toBe(true)
+
     fetchImpl.mockResolvedValueOnce(jsonResponse({ retry_after_seconds: 19, ...leaked }, { status: 429 }))
     expect(await call(admin, rpcCases[1])).toMatchObject({
       handled: true, ok: false, code: 'platform_admin_rate_limited', retryAfterSeconds: 19
@@ -642,6 +719,109 @@ it('registers only the supported platform admin RPCs as custom methods', () => {
     expect(lookupManagedRpcPolicy(`fengshen.platformAdmin.${method}`)).toEqual({ kind: 'fengshen_custom' })
   }
   expect(lookupManagedRpcPolicy('fengshen.platformAdmin.other')).toBeNull()
+})
+
+it('rejects invalid onboarding inputs without making an upstream request', async () => {
+  const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }))
+  const invalidInputs = [
+    [{ companyName: '企业密码' }, 'invalid_company_name'],
+    [{ companyName: '企业\u0000名称' }, 'invalid_company_name'],
+    [{ companyName: '企业\u2028名称' }, 'invalid_company_name'],
+    [{ companyName: '企业\u2019名称' }, 'invalid_company_name'],
+    [{ companyName: ' A ' }, 'invalid_company_name'],
+    [{ slug: 'root' }, 'invalid_slug'],
+    [{ slug: 'agent_poc' }, 'invalid_slug'],
+    [{ slug: 'customer_u12' }, 'invalid_slug'],
+    [{ slug: 'customer_u12_other' }, 'invalid_slug'],
+    [{ bossUsername: '1boss' }, 'invalid_boss_username'],
+    [{ monthlyQuota: 9_999 }, 'invalid_monthly_quota'],
+    [{ monthlyQuota: true }, 'invalid_monthly_quota'],
+    [{ monthlyQuota: '10000' }, 'invalid_monthly_quota'],
+    [{ monthlyQuota: 10_000.5 }, 'invalid_monthly_quota'],
+    [{ monthlyQuota: 1_000_000_000_001 }, 'invalid_monthly_quota'],
+    [{ agencyId: ' 12x ' }, 'invalid_agency_id'],
+    [{ agencyId: 123 }, 'invalid_agency_id']
+  ] as const
+  for (const [override, code] of invalidInputs) {
+    const input = { ...onboardInput, ...override } as PlatformAdminOnboardTenantInput
+    await expect(onboardPlatformAdminTenantLoopback({ ...baseOptions, fetchImpl, input }))
+      .rejects.toMatchObject({ code })
+  }
+  expect(fetchImpl).not.toHaveBeenCalled()
+})
+
+it('normalizes omitted quota and blank agency and uses the longer onboarding timeout', async () => {
+  const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => jsonResponse({
+    ok: true,
+    tenantId,
+    companyName: onboardInput.companyName,
+    slug: onboardInput.slug,
+    bossUsername: onboardInput.bossUsername,
+    tempPassword,
+    monthlyQuota: null,
+    browserReady: false,
+    schedulerAdded: true
+  }))
+  const timeout = vi.spyOn(AbortSignal, 'timeout')
+  try {
+    expectOnboardProjection(await onboardPlatformAdminTenantLoopback({
+      ...baseOptions, fetchImpl, input: { ...onboardInput, monthlyQuota: undefined, agencyId: ' \t ' }
+    }), { monthlyQuota: null, browserReady: false, schedulerAdded: true })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toEqual({
+      actor: wireAdmin,
+      company_name: onboardInput.companyName,
+      slug: onboardInput.slug,
+      boss_username: onboardInput.bossUsername,
+      monthly_quota: null,
+      agency_id: null
+    })
+    expect(timeout).toHaveBeenLastCalledWith(95_000)
+    await fetchPlatformAdminOverviewLoopback({ ...baseOptions, fetchImpl })
+    expect(timeout).toHaveBeenLastCalledWith(10_000)
+  } finally {
+    timeout.mockRestore()
+  }
+})
+
+it('rejects incomplete, mismatched, or unsafe onboarding responses', async () => {
+  for (const override of [
+    { ok: undefined }, { tenant_id: 'not-a-uuid' }, { slug: 'another_customer' },
+    { company_name: '另一家企业' }, { boss_username: 'Other.Boss' },
+    { monthly_quota: undefined }, { monthly_quota: '25000' }, { monthly_quota: 30_000 },
+    { browser_ready: 'true' }, { scheduler_added: undefined },
+    { temp_password: undefined }, { temp_password: 'short' }, { temp_password: 'x'.repeat(129) },
+    { temp_password: `${tempPassword}\n` }, { temp_password: `${tempPassword}${secret}` }
+  ]) {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ...onboardResponse, ...override }))
+    const result = await onboardPlatformAdminTenantLoopback({ ...baseOptions, fetchImpl, input: onboardInput })
+      .catch((error: unknown) => error)
+    expect(result instanceof PlatformAdminBridgeError && result.code === 'platform_admin_unavailable').toBe(true)
+  }
+})
+
+it.each([
+  [409, 'duplicate_slug', '该专属短码已被占用，请更换后重试。'],
+  [409, 'duplicate_username', '该老板登录账号已存在，请更换后重试。'],
+  [409, 'duplicate_company_name', '该客户名称已存在，请更换后重试。'],
+  [503, 'no_free_ports', '服务器可用端口已满，暂无法开通新客户。'],
+  [503, 'onboard_unavailable', '开户服务暂不可用，请稍后再试。'],
+  [500, 'orca_runtime_failed', '新客户空间开通失败，已自动回滚未生效配置，请稍后重试。'],
+  [500, 'rollback_incomplete', '开户未完成且清理异常，请联系技术支持核查。'],
+  [400, 'invalid_onboard_input', '开户参数不正确，请检查后重试。'],
+  [400, 'invalid_company_name', '客户名称格式不正确，请输入 2 至 60 个常规字符。']
+] satisfies [number, string, string][])('sanitizes onboarding errors for HTTP %i %s', async (status, code, message) => {
+  const upstreamStack = 'Traceback: private onboarding diagnostic'
+  const fetchImpl = vi.fn(async () => jsonResponse({
+    detail: { code, message: tempPassword, tempPassword, stack: upstreamStack, ...leaked }
+  }, { status }))
+  const error = await onboardPlatformAdminTenantLoopback({ ...baseOptions, fetchImpl, input: onboardInput })
+    .catch((cause: unknown) => cause)
+  expect(error instanceof PlatformAdminBridgeError && error.code === code && error.message === message).toBe(true)
+  if (error instanceof PlatformAdminBridgeError) {
+    const diagnostics = `${error.message}\n${error.stack}\n${JSON.stringify(error)}`
+    expect([tempPassword, secret, upstreamStack, databaseUrl].some((value) => diagnostics.includes(value))).toBe(false)
+    expect('cause' in error).toBe(false)
+  }
 })
 
 it('rejects invalid endpoints, missing secrets, UUIDs and configuration before fetching', async () => {

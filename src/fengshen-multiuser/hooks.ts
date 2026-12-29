@@ -79,6 +79,7 @@ import {
 import {
   PlatformAdminBridgeError,
   fetchPlatformAdminOverviewLoopback,
+  onboardPlatformAdminTenantLoopback,
   requirePlatformAdminTier,
   setPlatformAdminTenantQuotaLoopback,
   setPlatformAdminTenantStatusLoopback,
@@ -86,6 +87,7 @@ import {
   triggerPlatformAdminCollectionLoopback,
   updatePlatformAdminSchedulerConfigLoopback,
   type PlatformAdminLoopbackOptions,
+  type PlatformAdminOnboardTenantInput,
   type PlatformAdminSchedulerUpdateInput
 } from './platform-admin-bridge'
 import {
@@ -1028,6 +1030,7 @@ export class FengshenMultiUserController {
         case 'fengshen.platformAdmin.triggerCollection':
         case 'fengshen.platformAdmin.setTenantStatus':
         case 'fengshen.platformAdmin.setTenantQuota':
+        case 'fengshen.platformAdmin.onboardTenant':
         case 'fengshen.platformAdmin.updateSchedulerConfig':
         case 'fengshen.platformAdmin.syncTenantSeats': {
           const method = request.method
@@ -1069,6 +1072,17 @@ export class FengshenMultiUserController {
                 monthlyQuota: p.monthlyQuota as number | null
               })
               break
+            case 'fengshen.platformAdmin.onboardTenant': {
+              const input: PlatformAdminOnboardTenantInput = {
+                companyName: p.companyName as string,
+                slug: p.slug as string,
+                bossUsername: p.bossUsername as string,
+                monthlyQuota: p.monthlyQuota as number | null | undefined,
+                agencyId: p.agencyId as string | null | undefined
+              }
+              result = await onboardPlatformAdminTenantLoopback({ ...options, input })
+              break
+            }
             case 'fengshen.platformAdmin.updateSchedulerConfig':
               result = await updatePlatformAdminSchedulerConfigLoopback({
                 ...options,
