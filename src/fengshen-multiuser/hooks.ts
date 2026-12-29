@@ -67,6 +67,7 @@ import {
   updateCollectionScheduleLoopback,
   type CollectionAdvisorContext
 } from './collection-bridge'
+import { CollectionSandboxBridgeServer } from './collection-sandbox-bridge'
 import { LocalPgUdsBridge, SandboxEgressWhitelistProxy } from './egress-whitelist-proxy'
 import { GlobalSlotSemaphore } from './global-slot-semaphore'
 import { FengshenInternalHmacServer } from './internal-hmac-server'
@@ -145,6 +146,7 @@ export type ActiveFengshenExecutionContext = {
   localAiProxyToken?: string
   localAiProxyUrl?: string
   egressProxyUrl?: string
+  collectionBridgeUrl?: string
   proxySocketDir?: string
   onChildSpawned?: (child: TrackableProcessHandle) => void
 }
@@ -177,6 +179,7 @@ export class FengshenMultiUserController {
   readonly aiMeteringProxy: LocalAiMeteringProxy
   readonly egressProxy: SandboxEgressWhitelistProxy
   readonly pgUdsBridge: LocalPgUdsBridge
+  readonly collectionSandboxBridge: CollectionSandboxBridgeServer
   readonly activeProcessesByUser = new Map<number, Set<TrackableProcessHandle>>()
   private readonly advisorCollectionRefreshes = new Set<number>()
   private readonly warmStandbyCooldowns = new Map<number, number>()
@@ -255,6 +258,12 @@ export class FengshenMultiUserController {
       allowlistHosts: config.egressAllowlist
     })
     this.pgUdsBridge = new LocalPgUdsBridge()
+    this.collectionSandboxBridge = new CollectionSandboxBridgeServer({
+      resolveToken: (token) => this.aiMeteringProxy.resolveToken(token),
+      ensureUserActive: (user) => this.revalidator.ensureActive(user),
+      authGateUrl: config.authGateUrl,
+      hmacSecret: config.internalHmacSecret
+    })
   }
 
   trackChildProcess(userId: number, child: TrackableProcessHandle): void {
@@ -361,6 +370,9 @@ export class FengshenMultiUserController {
     if (process.platform === 'linux') {
       await this.pgUdsBridge.start(join(proxyDir, 'pg.sock'))
     }
+    await this.collectionSandboxBridge.start({
+      socketPath: process.platform === 'linux' ? join(proxyDir, 'collection.sock') : undefined
+    })
 
     this.revalidator.startPeriodicSweep(() =>
       this.deviceStore.listBindings().map((b) => b.userContext)
@@ -416,6 +428,7 @@ export class FengshenMultiUserController {
 
   async stop(): Promise<void> {
     this.warmStandbyStopping = true
+    await this.collectionSandboxBridge.stop()
     this.warmStandbyPool.disposeAll()
     this.warmStandbyCooldowns.clear()
     this.revalidator.stopPeriodicSweep()
@@ -853,6 +866,7 @@ export class FengshenMultiUserController {
         localAiProxyToken: ctx.localAiProxyToken,
         localAiProxyUrl: ctx.localAiProxyUrl,
         egressProxyUrl: ctx.egressProxyUrl,
+        collectionBridgeUrl: ctx.collectionBridgeUrl,
         proxySocketDir: ctx.proxySocketDir,
         baseEnv: withoutFallbackGatewayCredentials(process.env),
         canSpawn
@@ -870,6 +884,7 @@ export class FengshenMultiUserController {
       localAiProxyToken: tokenRec.token,
       localAiProxyUrl: this.aiMeteringProxy.baseUrl || undefined,
       egressProxyUrl: this.egressProxy.proxyUrl || undefined,
+      collectionBridgeUrl: this.collectionSandboxBridge.baseUrl || undefined,
       proxySocketDir: join(resolve(this.config.tenantRoot), '.proxy'),
       onChildSpawned: (child) => this.trackChildProcess(binding.userContext.userId, child)
     }
@@ -1744,6 +1759,7 @@ export function applyFengshenSandboxToProviderSpec<
     localAiProxyToken: ctx.localAiProxyToken,
     localAiProxyUrl: ctx.localAiProxyUrl,
     egressProxyUrl: ctx.egressProxyUrl,
+    collectionBridgeUrl: ctx.collectionBridgeUrl,
     proxySocketDir: ctx.proxySocketDir
   })
   const isSessionLifetime = spec.lifetime === 'session'

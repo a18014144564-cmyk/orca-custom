@@ -11,6 +11,7 @@ import { prepareEffectiveAgentsMd } from './persona-store'
 import { ensureUserDirectories, userDirectoryLayout } from './tenant-directory-router'
 import {
   SANDBOX_AI_PORT,
+  SANDBOX_COLLECTION_PORT,
   SANDBOX_EGRESS_PORT,
   SANDBOX_PG_PORT,
   type FengshenUserContext,
@@ -224,6 +225,7 @@ export function buildSandboxedChildEnv(args: {
   localAiProxyToken?: string
   localAiProxyUrl?: string
   egressProxyUrl?: string
+  collectionBridgeUrl?: string
   inContainerPaths?: boolean
   pathExists?: (p: string) => boolean
 }): Record<string, string> {
@@ -290,6 +292,18 @@ export function buildSandboxedChildEnv(args: {
   if (useContainer) {
     env.ORCA_AI_PROXY_SOCKET = '/run/orca-proxy/ai-meter.sock'
     env.ORCA_EGRESS_PROXY_SOCKET = '/run/orca-proxy/egress.sock'
+    env.ORCA_COLLECTION_BRIDGE_SOCKET = '/run/orca-proxy/collection.sock'
+  }
+  if (useContainer && args.config.bwrapUnshareNet) {
+    env.ORCA_COLLECTION_BRIDGE_URL = `http://127.0.0.1:${SANDBOX_COLLECTION_PORT}`
+  } else if (args.collectionBridgeUrl) {
+    env.ORCA_COLLECTION_BRIDGE_URL = args.collectionBridgeUrl
+  }
+  if (
+    args.config.sandboxCollectionCliScript &&
+    (args.pathExists ?? existsSync)(args.config.sandboxCollectionCliScript)
+  ) {
+    env.ORCA_COLLECTION_CLI = args.config.sandboxCollectionCliScript
   }
   if (useContainer && args.config.bwrapUnshareNet) {
     // Under bwrap --unshare-net, host 127.0.0.1 is unreachable; sandbox-uds-bridge.mjs
@@ -460,6 +474,7 @@ export function buildBwrapSpawnSpec(args: {
   localAiProxyToken?: string
   localAiProxyUrl?: string
   egressProxyUrl?: string
+  collectionBridgeUrl?: string
   proxySocketDir?: string
   platform?: NodeJS.Platform
   pathExists?: (p: string) => boolean
@@ -482,6 +497,7 @@ export function buildBwrapSpawnSpec(args: {
     localAiProxyToken: args.localAiProxyToken,
     localAiProxyUrl: args.localAiProxyUrl,
     egressProxyUrl: args.egressProxyUrl,
+    collectionBridgeUrl: args.collectionBridgeUrl,
     inContainerPaths: useBwrap,
     pathExists: checkExists
   })
@@ -646,6 +662,13 @@ export function buildBwrapSpawnSpec(args: {
   if (checkExists(pgSockHostPath)) {
     bridgeMappings.push('--map', `127.0.0.1:${SANDBOX_PG_PORT}=/run/orca-proxy/pg.sock`)
   }
+  const collectionSockHostPath = join(proxyDir, 'collection.sock')
+  if (checkExists(collectionSockHostPath)) {
+    bridgeMappings.push(
+      '--map',
+      `127.0.0.1:${SANDBOX_COLLECTION_PORT}=/run/orca-proxy/collection.sock`
+    )
+  }
   const execCommand: string[] = args.config.bwrapUnshareNet
     ? [
         resolveSandboxNodeBinary(args.config, checkExists),
@@ -680,7 +703,8 @@ export function buildBwrapSpawnSpec(args: {
     join(resolvedRoot, 'auth_devices.json'),
     join(resolvedRoot, '.config'),
     join(resolvedRoot, '.config', 'orca'),
-    join(resolvedRoot, '.seat_creds')
+    join(resolvedRoot, '.seat_creds'),
+    '/opt/orca-runtime/orcad'
   ]
   for (const forbidden of forbiddenPaths) {
     if (bwrapArgs.includes(forbidden)) {
