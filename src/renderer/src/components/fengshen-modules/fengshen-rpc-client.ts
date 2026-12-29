@@ -108,7 +108,7 @@ export async function callFengshenRpc<TResult>(
 ): Promise<TResult> {
   const binding = getActiveManagedRuntimeBinding()
   if (!binding) {
-    throw new Error('当前登录会话已失效，请重新登录风神账号。')
+    throw new Error('当前登录会话已失效，请刷新页面重新登录观澜。')
   }
   const client = getClientForEnvironment(binding.environment)
   const response = await client.call(method, params, { timeoutMs })

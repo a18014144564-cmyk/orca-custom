@@ -102,7 +102,7 @@ function WebRoot({ keylessPairingRevision }: WebRootProps): React.JSX.Element {
     if (startupDecision.kind === 'auto-save-runtime-offer') {
       saveStoredWebRuntimeEnvironment(
         createStoredWebRuntimeEnvironment({
-          name: 'Orca Server',
+          name: isManagedWebClient() ? '观澜 · 经营参谋' : 'Orca Server',
           offer: startupDecision.offer,
           previousEnvironment: readStoredWebRuntimeEnvironment()
         })

@@ -1,3 +1,4 @@
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import {
   RuntimeConnectionChangedBeforeSendError,
   unwrapRuntimeRpcResult
@@ -82,7 +83,9 @@ export function assertEnvironmentPairing(selector: string, expectedRevision?: nu
     (current.pairingRevision ?? current.createdAt) !== expectedRevision
   ) {
     throw new RuntimeConnectionChangedBeforeSendError(
-      'The paired Orca server changed while the request was in progress.'
+      isManagedWebClient()
+        ? '当前连接状态已变化，请刷新页面后重试。'
+        : 'The paired Orca server changed while the request was in progress.'
     )
   }
 }

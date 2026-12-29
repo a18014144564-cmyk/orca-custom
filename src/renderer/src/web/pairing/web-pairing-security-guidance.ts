@@ -1,3 +1,4 @@
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { translate } from '@/i18n/i18n'
 import type { Translate } from '@/i18n/use-translate'
 import type { WebDeviceKeySupport } from '../runtime/security/web-device-key'
@@ -15,7 +16,7 @@ export function webPairingSecurityGuidance(
   environment: StoredWebRuntimeEnvironment | null,
   t: Translate = translate
 ): string | null {
-  if (!needsGuidance(support) || !environment) {
+  if (isManagedWebClient() || !needsGuidance(support) || !environment) {
     return null
   }
   if (environment.sessionOnly) {
@@ -37,6 +38,9 @@ export function webSessionPairingGuidance(
   support: WebDeviceKeySupport | null,
   t: Translate = translate
 ): string | null {
+  if (isManagedWebClient()) {
+    return null
+  }
   return needsGuidance(support)
     ? t(
         'auto.web.pairingSecurity.sessionNoEd25519',
