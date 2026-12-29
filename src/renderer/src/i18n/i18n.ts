@@ -1,5 +1,7 @@
 import type { TOptions } from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { sanitizeManagedTranslation } from './managed-translation-whitelabel'
 
 import enRuntimeRequired from './en-runtime-required.json'
 import deCatalogUrl from './locales/de.json?url'
@@ -112,10 +114,12 @@ export function getTranslationScope(): string {
 export const subscribeTranslationScope = translationScopeListeners.subscribe
 
 export function translate(key: string, fallback: string, options?: TOptions): string {
+  const managed = isManagedWebClient()
   if (options !== undefined) {
-    return orcaI18n.translate(key, fallback, options)
+    const value = orcaI18n.translate(key, fallback, options)
+    return managed ? sanitizeManagedTranslation(value) : value
   }
-  const scope = `${i18n.isInitialized}\0${i18n.language}\0${getTranslationResourceVersion()}`
+  const scope = `${managed ? '1' : '0'}\0${i18n.isInitialized}\0${i18n.language}\0${getTranslationResourceVersion()}`
   if (
     scope !== plainTranslationCacheScope ||
     plainTranslationCache.size >= PLAIN_TRANSLATION_CACHE_LIMIT
@@ -128,7 +132,8 @@ export function translate(key: string, fallback: string, options?: TOptions): st
   if (cached !== undefined) {
     return cached
   }
-  const value = orcaI18n.translate(key, fallback)
+  const raw = orcaI18n.translate(key, fallback)
+  const value = managed ? sanitizeManagedTranslation(raw) : raw
   plainTranslationCache.set(cacheKey, value)
   return value
 }

@@ -10,6 +10,7 @@ import {
   GUANLAN_PRODUCT_TITLE,
   GuanlanSealLogo
 } from '@/components/fengshen-modules/GuanlanBrand'
+import { sanitizeUiErrorMessage } from '@/components/fengshen-modules/types'
 import { syncManagedWebDocumentTitle } from '../pwa/managed-web-pwa'
 import { WebRuntimeClient } from '../runtime/client/web-runtime-client'
 import { parseWebPairingInput } from './web-pairing'
@@ -83,7 +84,7 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
     const trimmedUser = username.trim()
     if (!trimmedUser || !password) {
       setRedirectNotice(null)
-      setError('请输入风神账号和密码。')
+      setError('请输入企业账号和密码。')
       return
     }
     setError(null)
@@ -123,7 +124,10 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
             : null)
         if (response.status === 403 && safeRedirect) {
           setRedirectNotice({
-            message: serverMessage ?? '当前账号未开通独立参谋室，请前往风神工作台（/assistant/）。',
+            message: sanitizeUiErrorMessage(
+              serverMessage,
+              '当前账号未开通独立参谋室，请前往风神工作台（/assistant/）。'
+            ),
             url: safeRedirect
           })
           return
@@ -173,7 +177,7 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
         client.close()
       }
     } catch (err) {
-      setError(errorMessage(err))
+      setError(sanitizeUiErrorMessage(errorMessage(err), '登录连接暂时异常，请稍后重试。'))
     } finally {
       setSubmitting(false)
     }
@@ -206,7 +210,7 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
                 {GUANLAN_PRODUCT_TITLE}
               </h1>
               <p className="mt-1 text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-                观全局经营波澜 · 使用企业风神账号进入专属参谋室
+                观全局经营波澜 · 使用企业账号进入专属参谋室
               </p>
             </div>
           </div>
@@ -224,7 +228,7 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
                 name="username"
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
-                placeholder="请输入风神账号"
+                placeholder="请输入企业账号"
                 autoComplete="username"
                 autoCapitalize="none"
                 spellCheck={false}

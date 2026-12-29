@@ -1,4 +1,10 @@
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { translate } from '@/i18n/i18n'
+import {
+  MANAGED_INSECURE_ORIGIN_COPY,
+  MANAGED_RELOGIN_COPY,
+  MANAGED_SESSION_INVALID_COPY
+} from '@/i18n/managed-translation-whitelabel'
 
 export type WebRuntimeAuthFailureReason =
   | 'unauthorized'
@@ -25,6 +31,17 @@ export function createWebRuntimeUnauthorizedError(
 }
 
 function webRuntimeAuthFailureMessage(reason: WebRuntimeAuthFailureReason): string {
+  if (isManagedWebClient()) {
+    switch (reason) {
+      case 'insecure-origin':
+        return MANAGED_INSECURE_ORIGIN_COPY
+      case 'device-downgraded':
+        return MANAGED_SESSION_INVALID_COPY
+      case 'device-revoked':
+      case 'unauthorized':
+        return MANAGED_RELOGIN_COPY
+    }
+  }
   switch (reason) {
     case 'insecure-origin':
       return translate(
