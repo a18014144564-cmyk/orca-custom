@@ -2,21 +2,125 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, Minus } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import type { NativeChatMessage } from '../../../../shared/native-chat/native-chat-types'
+import { deriveNativeChatRowContent } from '../../../../shared/native-chat/transcript/row-content/native-chat-row-content'
 import type { NativeChatTranscriptSlot } from '../native-chat/conversation/slots/native-chat-transcript-slots'
 import {
   buildManagedAnalysisSteps,
   formatAnalysisDuration,
   isManagedWebClient,
+  normalizeAnalysisStepLabel,
   type ManagedAnalysisStep
 } from './guanlan-analysis-steps'
 
 export { isManagedWebClient } from './guanlan-analysis-steps'
 
-type Status = NonNullable<Extract<NativeChatTranscriptSlot, { kind: 'message' }>['status']>
+type MessageSlot = Extract<NativeChatTranscriptSlot, { kind: 'message' }>
+type Status = NonNullable<MessageSlot['status']>
+
+export type GuanlanProgressCardPlacement = {
+  turnKey: string | undefined
+  position: 'above' | 'below'
+  status: Status
+  fallbackMessages?: readonly NativeChatMessage[]
+  leaving?: 'row' | 'bar'
+}
+
 export type GuanlanTurnAnalysisState = {
   messagesByTurn: ReadonlyMap<string, NativeChatMessage[]>
+  cardPlacements: ReadonlyMap<string, GuanlanProgressCardPlacement>
   stopping: boolean
   hasActiveCard: boolean
+}
+
+function hasVisibleAssistantProse(message: NativeChatMessage): boolean {
+  if (message.role !== 'assistant') {
+    return false
+  }
+  const content = deriveNativeChatRowContent(message.blocks)
+  return content.hasText || content.hasImages
+}
+
+function buildGuanlanCardPlacements(
+  slots: readonly NativeChatTranscriptSlot[],
+  messagesByTurn: GuanlanTurnAnalysisState['messagesByTurn']
+): ReadonlyMap<string, GuanlanProgressCardPlacement> {
+  const visibleByTurn = new Map<string, MessageSlot[]>()
+  const visibleUnkeyed = new Set<MessageSlot>()
+  for (const slot of slots) {
+    if (
+      slot.kind !== 'message' ||
+      !slot.drawsMessage ||
+      slot.receipt ||
+      !hasVisibleAssistantProse(slot.message)
+    ) {
+      continue
+    }
+    if (slot.turnKey == null) {
+      visibleUnkeyed.add(slot)
+    } else {
+      const visible = visibleByTurn.get(slot.turnKey)
+      if (visible) {
+        visible.push(slot)
+      } else {
+        visibleByTurn.set(slot.turnKey, [slot])
+      }
+    }
+  }
+
+  const placements = new Map<string, GuanlanProgressCardPlacement>()
+  for (const slot of slots) {
+    if (slot.kind !== 'message' || slot.status == null) {
+      continue
+    }
+    const { turnKey, status, workRun, leaving, message } = slot
+    const turnMessages = (turnKey != null ? messagesByTurn.get(turnKey) : undefined) ??
+      workRun ?? [message]
+    const firstToolIndex = turnMessages.findIndex((msg) =>
+      msg.blocks.some((block) => block.type === 'tool-call')
+    )
+    const visibleAssistantSlots =
+      turnKey != null ? (visibleByTurn.get(turnKey) ?? []) : visibleUnkeyed.has(slot) ? [slot] : []
+    let openingSlot: MessageSlot | undefined
+    if (firstToolIndex !== -1) {
+      const messageIndices = new Map(turnMessages.map((msg, index) => [msg.id, index]))
+      openingSlot = visibleAssistantSlots.findLast((visible) => {
+        const index = messageIndices.get(visible.message.id)
+        return index !== undefined && index <= firstToolIndex
+      })
+    } else if (status.workedSeconds == null) {
+      openingSlot = visibleAssistantSlots.at(-1)
+    }
+    placements.set((openingSlot ?? slot).message.id, {
+      turnKey,
+      position: openingSlot || !slot.statusAbove ? 'below' : 'above',
+      status,
+      fallbackMessages: workRun,
+      leaving
+    })
+  }
+  return placements
+}
+
+export function resolveManagedSlotCard(
+  slot: MessageSlot,
+  turn: GuanlanTurnAnalysisState | null
+): GuanlanProgressCardPlacement | undefined {
+  if (turn != null) {
+    return turn.cardPlacements.get(slot.message.id)
+  }
+  const { status, message } = slot
+  if (status == null) {
+    return undefined
+  }
+  const showsOpening =
+    status.workedSeconds == null && slot.drawsMessage && hasVisibleAssistantProse(message)
+  return {
+    turnKey: slot.turnKey,
+    position: showsOpening || !slot.statusAbove ? 'below' : 'above',
+    status,
+    fallbackMessages: slot.workRun,
+    leaving: slot.leaving
+  }
 }
 
 export const GuanlanAnalysisStopContext = createContext<(() => void) | undefined>(undefined)
@@ -62,17 +166,23 @@ export function useGuanlanTurnAnalysis(
     }
     return byTurn
   }, [managed, messages, turnKeys])
+  const cardPlacements = useMemo(
+    () => messagesByTurn && buildGuanlanCardPlacements(slots, messagesByTurn),
+    [slots, messagesByTurn]
+  )
   return useMemo(
     () =>
-      messagesByTurn && {
+      messagesByTurn &&
+      cardPlacements && {
         messagesByTurn,
+        cardPlacements,
         stopping,
         hasActiveCard: slots.some(
           (slot) =>
             slot.kind === 'message' && slot.status != null && slot.status.workedSeconds == null
         )
       },
-    [messagesByTurn, slots, stopping]
+    [cardPlacements, messagesByTurn, slots, stopping]
   )
 }
 
@@ -128,7 +238,7 @@ function AnalysisStep({
           running ? 'font-medium text-[#0D0D0D]' : completed ? 'text-[#333333]' : 'text-[#8E8E8E]'
         )}
       >
-        {label}
+        {normalizeAnalysisStepLabel(label, status)}
       </span>
       <span className={cn('shrink-0 text-xs', running ? 'text-[#EA580C]' : 'text-[#8E8E8E]')}>
         {running ? '正在执行' : completed ? '已完成' : '待执行'}
