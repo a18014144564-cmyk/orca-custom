@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import {
   createManagedWebTrimPlugin,
+  isManagedViewStoreShim,
   isTrimmedManagedChatModule,
   isTrimmedManagedDesktopAsset,
   isTrimmedManagedDesktopShellModule,
@@ -112,6 +113,56 @@ describe('managed locale catalog trimming', () => {
     expect(zhBuffer.source.toString()).toBe(result)
     expect(en.source).toBe(source)
   })
+})
+
+describe('managed view store shim', () => {
+  const renderer = '/orca/src/renderer/src'
+  const fengshen = `${renderer}/components/fengshen-modules`
+  const storeSources = ['use-app-store-keys', 'actions'].flatMap((name) => [
+    `@/store/${name}`,
+    `@renderer/store/${name}.ts`,
+    `${renderer}/store/${name}.ts`,
+    `../../store/${name}`
+  ])
+
+  it.each(['ManagedGuanlanShell.tsx', 'ManagedSidebarNav.tsx', 'managed-chat-store.ts'])(
+    'provides navigation-only store exports to %s only in managed web',
+    (file) => {
+      const importer = `${fengshen}/${file}`
+      for (const source of storeSources) {
+        expect(isManagedViewStoreShim(source, importer)).toBe(true)
+        const { id, code } = trimModule(true, source, importer)
+        expect(id).toBe('\0guanlan-managed-view-store')
+        expect(code).toContain('export function useAppStoreKey')
+        expect(code).toContain('export const appStoreActions')
+        expect(trimModule(false, source, importer)).toEqual(passedThrough)
+      }
+    }
+  )
+
+  it.each([
+    `${fengshen}/ManagedNativeChatPane.tsx`,
+    `${fengshen}/ManagedNativeChatPane.ts`,
+    `${renderer}/components/native-chat/NativeChatView.tsx`,
+    `${renderer}/App.tsx`,
+    `${fengshen}-extra/ManagedGuanlanShell.tsx`,
+    undefined
+  ])('does not shim store imports from %s', (importer) => {
+    for (const source of storeSources) {
+      expect(isManagedViewStoreShim(source, importer)).toBe(false)
+      expect(trimModule(true, source, importer)).toEqual(passedThrough)
+      expect(trimModule(false, source, importer)).toEqual(passedThrough)
+    }
+  })
+
+  it.each(['@/store/index', '@/store/actions-extra', '/other/store/actions.ts'])(
+    'does not shim %s in fengshen-modules',
+    (source) => {
+      const importer = `${fengshen}/ManagedGuanlanShell.tsx`
+      expect(isManagedViewStoreShim(source, importer)).toBe(false)
+      expect(trimModule(true, source, importer)).toEqual(passedThrough)
+    }
+  )
 })
 
 describe('managed web build trimming', () => {
@@ -598,15 +649,18 @@ function runVerifyWebBuild(indexPath: string) {
 }
 
 const acyclicManagedChunks = new Map([
-  ['App-abc123.js', "import { core } from './managed-app-core-abc123.js'\nconsole.log(core)\n"],
-  ['ManagedGuanlanShell-abc123.js', "import './App-abc123.js'\n"],
+  [
+    'ManagedApp-abc123.js',
+    "import { core } from './managed-app-core-abc123.js'\nconsole.log(core)\n"
+  ],
+  ['ManagedGuanlanShell-abc123.js', "import './ManagedApp-abc123.js'\n"],
   ['managed-app-core-abc123.js', 'export const core = 1\n'],
-  ['NativeChatView-abc123.js', "import './managed-chat-view-abc123.js'\n"],
+  ['ManagedNativeChatPane-abc123.js', "import './managed-chat-view-abc123.js'\n"],
   ['managed-chat-view-abc123.js', 'export const chat = 1\n']
 ])
 
 describe('managed web chunk cycle verification', () => {
-  it('keeps the store inside managed-app-core in the vite web config', async () => {
+  it('keeps managed-app-core without a standalone store group', async () => {
     const source = await readFile(new URL('../vite.web.config.ts', import.meta.url), 'utf8')
     expect(source).not.toContain("name: 'managed-store'")
     expect(source).toContain("name: 'managed-app-core'")

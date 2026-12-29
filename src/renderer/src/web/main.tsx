@@ -52,6 +52,17 @@ const WebConnect = lazy(async () => {
 })
 let webPreloadInstalled = false
 const ManagedReadyApp = lazy(async () => {
+  if (import.meta.env.VITE_ORCA_MANAGED === '1') {
+    const [preloadModule, { default: ManagedApp }] = await Promise.all([
+      import('./web-preload-api'),
+      import('./ManagedApp')
+    ])
+    if (!webPreloadInstalled) {
+      preloadModule.installWebPreloadApi()
+      webPreloadInstalled = true
+    }
+    return { default: ManagedApp }
+  }
   const [preloadModule, { I18nProvider }, { default: App }, { WebPairingSecurityNotice }] =
     await Promise.all([
       import('./web-preload-api'),

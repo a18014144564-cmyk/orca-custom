@@ -40,6 +40,8 @@ vi.mock('./CollectionDiagnosisChatView', () => ({
   CollectionDiagnosisChatView: () => null
 }))
 
+vi.mock('./ManagedNativeChatPane', () => ({ default: () => null }))
+
 describe('ManagedAdvisorChatSurface 模型档位选择', () => {
   beforeEach(() => {
     window.sessionStorage.clear()
@@ -57,13 +59,13 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
     resetManagedAdvisorChatPrefetchForTest()
   })
 
-  it('默认选中简单档位，发送提问时透传该档位', () => {
+  it('默认选中简单档位，发送提问时透传该档位', async () => {
     render(<ManagedAdvisorChatSurface />)
     const trigger = screen.getByRole('button', { name: '选择参谋模式' })
     expect(trigger.textContent).toContain('观澜 · 简单')
     fireEvent.change(screen.getByLabelText('经营提问'), { target: { value: '今天整体盈亏如何' } })
     fireEvent.click(screen.getByRole('button', { name: '发送提问' }))
-    expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1))
     expect(startStructuredAgentLaunch).toHaveBeenCalledWith(
       FLOATING_TERMINAL_WORKTREE_ID,
       'opencode',
@@ -74,7 +76,7 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
     )
   })
 
-  it('展开菜单仅显示中文三档，切换为高级后发送透传对应档位', () => {
+  it('展开菜单仅显示中文三档，切换为高级后发送透传对应档位', async () => {
     render(<ManagedAdvisorChatSurface />)
     const trigger = screen.getByRole('button', { name: '选择参谋模式' })
     fireEvent.click(trigger)
@@ -91,7 +93,7 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
     expect(trigger.textContent).toContain('观澜 · 高级')
     fireEvent.change(screen.getByLabelText('经营提问'), { target: { value: '本周成本偏差大吗' } })
     fireEvent.click(screen.getByRole('button', { name: '发送提问' }))
-    expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1))
     expect(startStructuredAgentLaunch).toHaveBeenCalledWith(
       FLOATING_TERMINAL_WORKTREE_ID,
       'opencode',
@@ -102,7 +104,7 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
     )
   })
 
-  it('切换为超级后点击快捷提问透传对应档位与提问', () => {
+  it('切换为超级后点击快捷提问透传对应档位与提问', async () => {
     render(<ManagedAdvisorChatSurface />)
     fireEvent.click(screen.getByRole('button', { name: '选择参谋模式' }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /^超级/ }))
@@ -110,7 +112,7 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
       '观澜 · 超级'
     )
     fireEvent.click(screen.getByRole('button', { name: '昨日商圈片盈亏' }))
-    expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1))
     expect(startStructuredAgentLaunch).toHaveBeenCalledWith(
       FLOATING_TERMINAL_WORKTREE_ID,
       'opencode',
@@ -145,9 +147,9 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger))
   })
 
-  it('未传档位或档位为空白时均回退到简单档位', () => {
-    startNewManagedAdvisorChat({ prompt: '测试' })
-    startNewManagedAdvisorChat({ prompt: '测试', model: '   ' })
+  it('未传档位或档位为空白时均回退到简单档位', async () => {
+    await startNewManagedAdvisorChat({ prompt: '测试' })
+    await startNewManagedAdvisorChat({ prompt: '测试', model: '   ' })
     expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(2)
     expect(startStructuredAgentLaunch).toHaveBeenNthCalledWith(
       1,

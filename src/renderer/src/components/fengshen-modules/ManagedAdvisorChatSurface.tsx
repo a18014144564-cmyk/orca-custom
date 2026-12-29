@@ -4,13 +4,9 @@ import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
 import { appStoreActions } from '@/store/actions'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
-import { NativeChatComposerEditorOwner } from '../native-chat/composer/editor/native-chat-composer-editor-owner'
-import { NativeChatHostOutageOwner } from '../native-chat/host-access/native-chat-host-outage-owner'
-import { NativeChatPaneLifetime } from '../native-chat/pane/ownership/native-chat-pane-lifetime'
-import { NativeChatViewTabContext } from '../native-chat/pane/ownership/native-chat-view-memory'
 import { getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
 import { CollectionDiagnosisChatView } from './CollectionDiagnosisChatView'
-import { GuanlanModelTierPicker } from './GuanlanModelTierPicker'
+import { GuanlanModelTierPicker } from './GuanlanModelTierSelect'
 import {
   DEFAULT_GUANLAN_MODEL_TIER,
   startNewManagedAdvisorChat,
@@ -20,23 +16,23 @@ import {
 import { readStoredManagedUserSummary } from './types'
 import './guanlan-chat.css'
 
-const loadNativeChatView = () => import('../native-chat/NativeChatView')
-const NativeChatView = lazy(loadNativeChatView)
+const loadManagedNativeChatPane = () => import('./ManagedNativeChatPane')
+const ManagedNativeChatPane = lazy(loadManagedNativeChatPane)
 type PrefetchLoader = () => Promise<unknown>
-let loadNativeChatViewImpl: PrefetchLoader = loadNativeChatView
-let nativeChatViewPrefetched = false
+let loadChatPaneForPrefetch: PrefetchLoader = loadManagedNativeChatPane
+let chatPanePrefetched = false
 
-function triggerNativeChatViewPrefetch(): void {
-  if (import.meta.env.VITE_ORCA_MANAGED !== '1' || nativeChatViewPrefetched) {
+function triggerChatPanePrefetch(): void {
+  if (import.meta.env.VITE_ORCA_MANAGED !== '1' || chatPanePrefetched) {
     return
   }
-  nativeChatViewPrefetched = true
-  void loadNativeChatViewImpl().catch(() => {})
+  chatPanePrefetched = true
+  void loadChatPaneForPrefetch().catch(() => {})
 }
 
 export function resetManagedAdvisorChatPrefetchForTest(loader?: PrefetchLoader): void {
-  nativeChatViewPrefetched = false
-  loadNativeChatViewImpl = loader ?? loadNativeChatView
+  chatPanePrefetched = false
+  loadChatPaneForPrefetch = loader ?? loadManagedNativeChatPane
 }
 
 const pnlQuery = '请帮我汇总昨天各商圈片的完单、收入和预估盈亏，挑出波动最大的 3 个站点并说明原因。'
@@ -107,18 +103,18 @@ function ManagedAdvisorWelcome(): React.JSX.Element {
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const canSend = draft.trim().length > 0 && !creating
   useEffect(() => {
-    if (import.meta.env.VITE_ORCA_MANAGED !== '1' || nativeChatViewPrefetched) {
+    if (import.meta.env.VITE_ORCA_MANAGED !== '1' || chatPanePrefetched) {
       return
     }
     let idleId: number | undefined
     const timerId = window.setTimeout(() => {
-      if (nativeChatViewPrefetched) {
+      if (chatPanePrefetched) {
         return
       }
       if (typeof window.requestIdleCallback === 'function') {
-        idleId = window.requestIdleCallback(triggerNativeChatViewPrefetch, { timeout: 2500 })
+        idleId = window.requestIdleCallback(triggerChatPanePrefetch, { timeout: 2500 })
       } else {
-        triggerNativeChatViewPrefetch()
+        triggerChatPanePrefetch()
       }
     }, 2000)
     return () => {
@@ -142,7 +138,7 @@ function ManagedAdvisorWelcome(): React.JSX.Element {
 
   function sendPrompt(options: { prompt: string; title?: string }): void {
     setOpenMenu(null)
-    startNewManagedAdvisorChat({ ...options, model })
+    void startNewManagedAdvisorChat({ ...options, model })
   }
   function sendDraft(event: React.SyntheticEvent): void {
     event.preventDefault()
@@ -187,7 +183,7 @@ function ManagedAdvisorWelcome(): React.JSX.Element {
             aria-label="经营提问"
             placeholder="问经营盈亏、站点异常或成本偏差…"
             className="block max-h-44 min-h-6 w-full resize-none bg-transparent text-base leading-6 text-[#0D0D0D] outline-none [field-sizing:content] placeholder:text-[#8E8E8E]"
-            onFocus={triggerNativeChatViewPrefetch}
+            onFocus={triggerChatPanePrefetch}
             onChange={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
               const { isComposing, keyCode } = event.nativeEvent
@@ -261,7 +257,7 @@ function ManagedAdvisorWelcome(): React.JSX.Element {
               key={label}
               type="button"
               disabled={creating}
-              onMouseEnter={triggerNativeChatViewPrefetch}
+              onMouseEnter={triggerChatPanePrefetch}
               onClick={() => sendPrompt({ title: label, prompt })}
               className="rounded-full border border-black/[0.08] px-3 py-1.5 text-xs text-[#666666] transition-colors hover:bg-black/[0.04] hover:text-[#0D0D0D] disabled:opacity-50"
             >
@@ -314,25 +310,9 @@ export default function ManagedAdvisorChatSurface(): React.JSX.Element {
   return (
     <div {...chatSurfaceProps}>
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        <NativeChatViewTabContext value={viewTab}>
-          <NativeChatPaneLifetime isVisible shown conversationKey={viewTab.conversation}>
-            <NativeChatHostOutageOwner target={binding.target}>
-              <NativeChatComposerEditorOwner>
-                <Suspense fallback={chatLoading}>
-                  <NativeChatView
-                    mode="structured"
-                    tabId={sessionId}
-                    sessionId={sessionId}
-                    target={binding.target}
-                    agent="opencode"
-                    isVisible
-                    isFocusedGroup
-                  />
-                </Suspense>
-              </NativeChatComposerEditorOwner>
-            </NativeChatHostOutageOwner>
-          </NativeChatPaneLifetime>
-        </NativeChatViewTabContext>
+        <Suspense fallback={chatLoading}>
+          <ManagedNativeChatPane sessionId={sessionId} target={binding.target} viewTab={viewTab} />
+        </Suspense>
       </div>
       <p className="shrink-0 bg-[#FFFFFF] px-3 py-1.5 text-center text-[11px] text-[#8E8E8E]">
         观澜经营参谋基于本公司已同步经营数据生成，重要决策请结合实际核对。

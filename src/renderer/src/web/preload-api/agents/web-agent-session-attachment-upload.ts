@@ -22,7 +22,6 @@ import { mapWithConcurrencyUntilFailure } from '../../../../../shared/concurrenc
 import { encodeBase64Bytes } from '@/lib/base64-bytes'
 import { agentInlineImageMimeType } from '../../../../../shared/native-chat/input/composer/agent-inline-image-types'
 import { localImageBlobFits } from '@/components/editor/document-images/local-image-src-cache'
-import { seedCommittedAttachmentImageBlob } from '@/components/editor/document-images/local-image-src-seed'
 import { readBrowserAttachmentFile } from '@/lib/files/drop/browser-attachment-files'
 import { callEnvironmentEnvelope } from '../../runtime/client/web-runtime-calls'
 import { resolveEnvironment } from '../../runtime/client/web-runtime-session'
@@ -285,6 +284,8 @@ export async function uploadBrowserFilesToWebAgentSessionAttachments(
             }
           )
           if (imageSnapshot) {
+            const { seedCommittedAttachmentImageBlob } =
+              await import('@/components/editor/document-images/local-image-src-seed')
             seedCommittedAttachmentImageBlob({
               storedPath: stored.path,
               blob: imageSnapshot,
