@@ -16,6 +16,10 @@ import type { FengshenUserContext } from './types'
 
 export const DEFAULT_ACTIVE_REVALIDATE_TTL_MS = 30_000
 
+export function isTransientRevalidationFailureReason(reason?: string): boolean {
+  return reason === 'auth_gate_unreachable' || reason === 'auth_gate_unconfigured'
+}
+
 export type UserLiveStatusResult = {
   isActive: boolean
   role?: string
@@ -23,10 +27,7 @@ export type UserLiveStatusResult = {
   reason?: string
 }
 
-export type LiveStatusFetcher = (
-  tenantId: string,
-  userId: number
-) => Promise<UserLiveStatusResult>
+export type LiveStatusFetcher = (tenantId: string, userId: number) => Promise<UserLiveStatusResult>
 
 type CachedStatusEntry = {
   status: UserLiveStatusResult
@@ -103,7 +104,9 @@ export class UserActiveRevalidator {
       return { active: false, reason }
     }
 
-    const scopeChanged = Boolean(live.scopeHash && user.scopeHash && live.scopeHash !== user.scopeHash)
+    const scopeChanged = Boolean(
+      live.scopeHash && user.scopeHash && live.scopeHash !== user.scopeHash
+    )
     return { active: true, scopeChanged }
   }
 
@@ -112,7 +115,7 @@ export class UserActiveRevalidator {
    * within 30 seconds without waiting for their next RPC frame.
    */
   startPeriodicSweep(
-    listActiveUsers: () => ReadonlyArray<Pick<FengshenUserContext, 'tenantId' | 'userId' | 'scopeHash'>>
+    listActiveUsers: () => readonly Pick<FengshenUserContext, 'tenantId' | 'userId' | 'scopeHash'>[]
   ): void {
     if (this.sweepTimer || !this.fetcher) {
       return
@@ -268,7 +271,12 @@ export class ManagedCronJobGuard {
     renameSync(tmp, this.filePath)
   }
 
-  registerJob(job: { jobId: string; ownerUserId: number; tenantId: string; cronExpr: string }): ManagedCronJobState {
+  registerJob(job: {
+    jobId: string
+    ownerUserId: number
+    tenantId: string
+    cronExpr: string
+  }): ManagedCronJobState {
     const userPaused = this.pausedUsers.get(job.ownerUserId)
     const state: ManagedCronJobState = {
       ...job,

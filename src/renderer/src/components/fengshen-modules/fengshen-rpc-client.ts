@@ -3,13 +3,18 @@ import {
   type ExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import {
   readStoredWebRuntimeEnvironment,
   type StoredWebRuntimeEnvironment
 } from '@/web/pairing/web-runtime-environment'
+import { isWebRuntimeUnauthorizedError } from '@/web/runtime/client/web-runtime-client-error'
 import {
+  DEFAULT_MANAGED_AUTH_EXPIRED_NOTICE,
+  MANAGED_AUTH_NOTICE_STORAGE_KEY,
   getClientForEnvironment,
   removeActiveRuntimeEnvironment,
+  triggerManagedAuthExpiredLogout,
   webRuntimeState
 } from '@/web/runtime/client/web-runtime-session'
 import { syncManagedWebDocumentTitle } from '@/web/pwa/managed-web-pwa'
@@ -101,6 +106,18 @@ export function getActiveManagedRuntimeBinding(): ManagedRuntimeBinding | null {
   }
 }
 
+export function handleManagedAuthExpired(reason?: string): boolean {
+  if (!isManagedWebClient()) {
+    return false
+  }
+  try {
+    syncManagedWebDocumentTitle(null)
+  } catch {
+    return triggerManagedAuthExpiredLogout(reason)
+  }
+  return triggerManagedAuthExpiredLogout(reason)
+}
+
 export async function callFengshenRpc<TResult>(
   method: string,
   params: unknown = {},
@@ -108,11 +125,34 @@ export async function callFengshenRpc<TResult>(
 ): Promise<TResult> {
   const binding = getActiveManagedRuntimeBinding()
   if (!binding) {
+    if (isManagedWebClient()) {
+      handleManagedAuthExpired()
+      throw new Error(DEFAULT_MANAGED_AUTH_EXPIRED_NOTICE)
+    }
     throw new Error('当前登录会话已失效，请刷新页面重新登录观澜。')
   }
   const client = getClientForEnvironment(binding.environment)
-  const response = await client.call(method, params, { timeoutMs })
+  let response: Awaited<ReturnType<typeof client.call>>
+  try {
+    response = await client.call(method, params, { timeoutMs })
+  } catch (error) {
+    if (isManagedWebClient() && isWebRuntimeUnauthorizedError(error)) {
+      handleManagedAuthExpired()
+      throw new Error(DEFAULT_MANAGED_AUTH_EXPIRED_NOTICE)
+    }
+    throw error
+  }
   if (!response.ok) {
+    const code = response.error?.code
+    if (isManagedWebClient()) {
+      if (code === 'unauthorized' || code === 'device_revoked') {
+        handleManagedAuthExpired()
+        throw new Error(DEFAULT_MANAGED_AUTH_EXPIRED_NOTICE)
+      }
+      if (code === 'service_unavailable' || code === 'auth_gate_unreachable') {
+        throw new Error('服务正在短暂重启或繁忙，请稍后重试。')
+      }
+    }
     throw new Error(sanitizeUiErrorMessage(response.error?.message, '服务处理失败，请稍后重试。'))
   }
   return response.result as TResult
@@ -149,6 +189,7 @@ export function logoutManagedWebSession(): void {
   try {
     window.sessionStorage.removeItem('orca.managedUserContext')
     window.sessionStorage.removeItem('orca.managedChatSessions')
+    window.sessionStorage.removeItem(MANAGED_AUTH_NOTICE_STORAGE_KEY)
   } catch {
     // Ignore storage restrictions.
   }

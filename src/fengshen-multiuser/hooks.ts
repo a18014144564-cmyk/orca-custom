@@ -9,6 +9,7 @@ import {
   ManagedCronJobGuard,
   UserActiveRevalidator,
   createAuthGateStatusFetcher,
+  isTransientRevalidationFailureReason,
   type LiveStatusFetcher
 } from './active-user-revalidator'
 import { AuthDeviceStore } from './auth-device-store'
@@ -107,6 +108,19 @@ import {
 import { isOpencodeAcpCommand, WarmStandbyPool } from './warm-standby-pool'
 
 const WARM_STANDBY_COOLDOWN_MS = 10_000
+
+function revalidationFailureError(reason: string): {
+  code: 'service_unavailable' | 'unauthorized'
+  message: string
+} {
+  if (isTransientRevalidationFailureReason(reason)) {
+    return { code: 'service_unavailable', message: '身份状态核验服务短暂不可用，请稍后重试。' }
+  }
+  return {
+    code: 'unauthorized',
+    message: '该员工账号已停用或无有效权限，当前会话与名下定时任务已自动中断。'
+  }
+}
 
 function withoutFallbackGatewayCredentials(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const childEnv = { ...env }
@@ -457,11 +471,7 @@ export class FengshenMultiUserController {
     }
     const activeCheck = await this.revalidator.ensureActive(binding.userContext)
     if (!activeCheck.active) {
-      return {
-        ok: false,
-        code: 'unauthorized',
-        message: '该员工账号已停用或状态核验不可达，当前会话与名下定时任务已自动中断。'
-      }
+      return { ok: false, ...revalidationFailureError(activeCheck.reason) }
     }
     return { ok: true, binding }
   }
@@ -872,10 +882,8 @@ export class FengshenMultiUserController {
   private async requireActiveCollectionUser(user: FengshenUserContext): Promise<void> {
     const active = await this.revalidator.ensureActive(user)
     if (!active.active) {
-      throw new CollectionBridgeError(
-        'unauthorized',
-        '当前账号无法使用数据采集，请重新登录或联系企业管理员。'
-      )
+      const error = revalidationFailureError(active.reason)
+      throw new CollectionBridgeError(error.code, error.message)
     }
   }
 
@@ -1201,12 +1209,7 @@ export class FengshenMultiUserController {
       if (request.method === 'fengshen.modules.filterOptions') {
         const active = await this.revalidator.ensureActive(user)
         if (!active.active) {
-          return {
-            handled: true,
-            ok: false,
-            code: 'unauthorized',
-            message: '该员工账号已停用或状态核验不可达，当前会话与名下定时任务已自动中断。'
-          }
+          return { handled: true, ok: false, ...revalidationFailureError(active.reason) }
         }
         const res = await this.runHeavyWithTwoLevelGate(user.tenantSlug, () =>
           this.moduleEngine.getFilterOptions({
@@ -1227,12 +1230,7 @@ export class FengshenMultiUserController {
       ) {
         const active = await this.revalidator.ensureActive(user)
         if (!active.active) {
-          return {
-            handled: true,
-            ok: false,
-            code: 'unauthorized',
-            message: '该员工账号已停用或状态核验不可达，当前会话与名下定时任务已自动中断。'
-          }
+          return { handled: true, ok: false, ...revalidationFailureError(active.reason) }
         }
         const blockedRoles = new Set(['ops_readonly', 'ops_support', 'auditor_readonly'])
         const roleKey = String(user.role || '')
