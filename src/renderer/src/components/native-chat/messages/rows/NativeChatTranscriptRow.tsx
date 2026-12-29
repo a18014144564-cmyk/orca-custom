@@ -30,7 +30,9 @@ import { NativeChatBotUpdateFold } from './NativeChatBotUpdateFold'
 import { NativeChatBotNeedsYouCards } from '../../bot-items/NativeChatBotNeedsYouCard'
 import {
   GuanlanAnalysisProgressCard,
-  isManagedWebClient
+  GuanlanTurnAnalysisContext,
+  isManagedWebClient,
+  resolveManagedSlotCard
 } from '../../../fengshen-modules/GuanlanAnalysisProgressCard'
 
 /** Memoize shared context so unchanged rows keep their props during transcript updates. */
@@ -71,10 +73,10 @@ export type NativeChatTranscriptRowContext = {
  */
 function newRowsMarkerSpacing(
   place: NativeChatNewRowsMarkerState['place'],
-  slot: Extract<NativeChatTranscriptSlot, { kind: 'message' }>
+  hasBarAbove: boolean
 ): string {
   // A turn with no prompt opens on its bar, which needs the deeper trim too.
-  return place === 'above-row' && !(slot.statusAbove && slot.status) ? '-mb-0.5' : '-mb-1'
+  return place === 'above-row' && !hasBarAbove ? '-mb-0.5' : '-mb-1'
 }
 
 /** Wrap message, status and rollup for one virtualized measurement; internal spacing is the row’s, inter-row gaps the window’s. */
@@ -99,6 +101,8 @@ export const NativeChatTranscriptRow = memo(function NativeChatTranscriptRow({
   // Offered only on the conversation's own turn-opening prompts (`nativeChatRowOffersRewind`).
   const rewind = useContext(NativeChatRewindContext)
   const fork = useContext(NativeChatForkContext)
+  const managed = isManagedWebClient()
+  const turnAnalysis = useContext(GuanlanTurnAnalysisContext)
   const { expandSignal, onScrollMessageToTop, runtimeContext } = context
   const renderUpdate = useCallback(
     (update: NativeChatMessage) => (
@@ -137,10 +141,16 @@ export const NativeChatTranscriptRow = memo(function NativeChatTranscriptRow({
   const deliveryNotice = context.deliveryNotices?.get(message.id)
   const predecessors = context.taskListPredecessors.get(message.id)
   const expanded = turnKey ? context.expandedTurnIds.has(turnKey) : undefined
+  const placement = managed ? resolveManagedSlotCard(slot, turnAnalysis) : undefined
+  const statusAbove = managed ? placement?.position === 'above' : Boolean(slot.statusAbove)
+  const markerAboveCard = managed && statusAbove && newRowsMarker?.place === 'above-turn-bar'
   const marker = newRowsMarker ? (
     <NativeChatNewRowsMarker
       marker={newRowsMarker}
-      className={newRowsMarkerSpacing(newRowsMarker.place, slot)}
+      className={newRowsMarkerSpacing(
+        newRowsMarker.place,
+        statusAbove && (managed || status != null)
+      )}
     />
   ) : null
   // A settling quiet turn's bar fades alone, or with its whole row when nothing else draws in it.
@@ -149,31 +159,31 @@ export const NativeChatTranscriptRow = memo(function NativeChatTranscriptRow({
     newRowsMarkerBelow,
     timedRowsBelow: members.some((member) => (context.timedRows?.get(member.id)?.length ?? 0) > 0)
   })
-  const bar =
-    isManagedWebClient() && status ? (
-      <GuanlanAnalysisProgressCard
-        turnKey={turnKey}
-        startedAt={status.startedAt}
-        workedSeconds={status.workedSeconds}
-        verdict={status.verdict}
-        fallbackMessages={workRun}
-      />
-    ) : status ? (
-      <NativeChatWorkingStatus
-        bot={context.turnBot}
-        startedAt={status.startedAt}
-        workedSeconds={status.workedSeconds}
-        verdict={status.verdict}
-        joinsBelow={joinsBelow}
-        expanded={expanded === true}
-        onToggleExpanded={
-          slot.turnFolds && turnKey ? () => context.onToggleExpandedTurn(turnKey) : undefined
-        }
-      />
-    ) : null
+  const bar = placement ? (
+    <GuanlanAnalysisProgressCard
+      turnKey={placement.turnKey}
+      startedAt={placement.status.startedAt}
+      workedSeconds={placement.status.workedSeconds}
+      verdict={placement.status.verdict}
+      fallbackMessages={placement.fallbackMessages}
+    />
+  ) : !managed && status ? (
+    <NativeChatWorkingStatus
+      bot={context.turnBot}
+      startedAt={status.startedAt}
+      workedSeconds={status.workedSeconds}
+      verdict={status.verdict}
+      joinsBelow={joinsBelow}
+      expanded={expanded === true}
+      onToggleExpanded={
+        slot.turnFolds && turnKey ? () => context.onToggleExpandedTurn(turnKey) : undefined
+      }
+    />
+  ) : null
+  const leaving = managed ? placement?.leaving : slot.leaving
   const statusRow =
-    bar && slot.leaving === 'bar' && !leavesWhole ? (
-      <NativeChatQuietTurnLeave gap={slot.statusAbove ? 'below' : 'above'}>
+    bar && leaving === 'bar' && !leavesWhole ? (
+      <NativeChatQuietTurnLeave gap={statusAbove ? 'below' : 'above'}>
         {bar}
       </NativeChatQuietTurnLeave>
     ) : (
@@ -197,9 +207,8 @@ export const NativeChatTranscriptRow = memo(function NativeChatTranscriptRow({
         joinsActivityAbove && '-mt-2.5'
       )}
     >
-      {newRowsMarker?.place === 'above-row' ? marker : null}
-      {/* A turn with no user bubble carries its bar above its first row. */}
-      {slot.statusAbove ? statusRow : null}
+      {newRowsMarker?.place === 'above-row' || markerAboveCard ? marker : null}
+      {statusAbove ? statusRow : null}
       {!slot.drawsMessage ? null : updates ? (
         <NativeChatBotUpdateFold
           updates={updates}
@@ -278,8 +287,8 @@ export const NativeChatTranscriptRow = memo(function NativeChatTranscriptRow({
           workRun={workRun}
         />
       )}
-      {newRowsMarker?.place === 'above-turn-bar' ? marker : null}
-      {slot.statusAbove ? null : statusRow}
+      {newRowsMarker?.place === 'above-turn-bar' && !markerAboveCard ? marker : null}
+      {statusAbove ? null : statusRow}
       {turnDiff ? <NativeChatTurnDiffRollup diff={turnDiff} /> : null}
       {openedPullRequests ? (
         <NativeChatOpenedPullRequestCard

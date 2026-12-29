@@ -13,6 +13,17 @@ export type ManagedAnalysisStep = {
   status: 'completed' | 'running' | 'pending'
 }
 
+export function normalizeAnalysisStepLabel(
+  label: string,
+  status: ManagedAnalysisStep['status']
+): string {
+  if (status === 'running' || !label.startsWith('正在')) {
+    return label
+  }
+  const stripped = label.replace(/^正在/, '').trim()
+  return stripped || label
+}
+
 export function isManagedWebClient(): boolean {
   return import.meta.env.VITE_ORCA_MANAGED === '1'
 }
@@ -259,6 +270,9 @@ export function buildManagedAnalysisSteps(
           verdict === 'interruption' || verdict === 'cancellation' ? 'pending' : 'completed'
       }
     }
+  }
+  for (const step of steps) {
+    step.label = normalizeAnalysisStepLabel(step.label, step.status)
   }
   return steps
 }

@@ -20,6 +20,7 @@ import {
   buildManagedAnalysisSteps,
   containsAnalysisTechLeak,
   formatAnalysisDuration,
+  normalizeAnalysisStepLabel,
   sanitizePlanStepLabel,
   translateToolCallToBusinessStep
 } from './guanlan-analysis-steps'
@@ -35,7 +36,13 @@ vi.mock('../native-chat/conversation/turns/NativeChatWorkingStatus', () => ({
   NativeChatWorkingStatus: () => <div data-testid="native-working-status" />
 }))
 vi.mock('../native-chat/messages/rows/NativeChatMessageRow', () => ({
-  MessageRow: () => null
+  MessageRow: ({ message }: { message: NativeChatMessage }) => {
+    const text = message.blocks
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text)
+      .join('')
+    return text ? <div data-testid={`msg-${message.id}`}>{text}</div> : null
+  }
 }))
 vi.mock('../native-chat/tools/runs/NativeChatToolRun', () => ({
   NativeChatToolRun: () => <div data-testid="native-tool-run" />
@@ -241,6 +248,25 @@ describe('分析步骤脱敏', () => {
     expect(formatAnalysisDuration(65)).toBe('1m 05s')
   })
 
+  it('仅正在执行的步骤保留「正在」前缀', () => {
+    const calls = [message('sync', [tool('sync', {})]), message('compute', [tool('calc', {})])]
+    expect(buildManagedAnalysisSteps(calls, { isWorking: true })).toMatchObject([
+      { label: '正在核对最新经营同步状态', status: 'running' },
+      { label: '正在计算并核对指标波动原因', status: 'running' }
+    ])
+    expect(buildManagedAnalysisSteps(calls, { isWorking: false })).toMatchObject([
+      { label: '核对最新经营同步状态', status: 'completed' },
+      { label: '计算并核对指标波动原因', status: 'completed' }
+    ])
+    const [warmup] = buildManagedAnalysisSteps([], { isWorking: true })
+    expect(normalizeAnalysisStepLabel(warmup.label, warmup.status)).toBe(
+      '正在梳理问题并定位所需经营数据'
+    )
+    expect(normalizeAnalysisStepLabel(warmup.label, 'completed')).toBe('梳理问题并定位所需经营数据')
+    expect(normalizeAnalysisStepLabel(warmup.label, 'pending')).toBe('梳理问题并定位所需经营数据')
+    expect(normalizeAnalysisStepLabel('正在', 'completed')).toBe('正在')
+  })
+
   it('使用最新的计划快照，并将纯推理转译为固定文案', () => {
     const updated = [
       message('one', [tool('update_plan', { plan: [{ step: '过时步骤', status: 'pending' }] })]),
@@ -271,6 +297,15 @@ describe('分析步骤脱敏', () => {
 type TranscriptProps = ComponentProps<typeof NativeChatTranscriptRow>
 type RowSlot = Extract<TranscriptProps['slot'], { kind: 'message' }>
 type Status = NonNullable<RowSlot['status']>
+
+function turnStatus(startedAt: number, workedSeconds?: number): Status {
+  return {
+    thinking: workedSeconds == null,
+    startedAt,
+    workedSeconds: workedSeconds ?? null
+  }
+}
+
 const rowContext: TranscriptProps['context'] = {
   expandSignal: false,
   revealedDiff: null,
@@ -280,11 +315,26 @@ const rowContext: TranscriptProps['context'] = {
   onToggleExpandedTurn: vi.fn(),
   onRevealDiff: vi.fn()
 }
-function TranscriptFixture({ slot, stopping }: { slot: RowSlot; stopping: boolean }) {
-  const turn = useGuanlanTurnAnalysis(messages, ['turn', 'turn'], stopping, [slot])
+function TranscriptFixture({
+  slots,
+  turnMessages = messages,
+  stopping = false
+}: {
+  slots: RowSlot[]
+  turnMessages?: NativeChatMessage[]
+  stopping?: boolean
+}) {
+  const turn = useGuanlanTurnAnalysis(
+    turnMessages,
+    turnMessages.map(() => 'turn'),
+    stopping,
+    slots
+  )
   return (
     <GuanlanTurnAnalysisContext value={turn}>
-      <NativeChatTranscriptRow slot={slot} context={rowContext} />
+      {slots.map((slot) => (
+        <NativeChatTranscriptRow key={slot.message.id} slot={slot} context={rowContext} />
+      ))}
     </GuanlanTurnAnalysisContext>
   )
 }
@@ -305,12 +355,109 @@ function transcriptRow(
   } as RowSlot
   return (
     <GuanlanAnalysisStopProvider onStop={onStop}>
-      <TranscriptFixture slot={slot} stopping={stopping} />
+      <TranscriptFixture slots={[slot]} stopping={stopping} />
     </GuanlanAnalysisStopProvider>
   )
 }
 
+const prompt = {
+  ...message('user', [{ type: 'text', text: '请检查最新采集状态。' }]),
+  role: 'user' as const
+}
+const opening = message('opening', [
+  { type: 'text', text: '我先加载采集管家技能，然后核查采集状态。' }
+])
+const syncCall = message('sync', [tool('sync', {})])
+const conclusion = message('final', [{ type: 'text', text: '最新经营数据已同步。' }])
+const progressCardId = 'guanlan-analysis-progress-card'
+
+function rowSlot(message: NativeChatMessage, overrides: Partial<RowSlot> = {}): RowSlot {
+  return { kind: 'message', message, turnKey: 'turn', drawsMessage: true, ...overrides } as RowSlot
+}
+
+function expectOrder(...ids: string[]): void {
+  const nodes = ids.map((id) => screen.getByTestId(id))
+  for (const [index, node] of nodes.slice(1).entries()) {
+    expect(nodes[index].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+  }
+}
+
 describe('对话分析进度卡片', () => {
+  it.each([true, false])('运行中有用户气泡=%s 时，卡片位于开场白之后', (hasPrompt) => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    const status = turnStatus(Date.now())
+    const slots = [rowSlot(opening), rowSlot(syncCall)]
+    if (hasPrompt) {
+      slots.unshift(rowSlot(prompt, { status }))
+    } else {
+      slots[0] = rowSlot(opening, { status, statusAbove: true })
+    }
+    render(<TranscriptFixture slots={slots} turnMessages={slots.map((slot) => slot.message)} />)
+    expect(screen.getAllByTestId(progressCardId)).toHaveLength(1)
+    expect(screen.getByRole('button', { name: /正在分析/, expanded: true })).toBeTruthy()
+    expect(screen.getByText('正在核对最新经营同步状态')).toBeTruthy()
+    expectOrder(...(hasPrompt ? ['msg-user'] : []), 'msg-opening', progressCardId)
+  })
+
+  it('首个工具尚未出现时卡片跟在开场白后；无工具结算时卡片先于结论', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    const startedAt = Date.now()
+    const view = render(
+      <TranscriptFixture
+        slots={[rowSlot(prompt, { status: turnStatus(startedAt) }), rowSlot(opening)]}
+        turnMessages={[prompt, opening]}
+      />
+    )
+    expectOrder('msg-user', 'msg-opening', progressCardId)
+    view.rerender(
+      <TranscriptFixture
+        slots={[rowSlot(prompt, { status: turnStatus(startedAt, 1) }), rowSlot(conclusion)]}
+        turnMessages={[prompt, conclusion]}
+      />
+    )
+    expectOrder('msg-user', progressCardId, 'msg-final')
+  })
+
+  it.each([true, false])('结算时开场白可见=%s，折叠卡片先于最终结论', (showsOpening) => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    const slots = [
+      rowSlot(prompt, { status: turnStatus(1000, 20) }),
+      rowSlot(opening, { drawsMessage: showsOpening }),
+      rowSlot(conclusion)
+    ]
+    render(
+      <TranscriptFixture slots={slots} turnMessages={[prompt, opening, syncCall, conclusion]} />
+    )
+    const settled = screen.getByRole('button', { name: /已完成分析 · 共 1 步/, expanded: false })
+    expect(screen.queryByRole('list')).toBeNull()
+    if (showsOpening) {
+      expectOrder('msg-user', 'msg-opening', progressCardId, 'msg-final')
+    } else {
+      expect(screen.queryByTestId('msg-opening')).toBeNull()
+      expectOrder('msg-user', progressCardId, 'msg-final')
+    }
+    fireEvent.click(settled)
+    expect(screen.getByText('核对最新经营同步状态')).toBeTruthy()
+    expect(screen.queryByText('正在核对最新经营同步状态')).toBeNull()
+  })
+
+  it('没有回合上下文时，运行中的卡片也位于同一行开场白下方', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    const slot = rowSlot(opening, { status: turnStatus(Date.now()), statusAbove: true })
+    render(<NativeChatTranscriptRow slot={slot} context={rowContext} />)
+    expectOrder('msg-opening', progressCardId)
+  })
+
+  it('桌面端原生状态栏仍位于用户气泡和开场白之间', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '0')
+    const slots = [rowSlot(prompt, { status: turnStatus(1000) }), rowSlot(opening)]
+    render(<TranscriptFixture slots={slots} turnMessages={[prompt, opening]} />)
+    expect(screen.queryByTestId(progressCardId)).toBeNull()
+    expectOrder('msg-user', 'native-working-status', 'msg-opening')
+  })
+
   it('运行中展开、实时计时并支持停止，结算时收起且可再展开', () => {
     vi.stubEnv('VITE_ORCA_MANAGED', '1')
     vi.useFakeTimers()
