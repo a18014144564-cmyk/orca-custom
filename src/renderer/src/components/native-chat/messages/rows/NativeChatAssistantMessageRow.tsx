@@ -25,6 +25,11 @@ import { useTranslate } from '@/i18n/use-translate'
 import { NativeChatGalleryMessageContext } from '../../media/images/gallery/native-chat-image-gallery-context'
 import { useDesktopChatDisplayPrefs } from '../../chat-display-prefs'
 import { isManagedWebClient } from '../../../fengshen-modules/guanlan-analysis-steps'
+import {
+  GuanlanAgentAvatar,
+  GuanlanRowAvatarSuppressedContext,
+  GuanlanTurnAnalysisContext
+} from '../../../fengshen-modules/GuanlanAnalysisProgressCard'
 import { sanitizeManagedAssistantText } from '../../managed-web-whitelabel'
 
 function messageIsStreaming(
@@ -67,6 +72,13 @@ export function NativeChatAssistantMessageRow({
   const { prose, hasImages } = content
   const { showToolDetails } = useDesktopChatDisplayPrefs()
   const managed = isManagedWebClient()
+  const turnAnalysis = useContext(GuanlanTurnAnalysisContext)
+  const rowSuppressesAvatar = useContext(GuanlanRowAvatarSuppressedContext)
+  const showGuanlanAvatar =
+    managed &&
+    message.role === 'assistant' &&
+    !rowSuppressesAvatar &&
+    !(turnAnalysis?.suppressedAvatarMessageIds.has(message.id) ?? false)
   const toolRun = !managed && showToolDetails ? toolRunProps(props, content, run) : null
   const isSystem = message.role === 'system'
   // The same words slot construction chooses the turn's action holder by; Copy needs them.
@@ -109,6 +121,7 @@ export function NativeChatAssistantMessageRow({
         isSystem && 'text-xs text-chat-foreground-faint'
       )}
     >
+      {showGuanlanAvatar ? <GuanlanAgentAvatar /> : null}
       <NativeChatImageAttachments
         blocks={prose}
         runtimeContext={runtimeContext}
