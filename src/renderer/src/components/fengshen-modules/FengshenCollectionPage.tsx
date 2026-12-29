@@ -4,7 +4,11 @@ import { cn } from '@/lib/class-names'
 import { RemoteLoginModal } from './RemoteLoginModal'
 import { CollectionScheduleDrawer } from './CollectionScheduleDrawer'
 import { LowFrequencyCollectionSection } from './LowFrequencyCollectionSection'
-import { WARM_SCHEDULE_BUTTON } from './collection-schedule-model'
+import {
+  COLLECTION_DIAGNOSIS_CHAT_TITLE,
+  WARM_SCHEDULE_BUTTON,
+  buildCollectionDiagnosisAiPrompt
+} from './collection-schedule-model'
 import {
   fetchFengshenCollectionStatus,
   performFengshenCollectionAction,
@@ -43,7 +47,7 @@ import {
   resolveTaskProgress,
   type CollectionToastTone
 } from './collection-status-view-model'
-import { startCollectionDiagnosisChat } from './managed-chat-store'
+import { getManagedChatStoreSnapshot, startNewManagedAdvisorChat } from './managed-chat-store'
 
 export type FengshenCollectionPageProps = { onOpenRemoteLoginModal?: () => void }
 type Toast = { tone: CollectionToastTone; message: string }
@@ -74,7 +78,9 @@ export default function FengshenCollectionPage({
   const [toast, setToast] = useState<Toast | null>(null)
   const [showRemoteLogin, setShowRemoteLogin] = useState(false)
   const [showScheduleDrawer, setShowScheduleDrawer] = useState(false)
+  const [launchingDiagnosis, setLaunchingDiagnosis] = useState(false)
   const inFlight = useRef(false)
+  const diagnosisInFlight = useRef(false)
   const latestRecheck = useRef(0)
 
   const run = useCallback(async (operation: () => Promise<void>) => {
@@ -144,6 +150,31 @@ export default function FengshenCollectionPage({
       onOpenRemoteLoginModal()
     } else {
       setShowRemoteLogin(true)
+    }
+  }
+
+  const startSmartDiagnosis = async () => {
+    if (diagnosisInFlight.current) {
+      return
+    }
+    diagnosisInFlight.current = true
+    setLaunchingDiagnosis(true)
+    try {
+      const session = await startNewManagedAdvisorChat({
+        title: COLLECTION_DIAGNOSIS_CHAT_TITLE,
+        prompt: buildCollectionDiagnosisAiPrompt()
+      })
+      if (!session) {
+        setToast({
+          tone: 'error',
+          message: getManagedChatStoreSnapshot().error ?? '暂时无法打开智能诊断对话，请稍后重试。'
+        })
+      }
+    } catch {
+      setToast({ tone: 'error', message: '暂时无法打开智能诊断对话，请稍后重试。' })
+    } finally {
+      diagnosisInFlight.current = false
+      setLaunchingDiagnosis(false)
     }
   }
 
@@ -234,10 +265,12 @@ export default function FengshenCollectionPage({
               <button
                 type="button"
                 className={SECONDARY_BUTTON}
-                onClick={() => startCollectionDiagnosisChat()}
+                disabled={launchingDiagnosis}
+                aria-busy={launchingDiagnosis || undefined}
+                onClick={() => void startSmartDiagnosis()}
               >
                 <Sparkles aria-hidden className="size-3.5" />
-                智能诊断
+                {launchingDiagnosis ? '正在打开诊断…' : '智能诊断'}
               </button>
             </div>
           </div>

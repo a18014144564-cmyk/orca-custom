@@ -2,21 +2,30 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appStoreActions } from '@/store/actions'
+import { startStructuredAgentLaunch } from '@/lib/agent-session/launch/structured-agent-session-launch'
+import { toRuntimeExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import {
   CollectionDiagnosisChatView,
   resetCollectionDiagnosisChatCache
 } from './CollectionDiagnosisChatView'
 import FengshenCollectionPage from './FengshenCollectionPage'
 import ManagedGuanlanShell from './ManagedGuanlanShell'
+import { COLLECTION_DIAGNOSIS_CHAT_TITLE } from './collection-schedule-model'
 import {
   getCollectionStatusSnapshot,
   resetCollectionStatusStore,
   resolveLiveDataSyncBadgeState
 } from './collection-status-store'
-import { getManagedChatStoreSnapshot } from './managed-chat-store'
+import {
+  getManagedChatStoreSnapshot,
+  resetToNewManagedChat,
+  type ManagedChatSessionEntry
+} from './managed-chat-store'
+import * as managedChatStore from './managed-chat-store'
 import {
   diagnoseFengshenCollection,
   fetchFengshenCollectionStatus,
+  getActiveManagedRuntimeBinding,
   performFengshenCollectionAction,
   recheckFengshenRemoteLogin,
   type UiCollectionDiagnosis,
@@ -87,6 +96,30 @@ const fetchMock = vi.mocked(fetchFengshenCollectionStatus)
 const diagnoseMock = vi.mocked(diagnoseFengshenCollection)
 const performMock = vi.mocked(performFengshenCollectionAction)
 const recheckMock = vi.mocked(recheckFengshenRemoteLogin)
+const launchMock = vi.mocked(startStructuredAgentLaunch)
+const bindingMock = vi.mocked(getActiveManagedRuntimeBinding)
+const runtimeBinding: NonNullable<ReturnType<typeof getActiveManagedRuntimeBinding>> = {
+  environment: {
+    id: 'env-1',
+    name: '观澜测试',
+    createdAt: 1,
+    updatedAt: 1,
+    lastUsedAt: 1,
+    runtimeId: 'runtime-1',
+    preferredEndpointId: 'ep-1',
+    endpoints: []
+  },
+  target: { kind: 'environment', environmentId: 'env-1' },
+  executionHostId: toRuntimeExecutionHostId('env-1')
+}
+const launchSession: ReturnType<typeof startStructuredAgentLaunch> = {
+  joined: false,
+  sessionId: 'chat-diag-ai-1',
+  executionHostId: toRuntimeExecutionHostId('env-1'),
+  launchResult: new Promise<never>(() => {}),
+  isVisibilityUnknown: () => false,
+  releaseCallerAfterUnknownOutcome: () => false
+}
 
 function makeStatus(overrides: Partial<UiCollectionStatus> = {}): UiCollectionStatus {
   return {
@@ -115,12 +148,16 @@ const orangeButtons = (): HTMLElement[] =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  window.sessionStorage.clear()
   resetCollectionStatusStore()
   resetCollectionDiagnosisChatCache()
+  resetToNewManagedChat()
   fetchMock.mockReset().mockResolvedValue(makeStatus())
   diagnoseMock.mockReset().mockResolvedValue(NONE_DIAGNOSIS)
   performMock.mockReset().mockResolvedValue({ ok: true, message: '操作已提交，请留意采集状态。' })
   recheckMock.mockReset().mockResolvedValue(RECOVERED)
+  bindingMock.mockReset().mockReturnValue(runtimeBinding)
+  launchMock.mockReset().mockReturnValue(launchSession)
 })
 
 afterEach(() => {
@@ -294,22 +331,91 @@ describe('FengshenCollectionPage', () => {
     await findCard('数据正在采集中')
     expect(getCollectionStatusSnapshot().status?.overallStatus).toBe('collecting')
   })
-  it('点击智能诊断持久化诊断会话并切到参谋对话', async () => {
+  it('点击智能诊断发起真观澜 AI 会话并切到参谋对话', async () => {
+    launchMock.mockReturnValue(launchSession)
     render(<FengshenCollectionPage />)
     await findCard(NORMAL)
     fireEvent.click(button('智能诊断'))
-    const { sessions, activeSessionId } = getManagedChatStoreSnapshot()
-    const expected = {
-      sessionId: activeSessionId,
-      title: '数据采集诊断',
-      kind: 'collection_diagnosis'
+    await waitFor(() => expect(launchMock).toHaveBeenCalledOnce())
+    const launchInput = JSON.stringify(launchMock.mock.calls[0] ?? [])
+    for (const keyword of [
+      '整体采集状态',
+      '日常和低频任务',
+      '单项解锁并重试',
+      '错峰同步建议',
+      '远程登录风神',
+      '扫码续签',
+      '2 小时自愈上限',
+      '脱敏',
+      '平台运维'
+    ]) {
+      expect(launchInput).toContain(keyword)
     }
-    expect(activeSessionId).toMatch(/^diag-/)
-    expect(sessions[0]).toMatchObject(expected)
-    const saved = JSON.parse(window.sessionStorage.getItem('orca.managedChatSessions') ?? '[]')
-    expect(saved[0]).toMatchObject(expected)
+    await waitFor(() => {
+      const { sessions, activeSessionId } = getManagedChatStoreSnapshot()
+      expect(activeSessionId).toBe('chat-diag-ai-1')
+      expect(sessions[0]).toMatchObject({
+        sessionId: 'chat-diag-ai-1',
+        title: COLLECTION_DIAGNOSIS_CHAT_TITLE
+      })
+    })
+    expect(getManagedChatStoreSnapshot().sessions[0]).not.toMatchObject({
+      kind: 'collection_diagnosis'
+    })
     expect(appStoreActions.setActiveView).toHaveBeenCalledWith('terminal')
     expect(diagnoseMock).not.toHaveBeenCalled()
+  })
+  it('智能诊断防连点：打开期间按钮禁用，仅发起一次会话', async () => {
+    let resolveSession: ((value: ManagedChatSessionEntry | null) => void) | null = null
+    const spy = vi.spyOn(managedChatStore, 'startNewManagedAdvisorChat').mockImplementation(
+      () =>
+        new Promise<ManagedChatSessionEntry | null>((resolve) => {
+          resolveSession = resolve
+        })
+    )
+    render(<FengshenCollectionPage />)
+    await findCard(NORMAL)
+    fireEvent.click(button('智能诊断'))
+    await waitFor(() => expect(button('正在打开诊断…').disabled).toBe(true))
+    expect(button('正在打开诊断…').getAttribute('aria-busy')).toBe('true')
+    fireEvent.click(button('正在打开诊断…'))
+    expect(spy).toHaveBeenCalledOnce()
+    await act(async () => {
+      resolveSession?.(null)
+    })
+    await waitFor(() => expect(button('智能诊断').disabled).toBe(false))
+    expect(spy).toHaveBeenCalledOnce()
+    spy.mockRestore()
+  })
+  it('登录会话断开时智能诊断提示重新登录', async () => {
+    bindingMock.mockReturnValue(null)
+    render(<FengshenCollectionPage />)
+    await findCard(NORMAL)
+    fireEvent.click(button('智能诊断'))
+    const toast = await screen.findByRole('alert')
+    expect(toast.textContent).toContain('重新登录')
+    expect(launchMock).not.toHaveBeenCalled()
+    await waitFor(() => expect(button('智能诊断').disabled).toBe(false))
+  })
+  it('智能诊断启动失败时提示稍后重试且不崩溃', async () => {
+    launchMock.mockImplementation(() => {
+      throw new Error('launch failed')
+    })
+    render(<FengshenCollectionPage />)
+    await findCard(NORMAL)
+    fireEvent.click(button('智能诊断'))
+    const toast = await screen.findByRole('alert')
+    expect(toast.textContent).toContain('请稍后重试')
+    await waitFor(() => expect(button('智能诊断').disabled).toBe(false))
+    const spy = vi
+      .spyOn(managedChatStore, 'startNewManagedAdvisorChat')
+      .mockRejectedValue(new Error('chat failed'))
+    fireEvent.click(button('智能诊断'))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('暂时无法打开智能诊断对话，请稍后重试。')
+    )
+    await waitFor(() => expect(button('智能诊断').disabled).toBe(false))
+    spy.mockRestore()
   })
 })
 

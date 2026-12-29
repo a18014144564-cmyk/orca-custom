@@ -91,3 +91,16 @@ export function buildCollectionScheduleAiPrompt(instruction: string): string {
   const trimmed = instruction.trim()
   return `请作为数据采集总管，帮我按以下要求调整采集定时，并通过受控通道核验后告诉我最终结果：\n${trimmed}`
 }
+
+export const COLLECTION_DIAGNOSIS_CHAT_TITLE = '数据采集智能诊断'
+
+export function buildCollectionDiagnosisAiPrompt(): string {
+  return [
+    '请作为观澜采集总管，用大白话中文帮我完成一次数据采集智能诊断，按以下规则处理并向我汇报：',
+    '1. 先核查当前企业的整体采集状态，以及各项日常和低频任务的明细，逐项说明异常任务的名称与具体原因。',
+    '2. 对偶发超时、网络中断、数据不完整或单项保护暂停的任务，在后端安全护栏允许的范围内，直接执行受控的单项解锁并重试，完成后汇报重试结果。',
+    '3. 对触发限流的任务，给出合理的错峰同步建议，避免再次集中触发限流。',
+    '4. 如果发现风神登录过期，或登录企业与当前企业不匹配，请明确说明情况，并引导我前往「数据采集」页面打开「远程登录风神」扫码续签。',
+    '5. 如果已触发 2 小时自愈上限，请给出脱敏后的简明故障摘要，并说明已自动转交平台运维排查，无需我重复操作。'
+  ].join('\n')
+}
