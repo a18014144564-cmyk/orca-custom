@@ -7,7 +7,11 @@ import {
   recheckFengshenRemoteLogin,
   type UiRemoteLoginRecheckResult
 } from './fengshen-rpc-client'
-import { RemoteDisplayClient, translateRemoteDisconnectCode } from './remote-display-client'
+import {
+  createRemoteDisplayClient,
+  translateRemoteDisconnectCode,
+  type RemoteDisplayClient
+} from './remote-display-client'
 
 const ORANGE_BUTTON = 'bg-[#ea580c] font-semibold text-white hover:bg-[#c2410c]'
 const OPENING_MESSAGE = '正在打开风神登录画面，请稍候…'
@@ -96,7 +100,7 @@ export function RemoteLoginModal({
           return
         }
         try {
-          display = new RemoteDisplayClient(stage, credential, {
+          const created = await createRemoteDisplayClient(stage, credential, {
             onReady: () => {
               if (!cancelled && !closing.current) {
                 setHasSeenDisplay(true)
@@ -105,7 +109,12 @@ export function RemoteLoginModal({
             },
             onDisconnect
           })
-          displayRef.current = display
+          if (cancelled || closing.current) {
+            created.disconnect()
+            return
+          }
+          display = created
+          displayRef.current = created
         } catch {
           onDisconnect(translateRemoteDisconnectCode(1006, false))
         }

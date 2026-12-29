@@ -10,7 +10,8 @@ import {
   isTrimmedManagedDesktopAsset,
   isTrimmedManagedDesktopShellModule,
   isTrimmedManagedLocale,
-  resolveManagedModulePreloadDependencies
+  resolveManagedModulePreloadDependencies,
+  trimManagedLocaleCatalog
 } from './managed-web-trim.ts'
 import { precompressStaticDir } from './web-static-gzip.ts'
 
@@ -36,6 +37,82 @@ const desktopAssets = [
 ]
 
 const passedThrough = { id: null, code: null }
+
+describe('managed locale catalog trimming', () => {
+  const catalog = {
+    fourZone: { label: '工作区' },
+    components: {
+      'native-chat': { composer: { send: '发送' }, workerDock: {}, mcp: {} },
+      terminal: {}
+    },
+    auto: {
+      web: { login: '登录' },
+      components: { NativeChatView: { loading: '加载中' }, RecoverablePage: {}, TerminalPane: {} },
+      settings: {}
+    },
+    settings: {},
+    bots: {},
+    sourceControl: {},
+    wslMove: {},
+    terminal: {}
+  }
+  const expected = {
+    fourZone: { label: '工作区' },
+    components: { 'native-chat': { composer: { send: '发送' } } },
+    auto: {
+      web: { login: '登录' },
+      components: { NativeChatView: { loading: '加载中' }, RecoverablePage: {} }
+    }
+  }
+
+  it('keeps managed namespaces and removes desktop keys without mutating the catalog', () => {
+    const original = structuredClone(catalog)
+    expect(trimManagedLocaleCatalog(catalog)).toEqual(expected)
+    expect(catalog).toEqual(original)
+  })
+
+  it('ignores invalid catalogs', () => {
+    for (const input of [null, undefined, 42, 'invalid', []]) {
+      expect(trimManagedLocaleCatalog(input)).toEqual({})
+    }
+  })
+
+  it.each([true, false])('trims only the managed zh JSON asset (enabled=%s)', (enabled) => {
+    const { generateBundle } = createManagedWebTrimPlugin({ enabled })
+    if (typeof generateBundle !== 'function') {
+      throw new Error('Expected callable generateBundle hook')
+    }
+    const source = JSON.stringify(catalog, null, 2)
+    const zh = {
+      type: 'asset',
+      fileName: 'assets/zh-abc123.json',
+      originalFileNames: ['src/renderer/src/i18n/locales/zh.json'],
+      source
+    }
+    const zhBuffer = {
+      type: 'asset',
+      fileName: 'assets/zh-def456.json',
+      originalFileNames: ['src\\i18n\\locales\\zh.json'],
+      source: Buffer.from(source)
+    }
+    const en = {
+      type: 'asset',
+      fileName: 'assets/en-abc123.json',
+      originalFileNames: ['src/renderer/src/i18n/locales/en.json'],
+      source
+    }
+    Reflect.apply(generateBundle, undefined, [
+      {},
+      { [zh.fileName]: zh, [zhBuffer.fileName]: zhBuffer, [en.fileName]: en },
+      false
+    ])
+    const result = enabled ? JSON.stringify(expected) : source
+    expect(zh.source).toBe(result)
+    expect(Buffer.isBuffer(zhBuffer.source)).toBe(true)
+    expect(zhBuffer.source.toString()).toBe(result)
+    expect(en.source).toBe(source)
+  })
+})
 
 describe('managed web build trimming', () => {
   it.each(locales)('stubs the %s locale from a relative or resolved import', (locale) => {
