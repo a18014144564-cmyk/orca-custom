@@ -20,6 +20,7 @@ type Status = NonNullable<MessageSlot['status']>
 export type GuanlanProgressCardPlacement = {
   turnKey: string | undefined
   position: 'above' | 'below'
+  showAvatar: boolean
   status: Status
   fallbackMessages?: readonly NativeChatMessage[]
   leaving?: 'row' | 'bar'
@@ -28,6 +29,7 @@ export type GuanlanProgressCardPlacement = {
 export type GuanlanTurnAnalysisState = {
   messagesByTurn: ReadonlyMap<string, NativeChatMessage[]>
   cardPlacements: ReadonlyMap<string, GuanlanProgressCardPlacement>
+  suppressedAvatarMessageIds: ReadonlySet<string>
   stopping: boolean
   hasActiveCard: boolean
 }
@@ -40,19 +42,28 @@ function hasVisibleAssistantProse(message: NativeChatMessage): boolean {
   return content.hasText || content.hasImages
 }
 
-function buildGuanlanCardPlacements(
+function slotDrawsAssistantProse(slot: MessageSlot): boolean {
+  return (
+    slot.drawsMessage &&
+    !slot.receipt &&
+    !slot.updates &&
+    !slot.needsYou &&
+    !slot.itemNotes &&
+    hasVisibleAssistantProse(slot.message)
+  )
+}
+
+function buildGuanlanTurnLayout(
   slots: readonly NativeChatTranscriptSlot[],
   messagesByTurn: GuanlanTurnAnalysisState['messagesByTurn']
-): ReadonlyMap<string, GuanlanProgressCardPlacement> {
+): {
+  cardPlacements: ReadonlyMap<string, GuanlanProgressCardPlacement>
+  suppressedAvatarMessageIds: ReadonlySet<string>
+} {
   const visibleByTurn = new Map<string, MessageSlot[]>()
   const visibleUnkeyed = new Set<MessageSlot>()
   for (const slot of slots) {
-    if (
-      slot.kind !== 'message' ||
-      !slot.drawsMessage ||
-      slot.receipt ||
-      !hasVisibleAssistantProse(slot.message)
-    ) {
+    if (slot.kind !== 'message' || !slotDrawsAssistantProse(slot)) {
       continue
     }
     if (slot.turnKey == null) {
@@ -68,6 +79,8 @@ function buildGuanlanCardPlacements(
   }
 
   const placements = new Map<string, GuanlanProgressCardPlacement>()
+  const suppressedAvatarMessageIds = new Set<string>()
+  const cardAvatarTurns = new Set<string>()
   for (const slot of slots) {
     if (slot.kind !== 'message' || slot.status == null) {
       continue
@@ -90,15 +103,34 @@ function buildGuanlanCardPlacements(
     } else if (status.workedSeconds == null) {
       openingSlot = visibleAssistantSlots.at(-1)
     }
-    placements.set((openingSlot ?? slot).message.id, {
+    const hostSlot = openingSlot ?? slot
+    const position: 'above' | 'below' = openingSlot || !slot.statusAbove ? 'below' : 'above'
+    const hostDrawsAssistantBeforeCard = position === 'below' && slotDrawsAssistantProse(hostSlot)
+    const showAvatar = !hostDrawsAssistantBeforeCard
+    if (showAvatar) {
+      if (turnKey != null) {
+        cardAvatarTurns.add(turnKey)
+      }
+      if (hostSlot.message.role === 'assistant') {
+        suppressedAvatarMessageIds.add(hostSlot.message.id)
+      }
+    }
+    placements.set(hostSlot.message.id, {
       turnKey,
-      position: openingSlot || !slot.statusAbove ? 'below' : 'above',
+      position,
+      showAvatar,
       status,
       fallbackMessages: workRun,
       leaving
     })
   }
-  return placements
+  for (const [turnKey, visibleSlots] of visibleByTurn) {
+    const suppressed = cardAvatarTurns.has(turnKey) ? visibleSlots : visibleSlots.slice(1)
+    for (const visible of suppressed) {
+      suppressedAvatarMessageIds.add(visible.message.id)
+    }
+  }
+  return { cardPlacements: placements, suppressedAvatarMessageIds }
 }
 
 export function resolveManagedSlotCard(
@@ -114,9 +146,12 @@ export function resolveManagedSlotCard(
   }
   const showsOpening =
     status.workedSeconds == null && slot.drawsMessage && hasVisibleAssistantProse(message)
+  const position: 'above' | 'below' = showsOpening || !slot.statusAbove ? 'below' : 'above'
+  const hostDrawsAssistantBeforeCard = position === 'below' && slotDrawsAssistantProse(slot)
   return {
     turnKey: slot.turnKey,
-    position: showsOpening || !slot.statusAbove ? 'below' : 'above',
+    position,
+    showAvatar: !hostDrawsAssistantBeforeCard,
     status,
     fallbackMessages: slot.workRun,
     leaving: slot.leaving
@@ -125,6 +160,13 @@ export function resolveManagedSlotCard(
 
 export const GuanlanAnalysisStopContext = createContext<(() => void) | undefined>(undefined)
 export const GuanlanTurnAnalysisContext = createContext<GuanlanTurnAnalysisState | null>(null)
+export const GuanlanRowAvatarSuppressedContext = createContext(false)
+
+export function GuanlanAgentAvatar(): React.JSX.Element {
+  return (
+    <span data-testid="guanlan-agent-avatar" data-guanlan-agent-avatar="true" aria-hidden="true" />
+  )
+}
 
 export function GuanlanAnalysisStopProvider({
   onStop,
@@ -166,23 +208,24 @@ export function useGuanlanTurnAnalysis(
     }
     return byTurn
   }, [managed, messages, turnKeys])
-  const cardPlacements = useMemo(
-    () => messagesByTurn && buildGuanlanCardPlacements(slots, messagesByTurn),
+  const layout = useMemo(
+    () => messagesByTurn && buildGuanlanTurnLayout(slots, messagesByTurn),
     [slots, messagesByTurn]
   )
   return useMemo(
     () =>
       messagesByTurn &&
-      cardPlacements && {
+      layout && {
         messagesByTurn,
-        cardPlacements,
+        cardPlacements: layout.cardPlacements,
+        suppressedAvatarMessageIds: layout.suppressedAvatarMessageIds,
         stopping,
         hasActiveCard: slots.some(
           (slot) =>
             slot.kind === 'message' && slot.status != null && slot.status.workedSeconds == null
         )
       },
-    [cardPlacements, messagesByTurn, slots, stopping]
+    [layout, messagesByTurn, slots, stopping]
   )
 }
 
@@ -252,10 +295,12 @@ export function GuanlanAnalysisProgressCard({
   startedAt,
   workedSeconds,
   verdict,
-  fallbackMessages
+  fallbackMessages,
+  showAvatar = false
 }: Pick<Status, 'startedAt' | 'workedSeconds' | 'verdict'> & {
   turnKey?: string
   fallbackMessages?: readonly NativeChatMessage[]
+  showAvatar?: boolean
 }): React.JSX.Element {
   const turn = useContext(GuanlanTurnAnalysisContext)
   const onStop = useContext(GuanlanAnalysisStopContext)
@@ -286,59 +331,64 @@ export function GuanlanAnalysisProgressCard({
       : `已完成分析 · 共 ${steps.filter((step) => step.status === 'completed').length || steps.length} 步`
 
   return (
-    <section
-      data-testid="guanlan-analysis-progress-card"
-      className="overflow-hidden rounded-2xl border border-black/[0.09] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.05)]"
-    >
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setDisclosure({ turnKey, phase, expanded: !expanded })}
-        className="flex w-full items-center gap-2.5 px-4 py-3 text-left hover:bg-black/[0.025]"
+    <div data-guanlan-progress-wrap="true">
+      {showAvatar ? <GuanlanAgentAvatar /> : null}
+      <section
+        data-testid="guanlan-analysis-progress-card"
+        className="overflow-hidden rounded-2xl border border-black/[0.09] bg-white shadow-[0_2px_12px_rgba(0,0,0,0.05)]"
       >
-        {running ? (
-          <span className={cn(spinnerClass, 'size-5')} aria-hidden />
-        ) : interrupted ? (
-          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#F4F4F4] text-[#777777]">
-            <Minus className="size-3" aria-hidden />
-          </span>
-        ) : (
-          <span className={cn(completeClass, 'size-5')}>
-            <Check className="size-3" aria-hidden />
-          </span>
-        )}
-        <span className="min-w-0 flex-1 text-[13px] font-semibold text-[#0D0D0D]">{headline}</span>
-        <span className="shrink-0 text-xs text-[#666666] tabular-nums">
-          {formatAnalysisDuration(workedSeconds ?? elapsed)}
-        </span>
-        <ChevronDown
-          className={cn(
-            'size-4 shrink-0 text-[#777777] transition-transform motion-reduce:transition-none',
-            expanded && 'rotate-180'
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setDisclosure({ turnKey, phase, expanded: !expanded })}
+          className="flex w-full items-center gap-2.5 px-4 py-3 text-left hover:bg-black/[0.025]"
+        >
+          {running ? (
+            <span className={cn(spinnerClass, 'size-5')} aria-hidden />
+          ) : interrupted ? (
+            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#F4F4F4] text-[#777777]">
+              <Minus className="size-3" aria-hidden />
+            </span>
+          ) : (
+            <span className={cn(completeClass, 'size-5')}>
+              <Check className="size-3" aria-hidden />
+            </span>
           )}
-          aria-hidden
-        />
-      </button>
-      {expanded && steps.length > 0 && (
-        <ol className="relative mx-4 pb-2 before:absolute before:top-3 before:bottom-5 before:left-2.5 before:w-px before:bg-black/[0.08]">
-          {steps.map((step, index) => (
-            <AnalysisStep key={step.id} step={step} index={index} />
-          ))}
-        </ol>
-      )}
-      {running && (
-        <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] bg-[#FAFAFA]/70 px-4 py-2.5">
-          <span className="text-xs text-[#666666]">正在执行分析步骤，请稍候…</span>
-          <button
-            type="button"
-            disabled={turn?.stopping || !onStop}
-            onClick={onStop}
-            className="shrink-0 rounded-full border border-black/[0.1] bg-white px-2.5 py-1 text-xs font-medium text-[#333333] hover:bg-black/[0.04] disabled:opacity-50"
-          >
-            {turn?.stopping ? '正在停止…' : '停止分析'}
-          </button>
-        </div>
-      )}
-    </section>
+          <span className="min-w-0 flex-1 text-[13px] font-semibold text-[#0D0D0D]">
+            {headline}
+          </span>
+          <span className="shrink-0 text-xs text-[#666666] tabular-nums">
+            {formatAnalysisDuration(workedSeconds ?? elapsed)}
+          </span>
+          <ChevronDown
+            className={cn(
+              'size-4 shrink-0 text-[#777777] transition-transform motion-reduce:transition-none',
+              expanded && 'rotate-180'
+            )}
+            aria-hidden
+          />
+        </button>
+        {expanded && steps.length > 0 && (
+          <ol className="relative mx-4 pb-2 before:absolute before:top-3 before:bottom-5 before:left-2.5 before:w-px before:bg-black/[0.08]">
+            {steps.map((step, index) => (
+              <AnalysisStep key={step.id} step={step} index={index} />
+            ))}
+          </ol>
+        )}
+        {running && (
+          <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] bg-[#FAFAFA]/70 px-4 py-2.5">
+            <span className="text-xs text-[#666666]">正在执行分析步骤，请稍候…</span>
+            <button
+              type="button"
+              disabled={turn?.stopping || !onStop}
+              onClick={onStop}
+              className="shrink-0 rounded-full border border-black/[0.1] bg-white px-2.5 py-1 text-xs font-medium text-[#333333] hover:bg-black/[0.04] disabled:opacity-50"
+            >
+              {turn?.stopping ? '正在停止…' : '停止分析'}
+            </button>
+          </div>
+        )}
+      </section>
+    </div>
   )
 }

@@ -30,6 +30,7 @@ import { NativeChatBotUpdateFold } from './NativeChatBotUpdateFold'
 import { NativeChatBotNeedsYouCards } from '../../bot-items/NativeChatBotNeedsYouCard'
 import {
   GuanlanAnalysisProgressCard,
+  GuanlanRowAvatarSuppressedContext,
   GuanlanTurnAnalysisContext,
   isManagedWebClient,
   resolveManagedSlotCard
@@ -166,6 +167,7 @@ export const NativeChatTranscriptRow = memo(function NativeChatTranscriptRow({
       workedSeconds={placement.status.workedSeconds}
       verdict={placement.status.verdict}
       fallbackMessages={placement.fallbackMessages}
+      showAvatar={placement.showAvatar}
     />
   ) : !managed && status ? (
     <NativeChatWorkingStatus
@@ -189,6 +191,48 @@ export const NativeChatTranscriptRow = memo(function NativeChatTranscriptRow({
     ) : (
       bar
     )
+  const messageRow = (
+    <MessageRow
+      message={message}
+      agentName={context.agentName}
+      hostAgentName={context.hostAgentName}
+      previousTodoWrite={predecessors?.todowrite}
+      previousUpdatePlan={predecessors?.update_plan}
+      revealedDiff={
+        context.revealedDiff &&
+        (workRun ?? [message]).some((member) => member.id === context.revealedDiff?.messageId)
+          ? (context.revealedDiff ?? undefined)
+          : undefined
+      }
+      expandSignal={context.expandSignal}
+      activeTurnIsWorking={slot.activeTurnIsWorking}
+      trailingRun={slot.trailingRun}
+      continuesTurn={slot.continuesTurn}
+      inAutomationTurn={slot.inAutomationTurn === true}
+      inActingTurn={slot.inActingTurn === true}
+      endsResponse={slot.endsResponse}
+      latestResponse={slot.latestResponse === true}
+      onScrollMessageToTop={context.onScrollMessageToTop}
+      deliveryNotice={deliveryNotice}
+      onOpenSubagent={context.onOpenSubagent}
+      runtimeContext={context.runtimeContext}
+      structuredAttachments={context.structuredAttachments}
+      rewind={
+        nativeChatRowOffersRewind(message, { depth: 0, turnKey }, deliveryNotice !== undefined) &&
+        (!rewind?.eligibleItemIds || rewind.eligibleItemIds.has(message.id))
+          ? rewind
+          : undefined
+      }
+      fork={
+        fork && nativeChatSlotOffersFork(slot, { chat: fork, latestTurnKey: context.latestTurnKey })
+          ? fork.rowAction
+          : undefined
+      }
+      workRun={workRun}
+    />
+  )
+  const suppressRowAvatar =
+    managed && turnAnalysis == null && placement?.showAvatar === true && statusAbove
   const row = (
     // The negative margin shortens the measured row, which is what moves the next one up: the
     // agent's next step sits the small gap (8px) below. A row that holds its response's actions
@@ -242,50 +286,10 @@ export const NativeChatTranscriptRow = memo(function NativeChatTranscriptRow({
             context.actionablePromptIds
           )}
         />
+      ) : suppressRowAvatar ? (
+        <GuanlanRowAvatarSuppressedContext value>{messageRow}</GuanlanRowAvatarSuppressedContext>
       ) : (
-        <MessageRow
-          message={message}
-          agentName={context.agentName}
-          hostAgentName={context.hostAgentName}
-          previousTodoWrite={predecessors?.todowrite}
-          previousUpdatePlan={predecessors?.update_plan}
-          revealedDiff={
-            context.revealedDiff &&
-            (workRun ?? [message]).some((member) => member.id === context.revealedDiff?.messageId)
-              ? (context.revealedDiff ?? undefined)
-              : undefined
-          }
-          expandSignal={context.expandSignal}
-          activeTurnIsWorking={slot.activeTurnIsWorking}
-          trailingRun={slot.trailingRun}
-          continuesTurn={slot.continuesTurn}
-          inAutomationTurn={slot.inAutomationTurn === true}
-          inActingTurn={slot.inActingTurn === true}
-          endsResponse={slot.endsResponse}
-          latestResponse={slot.latestResponse === true}
-          onScrollMessageToTop={context.onScrollMessageToTop}
-          deliveryNotice={deliveryNotice}
-          onOpenSubagent={context.onOpenSubagent}
-          runtimeContext={context.runtimeContext}
-          structuredAttachments={context.structuredAttachments}
-          rewind={
-            nativeChatRowOffersRewind(
-              message,
-              { depth: 0, turnKey },
-              deliveryNotice !== undefined
-            ) &&
-            (!rewind?.eligibleItemIds || rewind.eligibleItemIds.has(message.id))
-              ? rewind
-              : undefined
-          }
-          fork={
-            fork &&
-            nativeChatSlotOffersFork(slot, { chat: fork, latestTurnKey: context.latestTurnKey })
-              ? fork.rowAction
-              : undefined
-          }
-          workRun={workRun}
-        />
+        messageRow
       )}
       {newRowsMarker?.place === 'above-turn-bar' && !markerAboveCard ? marker : null}
       {statusAbove ? null : statusRow}

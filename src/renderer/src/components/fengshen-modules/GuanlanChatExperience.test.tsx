@@ -35,15 +35,38 @@ vi.mock('../native-chat/pane/ownership/use-native-chat-shown-chat', () => ({
 vi.mock('../native-chat/conversation/turns/NativeChatWorkingStatus', () => ({
   NativeChatWorkingStatus: () => <div data-testid="native-working-status" />
 }))
-vi.mock('../native-chat/messages/rows/NativeChatMessageRow', () => ({
-  MessageRow: ({ message }: { message: NativeChatMessage }) => {
-    const text = message.blocks
-      .filter((block) => block.type === 'text')
-      .map((block) => block.text)
-      .join('')
-    return text ? <div data-testid={`msg-${message.id}`}>{text}</div> : null
+vi.mock('../native-chat/messages/rows/NativeChatMessageRow', async () => {
+  const { NativeChatAssistantMessageRow } =
+    await import('../native-chat/messages/rows/NativeChatAssistantMessageRow')
+  const { TooltipProvider } = await import('@/components/ui/tooltip')
+  const { deriveNativeChatRowContent } =
+    await import('../../../../shared/native-chat/transcript/row-content/native-chat-row-content')
+  return {
+    MessageRow: ({ message }: { message: NativeChatMessage }) => {
+      const content = deriveNativeChatRowContent(message.blocks)
+      if (message.role === 'assistant' && content.hasText) {
+        return (
+          <div data-testid={`msg-${message.id}`}>
+            <TooltipProvider>
+              <NativeChatAssistantMessageRow
+                props={{ message, expandSignal: false, onScrollMessageToTop: () => {} }}
+                content={content}
+                run={undefined}
+                rowRef={{ current: null }}
+                scrollToTop={() => {}}
+              />
+            </TooltipProvider>
+          </div>
+        )
+      }
+      const text = message.blocks
+        .filter((block) => block.type === 'text')
+        .map((block) => block.text)
+        .join('')
+      return text ? <div data-testid={`msg-${message.id}`}>{text}</div> : null
+    }
   }
-}))
+})
 vi.mock('../native-chat/tools/runs/NativeChatToolRun', () => ({
   NativeChatToolRun: () => <div data-testid="native-tool-run" />
 }))
@@ -370,6 +393,7 @@ const opening = message('opening', [
 const syncCall = message('sync', [tool('sync', {})])
 const conclusion = message('final', [{ type: 'text', text: '最新经营数据已同步。' }])
 const progressCardId = 'guanlan-analysis-progress-card'
+const avatarId = 'guanlan-agent-avatar'
 
 function rowSlot(message: NativeChatMessage, overrides: Partial<RowSlot> = {}): RowSlot {
   return { kind: 'message', message, turnKey: 'turn', drawsMessage: true, ...overrides } as RowSlot
@@ -542,5 +566,74 @@ describe('对话分析进度卡片', () => {
     expect(screen.queryByTestId('native-working-status')).toBeNull()
     expect(screen.queryByTestId('native-tool-run')).toBeNull()
     expect(screen.getByTestId('guanlan-analysis-progress-card')).toBeTruthy()
+  })
+
+  it.each([true, false])(
+    '无开场白直接调工具（用户气泡=%s）时整轮仅一个头像且位于最上方',
+    (hasPrompt) => {
+      vi.stubEnv('VITE_ORCA_MANAGED', '1')
+      const status = turnStatus(Date.now(), 20)
+      const slots = hasPrompt
+        ? [rowSlot(prompt, { status }), rowSlot(syncCall), rowSlot(conclusion)]
+        : [rowSlot(syncCall, { status, statusAbove: true }), rowSlot(conclusion)]
+      render(<TranscriptFixture slots={slots} turnMessages={slots.map((slot) => slot.message)} />)
+      expect(screen.getAllByTestId(avatarId)).toHaveLength(1)
+      expectOrder(avatarId, progressCardId, 'msg-final')
+      const wrap = screen.getByTestId(progressCardId).parentElement
+      expect(wrap?.getAttribute('data-guanlan-progress-wrap')).toBe('true')
+      expect(wrap?.querySelector(`[data-testid="${avatarId}"]`)).toBeTruthy()
+      expect(within(screen.getByTestId('msg-final')).queryByTestId(avatarId)).toBeNull()
+    }
+  )
+
+  it('流式分析尚未产出正文时头像先于进度卡片且仅一个', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    const slots = [rowSlot(prompt, { status: turnStatus(Date.now()) }), rowSlot(syncCall)]
+    render(<TranscriptFixture slots={slots} turnMessages={[prompt, syncCall]} />)
+    expect(screen.getAllByTestId(avatarId)).toHaveLength(1)
+    expectOrder(avatarId, progressCardId)
+    expect(screen.queryByTestId('msg-final')).toBeNull()
+  })
+
+  it('开场白后调工具再产出正文时整轮仅开场白顶部一个头像', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    const slots = [
+      rowSlot(prompt, { status: turnStatus(Date.now(), 20) }),
+      rowSlot(opening),
+      rowSlot(syncCall),
+      rowSlot(conclusion)
+    ]
+    render(
+      <TranscriptFixture slots={slots} turnMessages={[prompt, opening, syncCall, conclusion]} />
+    )
+    expect(screen.getAllByTestId(avatarId)).toHaveLength(1)
+    expect(within(screen.getByTestId('msg-opening')).getByTestId(avatarId)).toBeTruthy()
+    expectOrder(avatarId, progressCardId, 'msg-final')
+    expect(within(screen.getByTestId('msg-final')).queryByTestId(avatarId)).toBeNull()
+  })
+
+  it('无回合上下文且卡片位于正文上方时正文不重复渲染头像', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    const toolThenProse = message('mixed', [
+      tool('sync', {}),
+      { type: 'text', text: '最新经营数据已同步。' }
+    ])
+    const slot = rowSlot(toolThenProse, { status: turnStatus(1000, 20), statusAbove: true })
+    render(<NativeChatTranscriptRow slot={slot} context={rowContext} />)
+    expect(screen.getAllByTestId(avatarId)).toHaveLength(1)
+    expectOrder(avatarId, progressCardId, 'msg-mixed')
+    expect(within(screen.getByTestId('msg-mixed')).queryByTestId(avatarId)).toBeNull()
+  })
+
+  it('桌面端不渲染观澜头像与进度卡片', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '0')
+    const slots = [
+      rowSlot(prompt, { status: turnStatus(1000, 20) }),
+      rowSlot(syncCall),
+      rowSlot(conclusion)
+    ]
+    render(<TranscriptFixture slots={slots} turnMessages={[prompt, syncCall, conclusion]} />)
+    expect(screen.queryAllByTestId(avatarId)).toHaveLength(0)
+    expect(screen.queryByTestId(progressCardId)).toBeNull()
   })
 })
