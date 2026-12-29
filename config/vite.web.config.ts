@@ -31,14 +31,12 @@ const bootModules = new Set<string>()
 const readyAppModules = new Set<string>()
 const chatViewModules = new Set<string>()
 const readyAppEntries = [
-  'src/renderer/src/App.tsx',
+  'src/renderer/src/web/ManagedApp.tsx',
   'src/renderer/src/web/web-preload-api.ts',
-  'src/renderer/src/i18n/I18nProvider.tsx',
-  'src/renderer/src/web/pairing/WebPairingSecurityNotice.tsx',
   'src/renderer/src/components/fengshen-modules/ManagedGuanlanShell.tsx',
   'src/renderer/src/components/fengshen-modules/ManagedAdvisorChatSurface.tsx'
 ]
-const chatViewEntry = 'src/renderer/src/components/native-chat/NativeChatView.tsx'
+const chatViewEntry = 'src/renderer/src/components/fengshen-modules/ManagedNativeChatPane.tsx'
 const nodeModules = /[\\/]node_modules[\\/]/
 
 function normalizeModuleId(id: string): string {

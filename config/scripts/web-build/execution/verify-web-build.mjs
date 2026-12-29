@@ -199,16 +199,14 @@ if (!legacyLayout && process.env.VITE_ORCA_MANAGED === '1') {
   }
 
   const stage2Entries = [
-    'App',
+    'ManagedApp',
     'web-preload-api',
-    'I18nProvider',
-    'WebPairingSecurityNotice',
     'ManagedGuanlanShell',
     'ManagedAdvisorChatSurface'
   ]
-  const requiredEntries = ['App', 'ManagedGuanlanShell', 'NativeChatView']
+  const requiredEntries = ['ManagedApp', 'ManagedNativeChatPane']
   const entryChunks = new Map(
-    [...stage2Entries, 'NativeChatView'].map((name) => [name, findEntryChunks(name)])
+    [...stage2Entries, 'ManagedNativeChatPane'].map((name) => [name, findEntryChunks(name)])
   )
   for (const name of requiredEntries) {
     if (!entryChunks.get(name).length) {
@@ -221,7 +219,7 @@ if (!legacyLayout && process.env.VITE_ORCA_MANAGED === '1') {
     ...stage2Entries.flatMap((name) => entryChunks.get(name))
   ])
   await addStaticDependencies(stage2, firstScreen)
-  const stage3 = new Set([...stage2, ...entryChunks.get('NativeChatView')])
+  const stage3 = new Set([...stage2, ...entryChunks.get('ManagedNativeChatPane')])
   await addStaticDependencies(stage3, stage2)
   const stage3Increment = new Set([...stage3].filter((path) => !stage2.has(path)))
 

@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react'
 import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-secure-context-uuid'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
 import { appStoreActions } from '@/store/actions'
-import { startStructuredAgentLaunch } from '@/lib/agent-session/launch/structured-agent-session-launch'
 import { callFengshenRpc, getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
 
 export const GUANLAN_MODEL_TIERS = [
@@ -219,11 +218,11 @@ export function startCollectionDiagnosisChat(options?: {
   return entry
 }
 
-export function startNewManagedAdvisorChat(options?: {
+export async function startNewManagedAdvisorChat(options?: {
   title?: string
   prompt?: string
   model?: string
-}): ManagedChatSessionEntry | null {
+}): Promise<ManagedChatSessionEntry | null> {
   const binding = getActiveManagedRuntimeBinding()
   if (!binding) {
     setState((prev) => ({
@@ -235,6 +234,8 @@ export function startNewManagedAdvisorChat(options?: {
   appStoreActions.setActiveView('terminal')
   setState((prev) => ({ ...prev, creating: true, error: null }))
   try {
+    const { startStructuredAgentLaunch } =
+      await import('@/lib/agent-session/launch/structured-agent-session-launch')
     const trimmedPrompt = options?.prompt?.trim()
     const selectedModel = options?.model?.trim() || DEFAULT_GUANLAN_MODEL_TIER
     const launch = startStructuredAgentLaunch(FLOATING_TERMINAL_WORKTREE_ID, 'opencode', {

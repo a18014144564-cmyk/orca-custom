@@ -21,6 +21,58 @@ const desktopPrefix = '\0guanlan-trimmed-desktop:'
 const desktopShellPrefix = '\0guanlan-trimmed-desktop-shell:'
 const corePreload = /^(?:web-index|react-vendor|web-boot)(?:-[\w-]+)?\.js$/
 const maxHtmlPreloads = 8
+const managedViewStoreId = '\0guanlan-managed-view-store'
+const managedViewStoreImporter = /(?:^|\/)src\/renderer\/src\/components\/fengshen-modules\//
+const managedViewStoreModule =
+  /^(?:@(?:renderer)?\/|(?:.*\/)?src\/renderer\/src\/)store\/(?:use-app-store-keys|actions)(?:\.ts)?$/
+
+export function isManagedViewStoreShim(source: string, importer?: string): boolean {
+  if (!importer) {
+    return false
+  }
+  const importerPath = posix.normalize(cleanId(importer))
+  if (
+    !managedViewStoreImporter.test(importerPath) ||
+    /^ManagedNativeChatPane\.tsx?$/.test(posix.basename(importerPath))
+  ) {
+    return false
+  }
+  const path = cleanId(source)
+  const resolvedPath = path.startsWith('.') ? posix.join(posix.dirname(importerPath), path) : path
+  return managedViewStoreModule.test(resolvedPath)
+}
+
+const managedViewStore = `
+import { useSyncExternalStore } from 'react'
+let activeView = 'terminal'
+const listeners = new Set()
+function setActiveView(view) {
+  if (typeof view === 'string' && view && view !== activeView) {
+    activeView = view
+    for (const listener of listeners) {
+      listener()
+    }
+  }
+}
+function subscribe(listener) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+function readActiveView() {
+  return activeView
+}
+export function useAppStoreKey(key, selector) {
+  const current = useSyncExternalStore(subscribe, readActiveView, readActiveView)
+  const value = key === 'activeView' ? current : undefined
+  return typeof selector === 'function' ? selector(value) : value
+}
+export const appStoreActions = {
+  setActiveView,
+  openAutomationsPage() { setActiveView('automations') },
+  openPluginsPage() { setActiveView('plugins') },
+  closeSkillsPage() { setActiveView('terminal') }
+}
+`
 
 const managedLocaleNamespaces = new Set([
   'app',
@@ -272,6 +324,9 @@ export function createManagedWebTrimPlugin(options: { enabled?: boolean } = {}):
       const path = cleanId(source)
       const resolvedPath =
         path.startsWith('.') && importer ? posix.join(posix.dirname(cleanId(importer)), path) : path
+      if (isManagedViewStoreShim(source, importer)) {
+        return managedViewStoreId
+      }
       const locale = trimmedLocale(resolvedPath)
       if (locale) {
         return `${localePrefix}${locale}`
@@ -305,6 +360,9 @@ export function createManagedWebTrimPlugin(options: { enabled?: boolean } = {}):
     load(id) {
       if (enabled !== true) {
         return null
+      }
+      if (id === managedViewStoreId) {
+        return managedViewStore
       }
       const path = cleanId(id)
       const query = id.split('?')[1]?.split('#', 1)[0] ?? ''
