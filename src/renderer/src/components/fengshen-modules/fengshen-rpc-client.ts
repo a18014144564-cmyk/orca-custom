@@ -43,12 +43,43 @@ export type UiCollectionTaskStatus =
   | 'disabled'
   | 'unknown'
 
+export type UiCollectionScheduleMode = 'interval' | 'times' | null
+
 export type UiCollectionTaskItem = {
   taskKey: string
   name: string
   status: UiCollectionTaskStatus
   lastSuccessAt: string | null
   failureSummary: string | null
+  enabled?: boolean
+  statusLabel?: string
+  scheduleMode?: UiCollectionScheduleMode
+  intervalMinutes?: number | null
+  scheduledTimes?: string[]
+}
+
+export type UiCollectionScheduleInput = {
+  taskKey: string
+  accountId?: string
+  enabled?: boolean
+  intervalMinutes?: number
+  scheduledTimes?: string[]
+}
+
+export type UiCollectionScheduleResult = {
+  ok: true
+  action: 'update_schedule'
+  taskKey: string
+  taskLabel?: string
+  accountId: string | null
+  schedule: {
+    scheduleMode: UiCollectionScheduleMode
+    enabled?: boolean
+    intervalMinutes?: number
+    scheduledTimes?: string[]
+  }
+  message?: string
+  retryAfterSeconds?: number
 }
 
 export type UiCollectionDiagnosis = {
@@ -130,6 +161,12 @@ export function performFengshenCollectionAction(
   input: UiCollectionActionInput
 ): Promise<UiCollectionActionResult> {
   return callFengshenRpc('fengshen.collection.action', input)
+}
+
+export function updateFengshenCollectionSchedule(
+  input: UiCollectionScheduleInput
+): Promise<UiCollectionScheduleResult> {
+  return callFengshenRpc('fengshen.collection.schedule', input)
 }
 
 export function issueFengshenRemoteLoginTicket(): Promise<UiRemoteLoginTicketResult> {

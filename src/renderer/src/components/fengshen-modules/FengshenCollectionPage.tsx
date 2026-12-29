@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { RefreshCw, Sparkles } from 'lucide-react'
+import { Clock, RefreshCw, Sparkles } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { RemoteLoginModal } from './RemoteLoginModal'
+import { CollectionScheduleDrawer } from './CollectionScheduleDrawer'
+import { LowFrequencyCollectionSection } from './LowFrequencyCollectionSection'
+import { WARM_SCHEDULE_BUTTON } from './collection-schedule-model'
 import {
   fetchFengshenCollectionStatus,
   performFengshenCollectionAction,
@@ -70,6 +73,7 @@ export default function FengshenCollectionPage({
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<Toast | null>(null)
   const [showRemoteLogin, setShowRemoteLogin] = useState(false)
+  const [showScheduleDrawer, setShowScheduleDrawer] = useState(false)
   const inFlight = useRef(false)
   const latestRecheck = useRef(0)
 
@@ -284,15 +288,27 @@ export default function FengshenCollectionPage({
                 </span>
               </div>
               {data.canManage ? (
-                <button
-                  type="button"
-                  className={cn(TEXT_BUTTON, 'text-xs')}
-                  disabled={controlsBusy}
-                  onClick={() => perform({ action: 'trigger' })}
-                >
-                  <RefreshCw aria-hidden className="size-3.5" />
-                  全部立即更新
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className={cn(TEXT_BUTTON, 'text-xs')}
+                    disabled={controlsBusy}
+                    onClick={() => perform({ action: 'trigger' })}
+                  >
+                    <RefreshCw aria-hidden className="size-3.5" />
+                    全部立即更新
+                  </button>
+                  <button
+                    type="button"
+                    className={WARM_SCHEDULE_BUTTON}
+                    disabled={controlsBusy}
+                    aria-haspopup="dialog"
+                    onClick={() => setShowScheduleDrawer(true)}
+                  >
+                    <Clock aria-hidden className="size-3.5" />
+                    定时设置
+                  </button>
+                </div>
               ) : null}
             </div>
             <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -346,12 +362,27 @@ export default function FengshenCollectionPage({
             </ul>
           </section>
         ) : null}
+        {data ? (
+          <LowFrequencyCollectionSection
+            tasks={data.tasks}
+            canManage={data.canManage}
+            controlsBusy={controlsBusy}
+            onRefreshTask={(taskKey) => perform({ action: 'trigger', taskKey })}
+          />
+        ) : null}
       </div>
+      <CollectionScheduleDrawer
+        open={showScheduleDrawer && Boolean(data?.canManage)}
+        onClose={() => setShowScheduleDrawer(false)}
+        onApplied={async () => Boolean(await refreshGlobalCollectionStatus())}
+        onToast={setToast}
+      />
       {toast ? (
         <p
           role={toast.tone === 'error' ? 'alert' : 'status'}
           className={cn(
-            'fixed right-4 top-16 z-40 max-w-sm rounded-xl border px-3.5 py-2.5 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.1)]',
+            'pointer-events-none fixed right-4 top-16 max-w-sm rounded-xl border px-3.5 py-2.5 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.1)]',
+            showScheduleDrawer && data?.canManage ? 'z-[60]' : 'z-40',
             COLLECTION_TOAST_CLASSES[toast.tone]
           )}
         >

@@ -11,13 +11,13 @@ import type {
 export const DAILY_TASKS: { name: string; keys: string[] }[] = [
   {
     name: '实时运营',
-    keys: ['realtime_operations', 'realtime_operation', 'realtime_ops', 'operations']
+    keys: ['realtime_operations', 'realtime_operation', 'realtime_ops', 'operations', 'realtime']
   },
   { name: '实时考勤', keys: ['realtime_attendance', 'attendance'] },
   { name: '排班计划', keys: ['shift_plan', 'schedule_plan', 'schedule'] },
-  { name: 'KA门店达标', keys: ['ka_store_compliance', 'ka_compliance', 'ka_store'] },
-  { name: '骑手花名册', keys: ['rider_roster', 'riders'] },
-  { name: '每日经营汇总', keys: ['daily_business_summary', 'daily_summary', 'daily_report'] }
+  { name: 'KA门店达标', keys: ['ka_store_compliance', 'ka_compliance', 'ka_store', 'ka'] },
+  { name: '骑手花名册', keys: ['rider_roster', 'riders', 'roster'] },
+  { name: '每日经营汇总', keys: ['daily_business_summary', 'daily_summary', 'daily_report', 't1'] }
 ]
 
 export const TASK_LABELS: Record<UiCollectionTaskStatus, string> = {
