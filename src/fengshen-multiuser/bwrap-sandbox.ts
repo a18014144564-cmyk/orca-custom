@@ -7,6 +7,7 @@ import {
   statSync
 } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { prepareEffectiveAgentsMd } from './persona-store'
 import { ensureUserDirectories, userDirectoryLayout } from './tenant-directory-router'
 import {
   SANDBOX_AI_PORT,
@@ -614,8 +615,14 @@ export function buildBwrapSpawnSpec(args: {
     )
   }
   const tenantAgentsMdPath = resolveTenantAgentsMdPath(args.config.tenantRoot)
-  if (checkExists(tenantAgentsMdPath)) {
-    bwrapArgs.push('--ro-bind', tenantAgentsMdPath, WORKSPACE_AGENTS_MD_PATH)
+  const effectiveAgentsMd = prepareEffectiveAgentsMd(
+    args.config.tenantRoot,
+    args.user.userId,
+    tenantAgentsMdPath,
+    checkExists
+  )
+  if (effectiveAgentsMd) {
+    bwrapArgs.push('--ro-bind', effectiveAgentsMd, WORKSPACE_AGENTS_MD_PATH)
   }
   if (checkExists(args.config.sharedSkillsDir)) {
     bwrapArgs.push('--ro-bind', args.config.sharedSkillsDir, '/workspace/.agents/skills')

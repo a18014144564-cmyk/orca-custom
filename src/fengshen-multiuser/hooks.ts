@@ -77,6 +77,7 @@ import {
   type DeclarativeModuleRecord,
   type ModuleScope
 } from './module-engine'
+import { PersonaValidationError, readEmployeePersona, updateEmployeePersona } from './persona-store'
 import {
   PlatformAdminBridgeError,
   fetchPlatformAdminOverviewLoopback,
@@ -978,6 +979,48 @@ export class FengshenMultiUserController {
     const user = binding.userContext
     try {
       switch (request.method) {
+        case 'fengshen.persona.get':
+        case 'fengshen.persona.update': {
+          if (!user) {
+            return { handled: true, ok: false, code: 'unauthorized', message: '请先登录员工账号。' }
+          }
+          const active = await this.revalidator.ensureActive(user)
+          if (!active.active) {
+            return { handled: true, ok: false, ...revalidationFailureError(active.reason) }
+          }
+          const { tenantRoot } = this.config
+          const { userId } = user
+          const displayName = user.displayName || user.username
+          if (request.method === 'fengshen.persona.get') {
+            return {
+              handled: true,
+              ok: true,
+              result: { ok: true, displayName, ...readEmployeePersona(tenantRoot, userId) }
+            }
+          }
+          const raw = request.params
+          let patch = raw
+          if (raw && typeof raw === 'object') {
+            const prototype = Object.getPrototypeOf(raw)
+            if (prototype === Object.prototype || prototype === null) {
+              const fields = Object.getOwnPropertyDescriptors(raw)
+              for (const key of ['userId', 'tenantId', 'user_id', 'tenant_id']) {
+                delete fields[key]
+              }
+              patch = Object.create(null, fields)
+            }
+          }
+          const { record, identityChanged } = updateEmployeePersona(tenantRoot, userId, patch)
+          if (identityChanged) {
+            this.warmStandbyPool.evictUser(userId)
+            this.warmStandbyCooldowns.delete(userId)
+          }
+          return {
+            handled: true,
+            ok: true,
+            result: { ok: true, displayName, ...record, warmStandbyEvicted: identityChanged }
+          }
+        }
         case 'fengshen.usage.summary':
         case 'fengshen.usage.setEmployeeDailyCap': {
           await this.requireActiveCollectionUser(user)
@@ -1085,6 +1128,8 @@ export class FengshenMultiUserController {
                 companyName: p.companyName as string,
                 slug: p.slug as string,
                 bossUsername: p.bossUsername as string,
+                bossName: p.bossName as string | null | undefined,
+                boss_name: p.boss_name as string | null | undefined,
                 monthlyQuota: p.monthlyQuota as number | null | undefined,
                 agencyId: p.agencyId as string | null | undefined
               }
@@ -1332,8 +1377,16 @@ export class FengshenMultiUserController {
           message: '数据采集暂时无法查看，请稍后重试。'
         }
       }
-      if (error instanceof ModulePolicyError) {
+      if (error instanceof ModulePolicyError || error instanceof PersonaValidationError) {
         return { handled: true, ok: false, code: error.code, message: error.message }
+      }
+      if (request.method.startsWith('fengshen.persona.')) {
+        return {
+          handled: true,
+          ok: false,
+          code: 'persona_unavailable',
+          message: '暂时无法访问人设档案，请稍后重试。'
+        }
       }
       return {
         handled: true,

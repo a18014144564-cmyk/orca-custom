@@ -649,6 +649,55 @@ describe('新增客户', () => {
     expect(mocks.rpc.mock.calls).toEqual([[`${prefix}overview`, {}]])
   })
 
+  it.each([
+    { label: '合法姓名', input: `  ${'𠮷'.repeat(29)}宁  `, expected: `${'𠮷'.repeat(29)}宁` },
+    { label: '未填姓名', input: '', expected: '' }
+  ])('$label可提交，交付卡片和复制文案仅展示非空姓名', async ({ input, expected }) => {
+    const overview = makeOverview('superadmin')
+    mocks.rpc.mockResolvedValueOnce(overview)
+      .mockResolvedValueOnce({ ...onboardResult, bossName: expected || '  ', monthlyQuota: null })
+      .mockResolvedValueOnce(overview)
+    const { form } = await openOnboardDialog()
+    fillOnboardForm(form)
+    const name = form.getByRole('textbox', { name: '老板姓名（选填）' })
+    expect(name).toHaveProperty('required', false)
+    if (input) fireEvent.change(name, { target: { value: input } })
+    fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
+      companyName: onboardResult.companyName, slug: onboardResult.slug, bossUsername: onboardResult.bossUsername,
+      bossName: expected, monthlyQuota: null, agencyId: null
+    })
+
+    const delivery = within(await screen.findByRole('dialog', { name: '客户空间已开通' }))
+    const nameLabel = delivery.queryByText('老板姓名', { selector: 'dt' })
+    if (expected) {
+      expect(nameLabel?.nextElementSibling).toBe(delivery.getByText(expected, { selector: 'dd' }))
+    } else {
+      expect(nameLabel).toBeNull()
+    }
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    fireEvent.click(delivery.getByRole('button', { name: '一键复制交付信息' }))
+    expect(await delivery.findByText('已复制交付信息')).toBeTruthy()
+    const nameLines = writeText.mock.lastCall?.[0].split('\n').filter((line) => line.startsWith('老板姓名：'))
+    expect(nameLines).toEqual(expected ? [`老板姓名：${expected}`] : [])
+  })
+
+  it('拦截超长姓名、引号、特殊字符和敏感词，不发出开户请求', async () => {
+    mocks.rpc.mockResolvedValueOnce(makeOverview('superadmin'))
+    const { form } = await openOnboardDialog()
+    fillOnboardForm(form)
+    const name = form.getByRole('textbox', { name: '老板姓名（选填）' })
+    const submit = form.getByRole('button', { name: '开通客户空间' })
+    mocks.rpc.mockClear()
+    for (const value of ['𠮷'.repeat(31), '张“宁”', '张\\宁', '张`宁', '张$宁', '张;宁', '张\t宁', '张 密钥']) {
+      fireEvent.change(name, { target: { value } })
+      fireEvent.click(submit)
+      expect(form.getByRole('alert').textContent).toBe('请填写 1 至 30 个常规字符的老板姓名，不要使用引号、特殊控制字符或敏感词。')
+      expect(mocks.rpc).not.toHaveBeenCalled()
+    }
+  })
+
   it('提交中锁定表单，成功刷新客户列表，复制后关闭并清除一次性密码', async () => {
     const overview = makeOverview('superadmin')
     const updated = makeOverview('superadmin')
@@ -669,7 +718,7 @@ describe('新增客户', () => {
     fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
       companyName: onboardResult.companyName, slug: onboardResult.slug, bossUsername: onboardResult.bossUsername,
-      monthlyQuota: 50_000, agencyId: '000123'
+      bossName: '', monthlyQuota: 50_000, agencyId: '000123'
     })
     const submitting = form.getByRole('button', { name: '正在开通独立空间，请稍候…' })
     for (const control of Array.from(dialog.querySelectorAll('input, button'))) {
@@ -736,7 +785,7 @@ describe('新增客户', () => {
     expect(await form.findByRole('alert')).toHaveProperty('textContent', '该客户名称已存在，请换一个。')
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
       companyName: onboardResult.companyName, slug: onboardResult.slug, bossUsername: onboardResult.bossUsername,
-      monthlyQuota: null, agencyId: null
+      bossName: '', monthlyQuota: null, agencyId: null
     })
     const input = form.getByRole('textbox', { name: '客户名称' })
     expect(input).toHaveProperty('value', onboardResult.companyName)

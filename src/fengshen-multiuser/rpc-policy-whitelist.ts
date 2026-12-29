@@ -313,6 +313,8 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'fengshen.collection.remoteLoginTicket': { kind: 'fengshen_custom' },
     'fengshen.collection.remoteLoginRecheck': { kind: 'fengshen_custom' },
     'fengshen.collection.advisorContext': { kind: 'fengshen_custom' },
+    'fengshen.persona.get': { kind: 'fengshen_custom' },
+    'fengshen.persona.update': { kind: 'fengshen_custom' },
     'fengshen.platformAdmin.overview': { kind: 'fengshen_custom' },
     'fengshen.platformAdmin.triggerCollection': { kind: 'fengshen_custom' },
     'fengshen.platformAdmin.setTenantStatus': { kind: 'fengshen_custom' },
