@@ -68,6 +68,8 @@ type ManagedChatStoreState = {
   activeSessionId: string | null
   creating: boolean
   historyLoaded: boolean
+  historySettled: boolean
+  historyLoadFailed: boolean
   error: string | null
 }
 
@@ -143,12 +145,27 @@ function persistSessions(sessions: readonly ManagedChatSessionEntry[]): void {
   }
 }
 
+function createInitialState(): ManagedChatStoreState {
+  return {
+    sessions: [],
+    activeSessionId: null,
+    creating: false,
+    historyLoaded: false,
+    historySettled: false,
+    historyLoadFailed: false,
+    error: null
+  }
+}
+
 let state: ManagedChatStoreState = {
-  sessions: typeof window !== 'undefined' ? readStoredSessions() : [],
-  activeSessionId: null,
-  creating: false,
-  historyLoaded: false,
-  error: null
+  ...createInitialState(),
+  sessions: typeof window !== 'undefined' ? readStoredSessions() : []
+}
+let historyGeneration = 0
+
+export function resetManagedChatStoreForTest(override?: Partial<ManagedChatStoreState>): void {
+  historyGeneration += 1
+  setState(() => ({ ...createInitialState(), ...override }))
 }
 
 const listeners = new Set<() => void>()
@@ -321,42 +338,48 @@ export async function refreshManagedChatHistory(): Promise<void> {
   if (state.historyLoaded) {
     return
   }
+  const generation = historyGeneration
   setState((prev) => ({ ...prev, historyLoaded: true }))
   try {
     const raw = await callFengshenRpc<unknown>('aiVault.listSessions', {}, 10_000)
-    const parsed = parseVaultSessions(raw)
-    if (parsed.length > 0) {
-      setState((prev) => {
-        const parsedById = new Map(
-          parsed.map((item): [string, ManagedChatSessionEntry] => [item.sessionId, item])
-        )
-        const byId = new Map<string, ManagedChatSessionEntry>()
-        for (const item of [...prev.sessions, ...parsed]) {
-          if (byId.has(item.sessionId)) {
-            continue
-          }
-          const merged: ManagedChatSessionEntry = { ...item }
-          const server = parsedById.get(item.sessionId)
-          if (server) {
-            if (!merged.filePath && server.filePath) {
-              merged.filePath = server.filePath
-            }
-            if (!merged.agent && server.agent) {
-              merged.agent = server.agent
-            }
-            if (!merged.vaultSessionId && server.vaultSessionId) {
-              merged.vaultSessionId = server.vaultSessionId
-            }
-          }
-          byId.set(item.sessionId, merged)
-        }
-        const mergedSessions = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
-        persistSessions(mergedSessions)
-        return { ...prev, sessions: mergedSessions }
-      })
+    if (generation !== historyGeneration) {
+      return
     }
+    const parsed = parseVaultSessions(raw)
+    setState((prev) => {
+      const settled = { ...prev, historySettled: true, historyLoadFailed: false }
+      if (parsed.length === 0) {
+        return settled
+      }
+      const parsedById = new Map(parsed.map((item) => [item.sessionId, item] as const))
+      const byId = new Map<string, ManagedChatSessionEntry>()
+      for (const item of [...prev.sessions, ...parsed]) {
+        if (byId.has(item.sessionId)) {
+          continue
+        }
+        const merged: ManagedChatSessionEntry = { ...item }
+        const server = parsedById.get(item.sessionId)
+        if (server) {
+          if (!merged.filePath && server.filePath) {
+            merged.filePath = server.filePath
+          }
+          if (!merged.agent && server.agent) {
+            merged.agent = server.agent
+          }
+          if (!merged.vaultSessionId && server.vaultSessionId) {
+            merged.vaultSessionId = server.vaultSessionId
+          }
+        }
+        byId.set(item.sessionId, merged)
+      }
+      const sessions = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt)
+      persistSessions(sessions)
+      return { ...settled, sessions }
+    })
   } catch {
-    // Non-fatal: history stays empty until user creates a new session.
+    if (generation === historyGeneration) {
+      setState((prev) => ({ ...prev, historySettled: true, historyLoadFailed: true }))
+    }
   }
 }
 

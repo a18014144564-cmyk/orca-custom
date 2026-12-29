@@ -6,7 +6,13 @@ import { startStructuredAgentLaunch } from '@/lib/agent-session/launch/structure
 import ManagedAdvisorChatSurface, {
   resetManagedAdvisorChatPrefetchForTest
 } from './ManagedAdvisorChatSurface'
-import { resetToNewManagedChat, startNewManagedAdvisorChat } from './managed-chat-store'
+import { resetManagedChatStoreForTest, startNewManagedAdvisorChat } from './managed-chat-store'
+import {
+  callFengshenRpc,
+  fetchFengshenCollectionStatus,
+  fetchFengshenPersona,
+  updateFengshenPersona
+} from './fengshen-rpc-client'
 
 vi.mock('@/store/actions', () => ({
   appStoreActions: {
@@ -25,7 +31,10 @@ vi.mock('./fengshen-rpc-client', () => ({
     executionHostId: 'host-1',
     target: { kind: 'remote' }
   })),
-  callFengshenRpc: vi.fn()
+  callFengshenRpc: vi.fn(),
+  fetchFengshenPersona: vi.fn(),
+  updateFengshenPersona: vi.fn(),
+  fetchFengshenCollectionStatus: vi.fn()
 }))
 
 vi.mock('./types', () => ({
@@ -45,7 +54,7 @@ vi.mock('./ManagedNativeChatPane', () => ({ default: () => null }))
 describe('ManagedAdvisorChatSurface 模型档位选择', () => {
   beforeEach(() => {
     window.sessionStorage.clear()
-    resetToNewManagedChat()
+    resetManagedChatStoreForTest()
     vi.clearAllMocks()
     vi.stubEnv('VITE_ORCA_MANAGED', undefined)
     vi.stubGlobal('CSS', { supports: () => true })
@@ -166,6 +175,106 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
   })
 })
 
+describe('ManagedAdvisorChatSurface 首次引导与专属称呼', () => {
+  const newPersona = {
+    aiName: '',
+    userCallName: '',
+    onboardingCompleted: false,
+    displayName: '',
+    updatedAt: null
+  }
+  const namedPersona = { ...newPersona, aiName: '二蛋', userCallName: '大哥' }
+  const heading = '今天想看哪块经营？'
+
+  beforeEach(() => {
+    window.sessionStorage.clear()
+    resetManagedChatStoreForTest()
+    vi.clearAllMocks()
+    vi.stubGlobal('CSS', { supports: () => true })
+    vi.mocked(callFengshenRpc).mockReset().mockResolvedValue([])
+    vi.mocked(fetchFengshenPersona).mockReset().mockResolvedValue(newPersona)
+    vi.mocked(fetchFengshenCollectionStatus).mockReset().mockRejectedValue(new Error('查询失败'))
+    vi.mocked(updateFengshenPersona).mockReset()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.mocked(callFengshenRpc).mockReset()
+    vi.mocked(fetchFengshenPersona).mockReset()
+    vi.mocked(updateFengshenPersona).mockReset()
+  })
+
+  it('历史未返回时不闪现引导，历史返回后仍能保存专属称呼', async () => {
+    let deliverHistory!: (sessions: unknown) => void
+    vi.mocked(callFengshenRpc).mockReturnValueOnce(
+      new Promise<unknown>((resolve) => { deliverHistory = resolve })
+    )
+    vi.mocked(updateFengshenPersona).mockResolvedValueOnce(namedPersona)
+    render(<ManagedAdvisorChatSurface />)
+    const entry = await screen.findByRole('button', { name: '给参谋起个名字' })
+    expect(screen.getByRole('heading', { name: heading })).toBeTruthy()
+    expect(screen.queryByText('初次见面 · 专属参谋')).toBeNull()
+    await act(async () => deliverHistory([{ sessionId: 'old-session', title: '上次的经营对话' }]))
+    expect(screen.getByRole('heading', { name: heading })).toBeTruthy()
+    expect(screen.queryByText('初次见面 · 专属参谋')).toBeNull()
+    fireEvent.click(entry)
+    expect(await screen.findByRole('dialog', { name: '修改专属称呼' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('给参谋起个名字'), { target: { value: '二蛋' } })
+    fireEvent.change(screen.getByLabelText('希望参谋怎么称呼我'), { target: { value: '大哥' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('button', { name: '参谋称呼：二蛋 · 叫我「大哥」' })).toBeTruthy()
+    expect(updateFengshenPersona).toHaveBeenCalledWith({ aiName: '二蛋', userCallName: '大哥' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('已完成引导时即使没有历史也只展示称呼入口', async () => {
+    vi.mocked(fetchFengshenPersona).mockResolvedValueOnce({ ...namedPersona, onboardingCompleted: true })
+    render(<ManagedAdvisorChatSurface />)
+    expect(await screen.findByRole('button', { name: '参谋称呼：二蛋 · 叫我「大哥」' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: heading })).toBeTruthy()
+    expect(screen.queryByText('初次见面 · 专属参谋')).toBeNull()
+  })
+
+  it('历史查询失败时保留标准欢迎页', async () => {
+    vi.mocked(callFengshenRpc).mockRejectedValueOnce(new Error('查询失败'))
+    render(<ManagedAdvisorChatSurface />)
+    expect(await screen.findByRole('button', { name: '给参谋起个名字' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: heading })).toBeTruthy()
+    expect(screen.queryByText('初次见面 · 专属参谋')).toBeNull()
+  })
+
+  it('没有历史的新用户可立即跳过引导，即使标记请求失败', async () => {
+    vi.mocked(updateFengshenPersona).mockRejectedValueOnce(new Error('保存失败'))
+    render(<ManagedAdvisorChatSurface />)
+    fireEvent.click(await screen.findByRole('button', { name: '跳过引导' }))
+    expect(updateFengshenPersona).toHaveBeenCalledWith({ onboardingCompleted: true })
+    expect(screen.getByRole('heading', { name: heading })).toBeTruthy()
+    expect(screen.queryByText('初次见面 · 专属参谋')).toBeNull()
+  })
+
+  it('完成标记同步后仍保留首问选项，点击直接发起真实对话', async () => {
+    vi.mocked(updateFengshenPersona)
+      .mockResolvedValueOnce(namedPersona)
+      .mockResolvedValueOnce({ ...namedPersona, onboardingCompleted: true })
+    render(<ManagedAdvisorChatSurface />)
+    const name = await screen.findByLabelText('给参谋起个名字')
+    fireEvent.change(name, { target: { value: '二蛋' } })
+    fireEvent.keyDown(name, { key: 'Enter' })
+    const callName = screen.getByLabelText('希望参谋怎么称呼你')
+    fireEvent.change(callName, { target: { value: '大哥' } })
+    fireEvent.keyDown(callName, { key: 'Enter' })
+    const starter = await screen.findByRole('button', { name: '今日实时单量与准时率' })
+    expect(updateFengshenPersona).toHaveBeenLastCalledWith({ onboardingCompleted: true })
+    fireEvent.click(starter)
+    await waitFor(() => expect(startStructuredAgentLaunch).toHaveBeenCalledWith(
+      FLOATING_TERMINAL_WORKTREE_ID,
+      'opencode',
+      expect.objectContaining({ prompt: '二蛋，帮我看看今天实时单量和准时率怎么样？' })
+    ))
+  })
+})
+
 describe('ManagedAdvisorChatSurface 欢迎页预取', () => {
   const mockLoader = vi.fn<() => Promise<unknown>>()
   const idleKeys = ['requestIdleCallback', 'cancelIdleCallback'] as const
@@ -183,7 +292,7 @@ describe('ManagedAdvisorChatSurface 欢迎页预取', () => {
 
   beforeEach(() => {
     window.sessionStorage.clear()
-    resetToNewManagedChat()
+    resetManagedChatStoreForTest()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     mockLoader.mockReset().mockResolvedValue(undefined)
     resetManagedAdvisorChatPrefetchForTest(mockLoader)

@@ -1,21 +1,31 @@
-import React, { Suspense, useEffect, useId, useMemo, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ArrowUp, Plus } from 'lucide-react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
 import { appStoreActions } from '@/store/actions'
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
-import { getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
+import {
+  fetchFengshenPersona,
+  getActiveManagedRuntimeBinding,
+  type UiEmployeePersona
+} from './fengshen-rpc-client'
 import { CollectionDiagnosisChatView } from './CollectionDiagnosisChatView'
 import { GuanlanModelTierPicker } from './GuanlanModelTierSelect'
 import {
   DEFAULT_GUANLAN_MODEL_TIER,
+  refreshManagedChatHistory,
   startNewManagedAdvisorChat,
   useManagedChatStore,
   type GuanlanModelTierValue
 } from './managed-chat-store'
+import { formatPersonaEntryLabel } from './persona-validation'
 import { readStoredManagedUserSummary } from './types'
 import './guanlan-chat.css'
 
+const GuanlanOnboardingFlow = lazy(() => import('./GuanlanOnboardingFlow'))
+const GuanlanPersonaEditDialog = lazy(() =>
+  import('./GuanlanOnboardingFlow').then((m) => ({ default: m.GuanlanPersonaEditDialog }))
+)
 const loadManagedNativeChatPane = () => import('./ManagedNativeChatPane')
 const ManagedNativeChatPane = lazy(loadManagedNativeChatPane)
 type PrefetchLoader = () => Promise<unknown>
@@ -93,7 +103,20 @@ function useDismissibleMenu(open: boolean, onClose: () => void) {
 
 function ManagedAdvisorWelcome(): React.JSX.Element {
   const creating = useManagedChatStore((state) => state.creating)
+  const sessions = useManagedChatStore((state) => state.sessions)
+  const historySettled = useManagedChatStore((state) => state.historySettled)
+  const historyLoadFailed = useManagedChatStore((state) => state.historyLoadFailed)
   const error = useManagedChatStore((state) => state.error)
+  const [persona, setPersona] = useState<UiEmployeePersona | null>(null)
+  const [onboardingDismissed, setOnboardingDismissed] = useState(false)
+  const [showOnboardingRecap, setShowOnboardingRecap] = useState(false)
+  const [editingPersona, setEditingPersona] = useState(false)
+  const handleOnboardingPersonaChange = useCallback((next: UiEmployeePersona) => {
+    setPersona(next)
+    if (next.onboardingCompleted) {
+      setShowOnboardingRecap(true)
+    }
+  }, [])
   const user = useMemo(() => readStoredManagedUserSummary(), [])
   const isStationSeat = user.scope_mode === 'station' && !user.is_boss && user.role !== 'owner'
   const [draft, setDraft] = useState('')
@@ -102,6 +125,34 @@ function ManagedAdvisorWelcome(): React.JSX.Element {
   const sceneMenuOpen = openMenu === 'scene'
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const canSend = draft.trim().length > 0 && !creating
+  const shouldShowOnboarding =
+    persona !== null &&
+    (!persona.onboardingCompleted || showOnboardingRecap) &&
+    historySettled &&
+    !historyLoadFailed &&
+    sessions.length === 0 &&
+    !onboardingDismissed
+
+  useEffect(() => {
+    if (getActiveManagedRuntimeBinding()) {
+      void refreshManagedChatHistory()
+    }
+    let cancelled = false
+    async function loadPersona(): Promise<void> {
+      try {
+        const next = await fetchFengshenPersona()
+        if (!cancelled && next && typeof next.onboardingCompleted === 'boolean') {
+          setPersona(next)
+        }
+      } catch {
+        return
+      }
+    }
+    void loadPersona()
+    return () => {
+      cancelled = true
+    }
+  }, [])
   useEffect(() => {
     if (import.meta.env.VITE_ORCA_MANAGED !== '1' || chatPanePrefetched) {
       return
@@ -158,12 +209,53 @@ function ManagedAdvisorWelcome(): React.JSX.Element {
     }))
   ]
 
+  if (shouldShowOnboarding) {
+    return (
+      <div {...chatSurfaceProps}>
+        {error ? <p role="alert" className="px-4 pt-3 text-center text-xs">{error}</p> : null}
+        <Suspense fallback={<div className={loadingClass}>正在准备专属参谋…</div>}>
+          <GuanlanOnboardingFlow
+            persona={persona}
+            user={user}
+            creating={creating}
+            onPersonaChange={handleOnboardingPersonaChange}
+            onSkip={() => {
+              setOnboardingDismissed(true)
+              setPersona((prev) => (prev ? { ...prev, onboardingCompleted: true } : null))
+            }}
+            onStartFirstChat={sendPrompt}
+          />
+        </Suspense>
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-x-hidden overflow-y-auto scrollbar-sleek bg-white px-4 pt-8 pb-16 sm:px-6">
       <div className="my-auto flex w-full max-w-[740px] shrink-0 flex-col items-center gap-5">
         <h1 className="text-center text-[26px] font-semibold tracking-tight text-[#0D0D0D] sm:text-[30px]">
           今天想看哪块经营？
         </h1>
+        {persona ? (
+          <button
+            type="button"
+            title="修改专属称呼"
+            aria-haspopup="dialog"
+            className="max-w-full truncate rounded-full border border-black/[0.08] px-3 py-1.5 text-xs text-[#666666] hover:bg-[#FAF8F5]"
+            onClick={() => setEditingPersona(true)}
+          >
+            {formatPersonaEntryLabel(persona)}
+          </button>
+        ) : null}
+        {persona && editingPersona ? (
+          <Suspense fallback={null}>
+            <GuanlanPersonaEditDialog
+              persona={persona}
+              onClose={() => setEditingPersona(false)}
+              onSaved={setPersona}
+            />
+          </Suspense>
+        ) : null}
         {error ? (
           <p
             role="alert"

@@ -189,6 +189,30 @@ export async function callFengshenRpc<TResult>(
   return response.result as TResult
 }
 
+export type UiEmployeePersona = {
+  aiName: string
+  userCallName: string
+  onboardingCompleted: boolean
+  updatedAt: string | null
+  displayName: string
+}
+
+export type UiEmployeePersonaUpdateInput = {
+  aiName?: string | null
+  userCallName?: string | null
+  onboardingCompleted?: boolean
+}
+
+export function fetchFengshenPersona(): Promise<UiEmployeePersona> {
+  return callFengshenRpc('fengshen.persona.get')
+}
+
+export function updateFengshenPersona(
+  input: UiEmployeePersonaUpdateInput
+): Promise<UiEmployeePersona> {
+  return callFengshenRpc('fengshen.persona.update', input)
+}
+
 export function fetchFengshenCollectionStatus(): Promise<UiCollectionStatus> {
   return callFengshenRpc('fengshen.collection.status')
 }
