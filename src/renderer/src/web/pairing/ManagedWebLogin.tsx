@@ -210,7 +210,7 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
                 {GUANLAN_PRODUCT_TITLE}
               </h1>
               <p className="mt-1 text-xs leading-5 text-zinc-500 dark:text-zinc-400">
-                观全局经营波澜 · 使用企业企业账号进入专属参谋室
+                观全局经营波澜 · 使用企业账号进入专属参谋室
               </p>
             </div>
           </div>
