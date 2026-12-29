@@ -3,7 +3,10 @@ import { useTranslate } from '@/i18n/use-translate'
 import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/class-names'
-import { isDispatchTaskClosed } from '../../../../shared/dispatch/dispatch-model'
+import {
+  isDispatchTaskClosed,
+  sortDispatchTasksForDisplay
+} from '../../../../shared/dispatch/dispatch-model'
 import type { DispatchTask, DispatchWindowRef, DispatchWindowStatus } from './dispatch-model'
 import { DispatchTaskCard } from './DispatchTaskCard'
 
@@ -63,7 +66,7 @@ export function DispatchTaskList({
 }: Props): React.JSX.Element {
   const t = useTranslate()
   const [closedExpanded, setClosedExpanded] = useState(false)
-  const liveTasks = tasks.filter((task) => !isDispatchTaskClosed(task))
+  const liveTasks = sortDispatchTasksForDisplay(tasks.filter((task) => !isDispatchTaskClosed(task)))
   const closedTasks = tasks.filter((task) => isDispatchTaskClosed(task))
   const deleteLabel = t('dispatch.deleteTask', 'Delete task')
 

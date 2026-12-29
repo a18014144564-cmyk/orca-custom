@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { filterDispatchTasks, resolveDispatchTaskStatus } from './dispatch-model'
+import {
+  filterDispatchTasks,
+  resolveDispatchTaskStatus,
+  sortDispatchTasksForDisplay,
+  sortDispatchWindowsForDisplay
+} from './dispatch-model'
 import {
   clearDispatchGeminiReplyReady,
   enrichTasksWithGeminiLiveState,
@@ -51,5 +56,29 @@ describe('dispatch live Gemini status integration', () => {
         'https://gemini.google.com/app/abc'
       )
     ).toEqual({ generating: true })
+
+    const doneTask = { ...baseTask, id: 't-done', title: 'UI设计' }
+    const geminiBusyTask = {
+      ...baseTask,
+      id: 't-gem',
+      title: '采集数据中心',
+      geminiGenerating: true
+    }
+    const orcaBusyTask = {
+      ...baseTask,
+      id: 't-orca',
+      title: 'bug修复',
+      windows: [
+        { ...baseTask.windows[0]!, id: 'w-dev', status: 'done' as const },
+        { ...baseTask.windows[0]!, id: 'w-opt', status: 'working' as const }
+      ]
+    }
+    const sortedTasks = sortDispatchTasksForDisplay([doneTask, geminiBusyTask, orcaBusyTask])
+    expect(sortedTasks.map((t) => t.id)).toEqual(['t-gem', 't-orca', 't-done'])
+    const sortedWins = sortDispatchWindowsForDisplay(orcaBusyTask.windows)
+    expect(sortedWins.map((w) => [w.win.id, w.index])).toEqual([
+      ['w-opt', 1],
+      ['w-dev', 0]
+    ])
   })
 })

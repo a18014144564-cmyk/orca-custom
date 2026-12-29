@@ -3,7 +3,8 @@ import { ArrowUpRight, Pencil, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import {
   dispatchStatusLabel,
-  resolveDispatchTaskStatus
+  resolveDispatchTaskStatus,
+  sortDispatchWindowsForDisplay
 } from '../../../../shared/dispatch/dispatch-model'
 import { formatDispatchWindowShortTitle } from '../../../../shared/dispatch/dispatch-session-binding'
 import {
@@ -180,7 +181,7 @@ export function DispatchTaskCard({
       </div>
       {task.windows.length > 0 ? (
         <div className="ml-1.5 flex flex-col gap-0.5 border-l border-border/70 pl-2">
-          {task.windows.map((win, idx) => {
+          {sortDispatchWindowsForDisplay(task.windows).map(({ win, index: idx }) => {
             const isActiveWin = isSelected && idx === task.activeWindowIndex
             const winTitle = formatDispatchWindowShortTitle(win)
             const place = [win.hostLabel, win.repoName || win.worktreeName || win.botName]

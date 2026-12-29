@@ -4,6 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import {
   filterDispatchTasks,
   isDispatchTaskClosed,
+  sortDispatchTasksForDisplay,
   type DispatchTask,
   type DispatchTaskFilter,
   type DispatchWindowRef,
@@ -69,7 +70,7 @@ export function MobileDispatchTaskList({
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const [closedExpanded, setClosedExpanded] = useState(false)
-  const visible = filterDispatchTasks(tasks, filter)
+  const visible = sortDispatchTasksForDisplay(filterDispatchTasks(tasks, filter))
   const liveVisible = visible.filter((task) => !isDispatchTaskClosed(task))
   const closedVisible = visible.filter((task) => isDispatchTaskClosed(task))
   const attentionCount = filterDispatchTasks(tasks, 'attention').length

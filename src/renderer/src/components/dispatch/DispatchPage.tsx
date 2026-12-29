@@ -109,16 +109,18 @@ export default function DispatchPage({
 
   const filteredTasks = useMemo(() => filterDispatchTasks(liveTasks, filter), [filter, liveTasks])
 
-  const showNotice = useCallback((text: string, tone: 'ok' | 'warn' = 'ok') => {
-    setNotice({ tone, text })
-  }, [])
+  const showNotice = useCallback(
+    (text: string, tone: 'ok' | 'warn' = 'ok') => setNotice({ tone, text }),
+    []
+  )
   const focusGeminiPane = useCallback(() => setFocusedPane('gemini'), [])
   const focusChatPane = useCallback(() => setFocusedPane('chat'), [])
   useDispatchGeminiReturnBridge(geminiRef, showNotice, focusGeminiPane)
 
-  const openWizard = useCallback((mode: WizardMode) => {
-    setWizardState((prev) => ({ open: true, mode, seq: prev.seq + 1 }))
-  }, [])
+  const openWizard = useCallback(
+    (mode: WizardMode) => setWizardState((p) => ({ open: true, mode, seq: p.seq + 1 })),
+    []
+  )
 
   const {
     handleDispatchPrompt: dispatchPromptRaw,
@@ -158,9 +160,8 @@ export default function DispatchPage({
     window.addEventListener('mouseup', onUp)
   }
 
-  const handleApplyWindow = (mode: 'replace' | 'add', nextWin: DispatchWindowRef) => {
+  const handleApplyWindow = (mode: 'replace' | 'add', nextWin: DispatchWindowRef) =>
     applyDesktopDispatchWindow(activeTask, mode, nextWin, showNotice)
-  }
 
   const handleActionFromGemini = useCallback((action: 'send-bound' | 'new-tab', text: string) => {
     setPrompt(text)

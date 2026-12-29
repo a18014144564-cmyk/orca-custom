@@ -5,6 +5,7 @@ import {
   dispatchStatusLabel,
   formatGeminiShortLabel,
   resolveDispatchTaskStatus,
+  sortDispatchWindowsForDisplay,
   type DispatchTask,
   type DispatchWindowRef,
   type DispatchWindowStatus
@@ -151,7 +152,7 @@ export function MobileDispatchTaskRow({
       </Pressable>
       {task.windows.length > 0 ? (
         <View style={styles.windowList}>
-          {task.windows.map((win, idx) => {
+          {sortDispatchWindowsForDisplay(task.windows).map(({ win, index: idx }) => {
             const isActiveWin = selected && idx === task.activeWindowIndex
             const winTitle = extractDispatchWindowShortTitle(win)
             const winPlace = [win.hostLabel, win.repoName || win.worktreeName || win.botName]

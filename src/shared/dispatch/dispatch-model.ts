@@ -179,8 +179,12 @@ export function getDispatchAttentionCount(state: DispatchState): {
   return { waitingCount, unreadCount }
 }
 
-import { resolveDispatchTaskStatus } from './dispatch-gemini-live-state'
-export { resolveDispatchTaskStatus }
+import {
+  resolveDispatchTaskStatus,
+  sortDispatchTasksForDisplay,
+  sortDispatchWindowsForDisplay
+} from './dispatch-gemini-live-state'
+export { resolveDispatchTaskStatus, sortDispatchTasksForDisplay, sortDispatchWindowsForDisplay }
 
 export function filterDispatchTasks(
   tasks: readonly DispatchTask[],
