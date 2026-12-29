@@ -13,6 +13,7 @@ import {
 import { sanitizeUiErrorMessage } from '@/components/fengshen-modules/types'
 import { syncManagedWebDocumentTitle } from '../pwa/managed-web-pwa'
 import { WebRuntimeClient } from '../runtime/client/web-runtime-client'
+import { consumeManagedAuthNotice } from '../runtime/client/web-runtime-session'
 import { parseWebPairingInput } from './web-pairing'
 import {
   createStoredWebRuntimeEnvironment,
@@ -76,11 +77,13 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [authNotice, setAuthNotice] = useState<string | null>(() => consumeManagedAuthNotice())
   const [redirectNotice, setRedirectNotice] = useState<WorkbenchRedirectNotice | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
+    setAuthNotice(null)
     const trimmedUser = username.trim()
     if (!trimmedUser || !password) {
       setRedirectNotice(null)
@@ -278,6 +281,16 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
                     <ArrowRight size={14} aria-hidden />
                   </a>
                 </Button>
+              </div>
+            )}
+
+            {authNotice && !error && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-lg border border-annotation-highlight/40 bg-annotation-highlight/10 px-3 py-2 text-xs leading-5 text-foreground"
+              >
+                <Info size={15} className="mt-0.5 shrink-0" aria-hidden />
+                {authNotice}
               </div>
             )}
 

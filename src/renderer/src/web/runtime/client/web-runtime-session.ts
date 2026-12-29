@@ -20,7 +20,58 @@ import { webRuntimeCredentialFor } from './web-runtime-credentials'
 import { isWebRuntimeUnauthorizedError } from './web-runtime-client-error'
 import { registerActiveWebEnvironmentReader } from './web-active-environment-ref'
 
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 import { translate } from '@/i18n/i18n'
+
+export const MANAGED_AUTH_NOTICE_STORAGE_KEY = 'orca.managedAuthNotice'
+export const DEFAULT_MANAGED_AUTH_EXPIRED_NOTICE = '登录状态已失效，请重新登录。'
+
+let managedAuthLogoutInFlight = false
+
+export function consumeManagedAuthNotice(): string | null {
+  try {
+    const notice = window.sessionStorage.getItem(MANAGED_AUTH_NOTICE_STORAGE_KEY)
+    window.sessionStorage.removeItem(MANAGED_AUTH_NOTICE_STORAGE_KEY)
+    return notice?.trim() || null
+  } catch {
+    return null
+  }
+}
+
+export function triggerManagedAuthExpiredLogout(reason?: string): boolean {
+  if (!isManagedWebClient() || managedAuthLogoutInFlight) {
+    return false
+  }
+  managedAuthLogoutInFlight = true
+
+  if (typeof window !== 'undefined') {
+    bestEffort(() =>
+      window.sessionStorage.setItem(
+        MANAGED_AUTH_NOTICE_STORAGE_KEY,
+        reason?.trim() || DEFAULT_MANAGED_AUTH_EXPIRED_NOTICE
+      )
+    )
+    bestEffort(() => window.sessionStorage.removeItem('orca.managedUserContext'))
+    bestEffort(() => window.sessionStorage.removeItem('orca.managedChatSessions'))
+  }
+  bestEffort(removeActiveRuntimeEnvironment)
+  if (typeof window !== 'undefined') {
+    bestEffort(() => window.location.replace('/orca/web-index.html'))
+  }
+  return true
+}
+
+function bestEffort(action: () => void): void {
+  try {
+    action()
+  } catch {
+    return
+  }
+}
+
+export function resetManagedAuthLogoutStateForTest(): void {
+  managedAuthLogoutInFlight = false
+}
 
 export const webRuntimeState: {
   activeEnvironment: StoredWebRuntimeEnvironment | null
@@ -120,6 +171,14 @@ export function getClientForEnvironment(
             for (const listener of statusListeners) {
               listener(snapshot)
             }
+            if (
+              isManagedWebClient() &&
+              !snapshot.retired &&
+              snapshot.verification === 'blocked' &&
+              snapshot.blockedReason === 'access-revoked'
+            ) {
+              triggerManagedAuthExpiredLogout()
+            }
           },
           verified: (response) => updateEnvironmentFromResponse(environment, response)
         }
@@ -140,11 +199,13 @@ function credentialFor(environment: StoredWebRuntimeEnvironment) {
         )
       }
     },
-    // Why not close clients here: the transport is mid-verdict and moves itself to auth-failed.
     forgetPairing: () => {
       if (isActivePairing(environment)) {
         clearStoredWebRuntimeEnvironment()
         webRuntimeState.activeEnvironment = null
+        if (isManagedWebClient()) {
+          triggerManagedAuthExpiredLogout()
+        }
       }
     }
   })
