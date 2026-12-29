@@ -11,6 +11,8 @@ const AUTO_GRANTED_BROWSER_PERMISSIONS = new Set([
   'persistent-storage',
   // Chromium still requires user activation for pointer lock.
   'pointerLock',
+  // Standard Screen Wake Lock API: auto-granted by Chromium while visible, released when hidden.
+  'screen-wake-lock',
   // Match Orca's unpartitioned third-party cookie policy; request and check must agree.
   // This also grants unpartitioned localStorage/IndexedDB handles, unlike ambient globals.
   // Revisit if partitioning becomes configurable: Electron does not persist a STORAGE_ACCESS grant.
