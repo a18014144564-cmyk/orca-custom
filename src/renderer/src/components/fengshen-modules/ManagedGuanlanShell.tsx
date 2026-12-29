@@ -1,6 +1,7 @@
 import {
   Suspense,
   useCallback,
+  useDeferredValue,
   useEffect,
   useId,
   useRef,
@@ -17,13 +18,45 @@ import { refreshManagedChatHistory } from './managed-chat-store'
 import { refreshGlobalCollectionStatus } from './collection-status-store'
 import { readStoredManagedUserSummary } from './types'
 
-const FengshenModulesPage = lazy(() => import('./FengshenModulesPage'))
-const FengshenCronPage = lazy(() => import('./FengshenCronPage'))
-const FengshenDingTalkPage = lazy(() => import('./FengshenDingTalkPage'))
-const FengshenCollectionPage = lazy(() => import('./FengshenCollectionPage'))
+const loadFengshenModulesPage = () => import('./FengshenModulesPage')
+const loadFengshenCronPage = () => import('./FengshenCronPage')
+const loadFengshenDingTalkPage = () => import('./FengshenDingTalkPage')
+const loadFengshenCollectionPage = () => import('./FengshenCollectionPage')
+const loadUsageQuotaPage = () => import('./UsageQuotaPage')
+const loadPlatformAdminPage = () => import('./PlatformAdminPage')
+
+const FengshenModulesPage = lazy(loadFengshenModulesPage)
+const FengshenCronPage = lazy(loadFengshenCronPage)
+const FengshenDingTalkPage = lazy(loadFengshenDingTalkPage)
+const FengshenCollectionPage = lazy(loadFengshenCollectionPage)
 const ManagedAdvisorChatSurface = lazy(() => import('./ManagedAdvisorChatSurface'))
-const PlatformAdminPage = lazy(() => import('./PlatformAdminPage'))
-const UsageQuotaPage = lazy(() => import('./UsageQuotaPage'))
+const PlatformAdminPage = lazy(loadPlatformAdminPage)
+const UsageQuotaPage = lazy(loadUsageQuotaPage)
+
+const sidebarViewLoaders = new Map<string, () => Promise<unknown>>([
+  ['skills', loadFengshenModulesPage],
+  ['automations', loadFengshenCronPage],
+  ['plugins', loadFengshenDingTalkPage],
+  ['artifacts', loadFengshenCollectionPage],
+  ['activity', loadUsageQuotaPage],
+  ['settings', loadPlatformAdminPage]
+])
+const prefetchedViews = new Set<string>()
+
+export function prefetchManagedSidebarView(view: string): void {
+  if (import.meta.env.VITE_ORCA_MANAGED !== '1' || prefetchedViews.has(view)) {
+    return
+  }
+  const load = sidebarViewLoaders.get(view)
+  if (load) {
+    prefetchedViews.add(view)
+    void load().catch(() => {})
+  }
+}
+
+export function resetManagedShellPrefetchForTest(): void {
+  prefetchedViews.clear()
+}
 
 const DESKTOP_QUERY = '(min-width: 768px)'
 
@@ -37,8 +70,22 @@ function isDesktopViewport(): boolean {
   return window.matchMedia(DESKTOP_QUERY).matches
 }
 
+function readManagedAdminTier() {
+  let resolveTier: typeof resolveUiPlatformAdminTier
+  try {
+    resolveTier = resolveUiPlatformAdminTier
+  } catch {
+    return null
+  }
+  return typeof resolveTier === 'function' ? resolveTier(readStoredManagedUserSummary()) : null
+}
+
 export default function ManagedGuanlanShell(): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
+  const deferredView = useDeferredValue(
+    import.meta.env.VITE_ORCA_MANAGED === '1' ? activeView : null
+  )
+  const pageView = deferredView ?? activeView
   const isDesktop = useSyncExternalStore(subscribeToDesktopViewport, isDesktopViewport, () => false)
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
@@ -112,30 +159,44 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
     return () => document.removeEventListener('keydown', closeOnEscape)
   }, [closeMobileDrawer, drawerOpen])
 
+  useEffect(() => {
+    if (import.meta.env.VITE_ORCA_MANAGED !== '1') {
+      return
+    }
+    const run = (): void => {
+      prefetchManagedSidebarView('skills')
+      prefetchManagedSidebarView('automations')
+      prefetchManagedSidebarView('plugins')
+      prefetchManagedSidebarView('artifacts')
+      const adminTier = readManagedAdminTier()
+      if (adminTier !== 'ops_readonly') {
+        prefetchManagedSidebarView('activity')
+      }
+      if (adminTier !== null) {
+        prefetchManagedSidebarView('settings')
+      }
+    }
+    if (typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(run, { timeout: 600 })
+      return () => window.cancelIdleCallback?.(idleId)
+    }
+    const timerId = window.setTimeout(run, 200)
+    return () => window.clearTimeout(timerId)
+  }, [])
+
   let page = <ManagedAdvisorChatSurface />
-  switch (activeView) {
-    case 'settings':
-      if (resolveUiPlatformAdminTier(readStoredManagedUserSummary()) !== null) {
-        page = <PlatformAdminPage />
-      }
-      break
-    case 'skills':
-      page = <FengshenModulesPage />
-      break
-    case 'automations':
-      page = <FengshenCronPage />
-      break
-    case 'plugins':
-      page = <FengshenDingTalkPage />
-      break
-    case 'artifacts':
-      page = <FengshenCollectionPage />
-      break
-    case 'activity':
-      if (resolveUiPlatformAdminTier(readStoredManagedUserSummary()) !== 'ops_readonly') {
-        page = <UsageQuotaPage />
-      }
-      break
+  if (pageView === 'settings' && readManagedAdminTier() !== null) {
+    page = <PlatformAdminPage />
+  } else if (pageView === 'skills') {
+    page = <FengshenModulesPage />
+  } else if (pageView === 'automations') {
+    page = <FengshenCronPage />
+  } else if (pageView === 'plugins') {
+    page = <FengshenDingTalkPage />
+  } else if (pageView === 'artifacts') {
+    page = <FengshenCollectionPage />
+  } else if (pageView === 'activity' && readManagedAdminTier() !== 'ops_readonly') {
+    page = <UsageQuotaPage />
   }
 
   return (
@@ -165,7 +226,11 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
           sidebarOpen ? 'md:w-[260px] md:border-r md:border-black/[0.06]' : 'md:w-0'
         )}
       >
-        <ManagedSidebarNav onCollapse={collapseSidebar} onNavigate={closeMobileDrawer} />
+        <ManagedSidebarNav
+          onCollapse={collapseSidebar}
+          onNavigate={closeMobileDrawer}
+          onPrefetchView={prefetchManagedSidebarView}
+        />
       </div>
 
       <div inert={drawerOpen} className="flex min-w-0 flex-1 flex-col bg-[#FFFFFF]">
@@ -187,26 +252,26 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
         ) : null}
 
         <main className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FFFFFF]">
-          <RecoverableRenderErrorBoundary
-            boundaryId={`managed.page.${activeView}`}
-            surface="page"
-            resetKey={activeView}
-            title="页面暂时无法打开"
-            description="请重试，或从侧边栏切换到其他页面。"
+          <Suspense
+            fallback={
+              <div
+                role="status"
+                className="flex flex-1 items-center justify-center text-xs text-[#666666]"
+              >
+                正在打开页面…
+              </div>
+            }
           >
-            <Suspense
-              fallback={
-                <div
-                  role="status"
-                  className="flex flex-1 items-center justify-center text-xs text-[#666666]"
-                >
-                  正在打开页面…
-                </div>
-              }
+            <RecoverableRenderErrorBoundary
+              boundaryId={`managed.page.${pageView}`}
+              surface="page"
+              resetKey={pageView}
+              title="页面暂时无法打开"
+              description="请重试，或从侧边栏切换到其他页面。"
             >
               {page}
-            </Suspense>
-          </RecoverableRenderErrorBoundary>
+            </RecoverableRenderErrorBoundary>
+          </Suspense>
         </main>
       </div>
     </div>

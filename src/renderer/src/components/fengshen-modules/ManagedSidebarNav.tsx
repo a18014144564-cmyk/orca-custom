@@ -72,6 +72,7 @@ export function resolveFriendlySeatDisplay(user: ManagedUserSummary): {
 export type ManagedSidebarNavProps = {
   onCollapse?: () => void
   onNavigate?: () => void
+  onPrefetchView?: (view: string) => void
 }
 
 const iconButtonClass =
@@ -227,7 +228,8 @@ function ManagedChatHistorySection({
 
 export function ManagedSidebarNav({
   onCollapse,
-  onNavigate
+  onNavigate,
+  onPrefetchView
 }: ManagedSidebarNavProps): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
   const chatActive = activeView === 'terminal'
@@ -249,7 +251,11 @@ export function ManagedSidebarNav({
   }, [dingtalkStore.checking, dingtalkStore.loaded])
 
   function navigate(action: () => void): void {
-    action()
+    if (import.meta.env.VITE_ORCA_MANAGED === '1') {
+      React.startTransition(action)
+    } else {
+      action()
+    }
     onNavigate?.()
   }
 
@@ -263,24 +269,28 @@ export function ManagedSidebarNav({
     {
       label: '模板广场',
       icon: Layers,
+      prefetchView: 'skills',
       selected: activeView === 'skills',
       action: () => appStoreActions.setActiveView('skills')
     },
     {
       label: '定时早报',
       icon: CalendarClock,
+      prefetchView: 'automations',
       selected: activeView === 'automations',
       action: () => appStoreActions.openAutomationsPage()
     },
     {
       label: '数据采集',
       icon: Database,
+      prefetchView: 'artifacts',
       selected: activeView === 'artifacts',
       action: () => appStoreActions.setActiveView('artifacts')
     },
     {
       label: '钉钉连接',
       icon: DingTalkIcon,
+      prefetchView: 'plugins',
       selected: activeView === 'plugins',
       action: () => appStoreActions.openPluginsPage(),
       status: dtConnected ? '已连接' : '未绑定'
@@ -291,6 +301,7 @@ export function ManagedSidebarNav({
     navItems.push({
       label: '额度统计',
       icon: Gauge,
+      prefetchView: 'activity',
       selected: activeView === 'activity',
       action: () => appStoreActions.setActiveView('activity')
     })
@@ -299,6 +310,7 @@ export function ManagedSidebarNav({
     navItems.push({
       label: '平台运维',
       icon: ShieldCheck,
+      prefetchView: 'settings',
       selected: activeView === 'settings',
       action: () => appStoreActions.setActiveView('settings')
     })
@@ -326,6 +338,8 @@ export function ManagedSidebarNav({
               data-testid="sidebar-collection-status"
               data-workspace-board-dismiss=""
               title={syncBadge.detail}
+              onMouseEnter={() => onPrefetchView?.('artifacts')}
+              onFocus={() => onPrefetchView?.('artifacts')}
               onClick={() => navigate(() => appStoreActions.setActiveView('artifacts'))}
               className="flex min-w-0 items-center gap-1.5 text-left"
             >
@@ -363,11 +377,13 @@ export function ManagedSidebarNav({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2">
         <nav aria-label="主导航" className="flex flex-col gap-0.5">
-          {navItems.map(({ label, icon: Icon, selected, action, status }) => (
+          {navItems.map(({ label, icon: Icon, selected, action, status, prefetchView }) => (
             <button
               key={label}
               type="button"
               data-workspace-board-dismiss=""
+              onMouseEnter={prefetchView ? () => onPrefetchView?.(prefetchView) : undefined}
+              onFocus={prefetchView ? () => onPrefetchView?.(prefetchView) : undefined}
               onClick={() => navigate(action)}
               aria-current={selected ? 'page' : undefined}
               className={cn(

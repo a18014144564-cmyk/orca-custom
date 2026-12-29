@@ -1,4 +1,4 @@
-import RFB from '@novnc/novnc'
+import type RFB from '@novnc/novnc'
 
 const VIEWER_PATH = '/orca-auth/remote-viewer/ws'
 const STARTUP_TIMEOUT_MS = 20_000
@@ -34,7 +34,8 @@ export class RemoteDisplayClient {
   constructor(
     private readonly container: HTMLElement,
     { wsPath, ticket }: { wsPath: string; ticket: string },
-    private readonly callbacks: DisplayCallbacks
+    private readonly callbacks: DisplayCallbacks,
+    RfbClass: typeof RFB
   ) {
     const { protocol, host } = window.location
     const scheme =
@@ -64,9 +65,11 @@ export class RemoteDisplayClient {
     socket.addEventListener('close', this.onSocketClose)
 
     try {
-      const rfb = new RFB(container, socket as unknown as ConstructorParameters<typeof RFB>[1], {
-        shared: false
-      })
+      const rfb = new RfbClass(
+        container,
+        socket as unknown as ConstructorParameters<typeof RFB>[1],
+        { shared: false }
+      )
       this.rfb = rfb
       rfb.scaleViewport = true
       rfb.clipViewport = false
@@ -177,4 +180,13 @@ export class RemoteDisplayClient {
       this.callbacks.onDisconnect(translateRemoteDisconnectCode(code, false))
     }
   }
+}
+
+export async function createRemoteDisplayClient(
+  container: HTMLElement,
+  credential: { wsPath: string; ticket: string },
+  callbacks: DisplayCallbacks
+): Promise<RemoteDisplayClient> {
+  const { default: RfbClass } = await import('@novnc/novnc')
+  return new RemoteDisplayClient(container, credential, callbacks, RfbClass)
 }

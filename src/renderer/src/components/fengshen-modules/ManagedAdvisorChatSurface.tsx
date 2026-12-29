@@ -26,6 +26,14 @@ type PrefetchLoader = () => Promise<unknown>
 let loadNativeChatViewImpl: PrefetchLoader = loadNativeChatView
 let nativeChatViewPrefetched = false
 
+function triggerNativeChatViewPrefetch(): void {
+  if (import.meta.env.VITE_ORCA_MANAGED !== '1' || nativeChatViewPrefetched) {
+    return
+  }
+  nativeChatViewPrefetched = true
+  void loadNativeChatViewImpl().catch(() => {})
+}
+
 export function resetManagedAdvisorChatPrefetchForTest(loader?: PrefetchLoader): void {
   nativeChatViewPrefetched = false
   loadNativeChatViewImpl = loader ?? loadNativeChatView
@@ -102,19 +110,23 @@ function ManagedAdvisorWelcome(): React.JSX.Element {
     if (import.meta.env.VITE_ORCA_MANAGED !== '1' || nativeChatViewPrefetched) {
       return
     }
-    const prefetch = (): void => {
-      if (!nativeChatViewPrefetched) {
-        nativeChatViewPrefetched = true
-        void loadNativeChatViewImpl().catch(() => {})
+    let idleId: number | undefined
+    const timerId = window.setTimeout(() => {
+      if (nativeChatViewPrefetched) {
+        return
+      }
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(triggerNativeChatViewPrefetch, { timeout: 2500 })
+      } else {
+        triggerNativeChatViewPrefetch()
+      }
+    }, 2000)
+    return () => {
+      window.clearTimeout(timerId)
+      if (idleId !== undefined) {
+        window.cancelIdleCallback?.(idleId)
       }
     }
-    const supportsIdle = typeof window.requestIdleCallback === 'function'
-    if (supportsIdle && typeof window.cancelIdleCallback === 'function') {
-      const idleId = window.requestIdleCallback(prefetch, { timeout: 1500 })
-      return () => window.cancelIdleCallback(idleId)
-    }
-    const timerId = window.setTimeout(prefetch, 800)
-    return () => window.clearTimeout(timerId)
   }, [])
   React.useLayoutEffect(() => {
     const editor = editorRef.current
@@ -175,6 +187,7 @@ function ManagedAdvisorWelcome(): React.JSX.Element {
             aria-label="经营提问"
             placeholder="问经营盈亏、站点异常或成本偏差…"
             className="block max-h-44 min-h-6 w-full resize-none bg-transparent text-base leading-6 text-[#0D0D0D] outline-none [field-sizing:content] placeholder:text-[#8E8E8E]"
+            onFocus={triggerNativeChatViewPrefetch}
             onChange={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
               const { isComposing, keyCode } = event.nativeEvent
@@ -248,6 +261,7 @@ function ManagedAdvisorWelcome(): React.JSX.Element {
               key={label}
               type="button"
               disabled={creating}
+              onMouseEnter={triggerNativeChatViewPrefetch}
               onClick={() => sendPrompt({ title: label, prompt })}
               className="rounded-full border border-black/[0.08] px-3 py-1.5 text-xs text-[#666666] transition-colors hover:bg-black/[0.04] hover:text-[#0D0D0D] disabled:opacity-50"
             >

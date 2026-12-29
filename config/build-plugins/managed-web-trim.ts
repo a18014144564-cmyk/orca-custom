@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { posix } from 'node:path'
 import type { Plugin } from 'vite'
 import {
@@ -20,6 +21,92 @@ const desktopPrefix = '\0guanlan-trimmed-desktop:'
 const desktopShellPrefix = '\0guanlan-trimmed-desktop-shell:'
 const corePreload = /^(?:web-index|react-vendor|web-boot)(?:-[\w-]+)?\.js$/
 const maxHtmlPreloads = 8
+
+const managedLocaleNamespaces = new Set([
+  'app',
+  'common',
+  'fourZone',
+  'web',
+  'time',
+  'relativeTime',
+  'dialog',
+  'nativeChat',
+  'chat',
+  'markdown'
+])
+const managedComponentNamespaces = new Set([
+  'native-chat',
+  'shared',
+  'toastFallbacks',
+  'agentSessionContinuation',
+  'ui',
+  'markdown',
+  'comment-markdown',
+  'error-boundaries'
+])
+const desktopChatNamespaces = new Set([
+  'workerDock',
+  'automationRun',
+  'usageLimitActions',
+  'builtinSkillDescriptions',
+  'slackMirror',
+  'antigravityAuth',
+  'mcp',
+  'subagents',
+  'botCreateOffer',
+  'botCreated',
+  'botRequest',
+  'clientAsk',
+  'pairedServerAsk',
+  'slashCommandDescriptions',
+  'writeNotice',
+  'notes',
+  'fork',
+  'goalControl',
+  'sideChat',
+  'signInNotice',
+  'rewind'
+])
+const managedAutoKey = /^(?:native|chat|ui|markdown|comment|error|dialog|Confirm|Recoverable)/i
+const zhLocaleAsset = /(?:^|[\\/])src[\\/]i18n[\\/]locales[\\/]zh\.json$/
+
+function isLocaleRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+export function trimManagedLocaleCatalog(catalog: unknown): Record<string, unknown> {
+  if (!isLocaleRecord(catalog)) {
+    return {}
+  }
+  const trimmed = Object.fromEntries(
+    Object.entries(catalog).filter(([key]) => managedLocaleNamespaces.has(key))
+  )
+  if (isLocaleRecord(catalog.components)) {
+    const components = Object.fromEntries(
+      Object.entries(catalog.components).filter(([key]) => managedComponentNamespaces.has(key))
+    )
+    const nativeChat = components['native-chat']
+    if (isLocaleRecord(nativeChat)) {
+      components['native-chat'] = Object.fromEntries(
+        Object.entries(nativeChat).filter(([key]) => !desktopChatNamespaces.has(key))
+      )
+    }
+    trimmed.components = components
+  }
+  if (isLocaleRecord(catalog.auto)) {
+    const auto: Record<string, unknown> = {}
+    if (Object.hasOwn(catalog.auto, 'web')) {
+      auto.web = catalog.auto.web
+    }
+    if (isLocaleRecord(catalog.auto.components)) {
+      auto.components = Object.fromEntries(
+        Object.entries(catalog.auto.components).filter(([key]) => managedAutoKey.test(key))
+      )
+    }
+    trimmed.auto = auto
+  }
+  return trimmed
+}
 
 function trimmedLocale(id: string): string | undefined {
   const locale = /(?:^@(?:renderer)?\/|(?:^|\/)src\/)i18n\/locales\/([\w-]+)\.json$/.exec(
@@ -219,6 +306,22 @@ export function createManagedWebTrimPlugin(options: { enabled?: boolean } = {}):
       if (enabled !== true) {
         return null
       }
+      const path = cleanId(id)
+      const query = id.split('?')[1]?.split('#', 1)[0] ?? ''
+      if (
+        /(?:^|\/)src\/renderer\/src\/i18n\/en-runtime-required\.json$/.test(path) &&
+        !/(?:^|&)url(?:[=&]|$)/.test(query)
+      ) {
+        try {
+          const catalog: unknown = JSON.parse(readFileSync(path, 'utf8'))
+          return JSON.stringify(trimManagedLocaleCatalog(catalog))
+        } catch (error) {
+          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+            return null
+          }
+          throw error
+        }
+      }
       if (id.startsWith(localePrefix) || id === `${desktopPrefix}url`) {
         return emptyUrl
       }
@@ -241,6 +344,31 @@ export function createManagedWebTrimPlugin(options: { enabled?: boolean } = {}):
         return stubManagedChatModule(id.slice(MANAGED_CHAT_PREFIX.length))
       }
       return null
+    },
+    generateBundle(_options, bundle) {
+      if (enabled !== true) {
+        return
+      }
+      for (const [fileName, output] of Object.entries(bundle)) {
+        if (
+          output.type !== 'asset' ||
+          !fileName.endsWith('.json') ||
+          !output.originalFileNames.some((orig) => zhLocaleAsset.test(orig))
+        ) {
+          continue
+        }
+        const source = output.source
+        const json = typeof source === 'string' ? source : Buffer.from(source).toString('utf8')
+        const catalog: unknown = JSON.parse(json)
+        const trimmed = JSON.stringify(trimManagedLocaleCatalog(catalog))
+        if (typeof source === 'string') {
+          output.source = trimmed
+        } else if (Buffer.isBuffer(source)) {
+          output.source = Buffer.from(trimmed)
+        } else {
+          output.source = new TextEncoder().encode(trimmed)
+        }
+      }
     }
   }
 }
