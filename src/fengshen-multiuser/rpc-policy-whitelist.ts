@@ -2,6 +2,9 @@ import { lstatSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { computeAgentSessionPayloadFingerprint } from '../shared/agent-session/lifecycle/operations/agent-session-mutation-envelope'
+import { agentSessionSendFields } from '../shared/agent-session/requests/structured-agent-session-send-mutation'
+import { isOpsReadonlyUser } from './concurrency-and-quota'
+import { resolveOwnedProjectWorktreeDir } from './project-store'
 import { isFloatingWorkspaceSelector } from '../shared/workspace/identity/floating-workspace-worktree'
 import type { FengshenUserContext } from './types'
 import {
@@ -315,6 +318,18 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'fengshen.collection.advisorContext': { kind: 'fengshen_custom' },
     'fengshen.persona.get': { kind: 'fengshen_custom' },
     'fengshen.persona.update': { kind: 'fengshen_custom' },
+    'fengshen.projects.list': { kind: 'fengshen_custom' },
+    'fengshen.projects.createGroup': { kind: 'fengshen_custom' },
+    'fengshen.projects.renameGroup': { kind: 'fengshen_custom' },
+    'fengshen.projects.deleteGroup': { kind: 'fengshen_custom' },
+    'fengshen.projects.create': { kind: 'fengshen_custom' },
+    'fengshen.projects.update': { kind: 'fengshen_custom' },
+    'fengshen.projects.delete': { kind: 'fengshen_custom' },
+    'fengshen.projects.bindSession': { kind: 'fengshen_custom' },
+    'fengshen.projects.files.list': { kind: 'fengshen_custom' },
+    'fengshen.projects.files.uploadChunk': { kind: 'fengshen_custom' },
+    'fengshen.projects.files.downloadChunk': { kind: 'fengshen_custom' },
+    'fengshen.projects.files.delete': { kind: 'fengshen_custom' },
     'fengshen.auth.me': { kind: 'fengshen_custom' },
     'fengshen.account.changePassword': { kind: 'fengshen_custom' },
     'fengshen.teamMembers.overview': { kind: 'fengshen_custom' },
@@ -636,13 +651,44 @@ export function validateSendMessagePaths(args: {
  *  - Locks/rewrites `worktree` to `path:<callerCanonicalWorkspace>` and rejects explicit foreign paths.
  *  - Validates `firstMessage.body` image-ref & skills paths (P1-1).
  */
+export function refreshAgentSessionPayloadFingerprint(
+  method: 'agentSession.create' | 'agentSession.send' | 'agentSession.sendRecorded',
+  params: Record<string, unknown>
+): void {
+  const env = params.envelope
+  if (!isPlainObject(env) || typeof env.sessionId !== 'string' || typeof env.payloadFingerprint !== 'string') {
+    return
+  }
+  if (method === 'agentSession.create' ? typeof params.agent !== 'string' : !isPlainObject(params.body)) {
+    return
+  }
+  const fields = method === 'agentSession.create'
+    ? {
+        worktree: params.worktree,
+        agent: params.agent,
+        resumeFrom: params.resumeFrom,
+        forkFrom: params.forkFrom,
+        tabId: params.tabId,
+        firstMessage: params.firstMessage,
+        optionsMode: params.optionsMode,
+        options: params.options,
+        userConversationName: params.userConversationName
+      }
+    : agentSessionSendFields(params as Parameters<typeof agentSessionSendFields>[0])
+  env.payloadFingerprint = computeAgentSessionPayloadFingerprint({
+    method: method === 'agentSession.create' ? method : 'agentSession.send',
+    sessionId: env.sessionId,
+    fields
+  })
+}
+
 export function validateCreateSessionRpcParams(args: {
   tenantRoot: string
   sharedSkillsDir: string
   user: FengshenUserContext
   params: Record<string, unknown>
   ownershipStore: PrivateResourceOwnershipStore
-}): void {
+}): string | null {
   const p = args.params
   for (const forbiddenKey of [
     'accountHome',
@@ -681,13 +727,18 @@ export function validateCreateSessionRpcParams(args: {
   // `envelope.payloadFingerprint` never conflicts (`resolveRuntimeFileTarget` resolves floating
   // to this employee's canonical workspaceDir via `resolveManagedMultiUserAuthorizedRoot`).
   let keepWorktreeUnchanged = false
+  let project: ReturnType<typeof resolveOwnedProjectWorktreeDir> = null
   if (typeof p.worktree === 'string' && p.worktree.trim().length > 0) {
     const wt = p.worktree.trim()
     if (isFloatingWorkspaceSelector(wt) || wt === 'floating' || wt === 'id:floating') {
       keepWorktreeUnchanged = true
     } else if (wt.startsWith('path:')) {
       const candidate = wt.slice('path:'.length)
-      if (candidate !== '/workspace' && candidate !== 'workspace') {
+      project = resolveOwnedProjectWorktreeDir(args.tenantRoot, args.user.userId, candidate)
+      if (project && isOpsReadonlyUser(args.user)) {
+        throw new MultiUserAccessError('forbidden', '运维巡检账号无权访问个人项目。')
+      }
+      if (!project && candidate !== '/workspace' && candidate !== 'workspace') {
         assertPathInsideRoot(canonicalWorkspace, candidate)
       }
     } else if (wt !== 'default' && wt !== 'workspace') {
@@ -696,35 +747,10 @@ export function validateCreateSessionRpcParams(args: {
     }
   }
   if (!keepWorktreeUnchanged) {
-    const targetWorktree = `path:${canonicalWorkspace}`
-    const worktreeChanged = p.worktree !== targetWorktree
-    p.worktree = targetWorktree
-    // Recompute payloadFingerprint if worktree was normalized so official handler never throws payload_conflict.
-    if (
-      worktreeChanged &&
-      p.envelope &&
-      typeof p.envelope === 'object' &&
-      !Array.isArray(p.envelope) &&
-      typeof (p.envelope as Record<string, unknown>).sessionId === 'string' &&
-      typeof (p.envelope as Record<string, unknown>).payloadFingerprint === 'string' &&
-      typeof p.agent === 'string'
-    ) {
-      const envObj = p.envelope as Record<string, unknown>
-      envObj.payloadFingerprint = computeAgentSessionPayloadFingerprint({
-        method: 'agentSession.create',
-        sessionId: String(envObj.sessionId),
-        fields: {
-          worktree: p.worktree,
-          agent: p.agent,
-          resumeFrom: p.resumeFrom,
-          forkFrom: p.forkFrom,
-          tabId: p.tabId,
-          firstMessage: p.firstMessage,
-          optionsMode: p.optionsMode,
-          options: p.options,
-          userConversationName: p.userConversationName
-        }
-      })
+    const targetWorktree = `path:${project?.canonicalProjectDir ?? canonicalWorkspace}`
+    if (p.worktree !== targetWorktree) {
+      p.worktree = targetWorktree
+      refreshAgentSessionPayloadFingerprint('agentSession.create', p)
     }
   }
 
@@ -741,6 +767,7 @@ export function validateCreateSessionRpcParams(args: {
       })
     }
   }
+  return project?.projectId ?? null
 }
 
 /**
