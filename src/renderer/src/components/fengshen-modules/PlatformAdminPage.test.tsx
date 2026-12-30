@@ -394,7 +394,7 @@ describe('平台运维面板', () => {
     expect(screen.getByText('临近预警 1 家 · 已用尽 1 家')).toBeTruthy()
     expect(tenantRow('外部企业').getByText('临近上限')).toBeTruthy()
     expect(tenantRow('待启用企业').getByText('已用尽')).toBeTruthy()
-    for (const name of ['停用客户', '启用客户', '同步权限视图', '调整月额度', '新增客户']) {
+    for (const name of ['停用客户', '启用客户', '同步权限视图', '调整月额度', '新增客户', '管理老板']) {
       expect(screen.queryByRole('button', { name })).toBeNull()
     }
     expect(screen.queryByRole('dialog', { name: '调整月额度' })).toBeNull()
@@ -413,6 +413,7 @@ describe('平台运维面板', () => {
     expect(screen.queryByRole('button', { name: '同步权限视图' })).toBeNull()
     expect(screen.queryByRole('button', { name: '调整月额度' })).toBeNull()
     expect(screen.queryByRole('button', { name: '新增客户' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '管理老板' })).toBeNull()
     expect(screen.queryByRole('dialog', { name: '调整月额度' })).toBeNull()
     expect(screen.queryByRole('dialog', { name: '新增客户' })).toBeNull()
     expect(screen.queryByRole('heading', { name: '调度与浏览器池配置' })).toBeNull()
@@ -889,5 +890,223 @@ describe('新增客户', () => {
       bossName: '', monthlyQuota: 5_000_000, agencyId: null
     })
     expect(await screen.findByRole('dialog', { name: '客户空间已开通' })).toBeTruthy()
+  })
+})
+
+const bossListInitial = [
+  {
+    userId: 7, username: '13800000001', displayName: '张老板', isActive: true,
+    createdAt: null, lastLoginAt: null, mustChangePassword: false
+  },
+  {
+    userId: 8, username: 'Old.Boss', displayName: '', isActive: false,
+    createdAt: null, lastLoginAt: null, mustChangePassword: true
+  }
+]
+const newBossResult = {
+  ok: true,
+  tenantId: otherId,
+  userId: 9,
+  username: '13142841002',
+  displayName: '',
+  tempPassword: 'Zx9kQ2vLm47p',
+  passwordGenerated: true,
+  isActive: true,
+  accessSyncPending: false
+}
+
+function mockBossesRpc(options: {
+  bosses?: typeof bossListInitial
+  updatedBosses?: typeof bossListInitial
+  createResult?: typeof newBossResult
+  createError?: Error
+  listError?: Error
+} = {}) {
+  let listCalls = 0
+  mocks.rpc.mockImplementation(async (method) => {
+    switch (method) {
+      case `${prefix}overview`:
+        return makeOverview('superadmin')
+      case `${prefix}listTenantBosses`:
+        listCalls += 1
+        if (options.listError && listCalls === 1) {
+          throw options.listError
+        }
+        return {
+          ok: true,
+          tenantId: otherId,
+          bosses: listCalls > 1 && options.updatedBosses ? options.updatedBosses : (options.bosses ?? bossListInitial)
+        }
+      case `${prefix}createTenantBoss`:
+        if (options.createError) {
+          throw options.createError
+        }
+        return options.createResult ?? newBossResult
+      default:
+        throw new Error('unexpected method')
+    }
+  })
+}
+
+async function openBossesDialog(rowName = '外部企业') {
+  mocks.user = { is_superadmin: true }
+  const page = render(<PlatformAdminPage />)
+  expect(await screen.findByText('最高总管')).toBeTruthy()
+  const trigger = tenantRow(rowName).getByRole('button', { name: '管理老板' })
+  fireEvent.click(trigger)
+  const dialog = screen.getByRole('dialog', { name: `管理老板 · ${rowName}` })
+  return { ...page, trigger, dialog, form: within(dialog) }
+}
+
+describe('管理老板', () => {
+  it('总管打开弹窗自动加载已有老板，居中弹窗并管理焦点', async () => {
+    mockBossesRpc()
+    const { container, trigger, dialog, form } = await openBossesDialog()
+    expect(dialog.getAttribute('aria-modal')).toBe('true')
+    expect(dialog.parentElement?.parentElement).toBe(document.body)
+    expect(dialog.parentElement?.classList.contains('place-items-center')).toBe(true)
+    expect(container.firstElementChild?.hasAttribute('inert')).toBe(true)
+    expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}listTenantBosses`, { tenantId: otherId })
+    expect(await form.findByText('张老板')).toBeTruthy()
+    expect(form.getByText('13800000001')).toBeTruthy()
+    expect(form.getByText('Old.Boss')).toBeTruthy()
+    expect(form.getByText('未填写姓名')).toBeTruthy()
+    expect(form.getByText('启用中')).toBeTruthy()
+    expect(form.getByText('已停用')).toBeTruthy()
+    expect(document.activeElement).toBe(form.getByRole('textbox', { name: '老板登录账号' }))
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(container.firstElementChild?.hasAttribute('inert')).toBe(false)
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('手机号留空密码新增老板，展示一次性登录信息并自动刷新列表', async () => {
+    const updatedBosses = [
+      ...bossListInitial,
+      {
+        userId: 9, username: newBossResult.username, displayName: '', isActive: true,
+        createdAt: null, lastLoginAt: null, mustChangePassword: true
+      }
+    ]
+    mockBossesRpc({ updatedBosses })
+    const { trigger, dialog, form } = await openBossesDialog()
+    expect(await form.findByText('张老板')).toBeTruthy()
+    const username = form.getByRole('textbox', { name: '老板登录账号' })
+    expect(username).toHaveProperty('placeholder', '支持 11 位手机号或字母数字开头的登录账号')
+    fireEvent.change(username, { target: { value: '13142841002' } })
+    const password = form.getByRole('textbox', { name: '初始密码（选填）' })
+    expect(password).toHaveProperty('placeholder', '留空自动生成安全初始密码')
+    fireEvent.click(form.getByRole('button', { name: '新增老板' }))
+    expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}createTenantBoss`, {
+      tenantId: otherId, username: '13142841002', displayName: '', password: ''
+    })
+    expect(await form.findByText('老板账号已开通')).toBeTruthy()
+    expect(form.getByText(newBossResult.tempPassword)).toBeTruthy()
+    expect(form.getByText('初始密码由系统自动生成')).toBeTruthy()
+    expect(form.getByText(/初始密码仅显示这一次，关闭后无法再次查看/)).toBeTruthy()
+    const listRegion = within(dialog).getByRole('region', { name: '已有老板' })
+    await waitFor(() => expect(within(listRegion).getByText('13142841002')).toBeTruthy())
+    expect(mocks.rpc.mock.calls.filter(([method]) => method === `${prefix}listTenantBosses`)).toHaveLength(2)
+    const loginUrl = window.location.origin ? `${window.location.origin}/orca/` : '/orca/'
+    const card = form.getByRole('region', { name: '开通结果' })
+    expect(card.textContent).toContain('外部企业')
+    expect(card.textContent).toContain(loginUrl)
+    expect(card.textContent?.replace(loginUrl, '').replace(newBossResult.tempPassword, '')).not.toMatch(forbiddenText)
+
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    fireEvent.click(form.getByRole('button', { name: '一键复制' }))
+    expect(await form.findByText('已复制登录信息')).toBeTruthy()
+    const copied = writeText.mock.lastCall?.[0] ?? ''
+    for (const line of [
+      '客户名称：外部企业',
+      `登录网址：${loginUrl}`,
+      `老板登录账号：${newBossResult.username}`,
+      `一次性初始密码：${newBossResult.tempPassword}`
+    ]) expect(copied.split('\n')).toContain(line)
+    expect(copied.replace(loginUrl, '').replace(newBossResult.tempPassword, '')).not.toMatch(forbiddenText)
+
+    fireEvent.click(form.getByRole('button', { name: '继续新增老板' }))
+    for (const input of form.getAllByRole('textbox')) {
+      expect(input).toHaveProperty('value', '')
+    }
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.body.textContent).not.toContain(newBossResult.tempPassword)
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('显式密码与老板姓名原样透传提交', async () => {
+    mockBossesRpc({
+      createResult: {
+        ...newBossResult, username: 'New.Boss-2', displayName: '王老板',
+        tempPassword: 'Abcdef123456', passwordGenerated: false
+      }
+    })
+    const { form } = await openBossesDialog()
+    expect(await form.findByText('张老板')).toBeTruthy()
+    fireEvent.change(form.getByRole('textbox', { name: '老板登录账号' }), { target: { value: 'New.Boss-2' } })
+    fireEvent.change(form.getByRole('textbox', { name: '老板姓名（选填）' }), { target: { value: ' 王老板 ' } })
+    fireEvent.change(form.getByRole('textbox', { name: '初始密码（选填）' }), { target: { value: 'Abcdef123456' } })
+    fireEvent.click(form.getByRole('button', { name: '新增老板' }))
+    expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}createTenantBoss`, {
+      tenantId: otherId, username: 'New.Boss-2', displayName: '王老板', password: 'Abcdef123456'
+    })
+    expect(await form.findByText('老板账号已开通')).toBeTruthy()
+    expect(form.getByText('王老板', { selector: 'dd' })).toBeTruthy()
+    expect(form.getByText('初始密码为本次手动填写')).toBeTruthy()
+    expect(form.getByText('Abcdef123456')).toBeTruthy()
+  })
+
+  it('非法账号、非法姓名或过短密码前端拦截，不发出新增请求', async () => {
+    mockBossesRpc()
+    const { form } = await openBossesDialog()
+    expect(await form.findByText('张老板')).toBeTruthy()
+    const username = form.getByRole('textbox', { name: '老板登录账号' })
+    const displayName = form.getByRole('textbox', { name: '老板姓名（选填）' })
+    const password = form.getByRole('textbox', { name: '初始密码（选填）' })
+    const submit = form.getByRole('button', { name: '新增老板' })
+    fireEvent.change(username, { target: { value: 'boss..name' } })
+    fireEvent.click(submit)
+    expect(form.getByRole('alert').textContent).toContain('老板登录账号格式不正确')
+    fireEvent.change(username, { target: { value: '13142841002' } })
+    fireEvent.change(displayName, { target: { value: '张“宁”' } })
+    fireEvent.click(submit)
+    expect(form.getByRole('alert').textContent).toContain('请填写 1 至 30 个常规字符的老板姓名')
+    fireEvent.change(displayName, { target: { value: '' } })
+    fireEvent.change(password, { target: { value: '12345' } })
+    fireEvent.click(submit)
+    expect(form.getByRole('alert').textContent).toContain('初始密码长度须为 6～128 位')
+    expect(form.getByRole('alert').textContent).not.toMatch(forbiddenText)
+    expect(mocks.rpc.mock.calls.some(([method]) => method === `${prefix}createTenantBoss`)).toBe(false)
+  })
+
+  it('重复账号错误在弹窗内提示，保留输入且不关闭弹窗', async () => {
+    mockBossesRpc({ createError: new Error('该老板登录账号已存在，请更换后重试。') })
+    const { dialog, form } = await openBossesDialog()
+    expect(await form.findByText('张老板')).toBeTruthy()
+    fireEvent.change(form.getByRole('textbox', { name: '老板登录账号' }), { target: { value: '13142841002' } })
+    fireEvent.click(form.getByRole('button', { name: '新增老板' }))
+    expect(await form.findByRole('alert')).toHaveProperty('textContent', '该老板登录账号已存在，请更换后重试。')
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    expect(form.getByRole('textbox', { name: '老板登录账号' })).toHaveProperty('value', '13142841002')
+    expect(form.queryByText('老板账号已开通')).toBeNull()
+  })
+
+  it('列表加载失败展示大白话提示并可重新加载', async () => {
+    mockBossesRpc({ listError: new Error(internalDetails) })
+    const { dialog, form } = await openBossesDialog()
+    expect(await form.findByRole('alert')).toHaveProperty('textContent', '未能读取已有老板，请稍后重试。')
+    expect(document.body.textContent).not.toMatch(forbiddenText)
+    fireEvent.click(form.getByRole('button', { name: '重新加载' }))
+    expect(await form.findByText('张老板')).toBeTruthy()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('空列表展示占位提示', async () => {
+    mockBossesRpc({ bosses: [] })
+    const { form } = await openBossesDialog()
+    expect(await form.findByText('暂未查询到老板账号')).toBeTruthy()
   })
 })

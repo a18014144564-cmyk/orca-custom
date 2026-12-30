@@ -81,7 +81,9 @@ import {
 import { PersonaValidationError, readEmployeePersona, updateEmployeePersona } from './persona-store'
 import {
   PlatformAdminBridgeError,
+  createPlatformAdminTenantBossLoopback,
   fetchPlatformAdminOverviewLoopback,
+  listPlatformAdminTenantBossesLoopback,
   onboardPlatformAdminTenantLoopback,
   requirePlatformAdminTier,
   setPlatformAdminTenantQuotaLoopback,
@@ -89,6 +91,7 @@ import {
   syncPlatformAdminTenantSeatsLoopback,
   triggerPlatformAdminCollectionLoopback,
   updatePlatformAdminSchedulerConfigLoopback,
+  type PlatformAdminCreateTenantBossInput,
   type PlatformAdminLoopbackOptions,
   type PlatformAdminOnboardTenantInput,
   type PlatformAdminSchedulerUpdateInput
@@ -1180,7 +1183,9 @@ export class FengshenMultiUserController {
         case 'fengshen.platformAdmin.setTenantQuota':
         case 'fengshen.platformAdmin.onboardTenant':
         case 'fengshen.platformAdmin.updateSchedulerConfig':
-        case 'fengshen.platformAdmin.syncTenantSeats': {
+        case 'fengshen.platformAdmin.syncTenantSeats':
+        case 'fengshen.platformAdmin.listTenantBosses':
+        case 'fengshen.platformAdmin.createTenantBoss': {
           const method = request.method
           requirePlatformAdminTier(
             user,
@@ -1242,6 +1247,25 @@ export class FengshenMultiUserController {
             case 'fengshen.platformAdmin.syncTenantSeats':
               result = await syncPlatformAdminTenantSeatsLoopback({ ...options, tenantId })
               break
+            case 'fengshen.platformAdmin.listTenantBosses':
+              result = await listPlatformAdminTenantBossesLoopback({ ...options, tenantId })
+              break
+            case 'fengshen.platformAdmin.createTenantBoss': {
+              const input: PlatformAdminCreateTenantBossInput = {
+                tenantId,
+                username: typeof p.username === 'string' ? p.username : '',
+                displayName:
+                  typeof p.displayName === 'string' || p.displayName === null || p.displayName === undefined
+                    ? p.displayName
+                    : null,
+                password:
+                  typeof p.password === 'string' || p.password === null || p.password === undefined
+                    ? p.password
+                    : null
+              }
+              result = await createPlatformAdminTenantBossLoopback({ ...options, input })
+              break
+            }
           }
           return { handled: true, ok: true, result }
         }
