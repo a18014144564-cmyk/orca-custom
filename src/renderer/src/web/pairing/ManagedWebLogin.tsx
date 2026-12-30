@@ -10,7 +10,12 @@ import {
   GUANLAN_PRODUCT_TITLE,
   GuanlanSealLogo
 } from '@/components/fengshen-modules/GuanlanBrand'
-import { sanitizeUiErrorMessage } from '@/components/fengshen-modules/types'
+import {
+  clearStoredManagedUserSummary,
+  sanitizeUiErrorMessage,
+  writeStoredManagedUserSummary,
+  type ManagedUserSummary
+} from '@/components/fengshen-modules/types'
 import { syncManagedWebDocumentTitle } from '../pwa/managed-web-pwa'
 import { WebRuntimeClient } from '../runtime/client/web-runtime-client'
 import { consumeManagedAuthNotice } from '../runtime/client/web-runtime-session'
@@ -32,13 +37,7 @@ type AuthGateSuccess = {
   tenantName?: string
   displayName?: string
   collectUrl?: string
-  userContext?: {
-    user_id?: number
-    username?: string
-    role?: string
-    is_boss?: boolean
-    scope_mode?: string
-  }
+  userContext?: ManagedUserSummary
 }
 
 type AuthGateError = {
@@ -137,16 +136,6 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
         }
         throw new Error(serverMessage ?? `登录失败（${response.status}），请检查账号密码后重试。`)
       }
-      if (payload.userContext) {
-        try {
-          window.sessionStorage.setItem(
-            'orca.managedUserContext',
-            JSON.stringify({ ...payload.userContext, tenantName: payload.tenantName })
-          )
-        } catch {
-          // Ignore storage restrictions in private browsing modes.
-        }
-      }
       const offer = parseWebPairingInput(payload.pairingUrl)
       if (!offer || offer.scope === 'mobile') {
         throw new Error('登录凭证无效，请联系管理员检查服务配置。')
@@ -174,6 +163,11 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
           runtimeId: statusResponse._meta.runtimeId,
           lastUsedAt: Date.now()
         })
+        if (payload.userContext) {
+          writeStoredManagedUserSummary({ ...payload.userContext, tenantName: payload.tenantName })
+        } else {
+          clearStoredManagedUserSummary()
+        }
         setPassword('')
         onConnected()
       } finally {

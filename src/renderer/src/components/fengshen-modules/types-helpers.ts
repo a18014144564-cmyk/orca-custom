@@ -91,16 +91,16 @@ export function getModuleReportFilterKeys(mod?: UiModuleItem | null): {
         'begindate',
         'bizdatestart'
       ],
-      /(?:起始|开始|起点|起算|起日)/,
+      /(?:\u8d77\u59cb|\u5f00\u59cb|\u8d77\u70b9|\u8d77\u7b97|\u8d77\u65e5)/,
       true
     ),
     end: find(
       ['enddate', 'dateend', 'dateto', 'todate', 'end', 'bizdateend'],
-      /(?:结束|截止|终止|终点|止日)/,
+      /(?:\u7ed3\u675f|\u622a\u6b62|\u7ec8\u6b62|\u7ec8\u70b9|\u6b62\u65e5)/,
       true
     ),
-    city: find(['city', 'cityname'], /城市/),
-    business: find(['deliveryline', 'business', 'businessline'], /业务线/)
+    city: find(['city', 'cityname'], /\u57ce\u5e02/),
+    business: find(['deliveryline', 'business', 'businessline'], /\u4e1a\u52a1\u7ebf/)
   }
 }
 
@@ -108,8 +108,9 @@ const RAW_LEAK_RE =
   /\b(SELECT|FROM|WHERE|JOIN|INSERT|UPDATE|DELETE|tenant_ai_views|tenant_business|seat_u\d+|fee_daily_bill|station_daily_operation|pg_catalog|Traceback|TypeError|ReferenceError|SyntaxError|ECONNREFUSED|at\s+\S+\.(?:ts|js|py):\d+)\b/i
 
 const AUTH_PAIRING_LEAK_RE =
-  /配对链接|配对码|pairing(?:\s+(?:link|code|url))?|ORCA_ALLOW_INSECURE_WEB_PAIRING|\bunauthorized\b|token\s*(?:expired|invalid|revoked)|invalid\s+token|device[-_\s]?(?:revoked|downgraded)|未授权|令牌(?:已)?(?:过期|失效)/i
-const MANAGED_RAW_LEAK_RE = /\b(?:orcad?|opencode|codex|claude|antigravity|tokenswitch)\b|风神账号/i
+  /\u914d\u5bf9\u94fe\u63a5|\u914d\u5bf9\u7801|pairing(?:\s+(?:link|code|url))?|ORCA_ALLOW_INSECURE_WEB_PAIRING|\bunauthorized\b|token\s*(?:expired|invalid|revoked)|invalid\s+token|device[-_\s]?(?:revoked|downgraded)|\u672a\u6388\u6743|\u4ee4\u724c(?:\u5df2)?(?:\u8fc7\u671f|\u5931\u6548)/i
+const MANAGED_RAW_LEAK_RE =
+  /\b(?:orcad?|opencode|codex|claude|antigravity|tokenswitch)\b|\u98ce\u795e\u8d26\u53f7/i
 
 /**
  * Ensures NO SQL statements, internal table names, or English stack traces ever appear in UI.
@@ -155,16 +156,115 @@ export function buildBossPromoteConfirmPayload(
   }
 }
 
-export function readStoredManagedUserSummary(): ManagedUserSummary {
+const MANAGED_USER_SUMMARY_KEY = 'orca.managedUserContext'
+const managedUserSummaryListeners = new Set<() => void>()
+
+type SummaryStorage = 'sessionStorage' | 'localStorage'
+
+function readSummaryStorage(storage: SummaryStorage): string | null {
   try {
-    const raw = window.sessionStorage.getItem('orca.managedUserContext')
-    if (!raw) {
-      return {}
-    }
-    const parsed = JSON.parse(raw) as ManagedUserSummary
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    return window[storage].getItem(MANAGED_USER_SUMMARY_KEY)
   } catch {
-    return {}
+    return null
+  }
+}
+
+function updateSummaryStorage(storage: SummaryStorage, raw: string | null): void {
+  try {
+    if (raw === null) {
+      window[storage].removeItem(MANAGED_USER_SUMMARY_KEY)
+    } else {
+      window[storage].setItem(MANAGED_USER_SUMMARY_KEY, raw)
+    }
+  } catch {
+    return
+  }
+}
+
+function parseSummary(raw: string | null): ManagedUserSummary | null {
+  try {
+    const value: unknown = raw ? JSON.parse(raw) : null
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as ManagedUserSummary)
+      : null
+  } catch {
+    return null
+  }
+}
+
+export function readStoredManagedUserSummary(): ManagedUserSummary {
+  const session = parseSummary(readSummaryStorage('sessionStorage'))
+  if (session) {
+    return session
+  }
+  const shared = readSummaryStorage('localStorage')
+  const summary = parseSummary(shared)
+  if (summary) {
+    updateSummaryStorage('sessionStorage', shared)
+  }
+  return summary ?? {}
+}
+
+function notifyManagedUserSummaryListeners(): void {
+  for (const listener of managedUserSummaryListeners) {
+    listener()
+  }
+}
+
+export function writeStoredManagedUserSummary(summary: ManagedUserSummary): void {
+  const previous = readStoredManagedUserSummary()
+  const sameUser =
+    !(previous.user_id && summary.user_id && previous.user_id !== summary.user_id) &&
+    !(previous.username && summary.username && previous.username !== summary.username)
+  const raw = JSON.stringify({
+    user_id: summary.user_id,
+    username: summary.username,
+    displayName: summary.displayName,
+    role: summary.role,
+    role_codes: summary.role_codes,
+    can_manage_accounts: summary.can_manage_accounts,
+    canManageAccounts: summary.canManageAccounts,
+    is_boss: summary.is_boss,
+    is_superadmin: summary.is_superadmin,
+    ops_readonly: summary.ops_readonly,
+    mustChangePassword: summary.mustChangePassword,
+    scope_mode: summary.scope_mode,
+    tenantName: summary.tenantName ?? (sameUser ? previous.tenantName : undefined),
+    collectUrl: summary.collectUrl,
+    collectStatus: summary.collectStatus,
+    lastSyncLabel: summary.lastSyncLabel
+  })
+  updateSummaryStorage('sessionStorage', raw)
+  updateSummaryStorage('localStorage', raw)
+  notifyManagedUserSummaryListeners()
+}
+
+export function clearStoredManagedUserSummary(): void {
+  updateSummaryStorage('sessionStorage', null)
+  updateSummaryStorage('localStorage', null)
+  notifyManagedUserSummaryListeners()
+}
+
+function handleManagedUserSummaryStorage(event: StorageEvent): void {
+  if (event.key !== MANAGED_USER_SUMMARY_KEY) {
+    return
+  }
+  if (!event.storageArea || event.storageArea === window.localStorage) {
+    updateSummaryStorage('sessionStorage', readSummaryStorage('localStorage'))
+  }
+  notifyManagedUserSummaryListeners()
+}
+
+export function subscribeManagedUserSummary(listener: () => void): () => void {
+  if (managedUserSummaryListeners.size === 0) {
+    window.addEventListener('storage', handleManagedUserSummaryStorage)
+  }
+  managedUserSummaryListeners.add(listener)
+  return () => {
+    managedUserSummaryListeners.delete(listener)
+    if (managedUserSummaryListeners.size === 0) {
+      window.removeEventListener('storage', handleManagedUserSummaryStorage)
+    }
   }
 }
 

@@ -7,7 +7,9 @@ export {
   readStoredManagedUserSummary,
   resolveDataSyncBadgeState,
   sanitizeModuleRunParams,
-  sanitizeUiErrorMessage
+  sanitizeUiErrorMessage,
+  writeStoredManagedUserSummary,
+  clearStoredManagedUserSummary
 } from './types-helpers'
 
 export type ManagedUserSummary = {
@@ -19,6 +21,8 @@ export type ManagedUserSummary = {
   canManageAccounts?: boolean
   is_boss?: boolean
   is_superadmin?: boolean
+  ops_readonly?: boolean
+  mustChangePassword?: boolean
   scope_mode?: string
   tenantName?: string
   displayName?: string
@@ -26,6 +30,10 @@ export type ManagedUserSummary = {
   collectStatus?: 'ok' | 'paused' | 'expired'
   lastSyncLabel?: string
 }
+
+export type UiChangePasswordInput = { currentPassword: string; newPassword: string }
+
+export type UiChangePasswordResult = { ok: true; reloginRequired: true; accessSyncPending?: true }
 
 export type UiTeamStationItem = {
   sourceAccount: string

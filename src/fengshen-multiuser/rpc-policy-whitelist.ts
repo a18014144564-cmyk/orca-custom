@@ -315,6 +315,8 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'fengshen.collection.advisorContext': { kind: 'fengshen_custom' },
     'fengshen.persona.get': { kind: 'fengshen_custom' },
     'fengshen.persona.update': { kind: 'fengshen_custom' },
+    'fengshen.auth.me': { kind: 'fengshen_custom' },
+    'fengshen.account.changePassword': { kind: 'fengshen_custom' },
     'fengshen.teamMembers.overview': { kind: 'fengshen_custom' },
     'fengshen.teamMembers.create': { kind: 'fengshen_custom' },
     'fengshen.teamMembers.update': { kind: 'fengshen_custom' },

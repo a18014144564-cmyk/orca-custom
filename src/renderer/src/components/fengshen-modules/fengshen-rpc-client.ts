@@ -20,12 +20,26 @@ import {
 import { syncManagedWebDocumentTitle } from '@/web/pwa/managed-web-pwa'
 import {
   sanitizeUiErrorMessage,
+  type ManagedUserSummary,
+  type UiChangePasswordInput,
+  type UiChangePasswordResult,
   type UiTeamMemberCreateInput,
   type UiTeamMemberMutationResult,
   type UiTeamMemberPasswordResult,
   type UiTeamMembersOverview,
   type UiTeamMemberUpdateInput
 } from './types'
+import { clearStoredManagedUserSummary } from './types-helpers'
+
+export function fetchFengshenAuthMe(): Promise<ManagedUserSummary> {
+  return callFengshenRpc('fengshen.auth.me')
+}
+
+export function changeFengshenOwnPassword(
+  input: UiChangePasswordInput
+): Promise<UiChangePasswordResult> {
+  return callFengshenRpc('fengshen.account.changePassword', input)
+}
 
 export function fetchFengshenTeamMembersOverview(): Promise<UiTeamMembersOverview> {
   return callFengshenRpc('fengshen.teamMembers.overview')
@@ -278,16 +292,19 @@ export function recheckFengshenRemoteLogin(): Promise<UiRemoteLoginRecheckResult
   return callFengshenRpc('fengshen.collection.remoteLoginRecheck')
 }
 
-export function logoutManagedWebSession(): void {
+export function logoutManagedWebSession(notice?: string): void {
   try {
     removeActiveRuntimeEnvironment()
   } catch {
     // Best-effort cleanup before navigating back to login.
   }
+  clearStoredManagedUserSummary()
   try {
-    window.sessionStorage.removeItem('orca.managedUserContext')
-    window.sessionStorage.removeItem('orca.managedChatSessions')
     window.sessionStorage.removeItem(MANAGED_AUTH_NOTICE_STORAGE_KEY)
+    if (notice !== undefined) {
+      window.sessionStorage.setItem(MANAGED_AUTH_NOTICE_STORAGE_KEY, notice)
+    }
+    window.sessionStorage.removeItem('orca.managedChatSessions')
   } catch {
     // Ignore storage restrictions.
   }

@@ -21,6 +21,7 @@ import { isWebRuntimeUnauthorizedError } from './web-runtime-client-error'
 import { registerActiveWebEnvironmentReader } from './web-active-environment-ref'
 
 import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { clearStoredManagedUserSummary } from '@/components/fengshen-modules/types-helpers'
 import { translate } from '@/i18n/i18n'
 
 export const MANAGED_AUTH_NOTICE_STORAGE_KEY = 'orca.managedAuthNotice'
@@ -51,7 +52,7 @@ export function triggerManagedAuthExpiredLogout(reason?: string): boolean {
         reason?.trim() || DEFAULT_MANAGED_AUTH_EXPIRED_NOTICE
       )
     )
-    bestEffort(() => window.sessionStorage.removeItem('orca.managedUserContext'))
+    bestEffort(clearStoredManagedUserSummary)
     bestEffort(() => window.sessionStorage.removeItem('orca.managedChatSessions'))
   }
   bestEffort(removeActiveRuntimeEnvironment)

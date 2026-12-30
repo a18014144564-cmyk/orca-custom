@@ -26,6 +26,26 @@ export function canManageTeamMembersUser(user: FengshenUserContext): boolean {
   )
 }
 
+export function buildAuthMeSummary(
+  user: FengshenUserContext,
+  extra?: { mustChangePassword?: boolean; tenantName?: string }
+) {
+  return {
+    user_id: user.userId,
+    username: user.username,
+    displayName: user.displayName || user.username,
+    role: user.role,
+    role_codes: [...user.roleCodes],
+    is_boss: user.isBoss === true,
+    can_manage_accounts: canManageTeamMembersUser(user),
+    is_superadmin: user.isSuperAdmin === true,
+    ops_readonly: isOpsReadonlyUser(user),
+    mustChangePassword: extra?.mustChangePassword ?? (user.mustChangePassword === true),
+    scope_mode: user.scopeMode,
+    ...(extra?.tenantName ? { tenantName: extra.tenantName } : {})
+  }
+}
+
 export function requireTeamMembersManager(user: FengshenUserContext): void {
   if (!canManageTeamMembersUser(user)) {
     throw new TeamMembersBridgeError(
@@ -89,6 +109,36 @@ export type TeamMembersLoopbackOptions = {
 
 type Fields = Record<string, unknown>
 const internalPath = '/internal/team-members'
+const ownPasswordPath = '/internal/account/change-password'
+const passwordControlRe = /[\p{Cc}\u2028\u2029]/u
+const invalidNewPassword = '新密码长度须为 6～128 位，且不能包含换行或控制字符。'
+const unchangedPassword = '新密码不能与当前密码相同。'
+const inactiveActor = '当前账号已停用或无权操作，请联系管理员。'
+const passwordStateChanged = '密码状态刚刚发生变更，请重新登录后再试。'
+const accountMessages = new Map([
+  ['invalid_current_password', '当前密码不正确，请重新输入。'],
+  ['invalid_new_password', invalidNewPassword],
+  ['password_unchanged', unchangedPassword],
+  ['password_state_changed', passwordStateChanged],
+  ['actor_inactive_or_unauthorized', inactiveActor]
+])
+
+function ownPasswordRequestError(code: unknown, status: number): TeamMembersBridgeError {
+  const message = typeof code === 'string' ? accountMessages.get(code) : undefined
+  if (typeof code === 'string' && message) {
+    return new TeamMembersBridgeError(code, message, status)
+  }
+  switch (status) {
+    case 400:
+      return new TeamMembersBridgeError('invalid_params', '填写的密码有误，请检查后重试。', status)
+    case 403:
+      return new TeamMembersBridgeError('forbidden', inactiveActor, status)
+    case 409:
+      return new TeamMembersBridgeError('conflict', passwordStateChanged, status)
+    default:
+      return new TeamMembersBridgeError('account_unavailable', '修改密码失败，请稍后重试。', status)
+  }
+}
 
 function record(value: unknown): Fields | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Fields) : null
@@ -196,9 +246,10 @@ async function request(
   fields?: Fields
 ): Promise<Fields> {
   const { authGateUrl, hmacSecret, actor } = options
+  const toError = path === ownPasswordPath ? ownPasswordRequestError : requestError
   const address = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\/?$/.exec(authGateUrl)
   if (!address || address[0] !== authGateUrl || Number(address[1]) > 65535 || !hmacSecret.trim()) {
-    throw requestError(undefined, 503)
+    throw toError(undefined, 503)
   }
   const identity = { tenant_id: actor.tenantId, tenant_slug: actor.tenantSlug, user_id: actor.userId }
   const method = fields === undefined ? 'GET' : 'POST'
@@ -225,10 +276,10 @@ async function request(
     })
     data = await response.json().then(record, () => null)
   } catch {
-    throw requestError(undefined, 503)
+    throw toError(undefined, 503)
   }
   if (!response.ok || data?.ok !== true) {
-    throw requestError(data?.code ?? data?.error, response.ok ? 503 : response.status)
+    throw toError(data?.code ?? data?.error, response.ok ? 503 : response.status)
   }
   return data
 }
@@ -320,6 +371,59 @@ function projectPassword(data: Fields) {
     throw requestError(undefined, 503)
   }
   return { ...projectMutation(data), tempPassword }
+}
+
+function validateOwnPasswords(currentPassword: unknown, newPassword: unknown) {
+  if (typeof currentPassword !== 'string' || currentPassword.length === 0) {
+    throw new TeamMembersBridgeError('invalid_current_password', '请输入当前密码。', 400)
+  }
+  const length = typeof newPassword === 'string' ? Array.from(newPassword).length : 0
+  if (
+    typeof newPassword !== 'string' ||
+    length < 6 ||
+    length > 128 ||
+    passwordControlRe.test(newPassword)
+  ) {
+    throw ownPasswordRequestError('invalid_new_password', 400)
+  }
+  if (newPassword === currentPassword) {
+    throw ownPasswordRequestError('password_unchanged', 400)
+  }
+  return { currentPassword, newPassword }
+}
+
+export function validateOwnPasswordRpcParams(actor: FengshenUserContext, params: unknown) {
+  const fields = record(params) ?? {}
+  if (
+    ['targetUserId', 'target_user_id'].some(
+      (key) => Object.hasOwn(fields, key) && fields[key] !== actor.userId
+    )
+  ) {
+    throw new TeamMembersBridgeError('forbidden', '仅允许修改本人密码。', 403)
+  }
+  return validateOwnPasswords(fields.currentPassword, fields.newPassword)
+}
+
+export async function changeOwnPasswordLoopback(
+  options: TeamMembersLoopbackOptions & { currentPassword: unknown; newPassword: unknown }
+) {
+  const { actor, currentPassword, newPassword } = options
+  if (
+    !isUserId(actor.userId) ||
+    typeof actor.tenantId !== 'string' ||
+    !actor.tenantId.trim() ||
+    typeof actor.tenantSlug !== 'string' ||
+    !actor.tenantSlug.trim()
+  ) {
+    throw ownPasswordRequestError('actor_inactive_or_unauthorized', 403)
+  }
+  const passwords = validateOwnPasswords(currentPassword, newPassword)
+  const data = await request(options, ownPasswordPath, passwords)
+  return {
+    ok: true as const,
+    reloginRequired: true as const,
+    ...(data.accessSyncPending === true ? { accessSyncPending: true as const } : {})
+  }
 }
 
 export async function fetchTeamMembersOverviewLoopback(options: TeamMembersLoopbackOptions) {
