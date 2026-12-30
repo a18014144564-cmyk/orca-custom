@@ -43,7 +43,9 @@ vi.mock('../../../../shared/remote-runtime/pairing/paired-runtime-connection', (
 }))
 vi.mock('../../web/runtime/client/web-runtime-client', () => ({
   WebRuntimeClient: class {
-    constructor(connection: unknown) { mocks.connect(connection) }
+    constructor(connection: unknown) {
+      mocks.connect(connection)
+    }
     call = mocks.call
     close = mocks.close
   }
@@ -67,42 +69,76 @@ vi.mock('./fengshen-rpc-client', () => ({
 }))
 
 const superadmin: StandalonePlatformAdminUser = {
-  id: 7, username: 'guanli', displayName: '张总管', platformRole: 'superadmin', mustChangePassword: true
+  id: 7,
+  username: 'guanli',
+  displayName: '张总管',
+  platformRole: 'superadmin',
+  mustChangePassword: true
 }
 const readonly: StandalonePlatformAdminUser = {
-  ...superadmin, displayName: '李协管', platformRole: 'ops_readonly', mustChangePassword: false
+  ...superadmin,
+  displayName: '李协管',
+  platformRole: 'ops_readonly',
+  mustChangePassword: false
 }
 const loginPayload = (user: StandalonePlatformAdminUser) => ({
-  ok: true, mode: 'platform_admin_standalone', user
+  ok: true,
+  mode: 'platform_admin_standalone',
+  user
 })
 const tenantId = '4e5a2195-024f-4d7d-bc13-183f67441234'
 const at = '2026-09-24T00:00:00Z'
 const quotaUsage = {
-  monthlyQuota: 20_000, usedToday: 20, usedMonth: 18_000, requestsMonth: 5,
-  remainingMonth: 2_000, usagePercent: 90, warningLevel: 'warning'
+  monthlyQuota: 20_000,
+  usedToday: 20,
+  usedMonth: 18_000,
+  requestsMonth: 5,
+  remainingMonth: 2_000,
+  usagePercent: 90,
+  warningLevel: 'warning'
 }
 const quotaSummary = {
-  quotaConfiguredTenantCount: 1, warningTenantCount: 1, exhaustedTenantCount: 0,
-  totalUsedToday: 20, totalUsedMonth: 18_000, totalRequestsMonth: 5
+  quotaConfiguredTenantCount: 1,
+  warningTenantCount: 1,
+  exhaustedTenantCount: 0,
+  totalUsedToday: 20,
+  totalUsedMonth: 18_000,
+  totalRequestsMonth: 5
 }
 const tenant = {
-  tenant_id: tenantId, slug: 'example_shop', name: '示例商贸', enabled: true, bound_city_count: 2,
-  in_guanlan_scheduler: true, collection_status: { overall_status: 'healthy', last_success_at: at }, quotaUsage
+  tenant_id: tenantId,
+  slug: 'example_shop',
+  name: '示例商贸',
+  enabled: true,
+  bound_city_count: 2,
+  in_guanlan_scheduler: true,
+  collection_status: { overall_status: 'healthy', last_success_at: at },
+  quotaUsage
 }
 const browserPool = { enabled: true, max_active: 4, active_count: 2 }
-const backup = { status: 'healthy', created_at: at, databases_ok_count: 3, databases_failed_count: 0 }
+const backup = {
+  status: 'healthy',
+  created_at: at,
+  databases_ok_count: 3,
+  databases_failed_count: 0
+}
 const overview = (actorTier = 'superadmin') => ({
-  ok: true, actor_tier: actorTier,
+  ok: true,
+  actor_tier: actorTier,
   tenants: [tenant, { ...tenant, tenant_id: 'other', name: '示例餐饮', enabled: false }],
   quotaSummary,
   scheduler: {
-    tenant_ids: [tenantId], browser_pool_enabled: true, browser_pool_max_active: 4,
+    tenant_ids: [tenantId],
+    browser_pool_enabled: true,
+    browser_pool_max_active: 4,
     allow_browser_refresh: true
   },
-  browser_pool: browserPool, backup
+  browser_pool: browserPool,
+  backup
 })
 const api = '/orca-auth/platform-admin'
-const json = (data: unknown, status = 200): Response => new Response(JSON.stringify(data), { status })
+const json = (data: unknown, status = 200): Response =>
+  new Response(JSON.stringify(data), { status })
 const fetchMock = () => vi.fn<typeof fetch>()
 const forbidden = /\b(?:token|cookie|uuid|slug|orcad|orca|hmac|csrf)\b|配对链接|风神账号/i
 const expired = '登录状态已失效，请重新登录。'
@@ -132,8 +168,10 @@ function expectStored(user: StandalonePlatformAdminUser | null) {
 
 function expectPost(request: ReturnType<typeof fetchMock>, path: string, body: object) {
   expect(request).toHaveBeenCalledWith(`${api}${path}`, {
-    method: 'POST', credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
   })
 }
 
@@ -144,7 +182,12 @@ describe('托管网页登录分流', () => {
     window.sessionStorage.setItem('orca.managedChatSessions', '{}')
     const onConnected = vi.fn()
     const onStandaloneAdminConnected = vi.fn()
-    render(<ManagedWebLogin onConnected={onConnected} onStandaloneAdminConnected={onStandaloneAdminConnected} />)
+    render(
+      <ManagedWebLogin
+        onConnected={onConnected}
+        onStandaloneAdminConnected={onStandaloneAdminConnected}
+      />
+    )
     submitLogin()
     await waitFor(() => expect(onStandaloneAdminConnected).toHaveBeenCalledWith(superadmin))
     expect(mocks.clearEnvironment).toHaveBeenCalledOnce()
@@ -158,11 +201,22 @@ describe('托管网页登录分流', () => {
   })
 
   it('拒绝无效的管理身份，不保存会话', async () => {
-    vi.stubGlobal('fetch', fetchMock().mockResolvedValueOnce(json({
-      ...loginPayload(superadmin), user: { ...superadmin, mustChangePassword: 'true' }
-    })))
+    vi.stubGlobal(
+      'fetch',
+      fetchMock().mockResolvedValueOnce(
+        json({
+          ...loginPayload(superadmin),
+          user: { ...superadmin, mustChangePassword: 'true' }
+        })
+      )
+    )
     const onStandaloneAdminConnected = vi.fn()
-    render(<ManagedWebLogin onConnected={vi.fn()} onStandaloneAdminConnected={onStandaloneAdminConnected} />)
+    render(
+      <ManagedWebLogin
+        onConnected={vi.fn()}
+        onStandaloneAdminConnected={onStandaloneAdminConnected}
+      />
+    )
     submitLogin()
     await screen.findByText('未能确认平台管理身份，请重新登录。')
     expect(onStandaloneAdminConnected).not.toHaveBeenCalled()
@@ -171,18 +225,32 @@ describe('托管网页登录分流', () => {
 
   it('客户登录仍连接原有服务，并清理管理会话', async () => {
     writeStoredStandalonePlatformAdmin(superadmin)
-    vi.stubGlobal('fetch', fetchMock().mockResolvedValueOnce(json({
-      ok: true, pairingUrl: 'test-offer', tenantName: '示例商贸'
-    })))
+    vi.stubGlobal(
+      'fetch',
+      fetchMock().mockResolvedValueOnce(
+        json({
+          ok: true,
+          pairingUrl: 'test-offer',
+          tenantName: '示例商贸'
+        })
+      )
+    )
     mocks.call.mockResolvedValueOnce({ ok: true, _meta: { runtimeId: 'runtime-test' } })
     const onConnected = vi.fn()
     const onStandaloneAdminConnected = vi.fn()
-    render(<ManagedWebLogin onConnected={onConnected} onStandaloneAdminConnected={onStandaloneAdminConnected} />)
+    render(
+      <ManagedWebLogin
+        onConnected={onConnected}
+        onStandaloneAdminConnected={onStandaloneAdminConnected}
+      />
+    )
     submitLogin()
     await waitFor(() => expect(onConnected).toHaveBeenCalledOnce())
     expect(mocks.connect).toHaveBeenCalledOnce()
     expect(mocks.call).toHaveBeenCalledWith('status.get', undefined, { timeoutMs: 15_000 })
-    expect(mocks.saveEnvironment).toHaveBeenCalledWith(expect.objectContaining({ runtimeId: 'runtime-test' }))
+    expect(mocks.saveEnvironment).toHaveBeenCalledWith(
+      expect.objectContaining({ runtimeId: 'runtime-test' })
+    )
     expect(mocks.close).toHaveBeenCalledOnce()
     expect(onStandaloneAdminConnected).not.toHaveBeenCalled()
     expectStored(null)
@@ -198,15 +266,21 @@ describe('管理会话恢复', () => {
     const result = await probeStandalonePlatformAdminSession(request)
     expect(request).toHaveBeenCalledWith(`${api}/me`, { method: 'GET', credentials: 'same-origin' })
     expect(result).toEqual({ status: 'active', user: readonly })
-    if (result.status === 'active') writeStoredStandalonePlatformAdmin(result.user)
+    if (result.status === 'active') {
+      writeStoredStandalonePlatformAdmin(result.user)
+    }
     expectStored(readonly)
   })
 
   it.each([401, 403])('探测遇到 %s 返回未登录，调用方可清除旧身份', async (status) => {
     writeStoredStandalonePlatformAdmin(superadmin)
-    const result = await probeStandalonePlatformAdminSession(fetchMock().mockResolvedValueOnce(json({}, status)))
+    const result = await probeStandalonePlatformAdminSession(
+      fetchMock().mockResolvedValueOnce(json({}, status))
+    )
     expect(result).toEqual({ status: 'unauthorized' })
-    if (result.status === 'unauthorized') clearStoredStandalonePlatformAdmin()
+    if (result.status === 'unauthorized') {
+      clearStoredStandalonePlatformAdmin()
+    }
     expectStored(null)
   })
 
@@ -253,50 +327,98 @@ describe('平台运维直连', () => {
       .mockResolvedValueOnce(json({ ok: true, backup }))
     const client = createStandalonePlatformAdminClient({ fetchImpl: request })
     const normalizedTenant = {
-      tenantId, slug: tenant.slug, name: tenant.name, enabled: true, boundCityCount: 2,
-      inGuanlanScheduler: true, collectionStatus: { overallStatus: 'healthy', lastSuccessAt: at }, quotaUsage
+      tenantId,
+      slug: tenant.slug,
+      name: tenant.name,
+      enabled: true,
+      boundCityCount: 2,
+      inGuanlanScheduler: true,
+      collectionStatus: { overallStatus: 'healthy', lastSuccessAt: at },
+      quotaUsage
     }
     const normalizedPool = { enabled: true, maxActive: 4, activeCount: 2 }
-    const normalizedBackup = { status: 'healthy', createdAt: at, databasesOkCount: 3, databasesFailedCount: 0 }
+    const normalizedBackup = {
+      status: 'healthy',
+      createdAt: at,
+      databasesOkCount: 3,
+      databasesFailedCount: 0
+    }
     expect(await client.fetchOverview()).toEqual({
-      actorTier: 'superadmin', tenants: [normalizedTenant, { ...normalizedTenant, tenantId: 'other', name: '示例餐饮', enabled: false }],
+      actorTier: 'superadmin',
+      tenants: [
+        normalizedTenant,
+        { ...normalizedTenant, tenantId: 'other', name: '示例餐饮', enabled: false }
+      ],
       quotaSummary,
-      scheduler: { tenantIds: [tenantId], browserPoolEnabled: true, browserPoolMaxActive: 4, allowBrowserRefresh: true },
-      browserPool: normalizedPool, backup: normalizedBackup
+      scheduler: {
+        tenantIds: [tenantId],
+        browserPoolEnabled: true,
+        browserPoolMaxActive: 4,
+        allowBrowserRefresh: true
+      },
+      browserPool: normalizedPool,
+      backup: normalizedBackup
     })
     expect(await client.fetchTenants()).toEqual([normalizedTenant])
     expect(await client.fetchQuota()).toEqual(quotaSummary)
     expect(await client.fetchBrowserPool()).toEqual(normalizedPool)
     expect(await client.fetchBackup()).toEqual(normalizedBackup)
-    expect(request.mock.calls).toEqual(['/overview', '/tenants', '/quota', '/browser-pool', '/backup'].map((path) => [
-      `${api}${path}`, { method: 'GET', credentials: 'same-origin' }
-    ]))
+    expect(request.mock.calls).toEqual(
+      ['/overview', '/tenants', '/quota', '/browser-pool', '/backup'].map((path) => [
+        `${api}${path}`,
+        { method: 'GET', credentials: 'same-origin' }
+      ])
+    )
   })
 
   it('按云端格式发送全部写入请求并规范化返回字段', async () => {
     const request = fetchMock()
-      .mockResolvedValueOnce(json({
-        ok: true, tenant_id: tenantId, company_name: '示例商贸', slug: 'example_shop',
-        boss_username: 'laoban', boss_name: '王经理', temp_password: 'initial-pass',
-        monthly_quota: 20_000, browser_ready: true, scheduler_added: false
-      }))
+      .mockResolvedValueOnce(
+        json({
+          ok: true,
+          tenant_id: tenantId,
+          company_name: '示例商贸',
+          slug: 'example_shop',
+          boss_username: 'laoban',
+          boss_name: '王经理',
+          temp_password: 'initial-pass',
+          monthly_quota: 20_000,
+          browser_ready: true,
+          scheduler_added: false
+        })
+      )
       .mockResolvedValueOnce(json({ ok: true }))
       .mockResolvedValueOnce(json({ ok: true }))
       .mockResolvedValueOnce(json({ ok: true }))
       .mockResolvedValueOnce(json({ ok: true, queued: true }))
       .mockResolvedValueOnce(json({ ok: true, synced_count: 3, failed_count: 1 }))
     const client = createStandalonePlatformAdminClient({ fetchImpl: request })
-    expect(await client.onboardTenant({
-      companyName: '示例商贸', slug: 'example_shop', bossUsername: 'laoban', bossName: '王经理',
-      monthlyQuota: 20_000, agencyId: '3'
-    })).toEqual({
-      ok: true, tenantId, companyName: '示例商贸', slug: 'example_shop', bossUsername: 'laoban',
-      bossName: '王经理', tempPassword: 'initial-pass', monthlyQuota: 20_000,
-      browserReady: true, schedulerAdded: false
+    expect(
+      await client.onboardTenant({
+        companyName: '示例商贸',
+        slug: 'example_shop',
+        bossUsername: 'laoban',
+        bossName: '王经理',
+        monthlyQuota: 20_000,
+        agencyId: '3'
+      })
+    ).toEqual({
+      ok: true,
+      tenantId,
+      companyName: '示例商贸',
+      slug: 'example_shop',
+      bossUsername: 'laoban',
+      bossName: '王经理',
+      tempPassword: 'initial-pass',
+      monthlyQuota: 20_000,
+      browserReady: true,
+      schedulerAdded: false
     })
     const config = {
-      ORCA_SCHEDULER_TENANT_IDS: [tenantId], ORCA_BROWSER_POOL_ENABLED: true,
-      ORCA_BROWSER_POOL_MAX_ACTIVE: 4, ORCA_SCHEDULER_ALLOW_BROWSER_REFRESH: false
+      ORCA_SCHEDULER_TENANT_IDS: [tenantId],
+      ORCA_BROWSER_POOL_ENABLED: true,
+      ORCA_BROWSER_POOL_MAX_ACTIVE: 4,
+      ORCA_SCHEDULER_ALLOW_BROWSER_REFRESH: false
     }
     await client.updateSchedulerConfig({ config })
     await client.setTenantStatus({ tenantId, enabled: false })
@@ -304,8 +426,12 @@ describe('平台运维直连', () => {
     expect(await client.triggerCollection({ tenantId: 'test/id' })).toEqual({ queued: true })
     expect(await client.syncTenantSeats({ tenantId })).toEqual({ syncedCount: 3, failedCount: 1 })
     expectPost(request, '/tenants/onboard', {
-      company_name: '示例商贸', slug: 'example_shop', boss_username: 'laoban', boss_name: '王经理',
-      monthly_quota: 20_000, agency_id: '3'
+      company_name: '示例商贸',
+      slug: 'example_shop',
+      boss_username: 'laoban',
+      boss_name: '王经理',
+      monthly_quota: 20_000,
+      agency_id: '3'
     })
     expectPost(request, '/scheduler-config', { config })
     expectPost(request, `/tenants/${tenantId}/status`, { enabled: false })
@@ -317,11 +443,21 @@ describe('平台运维直连', () => {
 
   it('开户可省略短码或传大写短码，并返回后端分配的短码', async () => {
     const base = {
-      companyName: '示例商贸', bossUsername: '13142841002', bossName: '', monthlyQuota: null, agencyId: null
+      companyName: '示例商贸',
+      bossUsername: '13142841002',
+      bossName: '',
+      monthlyQuota: null,
+      agencyId: null
     }
     const opened = {
-      ok: true, tenant_id: tenantId, company_name: '示例商贸', boss_username: '13142841002',
-      temp_password: 'initial-pass', monthly_quota: null, browser_ready: true, scheduler_added: true
+      ok: true,
+      tenant_id: tenantId,
+      company_name: '示例商贸',
+      boss_username: '13142841002',
+      temp_password: 'initial-pass',
+      monthly_quota: null,
+      browser_ready: true,
+      scheduler_added: true
     }
     const request = fetchMock()
       .mockResolvedValueOnce(json({ ...opened, slug: 'c_ab12cd34' }))
@@ -330,8 +466,12 @@ describe('平台运维直连', () => {
     const omitted = await client.onboardTenant({ ...base })
     expect(omitted.slug).toBe('c_ab12cd34')
     expectPost(request, '/tenants/onboard', {
-      company_name: '示例商贸', slug: '', boss_username: '13142841002', boss_name: '',
-      monthly_quota: null, agency_id: null
+      company_name: '示例商贸',
+      slug: '',
+      boss_username: '13142841002',
+      boss_name: '',
+      monthly_quota: null,
+      agency_id: null
     })
     const upper = await client.onboardTenant({ ...base, slug: '  My_Shop_01  ' })
     expect(upper.slug).toBe('my_shop_01')
@@ -345,13 +485,19 @@ describe('平台运维直连', () => {
     [409, 'company_name_exists', '客户名称已存在，请换一个。'],
     [409, 'slug_exists', '专属短码已被使用，请换一个。'],
     [409, 'boss_username_exists', '登录账号已被使用，请换一个。'],
-    [400, 'invalid_monthly_token_quota', '月额度须为 10000 至 1000000000000 之间的整数，或设为不限量。'],
+    [
+      400,
+      'invalid_monthly_token_quota',
+      '月额度须为 10000 至 1000000000000 之间的整数，或设为不限量。'
+    ],
     [409, 'cannot_disable_own_tenant', '该客户不可停用。'],
     [404, 'tenant_not_found', '未找到所请求的记录，请刷新后重试。'],
     [429, 'rate_limited', '操作过于频繁，请稍后再试。'],
     [503, 'backend_error', '操作未完成，请稍后重试。']
   ] as const)('将 %s 的业务错误映射为中文提示', async (status, code, message) => {
-    const fetchImpl = fetchMock().mockResolvedValueOnce(json({ ok: false, code, error: 'Token UUID' }, status))
+    const fetchImpl = fetchMock().mockResolvedValueOnce(
+      json({ ok: false, code, error: 'Token UUID' }, status)
+    )
     const client = createStandalonePlatformAdminClient({ fetchImpl })
     await expect(client.setTenantStatus({ tenantId, enabled: false })).rejects.toThrow(message)
     expect(message).not.toMatch(forbidden)
@@ -362,23 +508,34 @@ describe('平台运维直连', () => {
     ['invalid_new_password', '新密码长度须为 6～128 位，且不能包含换行或控制字符。']
   ] as const)('将改密错误 %s 映射为精确中文提示', async (code, message) => {
     const fetchImpl = fetchMock().mockResolvedValueOnce(json({ ok: false, code }, 400))
-    await expect(changeStandalonePlatformAdminPassword({
-      currentPassword: 'initial-pass', newPassword: 'another-pass'
-    }, { fetchImpl })).rejects.toThrow(new Error(message))
+    await expect(
+      changeStandalonePlatformAdminPassword(
+        {
+          currentPassword: 'initial-pass',
+          newPassword: 'another-pass'
+        },
+        { fetchImpl }
+      )
+    ).rejects.toThrow(new Error(message))
   })
 
   it('改密错误仅使用本地提示，未登录时也通知调用方', async () => {
     writeStoredStandalonePlatformAdmin(superadmin)
     const input = { currentPassword: 'initial-pass', newPassword: 'another-pass' }
     const fetchImpl = fetchMock()
-      .mockResolvedValueOnce(json({ ok: false, code: 'invalid_current_password', error: input.currentPassword }, 400))
+      .mockResolvedValueOnce(
+        json({ ok: false, code: 'invalid_current_password', error: input.currentPassword }, 400)
+      )
       .mockResolvedValueOnce(json({}, 401))
     const onUnauthorized = vi.fn()
-    await expect(changeStandalonePlatformAdminPassword(input, { fetchImpl, onUnauthorized }))
-      .rejects.toThrow(/^当前密码不正确，请重新输入。$/)
+    await expect(
+      changeStandalonePlatformAdminPassword(input, { fetchImpl, onUnauthorized })
+    ).rejects.toThrow(/^当前密码不正确，请重新输入。$/)
     expect(onUnauthorized).not.toHaveBeenCalled()
     expectStored(superadmin)
-    await expect(changeStandalonePlatformAdminPassword(input, { fetchImpl, onUnauthorized })).rejects.toThrow(expired)
+    await expect(
+      changeStandalonePlatformAdminPassword(input, { fetchImpl, onUnauthorized })
+    ).rejects.toThrow(expired)
     expectStored(null)
     expect(onUnauthorized).toHaveBeenCalledOnce()
   })
@@ -387,24 +544,34 @@ describe('平台运维直连', () => {
     writeStoredStandalonePlatformAdmin(superadmin)
     const fetchImpl = fetchMock().mockResolvedValueOnce(json({}, 401))
     const onUnauthorized = vi.fn(() => expectStored(null))
-    await expect(createStandalonePlatformAdminClient({ fetchImpl, onUnauthorized }).fetchOverview()).rejects.toThrow(expired)
+    await expect(
+      createStandalonePlatformAdminClient({ fetchImpl, onUnauthorized }).fetchOverview()
+    ).rejects.toThrow(expired)
     expect(onUnauthorized).toHaveBeenCalledOnce()
   })
 })
 
 describe('独立平台总后台', () => {
-  const writeButtons = ['新增客户', '立即补采', '同步权限视图', '调整月额度', '停用客户', '启用客户', '保存调度配置']
+  const writeButtons = ['新增客户', '补采', '老板', '额度', '保存设置']
 
   it('平台总管可执行所有写操作，并看见初始密码提示', async () => {
     vi.stubGlobal('fetch', fetchMock().mockResolvedValueOnce(json(overview())))
-    const { container } = render(<StandalonePlatformAdminShell user={superadmin} onLoggedOut={vi.fn()} />)
-    await screen.findByRole('table', { name: '客户运维列表' })
+    const { container } = render(
+      <StandalonePlatformAdminShell user={superadmin} onLoggedOut={vi.fn()} />
+    )
+    await screen.findByRole('table', { name: '客户列表' })
     expect(screen.getByRole('heading', { name: '观澜平台总后台' })).toBeTruthy()
     expect(screen.getByText('平台总管')).toBeTruthy()
     expect(screen.getByText('张总管')).toBeTruthy()
     expect(screen.getByText('当前使用的是初始密码，建议尽快点击右上角修改密码。')).toBeTruthy()
-    for (const name of writeButtons) expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0)
-    expect((screen.getByRole('button', { name: '停用客户' }) as HTMLButtonElement).disabled).toBe(false)
+    for (const name of writeButtons) {
+      expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0)
+    }
+    fireEvent.click(screen.getByRole('button', { name: '更多操作 · 示例商贸' }))
+    expect((screen.getByRole('menuitem', { name: '停用客户' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+    expect(screen.getByRole('menuitem', { name: '同步权限视图' })).toBeTruthy()
     expect(container.textContent).not.toMatch(forbidden)
     expect(mocks.readSummary).not.toHaveBeenCalled()
     expect(mocks.rpc).not.toHaveBeenCalled()
@@ -413,57 +580,89 @@ describe('独立平台总后台', () => {
   it('开户弹窗走直连，交付界面以中文入口替代技术地址', async () => {
     const request = fetchMock()
       .mockResolvedValueOnce(json(overview()))
-      .mockResolvedValueOnce(json({
-        ok: true, tenant_id: tenantId, company_name: '示例科技', boss_username: 'laoban',
-        boss_name: '王经理', temp_password: 'initial-pass', monthly_quota: null,
-        browser_ready: true, scheduler_added: true
-      }))
+      .mockResolvedValueOnce(
+        json({
+          ok: true,
+          tenant_id: tenantId,
+          company_name: '示例科技',
+          boss_username: 'laoban',
+          boss_name: '王经理',
+          temp_password: 'initial-pass',
+          monthly_quota: null,
+          browser_ready: true,
+          scheduler_added: true
+        })
+      )
       .mockResolvedValueOnce(json(overview()))
     vi.stubGlobal('fetch', request)
     render(<StandalonePlatformAdminShell user={superadmin} onLoggedOut={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: '新增客户' }))
-    fireEvent.change(screen.getByRole('textbox', { name: '客户名称' }), { target: { value: '示例科技' } })
+    fireEvent.change(screen.getByRole('textbox', { name: '客户名称' }), {
+      target: { value: '示例科技' }
+    })
     fireEvent.click(screen.getByRole('button', { name: '高级设置（可选）' }))
-    fireEvent.change(screen.getByRole('textbox', { name: '专属短码（选填）' }), { target: { value: 'example_tech' } })
-    fireEvent.change(screen.getByRole('textbox', { name: '老板登录账号' }), { target: { value: 'laoban' } })
-    fireEvent.change(screen.getByRole('textbox', { name: '老板姓名（选填）' }), { target: { value: '王经理' } })
+    fireEvent.change(screen.getByRole('textbox', { name: '专属短码（选填）' }), {
+      target: { value: 'example_tech' }
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: '老板登录账号' }), {
+      target: { value: 'laoban' }
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: '老板姓名（选填）' }), {
+      target: { value: '王经理' }
+    })
     fireEvent.click(screen.getByRole('button', { name: '开通客户空间' }))
     const dialog = await screen.findByRole('dialog', { name: '客户空间已开通' })
     expect(dialog.textContent).not.toMatch(forbidden)
     expect(screen.getByRole('link', { name: '打开登录页' })).toBeTruthy()
     expectPost(request, '/tenants/onboard', {
-      company_name: '示例科技', slug: 'example_tech', boss_username: 'laoban', boss_name: '王经理',
-      monthly_quota: null, agency_id: null
+      company_name: '示例科技',
+      slug: 'example_tech',
+      boss_username: 'laoban',
+      boss_name: '王经理',
+      monthly_quota: null,
+      agency_id: null
     })
     expect(mocks.rpc).not.toHaveBeenCalled()
   })
 
   it('运维协管只查看列表，隐藏全部业务写操作', async () => {
     vi.stubGlobal('fetch', fetchMock().mockResolvedValueOnce(json(overview('ops_readonly'))))
-    const { container } = render(<StandalonePlatformAdminShell user={readonly} onLoggedOut={vi.fn()} />)
-    await screen.findByRole('table', { name: '客户运维列表' })
+    const { container } = render(
+      <StandalonePlatformAdminShell user={readonly} onLoggedOut={vi.fn()} />
+    )
+    await screen.findByRole('table', { name: '客户列表' })
     expect(screen.getByText('运维协管')).toBeTruthy()
     expect(screen.getByText('李协管')).toBeTruthy()
     expect(screen.getAllByText('仅查看')).toHaveLength(2)
-    for (const name of writeButtons) expect(screen.queryByRole('button', { name })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '调度与浏览器池配置' })).toBeNull()
+    for (const name of writeButtons) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.queryByRole('button', { name: /更多操作/ })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '采集与运行策略' })).toBeNull()
     expect(container.textContent).not.toMatch(forbidden)
   })
 
   it('使用独立改密接口，清理双存储后提示重新登录', async () => {
     writeStoredStandalonePlatformAdmin(superadmin)
-    const request = fetchMock().mockResolvedValueOnce(json(overview())).mockResolvedValueOnce(json({ ok: true }))
+    const request = fetchMock()
+      .mockResolvedValueOnce(json(overview()))
+      .mockResolvedValueOnce(json({ ok: true }))
     vi.stubGlobal('fetch', request)
     const onLoggedOut = vi.fn()
     render(<StandalonePlatformAdminShell user={superadmin} onLoggedOut={onLoggedOut} />)
-    await screen.findByRole('table', { name: '客户运维列表' })
+    await screen.findByRole('table', { name: '客户列表' })
     fireEvent.click(screen.getByRole('button', { name: '修改密码' }))
     fireEvent.change(screen.getByLabelText('当前密码'), { target: { value: 'initial-pass' } })
-    fireEvent.change(screen.getByLabelText('新密码', { exact: true }), { target: { value: 'another-pass' } })
+    fireEvent.change(screen.getByLabelText('新密码', { exact: true }), {
+      target: { value: 'another-pass' }
+    })
     fireEvent.change(screen.getByLabelText('确认新密码'), { target: { value: 'another-pass' } })
     fireEvent.click(screen.getByRole('button', { name: '确认修改' }))
     fireEvent.click(await screen.findByRole('button', { name: '前往重新登录' }))
-    expectPost(request, '/change-password', { currentPassword: 'initial-pass', newPassword: 'another-pass' })
+    expectPost(request, '/change-password', {
+      currentPassword: 'initial-pass',
+      newPassword: 'another-pass'
+    })
     expectStored(null)
     expect(onLoggedOut).toHaveBeenCalledWith(passwordSuccess)
     expect(window.sessionStorage.getItem(MANAGED_AUTH_NOTICE_STORAGE_KEY)).toBe(passwordSuccess)
@@ -472,11 +671,13 @@ describe('独立平台总后台', () => {
 
   it.each([200, 503])('退出接口返回 %s 时均清除会话并返回登录页', async (status) => {
     writeStoredStandalonePlatformAdmin(superadmin)
-    const request = fetchMock().mockResolvedValueOnce(json(overview())).mockResolvedValueOnce(json({}, status))
+    const request = fetchMock()
+      .mockResolvedValueOnce(json(overview()))
+      .mockResolvedValueOnce(json({}, status))
     vi.stubGlobal('fetch', request)
     const onLoggedOut = vi.fn()
     render(<StandalonePlatformAdminShell user={superadmin} onLoggedOut={onLoggedOut} />)
-    await screen.findByRole('table', { name: '客户运维列表' })
+    await screen.findByRole('table', { name: '客户列表' })
     fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
     await waitFor(() => expect(onLoggedOut).toHaveBeenCalledOnce())
     expectPost(request, '/logout', {})
