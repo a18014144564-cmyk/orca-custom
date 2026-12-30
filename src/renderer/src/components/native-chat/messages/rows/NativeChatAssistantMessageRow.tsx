@@ -94,7 +94,9 @@ export function NativeChatAssistantMessageRow({
     inActingTurn: props.inActingTurn === true
   })
   const rawShownWords = withLegacyNativeChatIdeasAsList(quiet.words)
-  const shownWords = managed ? sanitizeManagedAssistantText(rawShownWords) : rawShownWords
+  const shownWords = managed
+    ? sanitizeManagedAssistantText(rawShownWords, { streaming })
+    : rawShownWords
   if (!shownWords && !hasImages && !quiet.nothingToReport && !toolRun) {
     return null
   }

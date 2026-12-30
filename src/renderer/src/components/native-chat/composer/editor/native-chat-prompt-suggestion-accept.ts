@@ -19,6 +19,7 @@ export function insertNativeChatPromptSuggestion(
   }
   input.focus()
   input.insertText(suggestion)
+  input.setSelectionRange?.(suggestion.length, suggestion.length)
   return true
 }
 
@@ -27,17 +28,42 @@ export function acceptNativeChatPromptSuggestion(
   event: KeyboardEvent<HTMLElement>,
   suggestion: string | undefined,
   input: NativeChatComposerInput | null,
-  isComposing: () => boolean
+  isComposing: () => boolean,
+  options?: { acceptEnter?: boolean; onDismiss?: () => void }
 ): boolean {
-  const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
   if (
-    !plain ||
-    (event.key !== 'Tab' && event.key !== 'ArrowRight') ||
-    isImeOwnedKeyboardEvent(event) ||
-    !insertNativeChatPromptSuggestion(suggestion, input, isComposing)
+    isComposing() ||
+    event.nativeEvent.isComposing ||
+    event.keyCode === 229 ||
+    isImeOwnedKeyboardEvent(event)
   ) {
     return false
   }
-  event.preventDefault()
-  return true
+  const plain = !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey
+  if (!plain) {
+    return false
+  }
+  if (
+    event.key === 'Escape' &&
+    options?.onDismiss &&
+    suggestion &&
+    input &&
+    !input.disabled &&
+    input.value === ''
+  ) {
+    event.preventDefault()
+    event.stopPropagation()
+    options.onDismiss()
+    return true
+  }
+  if (
+    (event.key === 'Tab' ||
+      event.key === 'ArrowRight' ||
+      (options?.acceptEnter === true && event.key === 'Enter' && !event.repeat)) &&
+    insertNativeChatPromptSuggestion(suggestion, input, isComposing)
+  ) {
+    event.preventDefault()
+    return true
+  }
+  return false
 }

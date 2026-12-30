@@ -35,6 +35,8 @@ export type NativeChatComposerFieldProps = {
   idleHint?: string | undefined
   /** The agent's suggested next prompt, shown in the placeholder's place; Tab takes it. */
   promptSuggestion?: string | undefined
+  /** Escape on the empty managed box dismisses this round's next-reply prediction. */
+  onDismissPromptSuggestion?: () => void
   autocomplete: ComposerAutocomplete
   mentionFiles: NativeChatMentionFiles
   activeSuggestion: number
