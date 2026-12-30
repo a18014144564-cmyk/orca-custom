@@ -87,7 +87,7 @@ export interface PlatformAdminTransport {
   }): Promise<void>
   onboardTenant(input: {
     companyName: string
-    slug: string
+    slug?: string | null
     bossUsername: string
     bossName: string
     monthlyQuota: number | null
@@ -447,9 +447,10 @@ export function createStandalonePlatformAdminClient(options: RequestOptions = {}
       return normalizeBackup(data.backup ?? data)
     },
     async onboardTenant(input) {
+      const slug = typeof input.slug === 'string' ? input.slug.trim().toLowerCase() : ''
       const result = await post('/tenants/onboard', {
         company_name: input.companyName,
-        slug: input.slug,
+        slug,
         boss_username: input.bossUsername,
         boss_name: input.bossName,
         monthly_quota: input.monthlyQuota,
@@ -458,7 +459,7 @@ export function createStandalonePlatformAdminClient(options: RequestOptions = {}
       return {
         ok: true,
         tenantId: text(result.tenant_id),
-        slug: text(result.slug, input.slug),
+        slug: text(result.slug ?? result.tenant_slug, slug),
         companyName: text(result.company_name),
         bossUsername: text(result.boss_username),
         bossName: text(result.boss_name),

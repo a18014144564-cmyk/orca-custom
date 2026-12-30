@@ -35,7 +35,9 @@ export type PlatformAdminLoopbackOptions = {
 
 export type PlatformAdminOnboardTenantInput = {
   companyName: string
-  slug: string
+  slug?: string | null
+  tenantSlug?: string | null
+  tenant_slug?: string | null
   bossUsername: string
   bossName?: string | null
   boss_name?: string | null
@@ -182,7 +184,7 @@ const ONBOARD_PATH = `${ADMIN_PATH}/tenants/onboard`
 const ONBOARD_INPUT_MESSAGES = {
   invalid_company_name: '客户名称格式不正确，请输入 2 至 60 个常规字符。',
   invalid_slug: '专属短码仅支持 3 至 29 位小写字母、数字和下划线，且不能使用系统保留名。',
-  invalid_boss_username: '老板登录账号需以字母开头，长度 3 至 40 位。',
+  invalid_boss_username: '老板登录账号支持 11 位手机号，或 3 至 40 位字母数字开头的账号。',
   invalid_boss_name: '老板姓名格式不正确，请填写 1 至 30 个常规字符。',
   invalid_monthly_quota: '初始月度额度必须为不限量，或 10000 至 1000000000000 之间的整数。',
   invalid_agency_id: '代理商编号必须为纯数字。'
@@ -588,6 +590,11 @@ const RESERVED_ONBOARD_SLUGS = new Set([
   'admin', 'system', 'orca', 'agent_poc', 'platform', 'default'
 ])
 
+function isSafeOnboardSlug(slug: string): boolean {
+  return /^[a-z][a-z0-9_]{2,28}$/.test(slug) &&
+    !/_u[0-9]+(?:_|$)/.test(slug) && !RESERVED_ONBOARD_SLUGS.has(slug)
+}
+
 function normalizeBossName(value: unknown): string {
   if (value === undefined || value === null) {
     return ''
@@ -619,14 +626,25 @@ function normalizeOnboardInput(input: PlatformAdminOnboardTenantInput) {
   ) {
     throw invalidOnboardInput('invalid_company_name')
   }
-  const { slug, bossUsername, agencyId: rawAgencyId } = source
-  if (
-    typeof slug !== 'string' || !/^[a-z][a-z0-9_]{2,28}$/.test(slug) ||
-    /_u[0-9]+(?:_|$)/.test(slug) || RESERVED_ONBOARD_SLUGS.has(slug)
-  ) {
-    throw invalidOnboardInput('invalid_slug')
+  const { bossUsername, agencyId: rawAgencyId } = source
+  const rawSlug = source.slug ?? source.tenantSlug ?? source.tenant_slug
+  let slug = ''
+  if (rawSlug !== undefined && rawSlug !== null) {
+    if (typeof rawSlug !== 'string') {
+      throw invalidOnboardInput('invalid_slug')
+    }
+    const trimmedSlug = rawSlug.trim()
+    if (trimmedSlug !== '') {
+      slug = trimmedSlug.toLowerCase()
+      if (!isSafeOnboardSlug(slug)) {
+        throw invalidOnboardInput('invalid_slug')
+      }
+    }
   }
-  if (typeof bossUsername !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_.-]{2,39}$/.test(bossUsername)) {
+  if (
+    typeof bossUsername !== 'string' || bossUsername.includes('..') ||
+    !/^(?:1[3-9][0-9]{9}|[a-zA-Z0-9][a-zA-Z0-9_.-]{2,39})$/.test(bossUsername)
+  ) {
     throw invalidOnboardInput('invalid_boss_username')
   }
   const monthlyQuota = source.monthlyQuota ?? null
@@ -664,6 +682,9 @@ export async function onboardPlatformAdminTenantLoopback(
     }
   }, 95_000)
   const tenantId = normalizedUuid(result.tenant_id ?? result.tenantId)
+  const returnedSlug = typeof result.slug === 'string'
+    ? result.slug
+    : typeof result.tenant_slug === 'string' ? result.tenant_slug : ''
   const tempPassword = result.temp_password ?? result.tempPassword
   const returnedBossName = result.boss_name ?? result.bossName ?? ''
   const returnedQuota = result.monthly_quota === undefined ? result.monthlyQuota : result.monthly_quota
@@ -675,7 +696,8 @@ export async function onboardPlatformAdminTenantLoopback(
     result.ok !== true || !tenantId ||
     typeof tempPassword !== 'string' || tempPassword.length < 8 || tempPassword.length > 128 ||
     !tempPassword.trim() || /[\p{Cc}\u2028\u2029]/u.test(tempPassword) || tempPassword.includes(options.hmacSecret) ||
-    result.slug !== slug || (result.company_name ?? result.companyName) !== companyName ||
+    !isSafeOnboardSlug(returnedSlug) || (slug !== '' && returnedSlug !== slug) ||
+    (result.company_name ?? result.companyName) !== companyName ||
     (result.boss_username ?? result.bossUsername) !== bossUsername || returnedQuota !== monthlyQuota ||
     typeof returnedBossName !== 'string' || (returnedBossName !== '' && returnedBossName !== bossName) ||
     (browserReady === undefined && browserReadyAlias === undefined) ||
@@ -686,7 +708,7 @@ export async function onboardPlatformAdminTenantLoopback(
   return {
     ok: true,
     tenantId,
-    slug,
+    slug: returnedSlug,
     companyName,
     bossUsername,
     bossName: returnedBossName,

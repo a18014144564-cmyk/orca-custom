@@ -356,11 +356,15 @@ const reservedCodePattern =
 const unsafeCompanyText = /[\p{Cc}\p{Cf}'"`‘’“”＇＂「」『』/\\]|密码|密钥|口令|fs_db_|tenant_id|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?:^|[^a-z0-9])(?:token|slug|uuid|pg|sql|hmac|orca|opencode|gpt|claude|deepseek|gemini|qwen|glm|kimi|llama|mistral|grok)(?=$|[^a-z0-9])/iu
 const onboardFields = [
   { key: 'companyName', label: '客户名称', hint: '必填，2～60 个字符' },
-  { key: 'slug', label: '专属短码', hint: '3～29 位小写字母、数字或下划线，须以字母开头' },
-  { key: 'bossUsername', label: '老板登录账号', hint: '以字母开头，3～40 位字母、数字、下划线、点或短横线' },
+  { key: 'bossUsername', label: '老板登录账号', hint: '支持 11 位手机号（如 13142841002）或字母数字开头的 3～40 位登录账号' },
   { key: 'bossName', label: '老板姓名（选填）', hint: '1 至 30 个常规字符，用于首次登录后个性化称呼，留空可稍后填写' },
   { key: 'monthlyQuota', label: '初始月度额度', hint: '限量时填写 10000 至 1000000000000 之间的整数' },
-  { key: 'agencyId', label: '代理商编号', hint: '选填，填写后老板首次远程扫码即可直接解锁采集' }
+  { key: 'agencyId', label: '代理商编号（选填）', hint: '风神企业 ID，填了后老板首次扫码即可直接解锁采集' }
+] as const
+const quotaPresets = [
+  { label: '100万', value: '1000000' },
+  { label: '500万', value: '5000000' },
+  { label: '1000万', value: '10000000' }
 ] as const
 const onboardPrimaryClass =
   'rounded-lg border border-[#A6472C] bg-[#A6472C] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#903B23] disabled:cursor-not-allowed disabled:opacity-50'
@@ -379,11 +383,17 @@ function OnboardTenantDialog({ onClose, onOpened, transport, standaloneMode }: {
   const inFlight = useRef(false)
   const [fields, setFields] = useState({ companyName: '', slug: '', bossUsername: '', bossName: '', monthlyQuota: '', agencyId: '' })
   const [unlimited, setUnlimited] = useState(true)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<OnboardResult | null>(null)
   const [copyNotice, setCopyNotice] = useState('')
   const hasBossName = Boolean(result?.bossName?.trim())
+  const quotaAmount = Number(fields.monthlyQuota)
+  const quotaHint = !unlimited && /^[0-9]+$/.test(fields.monthlyQuota) &&
+    Number.isSafeInteger(quotaAmount) && quotaAmount > 0
+    ? `当前约 ${formatQuotaAmount(quotaAmount)}`
+    : ''
   const loginUrl = typeof window !== 'undefined' && window.location?.origin
     ? `${window.location.origin}/orca/`
     : '/orca/'
@@ -409,14 +419,15 @@ function OnboardTenantDialog({ onClose, onOpened, transport, standaloneMode }: {
     if (inFlight.current || result) return
     const companyName = fields.companyName.trim()
     const bossName = fields.bossName.trim()
-    const { slug, bossUsername, agencyId } = fields
+    const slug = fields.slug.trim().toLowerCase()
+    const { bossUsername, agencyId } = fields
     const amount = Number(fields.monthlyQuota)
     const nameLength = Array.from(companyName).length
     if (nameLength < 2 || nameLength > 60 || unsafeCompanyText.test(fields.companyName)) {
       setError('请填写 2 至 60 个字符的客户名称，不要使用引号、特殊控制字符或敏感词。')
-    } else if (!/^[a-z][a-z0-9_]{2,28}$/.test(slug) || reservedCodePattern.test(slug) || /_u[0-9]|^(?:pg_|fs_db_)/.test(slug)) {
+    } else if (slug !== '' && (!/^[a-z][a-z0-9_]{2,28}$/.test(slug) || reservedCodePattern.test(slug) || /_u[0-9]|^(?:pg_|fs_db_)/.test(slug))) {
       setError('专属短码不合要求或已被系统保留，请换一个。')
-    } else if (!/^[a-zA-Z][a-zA-Z0-9_.-]{2,39}$/.test(bossUsername)) {
+    } else if (!/^(?:1[3-9][0-9]{9}|[a-zA-Z0-9][a-zA-Z0-9_.-]{2,39})$/.test(bossUsername) || bossUsername.includes('..')) {
       setError('老板登录账号格式不正确，请按提示填写。')
     } else if (bossName && (Array.from(bossName).length > 30 || unsafeCompanyText.test(fields.bossName) || /[$;]|\bcodex\b/i.test(bossName))) {
       setError('请填写 1 至 30 个常规字符的老板姓名，不要使用引号、特殊控制字符或敏感词。')
@@ -454,7 +465,9 @@ function OnboardTenantDialog({ onClose, onOpened, transport, standaloneMode }: {
     let message = '已复制交付信息'
     try {
       await navigator.clipboard.writeText([
-        `客户名称：${result.companyName}`, `登录网址：${loginUrl}`, `老板账号：${result.bossUsername}`,
+        `客户名称：${result.companyName}`,
+        ...(result.slug ? [`专属短码：${result.slug}`] : []),
+        `登录网址：${loginUrl}`, `老板账号：${result.bossUsername}`,
         ...(hasBossName ? [`老板姓名：${result.bossName}`] : []),
         `一次性初始密码：${result.tempPassword}`,
         '首次登录后建议及时修改密码，并按提示完成远程扫码登录解锁自动采集。'
@@ -500,6 +513,7 @@ function OnboardTenantDialog({ onClose, onOpened, transport, standaloneMode }: {
             </p>
             <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 break-all text-sm">
               <dt>客户名称</dt><dd>{result.companyName}</dd>
+              {result.slug && <><dt>专属短码</dt><dd>{result.slug}</dd></>}
               <dt>登录网址</dt><dd>{standaloneMode ? <a href={loginUrl}>打开登录页</a> : loginUrl}</dd>
               <dt>老板账号</dt><dd>{result.bossUsername}</dd>
               {hasBossName && <><dt>老板姓名</dt><dd>{result.bossName}</dd></>}
@@ -537,15 +551,57 @@ function OnboardTenantDialog({ onClose, onOpened, transport, standaloneMode }: {
                     <input
                       ref={key === 'companyName' ? firstRef : undefined} id={id} type="text" value={fields[key]}
                        required={key !== 'agencyId' && key !== 'bossName' && (key !== 'monthlyQuota' || !unlimited)}
+                      placeholder={key === 'bossUsername' ? '支持手机号或字母开头的登录账号' : undefined}
                       inputMode={key === 'monthlyQuota' || key === 'agencyId' ? 'numeric' : undefined}
                       autoComplete="off" aria-describedby={`${id}-hint`} disabled={submitting || (key === 'monthlyQuota' && unlimited)}
                       onChange={(event) => { setFields({ ...fields, [key]: event.target.value }); setError('') }}
                       className="mt-1 w-full rounded-lg border border-black/10 px-3 py-1.5 disabled:bg-black/[0.04]"
                     />
+                    {key === 'monthlyQuota' && quotaHint && (
+                      <p className="mt-1 text-xs text-[#555555]">{quotaHint}</p>
+                    )}
+                    {key === 'monthlyQuota' && (
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {quotaPresets.map((preset) => (
+                          <button
+                            key={preset.value} type="button" disabled={submitting} className={buttonClass}
+                            onClick={() => {
+                              setUnlimited(false)
+                              setFields({ ...fields, monthlyQuota: preset.value })
+                              setError('')
+                            }}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     <p id={`${id}-hint`} className="mt-1 text-xs text-[#555555]">{hint}</p>
                   </div>
                 )
               })}
+            </div>
+            <div className="mt-3 text-sm">
+              <button
+                type="button" aria-expanded={advancedOpen} aria-controls={`${dialogId}-advanced`}
+                disabled={submitting} onClick={() => setAdvancedOpen(!advancedOpen)} className={buttonClass}
+              >
+                高级设置（可选）
+              </button>
+              {advancedOpen && (
+                <div id={`${dialogId}-advanced`} className="mt-2">
+                  <label htmlFor={`${dialogId}-slug`}>专属短码（选填）</label>
+                  <input
+                    id={`${dialogId}-slug`} type="text" value={fields.slug} autoComplete="off"
+                    aria-describedby={`${dialogId}-slug-hint`} disabled={submitting}
+                    onChange={(event) => { setFields({ ...fields, slug: event.target.value.toLowerCase() }); setError('') }}
+                    className="mt-1 w-full rounded-lg border border-black/10 px-3 py-1.5 disabled:bg-black/[0.04]"
+                  />
+                  <p id={`${dialogId}-slug-hint`} className="mt-1 text-xs text-[#555555]">
+                    留空自动生成唯一短码；手动填写支持 3～29 位小写字母、数字或下划线
+                  </p>
+                </div>
+              )}
             </div>
             {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
             <div className="mt-5 flex flex-wrap justify-end gap-2">
