@@ -28,6 +28,7 @@ import {
   filterManagedRpcResult,
   lookupManagedRpcPolicy,
   readNestedStringField,
+  refreshAgentSessionPayloadFingerprint,
   validateAiVaultDeleteSessionParams,
   validateAndRewriteFileRpcParams,
   validateCreateSessionRpcParams,
@@ -79,6 +80,7 @@ import {
   type ModuleScope
 } from './module-engine'
 import { PersonaValidationError, readEmployeePersona, updateEmployeePersona } from './persona-store'
+import * as projectStore from './project-store'
 import {
   PlatformAdminBridgeError,
   fetchPlatformAdminOverviewLoopback,
@@ -124,6 +126,35 @@ import { isOpencodeAcpCommand, WarmStandbyPool } from './warm-standby-pool'
 
 const WARM_STANDBY_COOLDOWN_MS = 10_000
 
+type ProjectRequest = { projectId: string } | { deletedSessionId: string }
+
+function objectRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function injectProjectInstructions(body: unknown, instructions: string | null): boolean {
+  const record = objectRecord(body)
+  if (!instructions || !record || !Array.isArray(record.blocks)) {
+    return false
+  }
+  const first = objectRecord(record.blocks[0])
+  if (
+    first?.type === 'text' && typeof first.text === 'string' &&
+    first.text.startsWith('[项目说明]\n') && first.text.includes('[/项目说明]')
+  ) {
+    return false
+  }
+  const guarded = projectStore.buildGuardedProjectInstructionsBlock(instructions)
+  if (record.blocks.length >= 64 && first?.type === 'text' && typeof first.text === 'string') {
+    first.text = `${guarded}\n\n${first.text}`
+  } else {
+    record.blocks = [{ type: 'text', text: guarded }, ...record.blocks]
+  }
+  return true
+}
+
 function revalidationFailureError(reason: string): {
   code: 'service_unavailable' | 'unauthorized'
   message: string
@@ -162,6 +193,7 @@ export type ActiveFengshenExecutionContext = {
   collectionBridgeUrl?: string
   proxySocketDir?: string
   onChildSpawned?: (child: TrackableProcessHandle) => void
+  creatingProjectId?: string
 }
 
 const executionContextStorage = new AsyncLocalStorage<ActiveFengshenExecutionContext>()
@@ -194,6 +226,9 @@ export class FengshenMultiUserController {
   readonly pgUdsBridge: LocalPgUdsBridge
   readonly collectionSandboxBridge: CollectionSandboxBridgeServer
   readonly activeProcessesByUser = new Map<number, Set<TrackableProcessHandle>>()
+  private readonly activeDeliverySessions = new Map<string, number>()
+  private readonly projectRequests = new WeakMap<PersistedDeviceBinding, ProjectRequest>()
+  private readonly activeProjectCreates = new Map<string, number>()
   private readonly advisorCollectionRefreshes = new Set<number>()
   private readonly warmStandbyCooldowns = new Map<number, number>()
   private warmStandbyStopping = false
@@ -594,6 +629,7 @@ export class FengshenMultiUserController {
         ? (args.params as Record<string, unknown>)
         : {}
 
+    let projectRequest: ProjectRequest | undefined
     try {
       if (policy.kind === 'bootstrap_readonly') {
         if (policy.optionalSessionIdFields) {
@@ -606,7 +642,7 @@ export class FengshenMultiUserController {
         }
       } else if (policy.kind === 'session_create') {
         // P0-6 + P1-1: forbid AttachParams & resumeFrom, lock worktree, validate forkFrom & firstMessage paths
-        validateCreateSessionRpcParams({
+        const projectId = validateCreateSessionRpcParams({
           tenantRoot: this.config.tenantRoot,
           sharedSkillsDir: this.config.sharedSkillsDir,
           user,
@@ -618,8 +654,25 @@ export class FengshenMultiUserController {
         const preBindSid =
           readNestedStringField(params, 'envelope.sessionId') ??
           readNestedStringField(params, 'sessionId')
+        if (projectId) {
+          const instructions = projectStore.getProjectInstructions(this.config.tenantRoot, user.userId, projectId)
+          if (injectProjectInstructions(objectRecord(params.firstMessage)?.body, instructions)) {
+            refreshAgentSessionPayloadFingerprint('agentSession.create', params)
+          }
+          projectRequest = { projectId }
+        }
         if (preBindSid) {
+          if (projectId && this.isSessionActive(preBindSid) &&
+              projectStore.getSessionProjectId(this.config.tenantRoot, user.userId, preBindSid) !== projectId) {
+            throw new projectStore.ProjectStoreError('project_has_active_session', '对话进行中，请先停止对话再修改项目归属。')
+          }
           this.ownershipStore.bindCreatedSession(preBindSid, user)
+          if (projectId) {
+            projectStore.bindSessionToProject(this.config.tenantRoot, user.userId, {
+              sessionId: preBindSid,
+              projectId
+            })
+          }
         }
       } else if (policy.kind === 'session_scoped') {
         let sessionId: string | null = null
@@ -642,6 +695,7 @@ export class FengshenMultiUserController {
             user,
             ownershipStore: this.ownershipStore
           })
+          projectRequest = { deletedSessionId: sessionId }
         }
 
         if (policy.validatesVisualImageSrc) {
@@ -680,6 +734,14 @@ export class FengshenMultiUserController {
             return { ok: false, code: 'quota_exceeded', message: capCheck.message }
           }
         }
+        if (args.method === 'agentSession.send' || args.method === 'agentSession.sendRecorded') {
+          const instructions = projectStore.getProjectInstructionsForSession(
+            this.config.tenantRoot, user.userId, sessionId
+          )
+          if (injectProjectInstructions(params.body, instructions)) {
+            refreshAgentSessionPayloadFingerprint(args.method, params)
+          }
+        }
       } else if (policy.kind === 'file_scoped') {
         // P0-2 + P1-1: Realpath symlink escape check + in-place rewrite of worktree & clean relative paths.
         validateAndRewriteFileRpcParams({
@@ -711,6 +773,11 @@ export class FengshenMultiUserController {
 
     if (policy.kind === 'session_scoped' && policy.validatesSendBody === 'send') {
       this.refreshAdvisorCollectionContextInBackground(user, params)
+    }
+    if (projectRequest) {
+      const requestBinding = { ...binding }
+      this.projectRequests.set(requestBinding, projectRequest)
+      return { ok: true, binding: requestBinding }
     }
     return { ok: true, binding }
   }
@@ -761,12 +828,26 @@ export class FengshenMultiUserController {
     if (!policy) {
       return null
     }
+    const projectRequest = this.projectRequests.get(binding)
+    const { userId } = binding.userContext
     if (policy.kind === 'session_create') {
       const createdIds = extractCreatedSessionIds(response.result)
       for (const sid of createdIds) {
         this.ownershipStore.bindCreatedSession(sid, binding.userContext)
+        if (projectRequest && 'projectId' in projectRequest) {
+          projectStore.bindSessionToProject(this.config.tenantRoot, userId, {
+            sessionId: sid,
+            projectId: projectRequest.projectId
+          })
+        }
       }
       return response
+    }
+    if (method === 'aiVault.deleteSession' && projectRequest && 'deletedSessionId' in projectRequest) {
+      const result = objectRecord(response.result)
+      if (response.result !== false && result?.deleted !== false && result?.ok !== false) {
+        projectStore.unbindSessionFromProject(this.config.tenantRoot, userId, projectRequest.deletedSessionId)
+      }
     }
     if (
       policy.kind === 'list_filtered' ||
@@ -827,13 +908,33 @@ export class FengshenMultiUserController {
         `Refusing background session delivery: owner u_${ownerUserId} has no active device binding`
       )
     }
-    const active = await this.revalidator.ensureActive(binding.userContext)
-    if (!active.active) {
-      throw new Error(
-        `Refusing background session delivery: owner u_${ownerUserId} is inactive (${active.reason})`
-      )
+    return this.trackActive(this.activeDeliverySessions, sessionId, async () => {
+      const active = await this.revalidator.ensureActive(binding.userContext)
+      if (!active.active) {
+        throw new Error(
+          `Refusing background session delivery: owner u_${ownerUserId} is inactive (${active.reason})`
+        )
+      }
+      return this.runWithBinding(binding, fn)
+    })
+  }
+
+  isSessionActive(sessionId: string): boolean {
+    return this.activeDeliverySessions.has(sessionId)
+  }
+
+  private async trackActive<T>(counts: Map<string, number>, key: string, fn: () => Promise<T>): Promise<T> {
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+    try {
+      return await fn()
+    } finally {
+      const remaining = (counts.get(key) ?? 1) - 1
+      if (remaining > 0) {
+        counts.set(key, remaining)
+      } else {
+        counts.delete(key)
+      }
     }
-    return this.runWithBinding(binding, fn)
   }
 
   /**
@@ -925,6 +1026,14 @@ export class FengshenMultiUserController {
       collectionBridgeUrl: this.collectionSandboxBridge.baseUrl || undefined,
       proxySocketDir: join(resolve(this.config.tenantRoot), '.proxy'),
       onChildSpawned: (child) => this.trackChildProcess(binding.userContext.userId, child)
+    }
+    const request = this.projectRequests.get(binding)
+    if (request && 'projectId' in request) {
+      const { projectId } = request
+      const key = `${ctx.user.userId}:${projectId}`
+      return this.trackActive(this.activeProjectCreates, key, () =>
+        executionContextStorage.run({ ...ctx, creatingProjectId: projectId }, fn)
+      )
     }
     return executionContextStorage.run(ctx, fn)
   }
@@ -1072,6 +1181,99 @@ export class FengshenMultiUserController {
               break
             case 'fengshen.teamMembers.resetPassword':
               result = await resetTeamMemberPasswordLoopback(target)
+              break
+          }
+          return { handled: true, ok: true, result }
+        }
+        case 'fengshen.projects.list':
+        case 'fengshen.projects.createGroup':
+        case 'fengshen.projects.renameGroup':
+        case 'fengshen.projects.deleteGroup':
+        case 'fengshen.projects.create':
+        case 'fengshen.projects.update':
+        case 'fengshen.projects.delete':
+        case 'fengshen.projects.bindSession':
+        case 'fengshen.projects.files.list':
+        case 'fengshen.projects.files.uploadChunk':
+        case 'fengshen.projects.files.downloadChunk':
+        case 'fengshen.projects.files.delete': {
+          const active = await this.revalidator.ensureActive(user)
+          if (!active.active) {
+            return { handled: true, ok: false, ...revalidationFailureError(active.reason) }
+          }
+          if (isOpsReadonlyUser(user)) {
+            return {
+              handled: true, ok: false, code: 'ops_readonly_forbidden',
+              message: '运维巡检账号无权访问个人项目。'
+            }
+          }
+          const { tenantRoot } = this.config
+          const { userId } = user
+          let result: unknown
+          switch (request.method) {
+            case 'fengshen.projects.list':
+              result = projectStore.listUserProjects(tenantRoot, userId)
+              break
+            case 'fengshen.projects.createGroup':
+              result = projectStore.createProjectGroup(tenantRoot, userId, { name: p.name })
+              break
+            case 'fengshen.projects.renameGroup':
+              result = projectStore.renameProjectGroup(tenantRoot, userId, { groupId: p.groupId, name: p.name })
+              break
+            case 'fengshen.projects.deleteGroup':
+              result = projectStore.deleteProjectGroup(tenantRoot, userId, { groupId: p.groupId })
+              break
+            case 'fengshen.projects.create':
+              result = projectStore.createProject(tenantRoot, userId, {
+                name: p.name, groupId: p.groupId, instructions: p.instructions
+              })
+              break
+            case 'fengshen.projects.update':
+              result = projectStore.updateProject(tenantRoot, userId, {
+                projectId: p.projectId, name: p.name, groupId: p.groupId, instructions: p.instructions
+              })
+              break
+            case 'fengshen.projects.delete':
+              if (typeof p.projectId === 'string' && this.activeProjectCreates.has(`${userId}:${p.projectId}`)) {
+                throw new projectStore.ProjectStoreError('project_has_active_session', '该项目存在进行中的对话，请先停止对话后再删除。')
+              }
+              result = projectStore.deleteProject(tenantRoot, userId, {
+                projectId: p.projectId, isSessionActive: (sid) => this.isSessionActive(sid)
+              })
+              break
+            case 'fengshen.projects.bindSession': {
+              const sessionId = typeof p.sessionId === 'string' ? p.sessionId.trim() : ''
+              if (!sessionId) {
+                throw new projectStore.ProjectStoreError('invalid_params', '缺少有效的对话标识。')
+              }
+              this.ownershipStore.assertSessionAccess(sessionId, user)
+              if (this.isSessionActive(sessionId)) {
+                throw new projectStore.ProjectStoreError('project_has_active_session', '对话进行中，请先停止对话再修改项目归属。')
+              }
+              const projectId = projectStore.bindSessionToProject(tenantRoot, userId, { sessionId, projectId: p.projectId })
+              result = { ok: true, sessionId, projectId }
+              break
+            }
+            case 'fengshen.projects.files.list':
+              result = projectStore.listProjectFiles(tenantRoot, userId, { projectId: p.projectId })
+              break
+            case 'fengshen.projects.files.uploadChunk': {
+              const quotaMb = this.config.userWorkspaceQuotaMb
+              result = projectStore.uploadProjectFileChunk(tenantRoot, userId, {
+                projectId: p.projectId, fileName: p.fileName, contentBase64: p.contentBase64,
+                offset: p.offset, totalSize: p.totalSize, quotaMb
+              })
+              break
+            }
+            case 'fengshen.projects.files.downloadChunk':
+              result = projectStore.downloadProjectFileChunk(tenantRoot, userId, {
+                projectId: p.projectId, relativePath: p.relativePath, offset: p.offset, length: p.length
+              })
+              break
+            case 'fengshen.projects.files.delete':
+              result = projectStore.deleteProjectFile(tenantRoot, userId, {
+                projectId: p.projectId, relativePath: p.relativePath
+              })
               break
           }
           return { handled: true, ok: true, result }
@@ -1447,6 +1649,15 @@ export class FengshenMultiUserController {
       }
       return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
     } catch (error) {
+      if (request.method.startsWith('fengshen.projects.')) {
+        if (error instanceof projectStore.ProjectStoreError || error instanceof MultiUserAccessError) {
+          return { handled: true, ok: false, code: error.code, message: error.message }
+        }
+        const quotaMessage = formatFriendlyQuotaError(error)
+        return quotaMessage
+          ? { handled: true, ok: false, code: 'quota_exceeded', message: quotaMessage }
+          : { handled: true, ok: false, code: 'projects_unavailable', message: '暂时无法操作个人项目，请稍后重试。' }
+      }
       const isAccountMethod = request.method.startsWith('fengshen.account.')
       if (isAccountMethod || request.method.startsWith('fengshen.teamMembers.')) {
         if (error instanceof TeamMembersBridgeError) {
@@ -1615,6 +1826,16 @@ export function resolveManagedMultiUserAuthorizedRoot(
     return canonicalWorkspace!
   }
   const rawPath = trimmed.startsWith('path:') ? trimmed.slice('path:'.length) : trimmed
+  if (trimmed.startsWith('path:')) {
+    try {
+      const project = projectStore.resolveOwnedProjectWorktreeDir(ctx.config.tenantRoot, ctx.user.userId, rawPath)
+      if (project) {
+        return isOpsReadonlyUser(ctx.user) ? null : project.canonicalProjectDir
+      }
+    } catch {
+      return null
+    }
+  }
   for (const root of [canonicalWorkspace, canonicalShared]) {
     if (!root) {
       continue
@@ -1898,6 +2119,12 @@ export function runInFengshenOwnedSessionContextIfActive<T>(
       existingCtx.user.userId > 0
     ) {
       activeController.ownershipStore.bindCreatedSession(sessionId, existingCtx.user)
+      if (existingCtx.creatingProjectId) {
+        projectStore.bindSessionToProject(existingCtx.config.tenantRoot, existingCtx.user.userId, {
+          sessionId,
+          projectId: existingCtx.creatingProjectId
+        })
+      }
     }
     return activeController.runForOwnedSession(sessionId, fn)
   }
