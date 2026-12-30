@@ -58,7 +58,10 @@ vi.mock('./managed-chat-store', () => ({
   selectManagedChatSession: vi.fn(),
   useManagedChatStore: () => ({ sessions: [], activeSessionId: null })
 }))
-vi.mock('./fengshen-rpc-client', () => ({ callFengshenRpc: mocks.rpc, logoutManagedWebSession: vi.fn() }))
+vi.mock('./fengshen-rpc-client', () => ({
+  callFengshenRpc: mocks.rpc,
+  logoutManagedWebSession: vi.fn()
+}))
 vi.mock('./types', () => ({ readStoredManagedUserSummary: () => mocks.user }))
 
 const prefix = 'fengshen.platformAdmin.'
@@ -66,7 +69,8 @@ const ownId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'
 const otherId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12'
 const disabledId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a13'
 const internalDetails = `tenant_id ${otherId} slug fs_db_test HMAC ORCA_CONFIG SQL PG 密码 密钥 ¥123.45 Token gpt-4 claude deepseek gemini qwen glm-4 kimi /opt/fengshen`
-const forbiddenText = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|fs_db_|hmac|orca|opencode|tenant_id|\b(?:sql|pg|slug|uuid|token|ai)\b|gpt-|claude|deepseek|gemini|qwen|glm-|kimi|llama|mistral|grok|\/opt\/fengshen|密钥|¥123\.45/i
+const forbiddenText =
+  /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|fs_db_|hmac|orca|opencode|tenant_id|\b(?:sql|pg|slug|uuid|token|ai)\b|gpt-|claude|deepseek|gemini|qwen|glm-|kimi|llama|mistral|grok|\/opt\/fengshen|密钥|¥123\.45/i
 const legacyForbiddenText = new RegExp(`${forbiddenText.source}|密码`, forbiddenText.flags)
 
 function makeQuotaUsage(
@@ -80,7 +84,7 @@ function makeQuotaUsage(
     usedMonth,
     requestsMonth: 20,
     remainingMonth: monthlyQuota === null ? null : Math.max(0, monthlyQuota - usedMonth),
-    usagePercent: monthlyQuota === null ? null : Math.min(100, usedMonth / monthlyQuota * 100),
+    usagePercent: monthlyQuota === null ? null : Math.min(100, (usedMonth / monthlyQuota) * 100),
     warningLevel
   }
 }
@@ -190,6 +194,12 @@ function tenantRow(name: string) {
   return within(screen.getByRole('row', { name: new RegExp(name) }))
 }
 
+function openRowMoreMenu(name: string) {
+  const trigger = tenantRow(name).getByRole('button', { name: `更多操作 · ${name}` })
+  fireEvent.click(trigger)
+  return within(screen.getByRole('menu', { name: `${name}更多操作` }))
+}
+
 beforeEach(() => {
   mocks.user = {}
   mocks.rpc.mockReset()
@@ -208,29 +218,28 @@ afterEach(() => {
 })
 
 describe('平台运维入口', () => {
-  it.each([
-    { role: 'employee' },
-    { role: 'owner', is_boss: true }
-  ])('普通席位不显示入口且设置视图仍打开参谋对话：$role', async (user) => {
-    mocks.user = user
-    const sidebar = render(<ManagedSidebarNav />)
-    fireEvent.click(screen.getByRole('button', { name: /管理与配置/ }))
-    expect(screen.queryByRole('button', { name: '平台运维' })).toBeNull()
-    sidebar.unmount()
+  it.each([{ role: 'employee' }, { role: 'owner', is_boss: true }])(
+    '普通席位不显示入口且设置视图仍打开参谋对话：$role',
+    async (user) => {
+      mocks.user = user
+      const sidebar = render(<ManagedSidebarNav />)
+      fireEvent.click(screen.getByRole('button', { name: /管理与配置/ }))
+      expect(screen.queryByRole('button', { name: '平台运维' })).toBeNull()
+      sidebar.unmount()
 
-    render(<ManagedGuanlanShell />)
-    expect(await screen.findByText('参谋对话')).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: '平台运维' })).toBeNull()
-    expect(mocks.rpc).not.toHaveBeenCalled()
-  })
+      render(<ManagedGuanlanShell />)
+      expect(await screen.findByText('参谋对话')).toBeTruthy()
+      expect(screen.queryByRole('heading', { name: '平台运维' })).toBeNull()
+      expect(mocks.rpc).not.toHaveBeenCalled()
+    }
+  )
 
-  it.each([
-    { ops_readonly: true },
-    { role: ' Ops_ReadOnly ' },
-    { role_codes: ['OPS_READONLY'] }
-  ])('并存标记一律降为只读', (user) => {
-    expect(resolveUiPlatformAdminTier({ ...user, is_superadmin: true })).toBe('ops_readonly')
-  })
+  it.each([{ ops_readonly: true }, { role: ' Ops_ReadOnly ' }, { role_codes: ['OPS_READONLY'] }])(
+    '并存标记一律降为只读',
+    (user) => {
+      expect(resolveUiPlatformAdminTier({ ...user, is_superadmin: true })).toBe('ops_readonly')
+    }
+  )
 
   it('只读席位可从侧栏进入懒加载面板', async () => {
     mocks.user = { role_codes: ['OPS_READONLY'] }
@@ -247,13 +256,17 @@ describe('平台运维入口', () => {
 describe('平台运维面板', () => {
   it('汇总跨客户月额度，并逐行展示占比、用量状态和不限量', async () => {
     const overview = makeOverview('superadmin')
-    overview.tenants.push(...overview.tenants.filter((tenant) => tenant.tenantId === ownId).map((tenant) => ({
-      ...tenant,
-      tenantId: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a14',
-      slug: 'unlimited-company',
-      name: '不限额企业',
-      quotaUsage: makeQuotaUsage(null, 1234, 'normal')
-    })))
+    overview.tenants.push(
+      ...overview.tenants
+        .filter((tenant) => tenant.tenantId === ownId)
+        .map((tenant) => ({
+          ...tenant,
+          tenantId: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a14',
+          slug: 'unlimited-company',
+          name: '不限额企业',
+          quotaUsage: makeQuotaUsage(null, 1234, 'normal')
+        }))
+    )
     overview.quotaSummary.totalUsedMonth += 1234
     overview.quotaSummary.totalUsedToday += 1000
     overview.quotaSummary.totalRequestsMonth += 20
@@ -264,9 +277,11 @@ describe('平台运维面板', () => {
     const summary = within(screen.getByRole('region', { name: '运行总览' }))
     expect(summary.getByText('本月已用 21.1 万')).toBeTruthy()
     expect(summary.getByText('今日已用 4,000 · 已设上限 3 家')).toBeTruthy()
-    expect(summary.getByText('临近预警 1 家 · 已用尽 1 家').classList.contains('text-red-700')).toBe(true)
+    expect(
+      summary.getByText('临近预警 1 家 · 已用尽 1 家').classList.contains('text-red-700')
+    ).toBe(true)
     expect(screen.getByRole('columnheader', { name: '本月额度' })).toBeTruthy()
-    expect(screen.getAllByRole('columnheader')).toHaveLength(7)
+    expect(screen.getAllByRole('columnheader')).toHaveLength(6)
     for (const [name, percent, status, color] of [
       ['本部企业', '25', '25%', 'bg-[#D97757]'],
       ['外部企业', '85', '临近上限', 'bg-amber-500'],
@@ -288,9 +303,14 @@ describe('平台运维面板', () => {
   })
 
   it('旧版总览缺少额度字段时安全降级', async () => {
-    const { actorTier, tenants, scheduler, browserPool, backup, aiGatewayHealth } = makeOverview('ops_readonly')
+    const { actorTier, tenants, scheduler, browserPool, backup, aiGatewayHealth } =
+      makeOverview('ops_readonly')
     mocks.rpc.mockResolvedValue({
-      actorTier, scheduler, browserPool, backup, aiGatewayHealth,
+      actorTier,
+      scheduler,
+      browserPool,
+      backup,
+      aiGatewayHealth,
       tenants: tenants.map((tenant) => ({ ...tenant, quotaUsage: undefined }))
     })
     render(<PlatformAdminPage />)
@@ -307,15 +327,20 @@ describe('平台运维面板', () => {
     const overview = makeOverview('superadmin')
     const updated = {
       ...overview,
-      tenants: overview.tenants.map((tenant) => tenant.tenantId === otherId
-        ? { ...tenant, quotaUsage: makeQuotaUsage(500_000, 85_000, 'normal') }
-        : tenant),
+      tenants: overview.tenants.map((tenant) =>
+        tenant.tenantId === otherId
+          ? { ...tenant, quotaUsage: makeQuotaUsage(500_000, 85_000, 'normal') }
+          : tenant
+      ),
       quotaSummary: { ...overview.quotaSummary, warningTenantCount: 0 }
     }
-    mocks.rpc.mockResolvedValueOnce(overview).mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(updated)
+    mocks.rpc
+      .mockResolvedValueOnce(overview)
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce(updated)
     const { container } = render(<PlatformAdminPage />)
     expect(await screen.findByText('最高总管')).toBeTruthy()
-    const trigger = tenantRow('外部企业').getByRole('button', { name: '调整月额度' })
+    const trigger = tenantRow('外部企业').getByRole('button', { name: '额度' })
     fireEvent.click(trigger)
     const dialog = screen.getByRole('dialog', { name: '调整月额度' })
     const form = within(dialog)
@@ -323,7 +348,7 @@ describe('平台运维面板', () => {
     expect(dialog.parentElement?.parentElement).toBe(document.body)
     expect(dialog.parentElement?.classList.contains('place-items-center')).toBe(true)
     expect(container.firstElementChild?.hasAttribute('inert')).toBe(true)
-    expect(form.getByText('客户：外部企业')).toBeTruthy()
+    expect(form.getByText(/客户：外部企业/)).toBeTruthy()
     expect(document.activeElement).toBe(form.getByRole('checkbox', { name: '不限量' }))
     const input = form.getByRole('textbox', { name: '月额度' }) as HTMLInputElement
     const save = form.getByRole('button', { name: '保存月额度' })
@@ -331,13 +356,18 @@ describe('平台运维面板', () => {
     for (const value of ['9999', 'abc', '1000000000001', '1e5']) {
       fireEvent.change(input, { target: { value } })
       fireEvent.click(save)
-      expect(form.getByRole('alert').textContent).toBe('请输入 10000 至 1000000000000 之间的整数，或勾选不限量。')
+      expect(form.getByRole('alert').textContent).toBe(
+        '请输入 10000 至 1000000000000 之间的整数，或勾选不限量。'
+      )
       expect(mocks.rpc).toHaveBeenCalledTimes(1)
     }
     fireEvent.change(input, { target: { value: '500000' } })
     fireEvent.click(save)
     expect(await screen.findByText('月额度已更新。')).toBeTruthy()
-    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}setTenantQuota`, { tenantId: otherId, monthlyQuota: 500000 })
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}setTenantQuota`, {
+      tenantId: otherId,
+      monthlyQuota: 500000
+    })
     expect(mocks.rpc).toHaveBeenNthCalledWith(3, `${prefix}overview`, {})
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(trigger)
@@ -349,22 +379,34 @@ describe('平台运维面板', () => {
     const overview = makeOverview('superadmin')
     const updated = {
       ...overview,
-      tenants: overview.tenants.map((tenant) => tenant.tenantId === otherId
-        ? { ...tenant, quotaUsage: makeQuotaUsage(null, 85_000, 'normal') }
-        : tenant),
-      quotaSummary: { ...overview.quotaSummary, quotaConfiguredTenantCount: 2, warningTenantCount: 0 }
+      tenants: overview.tenants.map((tenant) =>
+        tenant.tenantId === otherId
+          ? { ...tenant, quotaUsage: makeQuotaUsage(null, 85_000, 'normal') }
+          : tenant
+      ),
+      quotaSummary: {
+        ...overview.quotaSummary,
+        quotaConfiguredTenantCount: 2,
+        warningTenantCount: 0
+      }
     }
-    mocks.rpc.mockResolvedValueOnce(overview).mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce(updated)
+    mocks.rpc
+      .mockResolvedValueOnce(overview)
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce(updated)
     render(<PlatformAdminPage />)
     expect(await screen.findByText('最高总管')).toBeTruthy()
-    const trigger = tenantRow('外部企业').getByRole('button', { name: '调整月额度' })
+    const trigger = tenantRow('外部企业').getByRole('button', { name: '额度' })
     fireEvent.click(trigger)
     const form = within(screen.getByRole('dialog', { name: '调整月额度' }))
     fireEvent.click(form.getByRole('checkbox', { name: '不限量' }))
     expect(form.getByRole('textbox', { name: '月额度' })).toHaveProperty('disabled', true)
     fireEvent.click(form.getByRole('button', { name: '保存月额度' }))
     expect(await screen.findByText('月额度已更新。')).toBeTruthy()
-    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}setTenantQuota`, { tenantId: otherId, monthlyQuota: null })
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}setTenantQuota`, {
+      tenantId: otherId,
+      monthlyQuota: null
+    })
     expect(mocks.rpc).toHaveBeenNthCalledWith(3, `${prefix}overview`, {})
     expect(tenantRow('外部企业').getByText('不限量')).toBeTruthy()
 
@@ -381,28 +423,44 @@ describe('平台运维面板', () => {
 
   it('由后台只读身份隐藏写操作，仍可查看总览和补采', async () => {
     mocks.user = { is_superadmin: true }
-    mocks.rpc.mockResolvedValueOnce(makeOverview('ops_readonly')).mockResolvedValueOnce({ ok: true, queued: true })
+    mocks.rpc
+      .mockResolvedValueOnce(makeOverview('ops_readonly'))
+      .mockResolvedValueOnce({ ok: true, queued: true })
     render(<PlatformAdminPage />)
 
     expect(await screen.findByText('运维协管·只读')).toBeTruthy()
     expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}overview`, {})
-    for (const name of ['客户规模', '共享浏览器池', '每日全量备份', '参谋对话通道', '平台参谋额度']) {
+    for (const name of [
+      '客户规模',
+      '云端采集浏览器',
+      '每日全量备份',
+      '参谋对话通道',
+      '平台参谋额度'
+    ]) {
       expect(screen.getByRole('heading', { name })).toBeTruthy()
     }
-    for (const value of ['2 / 3 家启用', '0 / 4 槽位活跃', '备份正常', '主通道运行中', '已配备用线路']) {
+    for (const value of [
+      '2 / 3 家启用',
+      '休眠省内存',
+      '当前 0 / 最多 4 个运行',
+      '备份正常',
+      '主通道运行中',
+      '已配备用线路'
+    ]) {
       expect(screen.getByText(value)).toBeTruthy()
     }
     expect(screen.getByText('本月已用 21 万')).toBeTruthy()
     expect(screen.getByText('临近预警 1 家 · 已用尽 1 家')).toBeTruthy()
     expect(tenantRow('外部企业').getByText('临近上限')).toBeTruthy()
     expect(tenantRow('待启用企业').getByText('已用尽')).toBeTruthy()
-    for (const name of ['停用客户', '启用客户', '同步权限视图', '调整月额度', '新增客户', '管理老板']) {
+    for (const name of ['老板', '额度', '新增客户']) {
       expect(screen.queryByRole('button', { name })).toBeNull()
     }
+    expect(screen.queryByRole('button', { name: /更多操作/ })).toBeNull()
     expect(screen.queryByRole('dialog', { name: '调整月额度' })).toBeNull()
     expect(screen.queryByRole('dialog', { name: '新增客户' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '调度与浏览器池配置' })).toBeNull()
-    fireEvent.click(tenantRow('外部企业').getByRole('button', { name: '立即补采' }))
+    expect(screen.queryByRole('heading', { name: '采集与运行策略' })).toBeNull()
+    fireEvent.click(tenantRow('外部企业').getByRole('button', { name: '补采' }))
     expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}triggerCollection`, { tenantId: otherId })
     expect(await screen.findByText('补采已排队。')).toBeTruthy()
   })
@@ -412,34 +470,33 @@ describe('平台运维面板', () => {
     mocks.rpc.mockResolvedValue(makeOverview('superadmin'))
     render(<PlatformAdminPage />)
     expect(await screen.findByText('运维协管·只读')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '同步权限视图' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '调整月额度' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '额度' })).toBeNull()
     expect(screen.queryByRole('button', { name: '新增客户' })).toBeNull()
-    expect(screen.queryByRole('button', { name: '管理老板' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '老板' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /更多操作/ })).toBeNull()
     expect(screen.queryByRole('dialog', { name: '调整月额度' })).toBeNull()
     expect(screen.queryByRole('dialog', { name: '新增客户' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: '调度与浏览器池配置' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '采集与运行策略' })).toBeNull()
   })
 
-  it.each([
-    { tenant_id: ownId },
-    { tenant_slug: 'own-company' },
-    { tenantName: '本部企业' }
-  ])('按任一登录企业标记防止停用自身：%j', async (identifier) => {
-    mocks.user = { is_superadmin: true, ...identifier }
-    mocks.rpc.mockResolvedValue(makeOverview('superadmin'))
-    render(<PlatformAdminPage />)
-    expect(await screen.findByText('最高总管')).toBeTruthy()
-    const ownRow = tenantRow('本部企业')
-    const disable = ownRow.getByRole('button', { name: '停用客户' }) as HTMLButtonElement
-    expect(disable.disabled).toBe(true)
-    expect(ownRow.getByText('当前登录企业不可停用')).toBeTruthy()
-    fireEvent.click(disable)
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(mocks.rpc).toHaveBeenCalledTimes(1)
-  })
+  it.each([{ tenant_id: ownId }, { tenant_slug: 'own-company' }, { tenantName: '本部企业' }])(
+    '按任一登录企业标记防止停用自身：%j',
+    async (identifier) => {
+      mocks.user = { is_superadmin: true, ...identifier }
+      mocks.rpc.mockResolvedValue(makeOverview('superadmin'))
+      render(<PlatformAdminPage />)
+      expect(await screen.findByText('最高总管')).toBeTruthy()
+      const menu = openRowMoreMenu('本部企业')
+      const disable = menu.getByRole('menuitem', { name: '停用客户' }) as HTMLButtonElement
+      expect(disable.disabled).toBe(true)
+      expect(menu.getByText('当前登录企业不可停用')).toBeTruthy()
+      fireEvent.click(disable)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(mocks.rpc).toHaveBeenCalledTimes(1)
+    }
+  )
 
-  it('最高总管可确认停用、同步权限并更新调度配置', async () => {
+  it('最高总管可确认停用、同步权限、筛选客户并更新运行策略', async () => {
     mocks.user = { is_superadmin: true, tenant_id: ownId }
     let overview = makeOverview('superadmin')
     mocks.rpc.mockImplementation(async (method) => {
@@ -455,7 +512,13 @@ describe('平台运维面板', () => {
           }
           return { ok: true, tenantId: otherId, enabled: false }
         case `${prefix}syncTenantSeats`:
-          return { ok: true, syncedCount: 3, failedCount: 0, ddlRebuiltCount: 0, scopeRowsUpdatedCount: 3 }
+          return {
+            ok: true,
+            syncedCount: 3,
+            failedCount: 0,
+            ddlRebuiltCount: 0,
+            scopeRowsUpdatedCount: 3
+          }
         case `${prefix}updateSchedulerConfig`:
           return { ok: true, scheduler: overview.scheduler }
         default:
@@ -464,9 +527,19 @@ describe('平台运维面板', () => {
     })
     render(<PlatformAdminPage />)
     expect(await screen.findByText('最高总管')).toBeTruthy()
-    expect(tenantRow('待启用企业').getByRole('button', { name: '启用客户' })).toBeTruthy()
-    const disable = tenantRow('外部企业').getByRole('button', { name: '停用客户' })
-    fireEvent.click(disable)
+
+    const strategyHeading = screen.getByRole('heading', { name: '采集与运行策略' })
+    const listHeading = screen.getByRole('heading', { name: '客户列表' })
+    expect(
+      strategyHeading.compareDocumentPosition(listHeading) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    const disabledMenu = openRowMoreMenu('待启用企业')
+    expect(disabledMenu.getByRole('menuitem', { name: '启用客户' })).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+
+    const otherMenu = openRowMoreMenu('外部企业')
+    fireEvent.click(otherMenu.getByRole('menuitem', { name: '停用客户' }))
     const dialog = screen.getByRole('dialog', { name: '确认停用客户' })
     expect(dialog.getAttribute('aria-modal')).toBe('true')
     expect(dialog.parentElement?.classList.contains('place-items-center')).toBe(true)
@@ -475,27 +548,44 @@ describe('平台运维面板', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(mocks.rpc).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(disable)
+    fireEvent.click(openRowMoreMenu('外部企业').getByRole('menuitem', { name: '停用客户' }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认停用' }))
-    expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}setTenantStatus`, { tenantId: otherId, enabled: false })
+    expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}setTenantStatus`, {
+      tenantId: otherId,
+      enabled: false
+    })
     expect(await screen.findByText('客户已停用。')).toBeTruthy()
     expect(mocks.rpc).toHaveBeenNthCalledWith(3, `${prefix}overview`, {})
-    expect(tenantRow('外部企业').getByRole('button', { name: '启用客户' })).toBeTruthy()
+    expect(openRowMoreMenu('外部企业').getByRole('menuitem', { name: '启用客户' })).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
 
-    fireEvent.click(tenantRow('外部企业').getByRole('button', { name: '同步权限视图' }))
+    fireEvent.click(openRowMoreMenu('外部企业').getByRole('menuitem', { name: '同步权限视图' }))
     expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}syncTenantSeats`, { tenantId: otherId })
     expect(await screen.findByText('权限视图同步结束：成功 3 项，失败 0 项。')).toBeTruthy()
 
-    expect(screen.getByRole('heading', { name: '调度与浏览器池配置' })).toBeTruthy()
+    const search = screen.getByRole('searchbox', { name: '搜索客户' })
+    fireEvent.change(search, { target: { value: '外部' } })
+    expect(screen.queryByRole('row', { name: /本部企业/ })).toBeNull()
+    expect(screen.getByRole('row', { name: /外部企业/ })).toBeTruthy()
+    fireEvent.change(search, { target: { value: '' } })
+
+    const saveButton = screen.getByRole('button', { name: '保存设置' }) as HTMLButtonElement
+    expect(saveButton.disabled).toBe(true)
     const ownTenant = screen.getByRole('checkbox', { name: '本部企业' }) as HTMLInputElement
     expect(ownTenant.checked).toBe(true)
     fireEvent.click(screen.getByRole('checkbox', { name: '外部企业' }))
-    const maxActive = screen.getByRole('combobox', { name: '最大同时活跃槽位' }) as HTMLSelectElement
-    expect(maxActive.value).toBe('4')
-    fireEvent.change(maxActive, { target: { value: '6' } })
-    fireEvent.click(screen.getByRole('checkbox', { name: '开启共享浏览器槽位池' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: '允许异常自动重启托管浏览器' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存调度配置' }))
+    expect(saveButton.disabled).toBe(false)
+
+    const slotGroup = within(screen.getByRole('radiogroup', { name: '最多同时运行' }))
+    expect(slotGroup.getByRole('radio', { name: '4' }).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(slotGroup.getByRole('radio', { name: '6' }))
+    expect(slotGroup.getByRole('radio', { name: '6' }).getAttribute('aria-checked')).toBe('true')
+
+    fireEvent.click(screen.getByRole('switch', { name: '闲时休眠省内存' }))
+    expect((slotGroup.getByRole('radio', { name: '6' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('switch', { name: '异常自动重启' }))
+    fireEvent.click(saveButton)
     expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}updateSchedulerConfig`, {
       config: {
         ORCA_SCHEDULER_TENANT_IDS: [ownId, otherId],
@@ -526,46 +616,56 @@ describe('平台运维面板', () => {
     expect(document.body.textContent).not.toMatch(legacyForbiddenText)
     expect(document.body.textContent).not.toContain('other-company')
 
-    fireEvent.click(tenantRow('客户 2').getByRole('button', { name: '停用客户' }))
+    fireEvent.click(openRowMoreMenu('客户 2').getByRole('menuitem', { name: '停用客户' }))
     expect(screen.getByRole('dialog').textContent).not.toMatch(legacyForbiddenText)
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认停用' }))
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', '未能停用客户，请稍后重试。')
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      '未能停用客户，请稍后重试。'
+    )
     expect(document.body.textContent).not.toMatch(legacyForbiddenText)
   })
 
   it('调额弹窗、页面和保存失败提示不泄露内部字段', async () => {
     mocks.user = { is_superadmin: true }
     const overview = makeOverview('superadmin')
-    overview.tenants = overview.tenants.map((tenant) => tenant.tenantId === otherId
-      ? { ...tenant, name: `外部企业 ${internalDetails}` }
-      : tenant)
+    overview.tenants = overview.tenants.map((tenant) =>
+      tenant.tenantId === otherId ? { ...tenant, name: `外部企业 ${internalDetails}` } : tenant
+    )
     mocks.rpc.mockResolvedValueOnce(overview).mockRejectedValueOnce(new Error(internalDetails))
     render(<PlatformAdminPage />)
     expect(await screen.findByText('最高总管')).toBeTruthy()
-    fireEvent.click(tenantRow('客户 2').getByRole('button', { name: '调整月额度' }))
+    fireEvent.click(tenantRow('客户 2').getByRole('button', { name: '额度' }))
     const dialog = screen.getByRole('dialog', { name: '调整月额度' })
-    expect(within(dialog).getByText('客户：客户 2')).toBeTruthy()
+    expect(within(dialog).getByText(/客户：客户 2/)).toBeTruthy()
     for (const text of [dialog.textContent, document.body.textContent]) {
       expect(text).not.toMatch(legacyForbiddenText)
       expect(text).not.toContain('other-company')
     }
     fireEvent.click(within(dialog).getByRole('button', { name: '保存月额度' }))
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', '未能保存月额度，请稍后重试。')
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      '未能保存月额度，请稍后重试。'
+    )
     expect(document.body.textContent).not.toMatch(legacyForbiddenText)
     expect(mocks.rpc).toHaveBeenCalledTimes(2)
   })
 
   it('手动刷新失败后可重试且不会保留过时的写操作', async () => {
     mocks.user = { is_superadmin: true }
-    mocks.rpc.mockResolvedValueOnce(makeOverview('superadmin'))
+    mocks.rpc
+      .mockResolvedValueOnce(makeOverview('superadmin'))
       .mockRejectedValueOnce(new Error(internalDetails))
       .mockResolvedValueOnce(makeOverview('ops_readonly'))
     render(<PlatformAdminPage />)
     expect(await screen.findByText('最高总管')).toBeTruthy()
     const refresh = screen.getByRole('button', { name: '刷新状态' })
     fireEvent.click(refresh)
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', '未能读取运维状态，请稍后刷新。')
-    expect(screen.queryByRole('button', { name: '停用客户' })).toBeNull()
+    expect(await screen.findByRole('alert')).toHaveProperty(
+      'textContent',
+      '未能读取运维状态，请稍后刷新。'
+    )
+    expect(screen.queryByRole('button', { name: /更多操作/ })).toBeNull()
     fireEvent.click(refresh)
     expect(await screen.findByText('运维协管·只读')).toBeTruthy()
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(3))
@@ -603,7 +703,9 @@ function fillOnboardForm(form: ReturnType<typeof within>) {
     fireEvent.change(form.getByRole('textbox', { name }), { target: { value } })
   }
   fireEvent.click(form.getByRole('button', { name: '高级设置（可选）' }))
-  fireEvent.change(form.getByRole('textbox', { name: '专属短码（选填）' }), { target: { value: onboardResult.slug } })
+  fireEvent.change(form.getByRole('textbox', { name: '专属短码（选填）' }), {
+    target: { value: onboardResult.slug }
+  })
 }
 
 describe('新增客户', () => {
@@ -646,7 +748,9 @@ describe('新增客户', () => {
     mocks.rpc.mockResolvedValueOnce(makeOverview('superadmin'))
     const { form } = await openOnboardDialog()
     fillOnboardForm(form)
-    if (field === '初始月度额度') fireEvent.click(form.getByRole('checkbox', { name: '不限量' }))
+    if (field === '初始月度额度') {
+      fireEvent.click(form.getByRole('checkbox', { name: '不限量' }))
+    }
     fireEvent.change(form.getByRole('textbox', { name: field }), { target: { value } })
     fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     expect(form.getByRole('alert').textContent).toContain(message)
@@ -659,18 +763,25 @@ describe('新增客户', () => {
     { label: '未填姓名', input: '', expected: '' }
   ])('$label可提交，交付卡片和复制文案仅展示非空姓名', async ({ input, expected }) => {
     const overview = makeOverview('superadmin')
-    mocks.rpc.mockResolvedValueOnce(overview)
+    mocks.rpc
+      .mockResolvedValueOnce(overview)
       .mockResolvedValueOnce({ ...onboardResult, bossName: expected || '  ', monthlyQuota: null })
       .mockResolvedValueOnce(overview)
     const { form } = await openOnboardDialog()
     fillOnboardForm(form)
     const name = form.getByRole('textbox', { name: '老板姓名（选填）' })
     expect(name).toHaveProperty('required', false)
-    if (input) fireEvent.change(name, { target: { value: input } })
+    if (input) {
+      fireEvent.change(name, { target: { value: input } })
+    }
     fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
-      companyName: onboardResult.companyName, slug: onboardResult.slug, bossUsername: onboardResult.bossUsername,
-      bossName: expected, monthlyQuota: null, agencyId: null
+      companyName: onboardResult.companyName,
+      slug: onboardResult.slug,
+      bossUsername: onboardResult.bossUsername,
+      bossName: expected,
+      monthlyQuota: null,
+      agencyId: null
     })
 
     const delivery = within(await screen.findByRole('dialog', { name: '客户空间已开通' }))
@@ -684,7 +795,9 @@ describe('新增客户', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     fireEvent.click(delivery.getByRole('button', { name: '一键复制交付信息' }))
     expect(await delivery.findByText('已复制交付信息')).toBeTruthy()
-    const nameLines = writeText.mock.lastCall?.[0].split('\n').filter((line) => line.startsWith('老板姓名：'))
+    const nameLines = writeText.mock.lastCall?.[0]
+      .split('\n')
+      .filter((line) => line.startsWith('老板姓名：'))
     expect(nameLines).toEqual(expected ? [`老板姓名：${expected}`] : [])
   })
 
@@ -695,10 +808,21 @@ describe('新增客户', () => {
     const name = form.getByRole('textbox', { name: '老板姓名（选填）' })
     const submit = form.getByRole('button', { name: '开通客户空间' })
     mocks.rpc.mockClear()
-    for (const value of ['𠮷'.repeat(31), '张“宁”', '张\\宁', '张`宁', '张$宁', '张;宁', '张\t宁', '张 密钥']) {
+    for (const value of [
+      '𠮷'.repeat(31),
+      '张“宁”',
+      '张\\宁',
+      '张`宁',
+      '张$宁',
+      '张;宁',
+      '张\t宁',
+      '张 密钥'
+    ]) {
       fireEvent.change(name, { target: { value } })
       fireEvent.click(submit)
-      expect(form.getByRole('alert').textContent).toBe('请填写 1 至 30 个常规字符的老板姓名，不要使用引号、特殊控制字符或敏感词。')
+      expect(form.getByRole('alert').textContent).toBe(
+        '请填写 1 至 30 个常规字符的老板姓名，不要使用引号、特殊控制字符或敏感词。'
+      )
       expect(mocks.rpc).not.toHaveBeenCalled()
     }
   })
@@ -707,23 +831,45 @@ describe('新增客户', () => {
     const overview = makeOverview('superadmin')
     const updated = makeOverview('superadmin')
     updated.tenants.push({
-      tenantId: onboardResult.tenantId, slug: onboardResult.slug, name: onboardResult.companyName,
-      enabled: true, boundCityCount: 0, inGuanlanScheduler: true,
+      tenantId: onboardResult.tenantId,
+      slug: onboardResult.slug,
+      name: onboardResult.companyName,
+      enabled: true,
+      boundCityCount: 0,
+      inGuanlanScheduler: true,
       quotaUsage: makeQuotaUsage(onboardResult.monthlyQuota, 0, 'normal'),
-      collectionStatus: { overallStatus: 'unknown', alertSummary: '', lastSuccessAt: null, activeAlertKind: null }
+      collectionStatus: {
+        overallStatus: 'unknown',
+        alertSummary: '',
+        lastSuccessAt: null,
+        activeAlertKind: null
+      }
     })
     let resolveOnboard!: (result: typeof onboardResult) => void
-    const pending = new Promise<typeof onboardResult>((resolve) => { resolveOnboard = resolve })
-    mocks.rpc.mockResolvedValueOnce(overview).mockReturnValueOnce(pending).mockResolvedValueOnce(updated)
+    const pending = new Promise<typeof onboardResult>((resolve) => {
+      resolveOnboard = resolve
+    })
+    mocks.rpc
+      .mockResolvedValueOnce(overview)
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce(updated)
     const { container, trigger, dialog, form } = await openOnboardDialog()
     fillOnboardForm(form)
     fireEvent.click(form.getByRole('checkbox', { name: '不限量' }))
-    fireEvent.change(form.getByRole('textbox', { name: '初始月度额度' }), { target: { value: '50000' } })
-    fireEvent.change(form.getByRole('textbox', { name: '代理商编号（选填）' }), { target: { value: '000123' } })
+    fireEvent.change(form.getByRole('textbox', { name: '初始月度额度' }), {
+      target: { value: '50000' }
+    })
+    fireEvent.change(form.getByRole('textbox', { name: '代理商编号（选填）' }), {
+      target: { value: '000123' }
+    })
     fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
-      companyName: onboardResult.companyName, slug: onboardResult.slug, bossUsername: onboardResult.bossUsername,
-      bossName: '', monthlyQuota: 50_000, agencyId: '000123'
+      companyName: onboardResult.companyName,
+      slug: onboardResult.slug,
+      bossUsername: onboardResult.bossUsername,
+      bossName: '',
+      monthlyQuota: 50_000,
+      agencyId: '000123'
     })
     const submitting = form.getByRole('button', { name: '正在开通独立空间，请稍候…' })
     for (const control of Array.from(dialog.querySelectorAll('input, button'))) {
@@ -740,9 +886,16 @@ describe('新增客户', () => {
     const delivery = within(card)
     const loginUrl = window.location.origin ? `${window.location.origin}/orca/` : '/orca/'
     expect(mocks.rpc).toHaveBeenNthCalledWith(3, `${prefix}overview`, {})
-    expect(await within(container).findByText(onboardResult.companyName, { selector: 'th' })).toBeTruthy()
+    expect(
+      await within(container).findByText(onboardResult.companyName, { selector: 'th' })
+    ).toBeTruthy()
     expect(document.activeElement).toBe(delivery.getByRole('heading', { name: '客户空间已开通' }))
-    for (const text of [onboardResult.companyName, loginUrl, onboardResult.bossUsername, onboardResult.tempPassword]) {
+    for (const text of [
+      onboardResult.companyName,
+      loginUrl,
+      onboardResult.bossUsername,
+      onboardResult.tempPassword
+    ]) {
       expect(delivery.getByText(text)).toBeTruthy()
     }
     expect(delivery.getByText(/初始密码仅显示这一次，关闭后无法再次查看/)).toBeTruthy()
@@ -750,10 +903,14 @@ describe('新增客户', () => {
     expect(card.textContent).toContain('定时采集已接入')
     expect(card.textContent).toContain('托管浏览器已就绪')
     expect(container.textContent).not.toMatch(forbiddenText)
-    expect(card.textContent?.replace(loginUrl, '').replace(onboardResult.tempPassword, '')).not.toMatch(forbiddenText)
+    expect(
+      card.textContent?.replace(loginUrl, '').replace(onboardResult.tempPassword, '')
+    ).not.toMatch(forbiddenText)
 
-    const writeText = vi.fn<(text: string) => Promise<void>>()
-      .mockRejectedValueOnce(new Error(internalDetails)).mockResolvedValueOnce(undefined)
+    const writeText = vi
+      .fn<(text: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error(internalDetails))
+      .mockResolvedValueOnce(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     const copy = delivery.getByRole('button', { name: '一键复制交付信息' })
     fireEvent.click(copy)
@@ -762,11 +919,17 @@ describe('新增客户', () => {
     expect(await delivery.findByText('已复制交付信息')).toBeTruthy()
     const copied = writeText.mock.lastCall?.[0] ?? ''
     for (const line of [
-      `客户名称：${onboardResult.companyName}`, `登录网址：${loginUrl}`, `老板账号：${onboardResult.bossUsername}`,
+      `客户名称：${onboardResult.companyName}`,
+      `登录网址：${loginUrl}`,
+      `老板账号：${onboardResult.bossUsername}`,
       `一次性初始密码：${onboardResult.tempPassword}`,
       '首次登录后建议及时修改密码，并按提示完成远程扫码登录解锁自动采集。'
-    ]) expect(copied.split('\n')).toContain(line)
-    expect(copied.replace(loginUrl, '').replace(onboardResult.tempPassword, '')).not.toMatch(forbiddenText)
+    ]) {
+      expect(copied.split('\n')).toContain(line)
+    }
+    expect(copied.replace(loginUrl, '').replace(onboardResult.tempPassword, '')).not.toMatch(
+      forbiddenText
+    )
 
     fireEvent.click(delivery.getByRole('button', { name: '我已保存并关闭' }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -774,35 +937,50 @@ describe('新增客户', () => {
     expect(document.activeElement).toBe(trigger)
     fireEvent.click(trigger)
     const blank = within(screen.getByRole('dialog', { name: '新增客户' }))
-    for (const input of blank.getAllByRole('textbox')) expect(input).toHaveProperty('value', '')
+    for (const input of blank.getAllByRole('textbox')) {
+      expect(input).toHaveProperty('value', '')
+    }
     expect(blank.getByRole('checkbox', { name: '不限量' })).toHaveProperty('checked', true)
     expect(document.body.textContent).not.toContain(onboardResult.tempPassword)
   })
 
   it('只展示安全的中文开户错误，保留输入并允许修改重试', async () => {
-    mocks.rpc.mockResolvedValueOnce(makeOverview('superadmin'))
+    mocks.rpc
+      .mockResolvedValueOnce(makeOverview('superadmin'))
       .mockRejectedValueOnce(new Error('该客户名称已存在，请换一个。'))
       .mockRejectedValueOnce(new Error(`开通失败：${internalDetails}`))
     const { form } = await openOnboardDialog()
     fillOnboardForm(form)
     const submit = () => fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     submit()
-    expect(await form.findByRole('alert')).toHaveProperty('textContent', '该客户名称已存在，请换一个。')
+    expect(await form.findByRole('alert')).toHaveProperty(
+      'textContent',
+      '该客户名称已存在，请换一个。'
+    )
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
-      companyName: onboardResult.companyName, slug: onboardResult.slug, bossUsername: onboardResult.bossUsername,
-      bossName: '', monthlyQuota: null, agencyId: null
+      companyName: onboardResult.companyName,
+      slug: onboardResult.slug,
+      bossUsername: onboardResult.bossUsername,
+      bossName: '',
+      monthlyQuota: null,
+      agencyId: null
     })
     const input = form.getByRole('textbox', { name: '客户名称' })
     expect(input).toHaveProperty('value', onboardResult.companyName)
     fireEvent.change(input, { target: { value: '海港分部' } })
     submit()
-    expect(await form.findByRole('alert')).toHaveProperty('textContent', '未能开通客户空间，请检查输入后重试。')
+    expect(await form.findByRole('alert')).toHaveProperty(
+      'textContent',
+      '未能开通客户空间，请检查输入后重试。'
+    )
     expect(document.body.textContent).not.toMatch(forbiddenText)
     expect(mocks.rpc).toHaveBeenCalledTimes(3)
   })
 
   it('总览刷新失败时仍可保存交付信息，按退出键关闭后清除密码', async () => {
-    mocks.rpc.mockResolvedValueOnce(makeOverview('superadmin')).mockResolvedValueOnce(onboardResult)
+    mocks.rpc
+      .mockResolvedValueOnce(makeOverview('superadmin'))
+      .mockResolvedValueOnce(onboardResult)
       .mockRejectedValueOnce(new Error(internalDetails))
     const { form, trigger } = await openOnboardDialog()
     fillOnboardForm(form)
@@ -819,9 +997,14 @@ describe('新增客户', () => {
   it('手机号账号免填短码直接开通，回执展示自动生成的专属短码与老板账号', async () => {
     const overview = makeOverview('superadmin')
     const opened = { ...onboardResult, slug: 'c_ab12cd34', bossUsername: '13142841002' }
-    mocks.rpc.mockResolvedValueOnce(overview).mockResolvedValueOnce(opened).mockResolvedValueOnce(overview)
+    mocks.rpc
+      .mockResolvedValueOnce(overview)
+      .mockResolvedValueOnce(opened)
+      .mockResolvedValueOnce(overview)
     const { form } = await openOnboardDialog()
-    fireEvent.change(form.getByRole('textbox', { name: '客户名称' }), { target: { value: onboardResult.companyName } })
+    fireEvent.change(form.getByRole('textbox', { name: '客户名称' }), {
+      target: { value: onboardResult.companyName }
+    })
     const username = form.getByRole('textbox', { name: '老板登录账号' })
     expect(username).toHaveProperty('placeholder', '支持手机号或字母开头的登录账号')
     fireEvent.change(username, { target: { value: '13142841002' } })
@@ -830,22 +1013,33 @@ describe('新增客户', () => {
     expect(form.queryByRole('textbox', { name: '专属短码（选填）' })).toBeNull()
     fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
-      companyName: onboardResult.companyName, slug: '', bossUsername: '13142841002',
-      bossName: '', monthlyQuota: null, agencyId: null
+      companyName: onboardResult.companyName,
+      slug: '',
+      bossUsername: '13142841002',
+      bossName: '',
+      monthlyQuota: null,
+      agencyId: null
     })
     const delivery = within(await screen.findByRole('dialog', { name: '客户空间已开通' }))
-    expect(delivery.getByText('专属短码', { selector: 'dt' }).nextElementSibling).toBe(delivery.getByText('c_ab12cd34', { selector: 'dd' }))
+    expect(delivery.getByText('专属短码', { selector: 'dt' }).nextElementSibling).toBe(
+      delivery.getByText('c_ab12cd34', { selector: 'dd' })
+    )
     expect(delivery.getByText('13142841002')).toBeTruthy()
   })
 
   it('高级设置里大写短码自动转小写提交', async () => {
     const overview = makeOverview('superadmin')
-    mocks.rpc.mockResolvedValueOnce(overview)
+    mocks.rpc
+      .mockResolvedValueOnce(overview)
       .mockResolvedValueOnce({ ...onboardResult, slug: 'my_shop_01' })
       .mockResolvedValueOnce(overview)
     const { form } = await openOnboardDialog()
-    fireEvent.change(form.getByRole('textbox', { name: '客户名称' }), { target: { value: onboardResult.companyName } })
-    fireEvent.change(form.getByRole('textbox', { name: '老板登录账号' }), { target: { value: onboardResult.bossUsername } })
+    fireEvent.change(form.getByRole('textbox', { name: '客户名称' }), {
+      target: { value: onboardResult.companyName }
+    })
+    fireEvent.change(form.getByRole('textbox', { name: '老板登录账号' }), {
+      target: { value: onboardResult.bossUsername }
+    })
     const advanced = form.getByRole('button', { name: '高级设置（可选）' })
     fireEvent.click(advanced)
     expect(advanced.getAttribute('aria-expanded')).toBe('true')
@@ -854,15 +1048,20 @@ describe('新增客户', () => {
     expect(slugInput).toHaveProperty('value', 'my_shop_01')
     fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
-      companyName: onboardResult.companyName, slug: 'my_shop_01', bossUsername: onboardResult.bossUsername,
-      bossName: '', monthlyQuota: null, agencyId: null
+      companyName: onboardResult.companyName,
+      slug: 'my_shop_01',
+      bossUsername: onboardResult.bossUsername,
+      bossName: '',
+      monthlyQuota: null,
+      agencyId: null
     })
     expect(await screen.findByRole('dialog', { name: '客户空间已开通' })).toBeTruthy()
   })
 
   it('快捷档位一键填入额度并展示中文换算，不限量可随时切回', async () => {
     const overview = makeOverview('superadmin')
-    mocks.rpc.mockResolvedValueOnce(overview)
+    mocks.rpc
+      .mockResolvedValueOnce(overview)
       .mockResolvedValueOnce({ ...onboardResult, monthlyQuota: 5_000_000 })
       .mockResolvedValueOnce(overview)
     const { form } = await openOnboardDialog()
@@ -888,8 +1087,12 @@ describe('新增客户', () => {
     fireEvent.click(form.getByRole('button', { name: '500万' }))
     fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
-      companyName: onboardResult.companyName, slug: onboardResult.slug, bossUsername: onboardResult.bossUsername,
-      bossName: '', monthlyQuota: 5_000_000, agencyId: null
+      companyName: onboardResult.companyName,
+      slug: onboardResult.slug,
+      bossUsername: onboardResult.bossUsername,
+      bossName: '',
+      monthlyQuota: 5_000_000,
+      agencyId: null
     })
     expect(await screen.findByRole('dialog', { name: '客户空间已开通' })).toBeTruthy()
   })
@@ -897,12 +1100,22 @@ describe('新增客户', () => {
 
 const bossListInitial = [
   {
-    userId: 7, username: '13800000001', displayName: '张老板', isActive: true,
-    createdAt: null, lastLoginAt: null, mustChangePassword: false
+    userId: 7,
+    username: '13800000001',
+    displayName: '张老板',
+    isActive: true,
+    createdAt: null,
+    lastLoginAt: null,
+    mustChangePassword: false
   },
   {
-    userId: 8, username: 'Old.Boss', displayName: '', isActive: false,
-    createdAt: null, lastLoginAt: null, mustChangePassword: true
+    userId: 8,
+    username: 'Old.Boss',
+    displayName: '',
+    isActive: false,
+    createdAt: null,
+    lastLoginAt: null,
+    mustChangePassword: true
   }
 ]
 const newBossResult = {
@@ -917,13 +1130,15 @@ const newBossResult = {
   accessSyncPending: false
 }
 
-function mockBossesRpc(options: {
-  bosses?: typeof bossListInitial
-  updatedBosses?: typeof bossListInitial
-  createResult?: typeof newBossResult
-  createError?: Error
-  listError?: Error
-} = {}) {
+function mockBossesRpc(
+  options: {
+    bosses?: typeof bossListInitial
+    updatedBosses?: typeof bossListInitial
+    createResult?: typeof newBossResult
+    createError?: Error
+    listError?: Error
+  } = {}
+) {
   let listCalls = 0
   mocks.rpc.mockImplementation(async (method) => {
     switch (method) {
@@ -937,7 +1152,10 @@ function mockBossesRpc(options: {
         return {
           ok: true,
           tenantId: otherId,
-          bosses: listCalls > 1 && options.updatedBosses ? options.updatedBosses : (options.bosses ?? bossListInitial)
+          bosses:
+            listCalls > 1 && options.updatedBosses
+              ? options.updatedBosses
+              : (options.bosses ?? bossListInitial)
         }
       case `${prefix}createTenantBoss`:
         if (options.createError) {
@@ -954,7 +1172,7 @@ async function openBossesDialog(rowName = '外部企业') {
   mocks.user = { is_superadmin: true }
   const page = render(<PlatformAdminPage />)
   expect(await screen.findByText('最高总管')).toBeTruthy()
-  const trigger = tenantRow(rowName).getByRole('button', { name: '管理老板' })
+  const trigger = tenantRow(rowName).getByRole('button', { name: '老板' })
   fireEvent.click(trigger)
   const dialog = screen.getByRole('dialog', { name: `管理老板 · ${rowName}` })
   return { ...page, trigger, dialog, form: within(dialog) }
@@ -986,8 +1204,13 @@ describe('管理老板', () => {
     const updatedBosses = [
       ...bossListInitial,
       {
-        userId: 9, username: newBossResult.username, displayName: '', isActive: true,
-        createdAt: null, lastLoginAt: null, mustChangePassword: true
+        userId: 9,
+        username: newBossResult.username,
+        displayName: '',
+        isActive: true,
+        createdAt: null,
+        lastLoginAt: null,
+        mustChangePassword: true
       }
     ]
     mockBossesRpc({ updatedBosses })
@@ -1000,7 +1223,10 @@ describe('管理老板', () => {
     expect(password).toHaveProperty('placeholder', '留空自动生成安全初始密码')
     fireEvent.click(form.getByRole('button', { name: '新增老板' }))
     expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}createTenantBoss`, {
-      tenantId: otherId, username: '13142841002', displayName: '', password: ''
+      tenantId: otherId,
+      username: '13142841002',
+      displayName: '',
+      password: ''
     })
     expect(await form.findByText('老板账号已开通')).toBeTruthy()
     expect(form.getByText(newBossResult.tempPassword)).toBeTruthy()
@@ -1008,12 +1234,16 @@ describe('管理老板', () => {
     expect(form.getByText(/初始密码仅显示这一次，关闭后无法再次查看/)).toBeTruthy()
     const listRegion = within(dialog).getByRole('region', { name: '已有老板' })
     await waitFor(() => expect(within(listRegion).getByText('13142841002')).toBeTruthy())
-    expect(mocks.rpc.mock.calls.filter(([method]) => method === `${prefix}listTenantBosses`)).toHaveLength(2)
+    expect(
+      mocks.rpc.mock.calls.filter(([method]) => method === `${prefix}listTenantBosses`)
+    ).toHaveLength(2)
     const loginUrl = window.location.origin ? `${window.location.origin}/orca/` : '/orca/'
     const card = form.getByRole('region', { name: '开通结果' })
     expect(card.textContent).toContain('外部企业')
     expect(card.textContent).toContain(loginUrl)
-    expect(card.textContent?.replace(loginUrl, '').replace(newBossResult.tempPassword, '')).not.toMatch(forbiddenText)
+    expect(
+      card.textContent?.replace(loginUrl, '').replace(newBossResult.tempPassword, '')
+    ).not.toMatch(forbiddenText)
 
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
     vi.stubGlobal('navigator', { clipboard: { writeText } })
@@ -1025,8 +1255,12 @@ describe('管理老板', () => {
       `登录网址：${loginUrl}`,
       `老板登录账号：${newBossResult.username}`,
       `一次性初始密码：${newBossResult.tempPassword}`
-    ]) expect(copied.split('\n')).toContain(line)
-    expect(copied.replace(loginUrl, '').replace(newBossResult.tempPassword, '')).not.toMatch(forbiddenText)
+    ]) {
+      expect(copied.split('\n')).toContain(line)
+    }
+    expect(copied.replace(loginUrl, '').replace(newBossResult.tempPassword, '')).not.toMatch(
+      forbiddenText
+    )
 
     fireEvent.click(form.getByRole('button', { name: '继续新增老板' }))
     for (const input of form.getAllByRole('textbox')) {
@@ -1041,18 +1275,30 @@ describe('管理老板', () => {
   it('显式密码与老板姓名原样透传提交', async () => {
     mockBossesRpc({
       createResult: {
-        ...newBossResult, username: 'New.Boss-2', displayName: '王老板',
-        tempPassword: 'Abcdef123456', passwordGenerated: false
+        ...newBossResult,
+        username: 'New.Boss-2',
+        displayName: '王老板',
+        tempPassword: 'Abcdef123456',
+        passwordGenerated: false
       }
     })
     const { form } = await openBossesDialog()
     expect(await form.findByText('张老板')).toBeTruthy()
-    fireEvent.change(form.getByRole('textbox', { name: '老板登录账号' }), { target: { value: 'New.Boss-2' } })
-    fireEvent.change(form.getByRole('textbox', { name: '老板姓名（选填）' }), { target: { value: ' 王老板 ' } })
-    fireEvent.change(form.getByRole('textbox', { name: '初始密码（选填）' }), { target: { value: 'Abcdef123456' } })
+    fireEvent.change(form.getByRole('textbox', { name: '老板登录账号' }), {
+      target: { value: 'New.Boss-2' }
+    })
+    fireEvent.change(form.getByRole('textbox', { name: '老板姓名（选填）' }), {
+      target: { value: ' 王老板 ' }
+    })
+    fireEvent.change(form.getByRole('textbox', { name: '初始密码（选填）' }), {
+      target: { value: 'Abcdef123456' }
+    })
     fireEvent.click(form.getByRole('button', { name: '新增老板' }))
     expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}createTenantBoss`, {
-      tenantId: otherId, username: 'New.Boss-2', displayName: '王老板', password: 'Abcdef123456'
+      tenantId: otherId,
+      username: 'New.Boss-2',
+      displayName: '王老板',
+      password: 'Abcdef123456'
     })
     expect(await form.findByText('老板账号已开通')).toBeTruthy()
     expect(form.getByText('王老板', { selector: 'dd' })).toBeTruthy()
@@ -1080,25 +1326,38 @@ describe('管理老板', () => {
     fireEvent.click(submit)
     expect(form.getByRole('alert').textContent).toContain('初始密码长度须为 6～128 位')
     expect(form.getByRole('alert').textContent).not.toMatch(forbiddenText)
-    expect(mocks.rpc.mock.calls.some(([method]) => method === `${prefix}createTenantBoss`)).toBe(false)
+    expect(mocks.rpc.mock.calls.some(([method]) => method === `${prefix}createTenantBoss`)).toBe(
+      false
+    )
   })
 
   it('重复账号错误在弹窗内提示，保留输入且不关闭弹窗', async () => {
     mockBossesRpc({ createError: new Error('该老板登录账号已存在，请更换后重试。') })
     const { dialog, form } = await openBossesDialog()
     expect(await form.findByText('张老板')).toBeTruthy()
-    fireEvent.change(form.getByRole('textbox', { name: '老板登录账号' }), { target: { value: '13142841002' } })
+    fireEvent.change(form.getByRole('textbox', { name: '老板登录账号' }), {
+      target: { value: '13142841002' }
+    })
     fireEvent.click(form.getByRole('button', { name: '新增老板' }))
-    expect(await form.findByRole('alert')).toHaveProperty('textContent', '该老板登录账号已存在，请更换后重试。')
+    expect(await form.findByRole('alert')).toHaveProperty(
+      'textContent',
+      '该老板登录账号已存在，请更换后重试。'
+    )
     expect(screen.getByRole('dialog')).toBe(dialog)
-    expect(form.getByRole('textbox', { name: '老板登录账号' })).toHaveProperty('value', '13142841002')
+    expect(form.getByRole('textbox', { name: '老板登录账号' })).toHaveProperty(
+      'value',
+      '13142841002'
+    )
     expect(form.queryByText('老板账号已开通')).toBeNull()
   })
 
   it('列表加载失败展示大白话提示并可重新加载', async () => {
     mockBossesRpc({ listError: new Error(internalDetails) })
     const { dialog, form } = await openBossesDialog()
-    expect(await form.findByRole('alert')).toHaveProperty('textContent', '未能读取已有老板，请稍后重试。')
+    expect(await form.findByRole('alert')).toHaveProperty(
+      'textContent',
+      '未能读取已有老板，请稍后重试。'
+    )
     expect(document.body.textContent).not.toMatch(forbiddenText)
     fireEvent.click(form.getByRole('button', { name: '重新加载' }))
     expect(await form.findByText('张老板')).toBeTruthy()

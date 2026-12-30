@@ -18,8 +18,8 @@ type StandalonePlatformAdminShellProps = {
   onLoggedOut: (notice?: string) => void
 }
 
-const buttonClass =
-  'rounded-lg border border-[#dfd8cd] bg-white px-3 py-1.5 text-sm hover:bg-[#f6f1e9] disabled:opacity-50'
+const headerLinkClass =
+  'rounded-md px-1.5 py-1 text-xs text-[#57534E] transition hover:bg-[#F5F2EB] hover:text-[#18181B] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm'
 
 export default function StandalonePlatformAdminShell({
   user,
@@ -28,60 +28,96 @@ export default function StandalonePlatformAdminShell({
   const [changingPassword, setChangingPassword] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const ended = useRef(false)
-  const finish = useCallback((notice?: string) => {
-    if (ended.current) return
-    ended.current = true
-    if (notice) {
-      try {
-        window.sessionStorage.setItem(MANAGED_AUTH_NOTICE_STORAGE_KEY, notice)
-      } catch {
-        /* ignore */
+  const finish = useCallback(
+    (notice?: string) => {
+      if (ended.current) {
+        return
       }
-    }
-    onLoggedOut(notice)
-  }, [onLoggedOut])
+      ended.current = true
+      if (notice) {
+        try {
+          window.sessionStorage.setItem(MANAGED_AUTH_NOTICE_STORAGE_KEY, notice)
+        } catch {
+          /* ignore */
+        }
+      }
+      onLoggedOut(notice)
+    },
+    [onLoggedOut]
+  )
   const handleSessionExpired = useCallback(() => {
     finish(STANDALONE_PLATFORM_ADMIN_EXPIRED_NOTICE)
   }, [finish])
-  const client = useMemo(() => createStandalonePlatformAdminClient({
-    onUnauthorized: handleSessionExpired
-  }), [handleSessionExpired])
-  const relogin = useCallback((notice: string) => {
-    clearStoredStandalonePlatformAdmin()
-    finish(notice)
-  }, [finish])
+  const client = useMemo(
+    () =>
+      createStandalonePlatformAdminClient({
+        onUnauthorized: handleSessionExpired
+      }),
+    [handleSessionExpired]
+  )
+  const relogin = useCallback(
+    (notice: string) => {
+      clearStoredStandalonePlatformAdmin()
+      finish(notice)
+    },
+    [finish]
+  )
 
   async function logout(): Promise<void> {
-    if (loggingOut) return
+    if (loggingOut) {
+      return
+    }
     setLoggingOut(true)
     await logoutStandalonePlatformAdmin()
     finish()
   }
 
   return (
-    <div className="flex h-dvh min-h-0 flex-col bg-[#f6f4ef] text-[#18181b] [color-scheme:light]">
-      <header inert={changingPassword} className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e3dfd6] bg-[#fffdf9] px-4 py-3 sm:px-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <GuanlanSealLogo size={36} className="rounded-lg" />
-          <h1 className="text-lg font-semibold">{STANDALONE_PLATFORM_ADMIN_TITLE}</h1>
-          <span className="rounded-full bg-[#f4e7da] px-2 py-1 text-xs text-[#783d29]">
-            {user.platformRole === 'superadmin' ? '平台总管' : '运维协管'}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="break-all text-sm">{user.displayName}</span>
-          <button type="button" disabled={loggingOut} onClick={() => setChangingPassword(true)} className={buttonClass}>
-            修改密码
-          </button>
-          <button type="button" disabled={loggingOut} onClick={() => void logout()} className={buttonClass}>
-            退出登录
-          </button>
+    <div className="flex h-dvh min-h-0 flex-col bg-[#F7F5F0] text-[#18181B] [color-scheme:light]">
+      <header
+        inert={changingPassword}
+        className="sticky top-0 z-30 border-b border-[#EAE5DC] bg-[#FFFDF9]/95 backdrop-blur"
+      >
+        <div className="mx-auto flex min-h-14 max-w-[1160px] flex-wrap items-center justify-between gap-3 px-4 py-2 sm:px-5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <GuanlanSealLogo size={30} className="rounded-lg" />
+            <h1 className="text-[15px] font-semibold tracking-tight text-[#18181B]">
+              {STANDALONE_PLATFORM_ADMIN_TITLE}
+            </h1>
+            <span className="rounded-full bg-[#F5EAE0] px-2.5 py-0.5 text-xs font-medium text-[#8A4126]">
+              {user.platformRole === 'superadmin' ? '平台总管' : '运维协管'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs sm:gap-2.5 sm:text-sm">
+            <span className="break-all text-[#78716C]">{user.displayName}</span>
+            <button
+              type="button"
+              disabled={loggingOut}
+              onClick={() => setChangingPassword(true)}
+              className={headerLinkClass}
+            >
+              修改密码
+            </button>
+            <span aria-hidden="true" className="text-[#E2DDD4]">
+              |
+            </span>
+            <button
+              type="button"
+              disabled={loggingOut}
+              onClick={() => void logout()}
+              className={headerLinkClass}
+            >
+              退出登录
+            </button>
+          </div>
         </div>
       </header>
       {user.mustChangePassword && (
-        <p className="border-b border-[#ead9be] bg-[#fff3df] px-4 py-2 text-sm text-[#783d29] sm:px-6">
-          当前使用的是初始密码，建议尽快点击右上角修改密码。
-        </p>
+        <div className="border-b border-[#EAD9BE] bg-[#FFF3DF]">
+          <p className="mx-auto max-w-[1160px] px-4 py-2 text-xs text-[#783D29] sm:px-5 sm:text-sm">
+            当前使用的是初始密码，建议尽快点击右上角修改密码。
+          </p>
+        </div>
       )}
       <main inert={changingPassword || loggingOut} className="flex min-h-0 flex-1 flex-col">
         <PlatformAdminPage transport={client} standaloneMode actorRole={user.platformRole} />
@@ -89,9 +125,11 @@ export default function StandalonePlatformAdminShell({
       {changingPassword && (
         <ChangePasswordDialog
           onClose={() => setChangingPassword(false)}
-          onSubmitPassword={(input) => changeStandalonePlatformAdminPassword(input, {
-            onUnauthorized: handleSessionExpired
-          })}
+          onSubmitPassword={(input) =>
+            changeStandalonePlatformAdminPassword(input, {
+              onUnauthorized: handleSessionExpired
+            })
+          }
           onRelogin={relogin}
         />
       )}
