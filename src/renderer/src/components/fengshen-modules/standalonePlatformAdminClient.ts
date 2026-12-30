@@ -71,12 +71,41 @@ export type PlatformAdminOnboardResult = {
   schedulerAdded: boolean
 }
 
+export type PlatformAdminTenantBoss = {
+  userId: number
+  username: string
+  displayName: string
+  isActive: boolean
+  createdAt: string | null
+  lastLoginAt: string | null
+  mustChangePassword: boolean
+}
+
+export type PlatformAdminCreateTenantBossResult = {
+  ok: true
+  tenantId: string
+  userId: number
+  username: string
+  displayName: string
+  tempPassword: string
+  passwordGenerated: boolean
+  isActive: boolean
+  accessSyncPending: boolean
+}
+
 export interface PlatformAdminTransport {
   fetchOverview(): Promise<PlatformAdminOverview>
   triggerCollection(input: { tenantId: string }): Promise<{ queued?: boolean }>
   syncTenantSeats(input: { tenantId: string }): Promise<{ syncedCount: number; failedCount: number }>
   setTenantStatus(input: { tenantId: string; enabled: boolean }): Promise<void>
   setTenantQuota(input: { tenantId: string; monthlyQuota: number | null }): Promise<void>
+  listTenantBosses(input: { tenantId: string }): Promise<{ bosses: PlatformAdminTenantBoss[] }>
+  createTenantBoss(input: {
+    tenantId: string
+    username: string
+    displayName: string
+    password: string
+  }): Promise<PlatformAdminCreateTenantBossResult>
   updateSchedulerConfig(input: {
     config: {
       ORCA_SCHEDULER_TENANT_IDS: string[]
@@ -275,6 +304,17 @@ function errorMessage(status: number, code: string, fallback: string, changingPa
     if (/slug/.test(code)) return '专属短码已被使用，请换一个。'
     if (/(?:username|account)/.test(code)) return '登录账号已被使用，请换一个。'
   }
+  if (status === 400) {
+    if (code === 'invalid_boss_username') {
+      return '老板登录账号支持 11 位手机号，或 3 至 40 位字母数字开头的账号。'
+    }
+    if (code === 'invalid_boss_name') {
+      return '老板姓名格式不正确，请填写 1 至 30 个常规字符。'
+    }
+    if (code === 'invalid_password') {
+      return '初始密码长度须为 6～128 位，且不能包含换行或控制字符。'
+    }
+  }
   if (status === 400 && /quota/.test(code)) {
     return '月额度须为 10000 至 1000000000000 之间的整数，或设为不限量。'
   }
@@ -390,6 +430,23 @@ function normalizeTenants(value: unknown): PlatformAdminTenant[] {
   return Array.isArray(value) ? value.map(normalizeTenant) : []
 }
 
+function normalizeBoss(value: unknown): PlatformAdminTenantBoss {
+  const boss = record(value)
+  return {
+    userId: count(boss.user_id ?? boss.userId),
+    username: text(boss.username),
+    displayName: text(boss.display_name ?? boss.displayName),
+    isActive: (boss.is_active ?? boss.isActive) === true,
+    createdAt: nullableText(boss.created_at ?? boss.createdAt),
+    lastLoginAt: nullableText(boss.last_login_at ?? boss.lastLoginAt),
+    mustChangePassword: (boss.must_change_password ?? boss.mustChangePassword) === true
+  }
+}
+
+function normalizeBosses(value: unknown): PlatformAdminTenantBoss[] {
+  return Array.isArray(value) ? value.map(normalizeBoss) : []
+}
+
 export function createStandalonePlatformAdminClient(options: RequestOptions = {}): PlatformAdminTransport & {
   fetchTenants(): Promise<PlatformAdminTenant[]>
   fetchQuota(): Promise<NonNullable<PlatformAdminOverview['quotaSummary']>>
@@ -485,6 +542,28 @@ export function createStandalonePlatformAdminClient(options: RequestOptions = {}
     async syncTenantSeats({ tenantId }) {
       const result = await post(`${tenantPath(tenantId)}/sync-seats`, {})
       return { syncedCount: count(result.synced_count), failedCount: count(result.failed_count) }
+    },
+    async listTenantBosses({ tenantId }) {
+      const data = await get(`${tenantPath(tenantId)}/bosses`)
+      return { bosses: normalizeBosses(data.bosses) }
+    },
+    async createTenantBoss({ tenantId, username, displayName, password }) {
+      const result = await post(`${tenantPath(tenantId)}/bosses`, {
+        username,
+        display_name: displayName,
+        password
+      })
+      return {
+        ok: true,
+        tenantId: text(result.tenant_id, tenantId),
+        userId: count(result.user_id ?? result.userId),
+        username: text(result.username, username),
+        displayName: text(result.display_name ?? result.displayName),
+        tempPassword: text(result.temp_password ?? result.tempPassword),
+        passwordGenerated: (result.password_generated ?? result.passwordGenerated) === true,
+        isActive: (result.is_active ?? result.isActive) === true,
+        accessSyncPending: (result.access_sync_pending ?? result.accessSyncPending) === true
+      }
     }
   }
 }

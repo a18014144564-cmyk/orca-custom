@@ -8,13 +8,16 @@ import { FengshenMultiUserController } from './hooks'
 import { NonceReplayCache, verifyHmacRequest } from './internal-hmac-server'
 import {
   PlatformAdminBridgeError,
+  createPlatformAdminTenantBossLoopback,
   fetchPlatformAdminOverviewLoopback,
+  listPlatformAdminTenantBossesLoopback,
   onboardPlatformAdminTenantLoopback,
   setPlatformAdminTenantQuotaLoopback,
   setPlatformAdminTenantStatusLoopback,
   syncPlatformAdminTenantSeatsLoopback,
   triggerPlatformAdminCollectionLoopback,
   updatePlatformAdminSchedulerConfigLoopback,
+  type PlatformAdminCreateTenantBossInput,
   type PlatformAdminLoopbackOptions,
   type PlatformAdminOnboardTenantInput,
   type PlatformAdminSchedulerUpdateInput
@@ -197,6 +200,57 @@ function expectOnboardProjection(result: unknown, overrides: Record<string, unkn
   }
 }
 
+const createBossInput = {
+  tenantId, username: 'New.Boss-2', displayName: '王老板'
+} satisfies PlatformAdminCreateTenantBossInput
+const bossTempPassword = 'synthetic-boss-credential'
+const createBossResponse = {
+  ok: true,
+  tenant_id: tenantId.toUpperCase(),
+  user_id: 77,
+  username: createBossInput.username,
+  display_name: createBossInput.displayName,
+  temp_password: bossTempPassword,
+  password_generated: true,
+  is_active: true,
+  access_sync_pending: false,
+  ...leaked
+}
+const createBossExpected = {
+  ok: true,
+  tenantId,
+  userId: 77,
+  username: createBossInput.username,
+  displayName: createBossInput.displayName,
+  tempPassword: bossTempPassword,
+  passwordGenerated: true,
+  isActive: true,
+  accessSyncPending: false
+}
+const bossProjection = {
+  userId: 77,
+  username: createBossInput.username,
+  displayName: createBossInput.displayName,
+  isActive: true,
+  createdAt: '2026-12-28T08:00:00Z',
+  lastLoginAt: null,
+  mustChangePassword: true
+}
+const bossesListResponse = {
+  ok: true,
+  bosses: [{
+    user_id: 77,
+    username: createBossInput.username,
+    display_name: createBossInput.displayName,
+    is_active: true,
+    created_at: '2026-12-28T08:00:00Z',
+    last_login_at: null,
+    must_change_password: true,
+    ...leaked
+  }],
+  ...leaked
+}
+
 it('signs the full query and exact body bytes for all platform admin loopback methods', async () => {
   const quotas = [25_000, 10_000, 1_000_000_000_000, null] as const
   const nonceCache = new NonceReplayCache()
@@ -214,9 +268,11 @@ it('signs the full query and exact body bytes for all platform admin loopback me
       seen.push({ method, path, body: bodyBytes.length ? JSON.parse(bodyBytes.toString('utf8')) : null, verified: ok })
       res.writeHead(ok ? 200 : 403, { 'content-type': 'application/json' })
       if (method === 'GET') {
-        res.end(JSON.stringify(overview))
+        res.end(JSON.stringify(path.split('?')[0] === `${tenantPath}/bosses` ? bossesListResponse : overview))
       } else if (path === onboardPath) {
         res.end(JSON.stringify(onboardResponse))
+      } else if (path.endsWith('/bosses')) {
+        res.end(JSON.stringify(createBossResponse))
       } else if (path.endsWith('/sync-seats')) {
         res.end(JSON.stringify(seatSync))
       } else if (path.endsWith('/scheduler-config')) {
@@ -281,6 +337,12 @@ it('signs the full query and exact body bytes for all platform admin loopback me
       ...options,
       input: { ...onboardInput, companyName: ` ${onboardInput.companyName} `, agencyId: ' 0042 ' }
     }))
+    const bossesResult = await listPlatformAdminTenantBossesLoopback({
+      ...options, tenantId: tenantId.toUpperCase()
+    })
+    expect(bossesResult).toEqual({ ok: true, tenantId, bosses: [bossProjection] })
+    expect(await createPlatformAdminTenantBossLoopback({ ...options, input: createBossInput }))
+      .toEqual(createBossExpected)
     const query = new URLSearchParams({
       user_id: String(wireAdmin.user_id),
       username: wireAdmin.username,
@@ -326,6 +388,16 @@ it('signs the full query and exact body bytes for all platform admin loopback me
            boss_name: '',
            monthly_quota: onboardInput.monthlyQuota,
           agency_id: onboardInput.agencyId
+        }
+      },
+      { method: 'GET', path: `${tenantPath}/bosses?${query}`, body: null, verified: true },
+      {
+        method: 'POST', path: `${tenantPath}/bosses`, verified: true,
+        body: {
+          actor: wireAdmin,
+          username: createBossInput.username,
+          display_name: createBossInput.displayName,
+          password: ''
         }
       }
     ])
@@ -383,6 +455,10 @@ it('signs the full query and exact body bytes for all platform admin loopback me
     const serialized = JSON.stringify(result)
     for (const value of [...Object.keys(leaked), ...Object.values(leaked)]) {
       expect(serialized).not.toContain(value)
+    }
+    const bossSerialized = JSON.stringify(bossesResult)
+    for (const value of Object.values(leaked)) {
+      expect(bossSerialized).not.toContain(value)
     }
   } finally {
     await new Promise<void>((resolve, reject) => {
@@ -557,6 +633,8 @@ it('omits blank or overlong POST slugs and task key arrays with no valid identif
 
 const quotaRpc = ['setTenantQuota', { tenantId, monthlyQuota: 25_000 }] as const
 const onboardRpc = ['onboardTenant', onboardInput] as const
+const listBossesRpc = ['listTenantBosses', { tenantId }] as const
+const createBossRpc = ['createTenantBoss', createBossInput] as const
 const rpcCases = [
   ['overview', {}],
   ['triggerCollection', { tenantId }],
@@ -564,7 +642,9 @@ const rpcCases = [
   quotaRpc,
   ['updateSchedulerConfig', { config: { browserPoolMaxActive: 3 } }],
   ['syncTenantSeats', { tenantId }],
-  onboardRpc
+  onboardRpc,
+  listBossesRpc,
+  createBossRpc
 ] as const
 
 const bridgeCalls = [
@@ -574,7 +654,9 @@ const bridgeCalls = [
   setPlatformAdminTenantQuotaLoopback,
   updatePlatformAdminSchedulerConfigLoopback,
   syncPlatformAdminTenantSeatsLoopback,
-  onboardPlatformAdminTenantLoopback
+  onboardPlatformAdminTenantLoopback,
+  listPlatformAdminTenantBossesLoopback,
+  createPlatformAdminTenantBossLoopback
 ] as const
 
 const invalidMonthlyQuotas = [undefined, 9_999, 1_000_000_000_001, -1, 10_000.5, '10000', true, NaN, Infinity]
@@ -602,7 +684,10 @@ const misflagged = { ...admin, roleCodes: ['Ops_ReadOnly'] }
 
 it('rechecks permissions for direct bridge callers before fetching', async () => {
   const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }))
-  const input = { ...baseOptions, fetchImpl, tenantId, enabled: true, config: {}, monthlyQuota: 25_000, input: onboardInput }
+  const input = {
+    ...baseOptions, fetchImpl, tenantId, enabled: true, config: {}, monthlyQuota: 25_000,
+    input: { ...onboardInput, ...createBossInput }
+  }
   for (const actor of [employee, customerBoss]) {
     for (const call of bridgeCalls) {
       await expect(call({ ...input, actor })).rejects.toMatchObject({ code: 'platform_admin_forbidden' })
@@ -661,6 +746,10 @@ it('enforces the role matrix and active-account check at the RPC boundary', asyn
     for (const rpc of rpcCases) {
       if (rpc === onboardRpc) {
         fetchImpl.mockResolvedValueOnce(jsonResponse(onboardResponse))
+      } else if (rpc === listBossesRpc) {
+        fetchImpl.mockResolvedValueOnce(jsonResponse(bossesListResponse))
+      } else if (rpc === createBossRpc) {
+        fetchImpl.mockResolvedValueOnce(jsonResponse(createBossResponse))
       }
       const response = await call(admin, rpc)
       if (rpc === onboardRpc) {
@@ -668,6 +757,10 @@ it('enforces the role matrix and active-account check at the RPC boundary', asyn
         if (response.handled && response.ok) {
           expectOnboardProjection(response.result)
         }
+      } else if (rpc === listBossesRpc) {
+        expect(response).toEqual({ handled: true, ok: true, result: { ok: true, tenantId, bosses: [bossProjection] } })
+      } else if (rpc === createBossRpc) {
+        expect(response).toEqual({ handled: true, ok: true, result: createBossExpected })
       } else {
         expect(response).toMatchObject({ handled: true, ok: true })
       }
@@ -891,9 +984,12 @@ it('rejects invalid endpoints, missing secrets, UUIDs and configuration before f
     code: 'platform_admin_unavailable'
   })
   const invalidId = `${tenantId}\n`
-  for (const call of [triggerPlatformAdminCollectionLoopback, setPlatformAdminTenantStatusLoopback, syncPlatformAdminTenantSeatsLoopback]) {
+  for (const call of [triggerPlatformAdminCollectionLoopback, setPlatformAdminTenantStatusLoopback, syncPlatformAdminTenantSeatsLoopback, listPlatformAdminTenantBossesLoopback]) {
     await expect(call({ ...options, tenantId: invalidId, enabled: true })).rejects.toMatchObject({ code: 'invalid_tenant_id' })
   }
+  await expect(createPlatformAdminTenantBossLoopback({
+    ...options, input: { ...createBossInput, tenantId: invalidId }
+  })).rejects.toMatchObject({ code: 'invalid_tenant_id' })
   await expect(setPlatformAdminTenantStatusLoopback({ ...options, tenantId, enabled: 'true' as unknown as boolean }))
     .rejects.toMatchObject({ code: 'invalid_enabled' })
   for (const config of [{ ORCA_API_KEY: gatewayKey }, JSON.parse('{"__proto__":true}')]) {
@@ -934,4 +1030,165 @@ it('returns the self-lockout warning and retry hint without upstream diagnostics
   await expect(triggerPlatformAdminCollectionLoopback(options)).rejects.toMatchObject({
     code: 'platform_admin_unavailable', message: '平台运维服务暂不可用，请稍后再试。'
   })
+})
+
+it('lists tenant bosses with strict projection, alias support and secret redaction', async () => {
+  const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => jsonResponse({
+    ok: true,
+    bosses: [
+      {
+        userId: 7, username: '13800000001', displayName: '张老板', isActive: true,
+        createdAt: '2026-12-28T08:00:00Z', lastLoginAt: '2026-12-29T09:30:00Z',
+        mustChangePassword: false, ...leaked
+      },
+      {
+        user_id: 8, username: 'Old.Boss', display_name: '', is_active: false,
+        created_at: null, last_login_at: 'not-a-time', must_change_password: true
+      },
+      { user_id: 0, username: 'bad.zero', display_name: '', is_active: true, must_change_password: false },
+      { user_id: 9, username: `leak${secret}`, display_name: '', is_active: true, must_change_password: false },
+      { user_id: 10, username: 'ok.ten', display_name: '姓名', is_active: 'true', must_change_password: false },
+      { user_id: 11, username: 'ok.eleven', display_name: `姓名${secret}`, is_active: true, must_change_password: false },
+      'not-an-object'
+    ],
+    ...leaked
+  }))
+  const result = await listPlatformAdminTenantBossesLoopback({
+    ...baseOptions, fetchImpl, tenantId: tenantId.toUpperCase()
+  })
+  expect(result).toEqual({
+    ok: true,
+    tenantId,
+    bosses: [
+      {
+        userId: 7, username: '13800000001', displayName: '张老板', isActive: true,
+        createdAt: '2026-12-28T08:00:00Z', lastLoginAt: '2026-12-29T09:30:00Z', mustChangePassword: false
+      },
+      {
+        userId: 8, username: 'Old.Boss', displayName: '', isActive: false,
+        createdAt: null, lastLoginAt: null, mustChangePassword: true
+      }
+    ]
+  })
+  const [url, init] = fetchImpl.mock.calls[0]
+  expect(String(url)).toContain(`${tenantPath}/bosses?`)
+  const query = new URL(String(url)).searchParams
+  expect(query.get('is_superadmin')).toBe('true')
+  expect(query.get('ops_readonly')).toBe('false')
+  expect(query.get('tenant_id')).toBe(actorTenantId)
+  expect(init?.method).toBe('GET')
+  for (const value of Object.values(leaked)) {
+    expect(JSON.stringify(result)).not.toContain(value)
+  }
+})
+
+it('creates a tenant boss with an 11-digit phone username and auto-generated password', async () => {
+  const username = '13142841002'
+  const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) =>
+    jsonResponse({ ...createBossResponse, user_id: 88, username, display_name: '' })
+  )
+  expect(await createPlatformAdminTenantBossLoopback({
+    ...baseOptions, fetchImpl, input: { tenantId: tenantId.toUpperCase(), username }
+  })).toEqual({ ...createBossExpected, userId: 88, username, displayName: '' })
+  expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toEqual({
+    actor: wireAdmin, username, display_name: '', password: ''
+  })
+})
+
+it('sends a blank password for omitted or whitespace input and passes explicit passwords through', async () => {
+  for (const password of [undefined, null, '', ' \t ']) {
+    const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => jsonResponse(createBossResponse))
+    await createPlatformAdminTenantBossLoopback({
+      ...baseOptions, fetchImpl, input: { ...createBossInput, password }
+    })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body)).password).toBe('')
+  }
+  const explicit = 'Abcdef123456'
+  const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) =>
+    jsonResponse({ ...createBossResponse, temp_password: explicit, password_generated: false })
+  )
+  const result = await createPlatformAdminTenantBossLoopback({
+    ...baseOptions, fetchImpl, input: { ...createBossInput, password: explicit }
+  })
+  expect(result.tempPassword).toBe(explicit)
+  expect(result.passwordGenerated).toBe(false)
+  expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body))).toEqual({
+    actor: wireAdmin,
+    username: createBossInput.username,
+    display_name: createBossInput.displayName,
+    password: explicit
+  })
+})
+
+it('rejects invalid boss usernames, names and passwords before fetching', async () => {
+  const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }))
+  const invalidCases: { override: Record<string, unknown>; code: string }[] = [
+    { override: { username: 'ab' }, code: 'invalid_boss_username' },
+    { override: { username: '_boss' }, code: 'invalid_boss_username' },
+    { override: { username: 'boss..name' }, code: 'invalid_boss_username' },
+    { override: { username: '老板账号' }, code: 'invalid_boss_username' },
+    { override: { username: 'x'.repeat(41) }, code: 'invalid_boss_username' },
+    { override: { username: 123 }, code: 'invalid_boss_username' },
+    { override: { displayName: '张“宁”' }, code: 'invalid_onboard_input' },
+    { override: { displayName: '𠮷'.repeat(31) }, code: 'invalid_onboard_input' },
+    { override: { displayName: 123 }, code: 'invalid_onboard_input' },
+    { override: { password: '12345' }, code: 'invalid_password' },
+    { override: { password: 'x'.repeat(129) }, code: 'invalid_password' },
+    { override: { password: 'abcdef\n123' }, code: 'invalid_password' },
+    { override: { password: 'abcdef\u2028gh' }, code: 'invalid_password' },
+    { override: { password: 123456 }, code: 'invalid_password' }
+  ]
+  for (const { override, code } of invalidCases) {
+    const input: PlatformAdminCreateTenantBossInput = Object.assign({}, createBossInput, override)
+    await expect(createPlatformAdminTenantBossLoopback({ ...baseOptions, fetchImpl, input }))
+      .rejects.toMatchObject({ code })
+  }
+  expect(fetchImpl).not.toHaveBeenCalled()
+})
+
+it.each([
+  [409, 'duplicate_username', '该老板登录账号已存在，请更换后重试。'],
+  [400, 'invalid_boss_username', '老板登录账号支持 11 位手机号，或 3 至 40 位字母数字开头的账号。'],
+  [400, 'invalid_boss_name', '老板姓名格式不正确，请填写 1 至 30 个常规字符。'],
+  [400, 'invalid_password', '初始密码长度须为 6～128 位，且不能包含换行或控制字符。'],
+  [404, 'tenant_not_found', '未找到对应客户。'],
+  [403, 'platform_admin_superadmin_required', '只有平台总管可以执行此操作。']
+] satisfies [number, string, string][])('sanitizes boss creation errors for HTTP %i %s', async (status, code, message) => {
+  const upstreamStack = 'Traceback: private boss diagnostic'
+  const fetchImpl = vi.fn(async () => jsonResponse({
+    detail: { code, message: bossTempPassword, tempPassword: bossTempPassword, stack: upstreamStack, ...leaked }
+  }, { status }))
+  const error = await createPlatformAdminTenantBossLoopback({ ...baseOptions, fetchImpl, input: createBossInput })
+    .catch((cause: unknown) => cause)
+  expect(error instanceof PlatformAdminBridgeError && error.code === code && error.message === message).toBe(true)
+  if (error instanceof PlatformAdminBridgeError) {
+    const diagnostics = `${error.message}\n${error.stack}\n${JSON.stringify(error)}`
+    expect([bossTempPassword, secret, upstreamStack, databaseUrl].some((value) => diagnostics.includes(value))).toBe(false)
+    expect('cause' in error).toBe(false)
+  }
+})
+
+it('maps missing tenants and readonly callers for the boss list endpoint', async () => {
+  const fetchImpl = vi.fn(async () => jsonResponse({ ok: true }))
+  fetchImpl.mockResolvedValueOnce(jsonResponse({ detail: { code: 'tenant_not_found', ...leaked } }, { status: 404 }))
+  await expect(listPlatformAdminTenantBossesLoopback({ ...baseOptions, fetchImpl, tenantId }))
+    .rejects.toMatchObject({ code: 'tenant_not_found', message: '未找到对应客户。' })
+  fetchImpl.mockResolvedValueOnce(jsonResponse({ detail: { code: 'platform_admin_superadmin_required' } }, { status: 403 }))
+  await expect(listPlatformAdminTenantBossesLoopback({ ...baseOptions, fetchImpl, tenantId }))
+    .rejects.toMatchObject({ code: 'platform_admin_superadmin_required' })
+})
+
+it('rejects incomplete, mismatched, or unsafe boss creation responses', async () => {
+  for (const override of [
+    { ok: undefined }, { user_id: 0 }, { user_id: -1 }, { user_id: 1.5 }, { user_id: '77' },
+    { username: 'Other.Boss' }, { display_name: '另一姓名' },
+    { temp_password: undefined }, { temp_password: 'short' }, { temp_password: 'x'.repeat(129) },
+    { temp_password: `${bossTempPassword}\n` }, { temp_password: `${bossTempPassword}${secret}` },
+    { password_generated: undefined }, { is_active: 'true' }, { access_sync_pending: undefined }
+  ]) {
+    const fetchImpl = vi.fn(async () => jsonResponse(Object.assign({}, createBossResponse, override)))
+    const result = await createPlatformAdminTenantBossLoopback({ ...baseOptions, fetchImpl, input: createBossInput })
+      .catch((error: unknown) => error)
+    expect(result instanceof PlatformAdminBridgeError && result.code === 'platform_admin_unavailable').toBe(true)
+  }
 })

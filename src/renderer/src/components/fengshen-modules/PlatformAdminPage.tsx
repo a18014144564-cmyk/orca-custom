@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from 'react-dom'
 import { RefreshCw } from 'lucide-react'
 import { callFengshenRpc } from './fengshen-rpc-client'
+import PlatformAdminBossesDialog from './PlatformAdminBossesDialog'
 import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
 import { resolveUiPlatformAdminTier, type UiPlatformAdminTier } from './ManagedSidebarNav'
 import type {
@@ -36,7 +37,9 @@ const rpcTransport: PageTransport = {
   setTenantStatus: (input) => callFengshenRpc(`${rpcPrefix}setTenantStatus`, input),
   setTenantQuota: (input) => callFengshenRpc(`${rpcPrefix}setTenantQuota`, input),
   updateSchedulerConfig: (input) => callFengshenRpc(`${rpcPrefix}updateSchedulerConfig`, input),
-  onboardTenant: (input) => callFengshenRpc(`${rpcPrefix}onboardTenant`, input)
+  onboardTenant: (input) => callFengshenRpc(`${rpcPrefix}onboardTenant`, input),
+  listTenantBosses: (input) => callFengshenRpc(`${rpcPrefix}listTenantBosses`, input),
+  createTenantBoss: (input) => callFengshenRpc(`${rpcPrefix}createTenantBoss`, input)
 }
 const buttonClass =
   'rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-50'
@@ -714,7 +717,9 @@ export default function PlatformAdminPage({
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null)
   const [quotaEdit, setQuotaEdit] = useState<QuotaEdit | null>(null)
   const [onboardOpen, setOnboardOpen] = useState(false)
+  const [bossManage, setBossManage] = useState<{ tenantId: string; label: string } | null>(null)
   const onboardTrigger = useRef<HTMLButtonElement | null>(null)
+  const bossTrigger = useRef<HTMLButtonElement | null>(null)
   const quotaTriggerRef = useRef<HTMLButtonElement>(null)
   const refreshRef = useRef<HTMLButtonElement>(null)
   const inFlight = useRef(false)
@@ -731,7 +736,7 @@ export default function PlatformAdminPage({
       setOnboardOpen(false)
     }
   }, [standaloneMode, isSuperadmin])
- 
+
   useEffect(() => {
     const trigger = quotaTriggerRef.current
     if (quotaEdit === null && !busy && trigger) {
@@ -749,13 +754,24 @@ export default function PlatformAdminPage({
     }
   }, [onboardOpen])
 
+  useLayoutEffect(() => {
+    const trigger = bossTrigger.current
+    if (bossManage === null && trigger) {
+      (trigger.isConnected ? trigger : refreshRef.current)?.focus()
+      bossTrigger.current = null
+    }
+  }, [bossManage])
+
   const loadOverview = useCallback(async (keepCurrentOnError = false) => {
     const request = ++overviewRequest.current
     try {
       const next = await activeTransport.fetchOverview()
       if (request !== overviewRequest.current) return true
       setOverview(next)
-      if (next.actorTier !== 'superadmin') setOnboardOpen(false)
+      if (next.actorTier !== 'superadmin') {
+        setOnboardOpen(false)
+        setBossManage(null)
+      }
       setDraft({
         ...next.scheduler,
         browserPoolMaxActive: Math.min(6, Math.max(1, next.scheduler.browserPoolMaxActive))
@@ -767,6 +783,7 @@ export default function PlatformAdminPage({
         setOverview(null)
         setDraft(null)
         setOnboardOpen(false)
+        setBossManage(null)
       }
       return false
     }
@@ -888,8 +905,10 @@ export default function PlatformAdminPage({
     })
   }
 
+  const activeBossManage = isSuperadmin ? bossManage : null
+
   return (
-    <div inert={statusChange !== null || quotaEdit !== null || onboardOpen} className="min-h-0 flex-1 overflow-y-auto bg-[#F9F9F9] p-3 sm:p-5">
+    <div inert={statusChange !== null || quotaEdit !== null || onboardOpen || activeBossManage !== null} className="min-h-0 flex-1 overflow-y-auto scrollbar-sleek bg-[#F9F9F9] p-3 sm:p-5">
       <div className="flex flex-col gap-4">
         <header className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -987,6 +1006,17 @@ export default function PlatformAdminPage({
                                     type="button"
                                     disabled={busy}
                                     onClick={(event) => {
+                                      bossTrigger.current = event.currentTarget
+                                      setBossManage({ tenantId: tenant.tenantId, label })
+                                    }}
+                                    className={buttonClass}
+                                  >
+                                    管理老板
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={(event) => {
                                       quotaTriggerRef.current = event.currentTarget
                                       setQuotaEdit({ tenantId: tenant.tenantId, label, monthlyQuota: tenant.quotaUsage?.monthlyQuota ?? null })
                                     }}
@@ -1037,6 +1067,14 @@ export default function PlatformAdminPage({
             if (!refreshed) setNotice({ text: refreshFailure, error: true })
           })
         }} />
+      )}
+      {overview && activeBossManage && (
+        <PlatformAdminBossesDialog
+          tenantId={activeBossManage.tenantId}
+          tenantLabel={activeBossManage.label}
+          transport={activeTransport}
+          onClose={() => setBossManage(null)}
+        />
       )}
     </div>
   )

@@ -216,12 +216,28 @@ function invalidOnboardInput(code: keyof typeof ONBOARD_INPUT_MESSAGES): Platfor
   return new PlatformAdminBridgeError(code, ONBOARD_INPUT_MESSAGES[code])
 }
 
+const INVALID_BOSS_PASSWORD_MESSAGE = '初始密码长度须为 6～128 位，且不能包含换行或控制字符。'
+const BOSS_ERRORS = new Map<string, readonly [number, string]>([
+  ['duplicate_username', [409, '该老板登录账号已存在，请更换后重试。']],
+  ['invalid_boss_username', [400, ONBOARD_INPUT_MESSAGES.invalid_boss_username]],
+  ['invalid_boss_name', [400, ONBOARD_INPUT_MESSAGES.invalid_boss_name]],
+  ['invalid_password', [400, INVALID_BOSS_PASSWORD_MESSAGE]],
+  ['tenant_not_found', [404, '未找到对应客户。']],
+  ['platform_admin_superadmin_required', [403, '只有平台总管可以执行此操作。']]
+])
+
 function upstreamError(path: string, response: Response, body: Record<string, unknown>): PlatformAdminBridgeError {
   const detail = object(body.detail)
   const error = object(body.error)
   const code = body.code ?? detail.code ?? error.code ?? body.detail ?? body.error
   if (path === ONBOARD_PATH && typeof code === 'string') {
     const mapped = ONBOARD_ERRORS.get(code)
+    if (mapped && mapped[0] === response.status) {
+      return new PlatformAdminBridgeError(code, mapped[1])
+    }
+  }
+  if (path.endsWith('/bosses') && typeof code === 'string') {
+    const mapped = BOSS_ERRORS.get(code)
     if (mapped && mapped[0] === response.status) {
       return new PlatformAdminBridgeError(code, mapped[1])
     }
@@ -810,5 +826,150 @@ export async function syncPlatformAdminTenantSeatsLoopback(
     failedCount: nonnegativeInteger(result.failedCount ?? result.failed_count) ?? 0,
     ddlRebuiltCount: nonnegativeInteger(result.ddlRebuiltCount ?? result.ddl_rebuilt_count) ?? 0,
     scopeRowsUpdatedCount: nonnegativeInteger(result.scopeRowsUpdatedCount ?? result.scope_rows_updated_count) ?? 0
+  }
+}
+
+export type PlatformAdminTenantBoss = {
+  userId: number
+  username: string
+  displayName: string
+  isActive: boolean
+  createdAt: string | null
+  lastLoginAt: string | null
+  mustChangePassword: boolean
+}
+
+export type PlatformAdminCreateTenantBossInput = {
+  tenantId: string
+  username: string
+  displayName?: string | null
+  password?: string | null
+}
+
+export type PlatformAdminCreateTenantBossResult = {
+  ok: true
+  tenantId: string
+  userId: number
+  username: string
+  displayName: string
+  tempPassword: string
+  passwordGenerated: boolean
+  isActive: boolean
+  accessSyncPending: boolean
+}
+
+function bossText(value: unknown, secret: string, maxLength: number): string | undefined {
+  return typeof value === 'string' && value.length <= maxLength && !value.includes(secret) &&
+    !/[\p{Cc}\u2028\u2029]/u.test(value)
+    ? value
+    : undefined
+}
+
+function projectTenantBoss(value: unknown, secret: string): PlatformAdminTenantBoss | null {
+  const boss = object(value)
+  const rawUserId = boss.user_id ?? boss.userId
+  const userId = typeof rawUserId === 'number' && Number.isSafeInteger(rawUserId) && rawUserId > 0
+    ? rawUserId
+    : undefined
+  const username = bossText(boss.username, secret, 64)
+  const displayName = bossText(boss.display_name ?? boss.displayName, secret, 120)
+  const isActive = flag(boss.is_active ?? boss.isActive)
+  const mustChangePassword = flag(boss.must_change_password ?? boss.mustChangePassword)
+  if (
+    userId === undefined || !username || displayName === undefined ||
+    isActive === undefined || mustChangePassword === undefined
+  ) {
+    return null
+  }
+  return {
+    userId,
+    username,
+    displayName,
+    isActive,
+    createdAt: isoTimestamp(boss.created_at ?? boss.createdAt),
+    lastLoginAt: isoTimestamp(boss.last_login_at ?? boss.lastLoginAt),
+    mustChangePassword
+  }
+}
+
+export async function listPlatformAdminTenantBossesLoopback(
+  options: PlatformAdminLoopbackOptions & { tenantId: string }
+): Promise<{ ok: true; tenantId: string; bosses: PlatformAdminTenantBoss[] }> {
+  const tier = requirePlatformAdminTier(options.actor, true)
+  const tenantId = requireTenantId(options.tenantId)
+  const result = await requestPlatformAdmin(options, `${ADMIN_PATH}/tenants/${tenantId}/bosses`, {
+    query: wireQueryActor(options.actor, tier)
+  })
+  const rows: unknown[] = Array.isArray(result.bosses) ? result.bosses : []
+  return {
+    ok: true,
+    tenantId,
+    bosses: rows
+      .map((row) => projectTenantBoss(row, options.hmacSecret))
+      .filter((boss) => boss !== null)
+  }
+}
+
+export async function createPlatformAdminTenantBossLoopback(
+  options: PlatformAdminLoopbackOptions & { input: PlatformAdminCreateTenantBossInput }
+): Promise<PlatformAdminCreateTenantBossResult> {
+  const tier = requirePlatformAdminTier(options.actor, true)
+  const source = object(options.input)
+  const tenantId = requireTenantId(source.tenantId)
+  const username = source.username
+  if (
+    typeof username !== 'string' || username.includes('..') ||
+    !/^(?:1[3-9][0-9]{9}|[a-zA-Z0-9][a-zA-Z0-9_.-]{2,39})$/.test(username)
+  ) {
+    throw new PlatformAdminBridgeError('invalid_boss_username', ONBOARD_INPUT_MESSAGES.invalid_boss_username)
+  }
+  const displayName = normalizeBossName(source.displayName)
+  const rawPassword = source.password
+  let password = ''
+  if (rawPassword !== undefined && rawPassword !== null) {
+    if (typeof rawPassword !== 'string') {
+      throw new PlatformAdminBridgeError('invalid_password', INVALID_BOSS_PASSWORD_MESSAGE)
+    }
+    if (rawPassword.trim() !== '') {
+      if (
+        rawPassword.length < 6 || rawPassword.length > 128 ||
+        /[\p{Cc}\u2028\u2029]/u.test(rawPassword)
+      ) {
+        throw new PlatformAdminBridgeError('invalid_password', INVALID_BOSS_PASSWORD_MESSAGE)
+      }
+      password = rawPassword
+    }
+  }
+  const result = await requestPlatformAdmin(options, `${ADMIN_PATH}/tenants/${tenantId}/bosses`, {
+    body: { actor: wireActor(options.actor, tier), username, display_name: displayName, password }
+  })
+  const rawUserId = result.user_id ?? result.userId
+  const userId = typeof rawUserId === 'number' && Number.isSafeInteger(rawUserId) && rawUserId > 0
+    ? rawUserId
+    : undefined
+  const tempPassword = result.temp_password ?? result.tempPassword
+  const returnedDisplayName = result.display_name ?? result.displayName ?? ''
+  const passwordGenerated = flag(result.password_generated ?? result.passwordGenerated)
+  const isActive = flag(result.is_active ?? result.isActive)
+  const accessSyncPending = flag(result.access_sync_pending ?? result.accessSyncPending)
+  if (
+    result.ok !== true || userId === undefined || result.username !== username ||
+    typeof tempPassword !== 'string' || tempPassword.length < 6 || tempPassword.length > 128 ||
+    !tempPassword.trim() || /[\p{Cc}\u2028\u2029]/u.test(tempPassword) || tempPassword.includes(options.hmacSecret) ||
+    typeof returnedDisplayName !== 'string' || (returnedDisplayName !== '' && returnedDisplayName !== displayName) ||
+    passwordGenerated === undefined || isActive === undefined || accessSyncPending === undefined
+  ) {
+    throw unavailable()
+  }
+  return {
+    ok: true,
+    tenantId,
+    userId,
+    username,
+    displayName: returnedDisplayName,
+    tempPassword,
+    passwordGenerated,
+    isActive,
+    accessSyncPending
   }
 }
