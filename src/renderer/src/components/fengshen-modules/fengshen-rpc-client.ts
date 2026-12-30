@@ -18,7 +18,44 @@ import {
   webRuntimeState
 } from '@/web/runtime/client/web-runtime-session'
 import { syncManagedWebDocumentTitle } from '@/web/pwa/managed-web-pwa'
-import { sanitizeUiErrorMessage } from './types'
+import {
+  sanitizeUiErrorMessage,
+  type UiTeamMemberCreateInput,
+  type UiTeamMemberMutationResult,
+  type UiTeamMemberPasswordResult,
+  type UiTeamMembersOverview,
+  type UiTeamMemberUpdateInput
+} from './types'
+
+export function fetchFengshenTeamMembersOverview(): Promise<UiTeamMembersOverview> {
+  return callFengshenRpc('fengshen.teamMembers.overview')
+}
+
+export function createFengshenTeamMember(
+  input: UiTeamMemberCreateInput
+): Promise<UiTeamMemberPasswordResult> {
+  return callFengshenRpc('fengshen.teamMembers.create', input)
+}
+
+export function updateFengshenTeamMember(
+  targetUserId: number,
+  input: UiTeamMemberUpdateInput
+): Promise<UiTeamMemberMutationResult> {
+  return callFengshenRpc('fengshen.teamMembers.update', { ...input, targetUserId })
+}
+
+export function setFengshenTeamMemberStatus(
+  targetUserId: number,
+  isActive: boolean
+): Promise<UiTeamMemberMutationResult> {
+  return callFengshenRpc('fengshen.teamMembers.setStatus', { targetUserId, isActive })
+}
+
+export function resetFengshenTeamMemberPassword(
+  targetUserId: number
+): Promise<UiTeamMemberPasswordResult> {
+  return callFengshenRpc('fengshen.teamMembers.resetPassword', { targetUserId })
+}
 
 export type UiCollectionOverallStatus =
   | 'normal'

@@ -13,7 +13,11 @@ import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
 import { RecoverableRenderErrorBoundary } from '../error-boundaries/RecoverableRenderErrorBoundary'
-import { ManagedSidebarNav, resolveUiPlatformAdminTier } from './ManagedSidebarNav'
+import {
+  ManagedSidebarNav,
+  canManageUiTeamMembers,
+  resolveUiPlatformAdminTier
+} from './ManagedSidebarNav'
 import { refreshManagedChatHistory } from './managed-chat-store'
 import { refreshGlobalCollectionStatus } from './collection-status-store'
 import { readStoredManagedUserSummary } from './types'
@@ -24,6 +28,7 @@ const loadFengshenDingTalkPage = () => import('./FengshenDingTalkPage')
 const loadFengshenCollectionPage = () => import('./FengshenCollectionPage')
 const loadUsageQuotaPage = () => import('./UsageQuotaPage')
 const loadPlatformAdminPage = () => import('./PlatformAdminPage')
+const loadTeamMembersPage = () => import('./TeamMembersPage')
 
 const FengshenModulesPage = lazy(loadFengshenModulesPage)
 const FengshenCronPage = lazy(loadFengshenCronPage)
@@ -32,6 +37,7 @@ const FengshenCollectionPage = lazy(loadFengshenCollectionPage)
 const ManagedAdvisorChatSurface = lazy(() => import('./ManagedAdvisorChatSurface'))
 const PlatformAdminPage = lazy(loadPlatformAdminPage)
 const UsageQuotaPage = lazy(loadUsageQuotaPage)
+const TeamMembersPage = lazy(loadTeamMembersPage)
 
 const sidebarViewLoaders = new Map<string, () => Promise<unknown>>([
   ['skills', loadFengshenModulesPage],
@@ -39,12 +45,17 @@ const sidebarViewLoaders = new Map<string, () => Promise<unknown>>([
   ['plugins', loadFengshenDingTalkPage],
   ['artifacts', loadFengshenCollectionPage],
   ['activity', loadUsageQuotaPage],
+  ['space', loadTeamMembersPage],
   ['settings', loadPlatformAdminPage]
 ])
 const prefetchedViews = new Set<string>()
 
 export function prefetchManagedSidebarView(view: string): void {
-  if (import.meta.env.VITE_ORCA_MANAGED !== '1' || prefetchedViews.has(view)) {
+  if (
+    import.meta.env.VITE_ORCA_MANAGED !== '1' ||
+    prefetchedViews.has(view) ||
+    (view === 'space' && !canOpenTeamMembers())
+  ) {
     return
   }
   const load = sidebarViewLoaders.get(view)
@@ -78,6 +89,14 @@ function readManagedAdminTier() {
     return null
   }
   return typeof resolveTier === 'function' ? resolveTier(readStoredManagedUserSummary()) : null
+}
+
+function canOpenTeamMembers(): boolean {
+  try {
+    return canManageUiTeamMembers(readStoredManagedUserSummary())
+  } catch {
+    return false
+  }
 }
 
 export default function ManagedGuanlanShell(): React.JSX.Element {
@@ -172,6 +191,9 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
       if (adminTier !== 'ops_readonly') {
         prefetchManagedSidebarView('activity')
       }
+      if (canOpenTeamMembers()) {
+        prefetchManagedSidebarView('space')
+      }
       if (adminTier !== null) {
         prefetchManagedSidebarView('settings')
       }
@@ -197,6 +219,8 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
     page = <FengshenCollectionPage />
   } else if (pageView === 'activity' && readManagedAdminTier() !== 'ops_readonly') {
     page = <UsageQuotaPage />
+  } else if (pageView === 'space' && canOpenTeamMembers()) {
+    page = <TeamMembersPage />
   }
 
   return (

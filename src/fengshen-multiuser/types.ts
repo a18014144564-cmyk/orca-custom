@@ -12,6 +12,7 @@ export type FengshenUserContext = {
   role: string
   roleCodes: string[]
   isBoss: boolean
+  canManageAccounts?: boolean
   isSuperAdmin: boolean
   scopeMode: 'unrestricted' | 'station_scoped'
   allowedViews: string[]
@@ -331,6 +332,10 @@ export function normalizeIncomingUserContext(raw: unknown): FengshenUserContext 
     role,
     roleCodes,
     isBoss,
+    canManageAccounts:
+      role !== 'ops_readonly' &&
+      !roleCodes.some((code) => code.trim().toLowerCase() === 'ops_readonly') &&
+      (isBoss || Boolean(obj.canManageAccounts ?? obj.can_manage_accounts)),
     isSuperAdmin,
     scopeMode,
     allowedViews,

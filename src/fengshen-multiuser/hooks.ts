@@ -94,6 +94,16 @@ import {
   type PlatformAdminSchedulerUpdateInput
 } from './platform-admin-bridge'
 import {
+  TeamMembersBridgeError,
+  createTeamMemberLoopback,
+  fetchTeamMembersOverviewLoopback,
+  requireTeamMembersManager,
+  resetTeamMemberPasswordLoopback,
+  setTeamMemberStatusLoopback,
+  updateTeamMemberLoopback,
+  type TeamMembersLoopbackOptions
+} from './team-members-bridge'
+import {
   MultiUserAccessError,
   PrivateResourceOwnershipStore,
   assertPathInsideRoot,
@@ -187,6 +197,7 @@ export class FengshenMultiUserController {
   private internalServer: FengshenInternalHmacServer | null = null
   private activeHost: FengshenRpcServerBridgeHost | null = null
   private readonly platformAdminFetch?: typeof fetch
+  private readonly teamMembersFetch?: typeof fetch
   private readonly nowFn: () => number
 
   constructor(
@@ -195,10 +206,12 @@ export class FengshenMultiUserController {
       statusFetcher?: LiveStatusFetcher | null
       nowFn?: () => number
       platformAdminFetch?: typeof fetch
+      teamMembersFetch?: typeof fetch
     }
   ) {
     this.config = config
     this.platformAdminFetch = options?.platformAdminFetch
+    this.teamMembersFetch = options?.teamMembersFetch
     this.nowFn = options?.nowFn ?? (() => Date.now())
     this.deviceStore = new AuthDeviceStore(config.tenantRoot)
     this.ownershipStore = new PrivateResourceOwnershipStore(config.tenantRoot)
@@ -472,6 +485,7 @@ export class FengshenMultiUserController {
     deviceId: string
     parentDeviceId?: string | null
     deviceToken?: string | null
+    method?: string
   }): Promise<
     { ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string }
   > {
@@ -481,6 +495,16 @@ export class FengshenMultiUserController {
         ok: false,
         code: 'unauthorized',
         message: '登录身份已失效或已撤权，请重新使用风神账号登录。'
+      }
+    }
+    if (args.method?.startsWith('fengshen.teamMembers.')) {
+      try {
+        requireTeamMembersManager(binding.userContext)
+      } catch (error) {
+        if (error instanceof TeamMembersBridgeError) {
+          return { ok: false, code: error.code, message: error.message }
+        }
+        throw error
       }
     }
     const activeCheck = await this.revalidator.ensureActive(binding.userContext)
@@ -921,6 +945,10 @@ export class FengshenMultiUserController {
     }
   }
 
+  private teamMembersLoopbackOptions(user: FengshenUserContext): TeamMembersLoopbackOptions {
+    return { ...this.collectionLoopbackOptions(user), fetchImpl: this.teamMembersFetch }
+  }
+
   async getAdvisorCollectionContext(
     user: FengshenUserContext,
     queryText?: string
@@ -994,6 +1022,35 @@ export class FengshenMultiUserController {
     const user = binding.userContext
     try {
       switch (request.method) {
+        case 'fengshen.teamMembers.overview':
+        case 'fengshen.teamMembers.create':
+        case 'fengshen.teamMembers.update':
+        case 'fengshen.teamMembers.setStatus':
+        case 'fengshen.teamMembers.resetPassword': {
+          requireTeamMembersManager(user)
+          await this.requireActiveCollectionUser(user)
+          const options = this.teamMembersLoopbackOptions(user)
+          const target = { ...options, targetUserId: p.targetUserId }
+          let result: unknown
+          switch (request.method) {
+            case 'fengshen.teamMembers.overview':
+              result = await fetchTeamMembersOverviewLoopback(options)
+              break
+            case 'fengshen.teamMembers.create':
+              result = await createTeamMemberLoopback({ ...options, input: request.params })
+              break
+            case 'fengshen.teamMembers.update':
+              result = await updateTeamMemberLoopback({ ...target, input: request.params })
+              break
+            case 'fengshen.teamMembers.setStatus':
+              result = await setTeamMemberStatusLoopback({ ...target, isActive: p.isActive })
+              break
+            case 'fengshen.teamMembers.resetPassword':
+              result = await resetTeamMemberPasswordLoopback(target)
+              break
+          }
+          return { handled: true, ok: true, result }
+        }
         case 'fengshen.persona.get':
         case 'fengshen.persona.update': {
           if (!user) {
@@ -1365,6 +1422,20 @@ export class FengshenMultiUserController {
       }
       return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
     } catch (error) {
+      if (request.method.startsWith('fengshen.teamMembers.')) {
+        if (error instanceof TeamMembersBridgeError) {
+          return { handled: true, ok: false, code: error.code, message: error.message }
+        }
+        if (error instanceof CollectionBridgeError && error.code === 'unauthorized') {
+          return { handled: true, ok: false, ...revalidationFailureError('user_deactivated') }
+        }
+        return {
+          handled: true,
+          ok: false,
+          code: 'team_members_unavailable',
+          message: '团队账号服务暂不可用，请稍后重试。'
+        }
+      }
       if (error instanceof PlatformAdminBridgeError || error instanceof CollectionBridgeError) {
         return {
           handled: true,
