@@ -22,7 +22,7 @@ export const tiers = [
   },
   {
     value: 'tenant/guanlan-ultra',
-    name: '超级',
+    name: '旗舰',
     tag: '深度推理',
     description: '复杂经营诊断、策略推演与深度方案',
     Icon: Sparkles
@@ -42,7 +42,9 @@ export function matchTier(input: unknown): Tier | undefined {
       value === tier.value.slice('tenant/'.length) ||
       value === tier.name ||
       value === `观澜/${tier.name}` ||
-      value === `观澜 · ${tier.name}`
+      value === `观澜 · ${tier.name}` ||
+      (tier.value === 'tenant/guanlan-ultra' &&
+        (value === '超级' || value === '观澜/超级' || value === '观澜 · 超级'))
   )
 }
 

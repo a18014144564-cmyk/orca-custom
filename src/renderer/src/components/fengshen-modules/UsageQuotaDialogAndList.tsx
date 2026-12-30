@@ -26,7 +26,7 @@ export function UsageTierBreakdownCard({
   const tiers = [
     { label: '观澜 · 简单', used: breakdown?.simple ?? 0, color: 'bg-emerald-500' },
     { label: '观澜 · 高级', used: breakdown?.pro ?? 0, color: 'bg-[#EA580C]' },
-    { label: '观澜 · 超级', used: breakdown?.ultra ?? 0, color: 'bg-[#18181B]' }
+    { label: '观澜 · 旗舰', used: breakdown?.ultra ?? 0, color: 'bg-[#18181B]' }
   ]
   if (breakdown && breakdown.other > 0) {
     tiers.push({ label: '其他', used: breakdown.other, color: 'bg-slate-400' })
