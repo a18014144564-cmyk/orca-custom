@@ -13,12 +13,8 @@ type GuanlanCompanyAvatarProps = {
 }
 
 const avatarSizes = {
-  sidebar: ['size-7', 'text-[12px]', 'text-[11px] tracking-[-0.04em]'],
-  chat: [
-    'size-[26px] sm:size-7',
-    'text-[12px] sm:text-[13px]',
-    'text-[10px] sm:text-[11px] tracking-[-0.04em]'
-  ]
+  sidebar: ['size-7 rounded-lg', 'text-[12px]', 'text-[11px] tracking-[-0.04em]'],
+  chat: ['size-9 rounded-[10px]', 'text-[15px]', 'text-[13px]']
 } as const
 
 export function GuanlanCompanyAvatar({
@@ -36,7 +32,7 @@ export function GuanlanCompanyAvatar({
   const [draft, setDraft] = useState('')
   const [dimensions, single, double] = avatarSizes[size]
   const avatarClass = cn(
-    'rounded-lg border border-[#FED7AA] bg-[#FFF4ED] font-semibold leading-none text-[#C2410C] whitespace-nowrap select-none flex items-center justify-center shrink-0',
+    'border border-[#FED7AA] bg-[#FFF4ED] font-semibold leading-none text-[#C2410C] whitespace-nowrap select-none flex items-center justify-center shrink-0',
     dimensions,
     Array.from(label).length > 1 ? double : single
   )

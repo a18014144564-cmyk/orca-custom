@@ -164,7 +164,12 @@ export const GuanlanRowAvatarSuppressedContext = createContext(false)
 
 export function GuanlanAgentAvatar(): React.JSX.Element {
   return (
-    <span data-testid="guanlan-agent-avatar" data-guanlan-agent-avatar="true" aria-hidden="true" />
+    <span
+      data-testid="guanlan-agent-avatar"
+      data-guanlan-agent-avatar="true"
+      className="size-9 rounded-[10px]"
+      aria-hidden="true"
+    />
   )
 }
 

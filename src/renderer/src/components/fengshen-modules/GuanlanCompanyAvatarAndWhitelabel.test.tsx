@@ -143,6 +143,38 @@ describe('观澜公司文字头像', () => {
       isCustom: true
     })
   })
+
+  it('对话区头像放大为 36px/10px 圆角，侧栏头像尺寸保持原样', () => {
+    const single = { tenant_id: 'dan-zi', displayName: '王小明' } as ManagedUserSummary
+    const { container } = render(
+      <>
+        <GuanlanCompanyAvatar size="chat" user={user} editable={false} />
+        <GuanlanCompanyAvatar size="chat" user={single} editable={false} />
+        <GuanlanCompanyAvatar size="sidebar" user={user} editable={false} />
+        <GuanlanCompanyAvatar size="sidebar" user={single} editable={false} />
+      </>
+    )
+    const [chatDouble, chatSingle, sideDouble, sideSingle] = Array.from(
+      container.querySelectorAll(avatarSelector)
+    )
+    expect(chatDouble?.className).toContain('size-9')
+    expect(chatDouble?.className).toContain('rounded-[10px]')
+    expect(chatDouble?.className).toContain('text-[13px]')
+    expect(chatDouble?.className).toContain('font-semibold')
+    expect(chatDouble?.className).toContain('bg-[#FFF4ED]')
+    expect(chatDouble?.className).toContain('border-[#FED7AA]')
+    expect(chatDouble?.className).toContain('text-[#C2410C]')
+    expect(chatDouble?.className).not.toContain('tracking-[-0.04em]')
+    expect(chatSingle?.className).toContain('size-9')
+    expect(chatSingle?.className).toContain('rounded-[10px]')
+    expect(chatSingle?.className).toContain('text-[15px]')
+    expect(sideDouble?.className).toContain('size-7')
+    expect(sideDouble?.className).toContain('rounded-lg')
+    expect(sideDouble?.className).toContain('text-[11px]')
+    expect(sideSingle?.className).toContain('size-7')
+    expect(sideSingle?.className).toContain('rounded-lg')
+    expect(sideSingle?.className).toContain('text-[12px]')
+  })
 })
 
 function waitingLine(
