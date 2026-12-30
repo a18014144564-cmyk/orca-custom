@@ -142,6 +142,14 @@ function button(label: string, scope: ParentNode = document): HTMLButtonElement 
   return node!
 }
 
+function adminGroupToggle(): HTMLButtonElement {
+  const node = Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find((item) =>
+    item.textContent?.startsWith('管理与配置')
+  )
+  expect(node, '管理与配置').toBeDefined()
+  return node!
+}
+
 function field(label: string): HTMLInputElement {
   const panel = dialog()
   const node =
@@ -193,6 +201,7 @@ async function escape(): Promise<void> {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  window.localStorage.clear()
   state.summary = owner
   host = document.createElement('div')
   document.body.append(host)
@@ -210,6 +219,8 @@ describe('团队账号入口', () => {
   it.each([owner, manager])('授权席位可以切换到团队账号', async (user) => {
     state.summary = user
     await mount(<ManagedSidebarNav />)
+    expect(host.textContent).not.toContain('团队账号')
+    await click(adminGroupToggle())
     await click(button('团队账号'))
     expect(state.setView).toHaveBeenCalledWith('space')
   })
@@ -221,6 +232,7 @@ describe('团队账号入口', () => {
   ])('普通员工与只读运维看不到入口', async (user) => {
     state.summary = user
     await mount(<ManagedSidebarNav />)
+    await click(adminGroupToggle())
     expect(host.textContent).not.toContain('团队账号')
   })
 

@@ -194,6 +194,7 @@ beforeEach(() => {
   mocks.user = {}
   mocks.rpc.mockReset()
   mocks.setActiveView.mockClear()
+  window.localStorage.clear()
   vi.stubGlobal('matchMedia', () => ({
     matches: true,
     addEventListener: vi.fn(),
@@ -213,6 +214,7 @@ describe('平台运维入口', () => {
   ])('普通席位不显示入口且设置视图仍打开参谋对话：$role', async (user) => {
     mocks.user = user
     const sidebar = render(<ManagedSidebarNav />)
+    fireEvent.click(screen.getByRole('button', { name: /管理与配置/ }))
     expect(screen.queryByRole('button', { name: '平台运维' })).toBeNull()
     sidebar.unmount()
 
