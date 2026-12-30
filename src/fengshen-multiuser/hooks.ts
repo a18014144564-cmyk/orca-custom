@@ -95,12 +95,15 @@ import {
 } from './platform-admin-bridge'
 import {
   TeamMembersBridgeError,
+  buildAuthMeSummary,
+  changeOwnPasswordLoopback,
   createTeamMemberLoopback,
   fetchTeamMembersOverviewLoopback,
   requireTeamMembersManager,
   resetTeamMemberPasswordLoopback,
   setTeamMemberStatusLoopback,
   updateTeamMemberLoopback,
+  validateOwnPasswordRpcParams,
   type TeamMembersLoopbackOptions
 } from './team-members-bridge'
 import {
@@ -486,6 +489,7 @@ export class FengshenMultiUserController {
     parentDeviceId?: string | null
     deviceToken?: string | null
     method?: string
+    params?: unknown
   }): Promise<
     { ok: true; binding: PersistedDeviceBinding } | { ok: false; code: string; message: string }
   > {
@@ -505,6 +509,16 @@ export class FengshenMultiUserController {
           return { ok: false, code: error.code, message: error.message }
         }
         throw error
+      }
+    }
+    if (args.method === 'fengshen.account.changePassword' && Object.hasOwn(args, 'params')) {
+      try {
+        validateOwnPasswordRpcParams(binding.userContext, args.params)
+      } catch (error) {
+        if (error instanceof TeamMembersBridgeError) {
+          return { ok: false, code: error.code, message: error.message }
+        }
+        return { ok: false, code: 'account_unavailable', message: '修改密码失败，请稍后重试。' }
       }
     }
     const activeCheck = await this.revalidator.ensureActive(binding.userContext)
@@ -1022,6 +1036,17 @@ export class FengshenMultiUserController {
     const user = binding.userContext
     try {
       switch (request.method) {
+        case 'fengshen.auth.me':
+          return { handled: true, ok: true, result: buildAuthMeSummary(user) }
+        case 'fengshen.account.changePassword': {
+          const passwords = validateOwnPasswordRpcParams(user, p)
+          await this.requireActiveCollectionUser(user)
+          const result = await changeOwnPasswordLoopback({
+            ...this.teamMembersLoopbackOptions(user),
+            ...passwords
+          })
+          return { handled: true, ok: true, result }
+        }
         case 'fengshen.teamMembers.overview':
         case 'fengshen.teamMembers.create':
         case 'fengshen.teamMembers.update':
@@ -1422,7 +1447,8 @@ export class FengshenMultiUserController {
       }
       return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
     } catch (error) {
-      if (request.method.startsWith('fengshen.teamMembers.')) {
+      const isAccountMethod = request.method.startsWith('fengshen.account.')
+      if (isAccountMethod || request.method.startsWith('fengshen.teamMembers.')) {
         if (error instanceof TeamMembersBridgeError) {
           return { handled: true, ok: false, code: error.code, message: error.message }
         }
@@ -1432,8 +1458,8 @@ export class FengshenMultiUserController {
         return {
           handled: true,
           ok: false,
-          code: 'team_members_unavailable',
-          message: '团队账号服务暂不可用，请稍后重试。'
+          code: isAccountMethod ? 'account_unavailable' : 'team_members_unavailable',
+          message: isAccountMethod ? '修改密码失败，请稍后重试。' : '团队账号服务暂不可用，请稍后重试。'
         }
       }
       if (error instanceof PlatformAdminBridgeError || error instanceof CollectionBridgeError) {

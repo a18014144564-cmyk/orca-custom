@@ -26,15 +26,15 @@ import {
   useManagedChatStore
 } from './managed-chat-store'
 import type { ManagedChatSessionEntry } from './managed-chat-store'
-import { readStoredManagedUserSummary } from './types'
-import type { ManagedUserSummary } from './types'
+import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
+import { subscribeManagedUserSummary } from './types-helpers'
 
 const CHINESE_CHARACTER = /[\u4e00-\u9fff]/
 
 export type UiPlatformAdminTier = 'superadmin' | 'ops_readonly'
 
 export function resolveUiPlatformAdminTier(user: ManagedUserSummary): UiPlatformAdminTier | null {
-  const { role, ops_readonly } = user as ManagedUserSummary & { ops_readonly?: boolean }
+  const { role, ops_readonly } = user
   if (
     ops_readonly === true ||
     (typeof role === 'string' && role.trim().toLowerCase() === 'ops_readonly') ||
@@ -262,7 +262,13 @@ export function ManagedSidebarNav({
 }: ManagedSidebarNavProps): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
   const chatActive = activeView === 'terminal'
-  const userSummary = React.useMemo(() => readStoredManagedUserSummary(), [])
+  const [userSummary, setUserSummary] = React.useState(readStoredManagedUserSummary)
+  useEffect(() => {
+    const refresh = (): void => setUserSummary(readStoredManagedUserSummary())
+    const unsubscribe = subscribeManagedUserSummary(refresh)
+    refresh()
+    return unsubscribe
+  }, [])
   const seat = resolveFriendlySeatDisplay(userSummary)
   const liveStatus = useCollectionStatusStore((state) => state.status)
   const syncBadge = resolveLiveDataSyncBadgeState(userSummary, liveStatus)

@@ -1,5 +1,6 @@
-import { useEffect } from 'react'
-import { LogOut } from 'lucide-react'
+import { Suspense, useEffect, useState } from 'react'
+import { KeyRound, LogOut } from 'lucide-react'
+import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
 import { GuanlanCompanyAvatar } from './GuanlanCompanyAvatar'
 import { logoutManagedWebSession } from './fengshen-rpc-client'
@@ -10,6 +11,10 @@ import {
   resolveSidebarQuotaView,
   useUsageQuotaStore
 } from './usage-quota-store'
+
+const ChangePasswordDialog = lazy(() => import('./ChangePasswordDialog'))
+const accountActionClass =
+  'flex size-7 shrink-0 items-center justify-center rounded-lg text-[#555555] hover:bg-black/[0.06]'
 
 type SidebarAccountQuotaCardProps = {
   userSummary: ManagedUserSummary
@@ -30,6 +35,7 @@ export function SidebarAccountQuotaCard({
   showQuota,
   onOpenQuota
 }: SidebarAccountQuotaCardProps): React.JSX.Element {
+  const [passwordDialogOpen, setPasswordDialogOpen] = useState(false)
   const { summary, loaded, loading, error } = useUsageQuotaStore()
   useEffect(() => {
     if (showQuota && !loaded && !loading && !getUsageQuotaSnapshot().loading) {
@@ -51,16 +57,41 @@ export function SidebarAccountQuotaCard({
           <span className="truncate text-[13px] font-medium">{seat.label}</span>
           <span className="shrink-0 text-[11px] text-[#666666]">{seat.roleTag}</span>
         </div>
+        <div className="flex shrink-0 items-center">
+          <button
+            type="button"
+            aria-label="修改密码"
+            title="修改密码"
+            className={accountActionClass}
+            onClick={() => setPasswordDialogOpen(true)}
+          >
+            <KeyRound aria-hidden className="size-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="退出登录"
+            title="退出登录"
+            className={accountActionClass}
+            onClick={() => logoutManagedWebSession()}
+          >
+            <LogOut aria-hidden className="size-4" />
+          </button>
+        </div>
+      </div>
+      {userSummary.mustChangePassword === true ? (
         <button
           type="button"
-          aria-label="退出登录"
-          title="退出登录"
-          className="flex size-7 shrink-0 items-center justify-center rounded-lg text-[#555555] hover:bg-black/[0.06]"
-          onClick={() => logoutManagedWebSession()}
+          className="mt-1 rounded px-1 text-left text-[11px] leading-4 text-[#9A3412] hover:bg-orange-50"
+          onClick={() => setPasswordDialogOpen(true)}
         >
-          <LogOut aria-hidden className="size-4" />
+          建议修改初始密码
         </button>
-      </div>
+      ) : null}
+      {passwordDialogOpen ? (
+        <Suspense fallback={null}>
+          <ChangePasswordDialog onClose={() => setPasswordDialogOpen(false)} />
+        </Suspense>
+      ) : null}
       {quota ? (
         <div className="mt-2 border-t border-black/[0.06] pt-2">
           <button

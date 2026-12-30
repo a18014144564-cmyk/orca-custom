@@ -14,6 +14,7 @@ export type FengshenUserContext = {
   isBoss: boolean
   canManageAccounts?: boolean
   isSuperAdmin: boolean
+  mustChangePassword?: boolean
   scopeMode: 'unrestricted' | 'station_scoped'
   allowedViews: string[]
   scopePredicates?: Record<string, unknown>
@@ -337,6 +338,7 @@ export function normalizeIncomingUserContext(raw: unknown): FengshenUserContext 
       !roleCodes.some((code) => code.trim().toLowerCase() === 'ops_readonly') &&
       (isBoss || Boolean(obj.canManageAccounts ?? obj.can_manage_accounts)),
     isSuperAdmin,
+    mustChangePassword: Boolean(obj.mustChangePassword ?? obj.must_change_password),
     scopeMode,
     allowedViews,
     ...(scopePredicates ? { scopePredicates } : {}),

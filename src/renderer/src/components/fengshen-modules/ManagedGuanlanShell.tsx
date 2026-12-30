@@ -20,7 +20,9 @@ import {
 } from './ManagedSidebarNav'
 import { refreshManagedChatHistory } from './managed-chat-store'
 import { refreshGlobalCollectionStatus } from './collection-status-store'
-import { readStoredManagedUserSummary } from './types'
+import * as fengshenRpc from './fengshen-rpc-client'
+import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
+import { subscribeManagedUserSummary, writeStoredManagedUserSummary } from './types-helpers'
 
 const loadFengshenModulesPage = () => import('./FengshenModulesPage')
 const loadFengshenCronPage = () => import('./FengshenCronPage')
@@ -54,7 +56,8 @@ export function prefetchManagedSidebarView(view: string): void {
   if (
     import.meta.env.VITE_ORCA_MANAGED !== '1' ||
     prefetchedViews.has(view) ||
-    (view === 'space' && !canOpenTeamMembers())
+    (view === 'space' && !canOpenTeamMembers()) ||
+    (view === 'settings' && readManagedAdminTier() !== 'superadmin')
   ) {
     return
   }
@@ -81,19 +84,19 @@ function isDesktopViewport(): boolean {
   return window.matchMedia(DESKTOP_QUERY).matches
 }
 
-function readManagedAdminTier() {
+function readManagedAdminTier(user = readStoredManagedUserSummary()) {
   let resolveTier: typeof resolveUiPlatformAdminTier
   try {
     resolveTier = resolveUiPlatformAdminTier
   } catch {
     return null
   }
-  return typeof resolveTier === 'function' ? resolveTier(readStoredManagedUserSummary()) : null
+  return typeof resolveTier === 'function' ? resolveTier(user) : null
 }
 
-function canOpenTeamMembers(): boolean {
+function canOpenTeamMembers(user: ManagedUserSummary = readStoredManagedUserSummary()): boolean {
   try {
-    return canManageUiTeamMembers(readStoredManagedUserSummary())
+    return canManageUiTeamMembers(user)
   } catch {
     return false
   }
@@ -108,6 +111,9 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
   const isDesktop = useSyncExternalStore(subscribeToDesktopViewport, isDesktopViewport, () => false)
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true)
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+  const [userSummary, setUserSummary] = useState(readStoredManagedUserSummary)
+  const adminTier = readManagedAdminTier(userSummary)
+  const canManageTeam = canOpenTeamMembers(userSummary)
   const sidebarOpen = isDesktop && desktopSidebarOpen
   const drawerOpen = !isDesktop && mobileDrawerOpen
   const sidebarVisible = sidebarOpen || drawerOpen
@@ -144,6 +150,27 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
       setMobileDrawerOpen(true)
     }
   }
+
+  useEffect(() => {
+    let ignoreRefresh = false
+    const unsubscribe = subscribeManagedUserSummary(() => {
+      ignoreRefresh = true
+      setUserSummary(readStoredManagedUserSummary())
+    })
+    setUserSummary(readStoredManagedUserSummary())
+    void Promise.resolve()
+      .then(() => (ignoreRefresh ? undefined : fengshenRpc.fetchFengshenAuthMe()))
+      .then((fresh) => {
+        if (!ignoreRefresh && fresh && typeof fresh === 'object' && (fresh.user_id || fresh.username)) {
+          writeStoredManagedUserSummary(fresh)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      ignoreRefresh = true
+      unsubscribe()
+    }
+  }, [])
 
   useEffect(() => {
     void refreshManagedChatHistory()
@@ -187,14 +214,13 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
       prefetchManagedSidebarView('automations')
       prefetchManagedSidebarView('plugins')
       prefetchManagedSidebarView('artifacts')
-      const adminTier = readManagedAdminTier()
       if (adminTier !== 'ops_readonly') {
         prefetchManagedSidebarView('activity')
       }
-      if (canOpenTeamMembers()) {
+      if (canManageTeam) {
         prefetchManagedSidebarView('space')
       }
-      if (adminTier !== null) {
+      if (adminTier === 'superadmin') {
         prefetchManagedSidebarView('settings')
       }
     }
@@ -204,10 +230,10 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
     }
     const timerId = window.setTimeout(run, 200)
     return () => window.clearTimeout(timerId)
-  }, [])
+  }, [adminTier, canManageTeam])
 
   let page = <ManagedAdvisorChatSurface />
-  if (pageView === 'settings' && readManagedAdminTier() !== null) {
+  if (pageView === 'settings' && adminTier !== null) {
     page = <PlatformAdminPage />
   } else if (pageView === 'skills') {
     page = <FengshenModulesPage />
@@ -217,9 +243,9 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
     page = <FengshenDingTalkPage />
   } else if (pageView === 'artifacts') {
     page = <FengshenCollectionPage />
-  } else if (pageView === 'activity' && readManagedAdminTier() !== 'ops_readonly') {
+  } else if (pageView === 'activity' && adminTier !== 'ops_readonly') {
     page = <UsageQuotaPage />
-  } else if (pageView === 'space' && canOpenTeamMembers()) {
+  } else if (pageView === 'space' && canManageTeam) {
     page = <TeamMembersPage />
   }
 

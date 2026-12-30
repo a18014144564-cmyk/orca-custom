@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FengshenMultiUserController } from './hooks'
 import { lookupManagedRpcPolicy } from './rpc-policy-whitelist'
 import {
+  changeOwnPasswordLoopback,
   createTeamMemberLoopback,
   fetchTeamMembersOverviewLoopback,
   resetTeamMemberPasswordLoopback,
@@ -202,6 +203,139 @@ describe('team members bridge', () => {
     expect(error).toMatchObject({ code, status, message })
     expect(error instanceof Error ? error.stack : '').not.toContain(tempPassword)
     expect(error instanceof Error ? error.stack : '').not.toContain(hmacSecret)
+    for (const spy of spies) expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('projects only the authenticated summary without a live call', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const { instance, ensureActive } = controller(fetchImpl)
+    const userContext = {
+      ...normalizeIncomingUserContext({ ...owner, mustChangePassword: undefined, must_change_password: true })!,
+      displayName: '示例员工',
+      isSuperAdmin: true,
+      scopePredicates: { private: true },
+      token: randomUUID(),
+      hmacSecret: randomUUID()
+    }
+    expect(lookupManagedRpcPolicy('fengshen.auth.me')).toEqual({ kind: 'fengshen_custom' })
+    await expect(instance.handleBuiltinRpc({ id: 'me', method: 'fengshen.auth.me' }, {
+      ...binding(userContext), seatDatabaseUrl: randomUUID()
+    })).resolves.toEqual({
+      handled: true, ok: true, result: {
+        user_id: owner.userId, username: owner.username, displayName: '示例员工',
+        role: owner.role, role_codes: owner.roleCodes, is_boss: true,
+        can_manage_accounts: true, is_superadmin: true, ops_readonly: false,
+        mustChangePassword: true, scope_mode: owner.scopeMode
+      }
+    })
+    expect(ensureActive).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it.each([owner, deniedUsers[3]])('allows an active employee to change only their own password', async (actor) => {
+    const currentPassword = ` ${randomUUID()} `
+    const newPassword = randomUUID()
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(json({
+      ok: true, accessSyncPending: true, currentPassword, newPassword, token: randomUUID()
+    }))
+    const { instance, ensureActive } = controller(fetchImpl)
+    const method = 'fengshen.account.changePassword'
+    expect(lookupManagedRpcPolicy(method)).toEqual({ kind: 'fengshen_custom' })
+    await expect(instance.handleBuiltinRpc({ id: 'change', method, params: {
+      currentPassword, newPassword, targetUserId: actor.userId, user_id: 999, tenant_slug: 'other'
+    } }, binding(actor))).resolves.toEqual({
+      handled: true, ok: true, result: { ok: true, reloginRequired: true, accessSyncPending: true }
+    })
+    expect(ensureActive).toHaveBeenCalledOnce()
+    expect(fetchImpl).toHaveBeenCalledOnce()
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe(`${authGateUrl}/internal/account/change-password`)
+    expect(init?.method).toBe('POST')
+    const headers = new Headers(init?.headers)
+    headers.delete('content-type')
+    expect(Array.from(headers.keys()).length).toBeGreaterThan(0)
+    expect(JSON.parse(String(init?.body))).toEqual({
+      currentPassword, newPassword, tenant_id: actor.tenantId, tenant_slug: actor.tenantSlug, user_id: actor.userId
+    })
+  })
+
+  it('rejects forged targets and invalid passwords before contacting either upstream service', async () => {
+    const fetchImpl = vi.fn<typeof fetch>()
+    const { instance, ensureActive } = controller(fetchImpl)
+    const actor = deniedUsers[3]
+    const passwords = { currentPassword: randomUUID(), newPassword: randomUUID() }
+    const options = { actor, authGateUrl, hmacSecret: randomUUID(), fetchImpl, ...passwords }
+    vi.spyOn(instance, 'resolveBinding').mockReturnValue(binding(actor))
+    for (const [patch, code, status] of [
+      [{ targetUserId: 999 }, 'forbidden', 403],
+      [{ targetUserId: actor.userId, target_user_id: 999 }, 'forbidden', 403],
+      [{ currentPassword: '' }, 'invalid_current_password', 400],
+      [{ newPassword: passwords.newPassword.slice(0, 5) }, 'invalid_new_password', 400],
+      [{ newPassword: passwords.newPassword.repeat(4) }, 'invalid_new_password', 400],
+      [{ newPassword: `${passwords.newPassword}\n` }, 'invalid_new_password', 400],
+      [{ newPassword: `${passwords.newPassword}\u0085` }, 'invalid_new_password', 400],
+      [{ newPassword: `${passwords.newPassword}\u2029` }, 'invalid_new_password', 400],
+      [{ newPassword: passwords.currentPassword }, 'password_unchanged', 400]
+    ] as const) {
+      const request = { id: 'change', method: 'fengshen.account.changePassword', params: { ...passwords, ...patch } }
+      const failure = { ok: false, code, ...(status === 403 ? { message: '仅允许修改本人密码。' } : {}) }
+      await expect(instance.guardRpcRequestAsync({ ...request, deviceId: 'fixture-device' })).resolves.toMatchObject(failure)
+      await expect(instance.handleBuiltinRpc(request, binding(actor))).resolves.toMatchObject({ handled: true, ...failure })
+      if (status === 400) {
+        await expect(changeOwnPasswordLoopback({ ...options, ...patch })).rejects.toMatchObject({ code, status })
+      }
+    }
+    expect(ensureActive).not.toHaveBeenCalled()
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('requires active employment and masks a transport exception', async () => {
+    const passwords = { currentPassword: randomUUID(), newPassword: randomUUID() }
+    const hmacSecret = randomUUID()
+    const fetchImpl = vi.fn<typeof fetch>().mockRejectedValue(new Error(`${passwords.currentPassword} ${passwords.newPassword} ${hmacSecret}`))
+    const { instance, ensureActive } = controller(fetchImpl)
+    ensureActive.mockResolvedValueOnce({ active: false, reason: 'user_deactivated' } as Awaited<ReturnType<typeof ensureActive>>)
+    const request = { id: 'change', method: 'fengshen.account.changePassword', params: passwords }
+    await expect(instance.handleBuiltinRpc(request, binding(owner))).resolves.toMatchObject({ ok: false, code: 'unauthorized' })
+    expect(fetchImpl).not.toHaveBeenCalled()
+    ensureActive.mockRejectedValueOnce(new Error(passwords.currentPassword))
+    await expect(instance.handleBuiltinRpc(request, binding(owner))).resolves.toEqual({
+      handled: true, ok: false, code: 'account_unavailable', message: '修改密码失败，请稍后重试。'
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
+    const error = await changeOwnPasswordLoopback({ actor: owner, authGateUrl, hmacSecret, fetchImpl, ...passwords })
+      .catch((failure: unknown) => failure)
+    expect(error).toMatchObject({ status: 503, code: 'account_unavailable', message: '修改密码失败，请稍后重试。' })
+    for (const secret of [passwords.currentPassword, passwords.newPassword, hmacSecret]) {
+      expect(error instanceof Error ? error.stack : '').not.toContain(secret)
+    }
+  })
+
+  it.each([
+    [400, 'invalid_current_password', 'invalid_current_password', '当前密码不正确，请重新输入。'],
+    [400, 'invalid_new_password', 'invalid_new_password', '新密码长度须为 6～128 位，且不能包含换行或控制字符。'],
+    [400, 'password_unchanged', 'password_unchanged', '新密码不能与当前密码相同。'],
+    [403, 'actor_inactive_or_unauthorized', 'actor_inactive_or_unauthorized', '当前账号已停用或无权操作，请联系管理员。'],
+    [409, 'password_state_changed', 'password_state_changed', '密码状态刚刚发生变更，请重新登录后再试。'],
+    [400, null, 'invalid_params', '填写的密码有误，请检查后重试。'],
+    [403, null, 'forbidden', '当前账号已停用或无权操作，请联系管理员。'],
+    [409, null, 'conflict', '密码状态刚刚发生变更，请重新登录后再试。'],
+    [500, null, 'account_unavailable', '修改密码失败，请稍后重试。'],
+    [503, null, 'account_unavailable', '修改密码失败，请稍后重试。']
+  ] as const)('maps password failure %s / %s without leaking request secrets', async (status, upstreamCode, code, message) => {
+    const currentPassword = randomUUID()
+    const newPassword = randomUUID()
+    const hmacSecret = randomUUID()
+    const spies = [vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error')]
+      .map((spy) => spy.mockImplementation(() => {}))
+    const error = await changeOwnPasswordLoopback({
+      actor: owner, authGateUrl, hmacSecret, currentPassword, newPassword,
+      fetchImpl: async () => json({ ok: false, code: upstreamCode ?? currentPassword, message: `${newPassword} ${hmacSecret}` }, status)
+    }).catch((failure: unknown) => failure)
+    expect(error).toMatchObject({ code, status, message })
+    for (const secret of [currentPassword, newPassword, hmacSecret]) {
+      expect(error instanceof Error ? error.stack : '').not.toContain(secret)
+    }
     for (const spy of spies) expect(spy).not.toHaveBeenCalled()
   })
 
