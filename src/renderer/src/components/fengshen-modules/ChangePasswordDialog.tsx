@@ -32,7 +32,17 @@ function validatePasswords({ currentPassword, newPassword, confirmPassword }: ty
   return null
 }
 
-export default function ChangePasswordDialog({ onClose }: { onClose: () => void }): React.JSX.Element {
+type ChangePasswordDialogProps = {
+  onClose: () => void
+  onSubmitPassword?: (input: { currentPassword: string; newPassword: string }) => Promise<void>
+  onRelogin?: (notice: string) => void
+}
+
+export default function ChangePasswordDialog({
+  onClose,
+  onSubmitPassword,
+  onRelogin = logoutManagedWebSession
+}: ChangePasswordDialogProps): React.JSX.Element {
   const titleId = useId()
   const hintId = useId()
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -48,9 +58,9 @@ export default function ChangePasswordDialog({ onClose }: { onClose: () => void 
   const relogin = useCallback(() => {
     if (!leaving.current) {
       leaving.current = true
-      logoutManagedWebSession(successNotice)
+      onRelogin(successNotice)
     }
-  }, [])
+  }, [onRelogin])
 
   const close = useCallback(() => {
     if (pending.current || succeeded) {
@@ -119,7 +129,7 @@ export default function ChangePasswordDialog({ onClose }: { onClose: () => void 
     setSubmitting(true)
     const { currentPassword, newPassword } = passwords
     try {
-      await changeFengshenOwnPassword({ currentPassword, newPassword })
+      await (onSubmitPassword ?? changeFengshenOwnPassword)({ currentPassword, newPassword })
       setPasswords(emptyPasswords)
       setSucceeded(true)
     } catch (err) {

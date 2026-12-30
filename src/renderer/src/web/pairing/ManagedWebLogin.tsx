@@ -16,24 +16,35 @@ import {
   writeStoredManagedUserSummary,
   type ManagedUserSummary
 } from '@/components/fengshen-modules/types'
+import {
+  clearStoredStandalonePlatformAdmin,
+  parseStandalonePlatformAdminUser,
+  STANDALONE_PLATFORM_ADMIN_TITLE,
+  writeStoredStandalonePlatformAdmin,
+  type StandalonePlatformAdminUser
+} from '@/components/fengshen-modules/standalonePlatformAdminClient'
 import { syncManagedWebDocumentTitle } from '../pwa/managed-web-pwa'
 import { WebRuntimeClient } from '../runtime/client/web-runtime-client'
 import { consumeManagedAuthNotice } from '../runtime/client/web-runtime-session'
 import { parseWebPairingInput } from './web-pairing'
 import {
+  clearStoredWebRuntimeEnvironment,
   createStoredWebRuntimeEnvironment,
   isMixedContentWebSocket,
   readStoredWebRuntimeEnvironment,
   saveStoredWebRuntimeEnvironment
 } from './web-runtime-environment'
-
+ 
 type ManagedWebLoginProps = {
   onConnected: () => void
+  onStandaloneAdminConnected?: (user: StandalonePlatformAdminUser) => void
 }
-
+ 
 type AuthGateSuccess = {
   ok: true
-  pairingUrl: string
+  mode?: string
+  user?: unknown
+  pairingUrl?: string
   tenantName?: string
   displayName?: string
   collectUrl?: string
@@ -72,7 +83,10 @@ function resolveSafeRelativePath(value: unknown): string | null {
   return trimmed
 }
 
-export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): React.JSX.Element {
+export default function ManagedWebLogin({
+  onConnected,
+  onStandaloneAdminConnected
+}: ManagedWebLoginProps): React.JSX.Element {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -107,6 +121,18 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
         throw new Error(
           '本公司当月参谋对话额度已用尽（模板广场常用报表仍可正常查询），请联系企业管理员补充额度'
         )
+      }
+      if (response.ok && payload?.ok === true && payload.mode === 'platform_admin_standalone') {
+        const user = parseStandalonePlatformAdminUser(payload.user)
+        if (!user) throw new Error('未能确认平台管理身份，请重新登录。')
+        clearStoredWebRuntimeEnvironment()
+        clearStoredManagedUserSummary()
+        window.sessionStorage.removeItem('orca.managedChatSessions')
+        writeStoredStandalonePlatformAdmin(user)
+        syncManagedWebDocumentTitle(STANDALONE_PLATFORM_ADMIN_TITLE)
+        setPassword('')
+        onStandaloneAdminConnected?.(user)
+        return
       }
       if (
         !response.ok ||
@@ -158,6 +184,7 @@ export default function ManagedWebLogin({ onConnected }: ManagedWebLoginProps): 
         if (!statusResponse.ok) {
           throw new Error(statusResponse.error.message)
         }
+        clearStoredStandalonePlatformAdmin()
         saveStoredWebRuntimeEnvironment({
           ...environment,
           runtimeId: statusResponse._meta.runtimeId,
