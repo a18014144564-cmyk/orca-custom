@@ -3,6 +3,13 @@ import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-s
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
 import { appStoreActions } from '@/store/actions'
 import { callFengshenRpc, getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
+import {
+  bindSessionProjectAction,
+  getManagedProjectsStoreSnapshot,
+  recordSessionProjectBinding,
+  removeSessionProjectBindingLocally,
+  setPendingProjectId
+} from './managed-projects-store'
 
 export const GUANLAN_MODEL_TIERS = [
   { value: 'tenant/guanlan-simple', label: '简单' },
@@ -214,6 +221,7 @@ export function selectManagedChatSession(sessionId: string | null): void {
 }
 
 export function resetToNewManagedChat(): void {
+  setPendingProjectId(null)
   selectManagedChatSession(null)
 }
 
@@ -239,7 +247,17 @@ export async function startNewManagedAdvisorChat(options?: {
   title?: string
   prompt?: string
   model?: string
+  projectId?: string | null
 }): Promise<ManagedChatSessionEntry | null> {
+  const { pendingProjectId, projects } = getManagedProjectsStoreSnapshot()
+  const effectiveProjectId = options?.projectId !== undefined ? options.projectId : pendingProjectId
+  const projectId =
+    effectiveProjectId &&
+    (projects.some((project) => project.projectId === effectiveProjectId) ||
+      /^proj_[a-z\d_-]+$/i.test(effectiveProjectId))
+      ? effectiveProjectId
+      : null
+  const worktreeSelector = projectId ? `path:projects/${projectId}` : FLOATING_TERMINAL_WORKTREE_ID
   const binding = getActiveManagedRuntimeBinding()
   if (!binding) {
     setState((prev) => ({
@@ -255,7 +273,7 @@ export async function startNewManagedAdvisorChat(options?: {
       await import('@/lib/agent-session/launch/structured-agent-session-launch')
     const trimmedPrompt = options?.prompt?.trim()
     const selectedModel = options?.model?.trim() || DEFAULT_GUANLAN_MODEL_TIER
-    const launch = startStructuredAgentLaunch(FLOATING_TERMINAL_WORKTREE_ID, 'opencode', {
+    const launch = startStructuredAgentLaunch(worktreeSelector, 'opencode', {
       requestId: createNonSecureContextUuid(),
       executionHostId: binding.executionHostId,
       activate: true,
@@ -267,6 +285,13 @@ export async function startNewManagedAdvisorChat(options?: {
           }
         : {})
     })
+    if (projectId) {
+      recordSessionProjectBinding(launch.sessionId, projectId)
+      void bindSessionProjectAction(launch.sessionId, projectId).catch(() => {})
+    }
+    if (getManagedProjectsStoreSnapshot().pendingProjectId === pendingProjectId) {
+      setPendingProjectId(null)
+    }
     const cleanTitle = options?.title?.trim().slice(0, 32)
     const entry: ManagedChatSessionEntry = {
       sessionId: launch.sessionId,
@@ -388,6 +413,7 @@ export async function deleteManagedChatSession(
 ): Promise<{ ok: boolean; error?: string }> {
   const target = state.sessions.find((s) => s.sessionId === sessionId)
   if (!target) {
+    removeSessionProjectBindingLocally(sessionId)
     return { ok: true }
   }
 
@@ -401,6 +427,7 @@ export async function deleteManagedChatSession(
         activeSessionId: prev.activeSessionId === id ? null : prev.activeSessionId
       }
     })
+    removeSessionProjectBindingLocally(id)
   }
 
   if (target.kind === 'collection_diagnosis' || sessionId.startsWith('diag-')) {

@@ -1,11 +1,17 @@
 import React, { useEffect } from 'react'
 import {
   CalendarClock,
+  ChevronDown,
+  ChevronRight,
   Database,
+  FileText,
+  Folder,
   Gauge,
   Layers,
   MessageSquarePlus,
+  MoreHorizontal,
   PanelLeftClose,
+  Pencil,
   ShieldCheck,
   Trash2,
   Users
@@ -26,6 +32,20 @@ import {
   useManagedChatStore
 } from './managed-chat-store'
 import type { ManagedChatSessionEntry } from './managed-chat-store'
+import * as managedChat from './managed-chat-store'
+import type { UiProjectRecord } from './fengshen-rpc-client'
+import {
+  createProjectAction,
+  createProjectGroupAction,
+  deleteProjectAction,
+  deleteProjectGroupAction,
+  formatProjectActionError,
+  openManagedProjectDrawer,
+  refreshManagedProjects,
+  renameProjectGroupAction,
+  updateProjectAction,
+  useManagedProjectsStore
+} from './managed-projects-store'
 import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
 import { subscribeManagedUserSummary } from './types-helpers'
 
@@ -102,6 +122,7 @@ export type ManagedSidebarNavProps = {
   onCollapse?: () => void
   onNavigate?: () => void
   onPrefetchView?: (view: string) => void
+  onOpenProjectDrawer?: (projectId: string) => void
 }
 
 const iconButtonClass =
@@ -198,18 +219,22 @@ type ManagedChatHistorySectionProps = {
   activeSessionId: string | null
   chatActive: boolean
   onNavigate: (action: () => void) => void
+  inProject?: boolean
 }
 
 function ManagedChatHistorySection({
   sessions,
   activeSessionId,
   chatActive,
-  onNavigate
+  onNavigate,
+  inProject = false
 }: ManagedChatHistorySectionProps): React.JSX.Element | null {
   const [confirmingSessionId, setConfirmingSessionId] = React.useState<string | null>(null)
   const [deletingSessionId, setDeletingSessionId] = React.useState<string | null>(null)
   const [deleteError, setDeleteError] = React.useState<string | null>(null)
-  const groups = groupChatSessionsByRecency(sessions)
+  const groups = inProject
+    ? sessions.length ? [{ key: 'project', label: null, items: sessions }] : []
+    : groupChatSessionsByRecency(sessions)
   if (groups.length === 0) {
     return null
   }
@@ -223,8 +248,8 @@ function ManagedChatHistorySection({
   }
 
   return (
-    <section aria-label="近期参谋记录" className="mt-4 pb-2">
-      <h2 className="px-2.5 text-xs font-medium text-[#666666]">近期参谋记录</h2>
+    <section aria-label={inProject ? '项目对话' : '近期参谋记录'} className={inProject ? 'ml-3' : 'mt-4 pb-2'}>
+      {!inProject && <h2 className="px-2.5 text-xs font-medium text-[#666666]">近期参谋记录</h2>}
       {deleteError ? (
         <p role="alert" className="px-2.5 pt-1 text-[11px] text-[#DC2626]">
           {deleteError}
@@ -232,7 +257,9 @@ function ManagedChatHistorySection({
       ) : null}
       {groups.map((group) => (
         <div key={group.key}>
-          <h3 className="px-2.5 pt-3 pb-1 text-[11px] font-medium text-[#8E8E8E]">{group.label}</h3>
+          {group.label && (
+            <h3 className="px-2.5 pt-3 pb-1 text-[11px] font-medium text-[#8E8E8E]">{group.label}</h3>
+          )}
           {group.items.map((item) => (
             <ManagedChatHistoryRow
               key={item.sessionId}
@@ -255,10 +282,257 @@ function ManagedChatHistorySection({
   )
 }
 
+type ProjectEditor = {
+  kind: 'newGroup' | 'newProject' | 'renameGroup' | 'renameProject' | 'deleteGroup' | 'deleteProject' | 'manageProject' | 'moveProject'
+  id?: string
+  value?: string
+}
+
+const projectTextButton = 'rounded px-1.5 py-1 text-xs text-[#444444] hover:bg-black/[0.06] disabled:opacity-50'
+const projectField = 'min-w-0 flex-1 rounded border border-black/15 bg-white px-2 py-1 text-xs'
+
+function ProjectIconButton({ label, icon: Icon, onClick, disabled }: {
+  label: string
+  icon: typeof Folder
+  onClick: () => void
+  disabled?: boolean
+}): React.JSX.Element {
+  return (
+    <button type="button" aria-label={label} title={label} onClick={onClick} disabled={disabled}
+      className="grid size-6 shrink-0 place-items-center rounded text-[#666666] hover:bg-black/[0.06] hover:text-[#EA580C] disabled:opacity-50">
+      <Icon aria-hidden="true" className="size-3.5" />
+    </button>
+  )
+}
+
+function ManagedSidebarProjectsSection({
+  sessionsByProject,
+  activeSessionId,
+  chatActive,
+  creating,
+  onNavigate,
+  onOpenProjectDrawer
+}: Omit<ManagedChatHistorySectionProps, 'sessions' | 'inProject'> & {
+  sessionsByProject: Map<string, ManagedChatSessionEntry[]>
+  creating: boolean
+  onOpenProjectDrawer?: (projectId: string) => void
+}): React.JSX.Element {
+  const { groups, projects, error: loadError, loading } = useManagedProjectsStore()
+  const [open, setOpen] = React.useState(true)
+  const [collapsedGroups, setCollapsedGroups] = React.useState<string[]>([])
+  const [expandedProjects, setExpandedProjects] = React.useState<string[]>([])
+  const [editor, setEditor] = React.useState<ProjectEditor | null>(null)
+  const [busy, setBusy] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const [launchError, setLaunchError] = React.useState<string | null>(null)
+
+  function edit(next: ProjectEditor | null): void {
+    if (!busy) {
+      setError(null)
+      setEditor(next)
+    }
+  }
+
+  async function save(action: () => Promise<unknown>): Promise<void> {
+    setBusy(true)
+    setError(null)
+    try {
+      await action()
+      setEditor(null)
+    } catch (cause) {
+      setError(formatProjectActionError(cause, '操作未完成，请稍后重试。'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function launchProjectChat(project: UiProjectRecord): Promise<void> {
+    const fallback = '未能打开项目内对话，请稍后重试。'
+    try {
+      const session = await managedChat.startNewManagedAdvisorChat({
+        projectId: project.projectId,
+        title: `${project.name} · 新对话`
+      })
+      if (!session) {
+        setLaunchError(fallback)
+      }
+    } catch (error) {
+      setLaunchError(formatProjectActionError(error, fallback))
+    }
+  }
+
+  function toggleId(ids: string[], id: string): string[] {
+    return ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]
+  }
+
+  function renderEditor(id?: string): React.JSX.Element | null {
+    if (!editor || editor.id !== id) {
+      return null
+    }
+    const { kind } = editor
+    if (kind === 'manageProject' && id) {
+      const project = projects.find((item) => item.projectId === id)
+      if (!project) {
+        return null
+      }
+      return (
+        <div className="flex flex-wrap gap-0.5 px-1">
+          <button type="button" className={projectTextButton} onClick={() => edit({ kind: 'renameProject', id, value: project.name })}>重命名项目</button>
+          <button type="button" className={projectTextButton} onClick={() => edit({ kind: 'moveProject', id, value: project.groupId ?? '' })}>移动项目</button>
+          <button type="button" className={projectTextButton} onClick={() => edit({ kind: 'deleteProject', id })}>删除项目</button>
+        </div>
+      )
+    }
+    const deleting = kind === 'deleteGroup' || kind === 'deleteProject'
+    const moving = kind === 'moveProject'
+    const label = kind === 'newGroup' || kind === 'renameGroup' ? '分组名称' : '项目名称'
+    const value = editor.value ?? ''
+    function submit(): void {
+      const name = value.trim()
+      if (busy || (!deleting && !moving && !name)) {
+        return
+      }
+      void save(async () => {
+        switch (kind) {
+          case 'newGroup': return createProjectGroupAction(name)
+          case 'newProject': return createProjectAction({ name })
+          case 'renameGroup': return id && renameProjectGroupAction(id, name)
+          case 'renameProject': return id && updateProjectAction({ projectId: id, name })
+          case 'moveProject': return id && updateProjectAction({ projectId: id, groupId: value || null })
+          case 'deleteGroup': return id && deleteProjectGroupAction(id)
+          case 'deleteProject': return id && deleteProjectAction(id)
+        }
+      })
+    }
+    return (
+      <form className="rounded-lg bg-white p-1.5" onSubmit={(event) => { event.preventDefault(); submit() }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            edit(null)
+          }
+        }}>
+        {deleting && (
+          <p className="mb-1 text-xs text-[#444444]">
+            {kind === 'deleteGroup' ? '仅移出分组，不删项目与资料。' : '删除项目将同时删除项目资料，原有对话仍保留。'}
+          </p>
+        )}
+        <div className="flex items-center gap-1">
+          {moving ? (
+            <select autoFocus aria-label="移到分组" className={projectField} value={value} disabled={busy}
+              onChange={(event) => setEditor({ ...editor, value: event.target.value })}>
+              <option value="">不分组</option>
+              {groups.map((group) => <option key={group.groupId} value={group.groupId}>{group.name}</option>)}
+            </select>
+          ) : !deleting && (
+            <input autoFocus aria-label={label} placeholder={label} className={projectField} value={value} disabled={busy}
+              onChange={(event) => setEditor({ ...editor, value: event.target.value })} />
+          )}
+          <button type="submit" className={projectTextButton} disabled={busy || (!deleting && !moving && !value.trim())}>
+            {deleting ? '确认删除' : '保存'}
+          </button>
+          <button type="button" className={projectTextButton} disabled={busy} onClick={() => edit(null)}>取消</button>
+        </div>
+        {error && <p role="alert" className="mt-1 text-xs text-[#B91C1C]">{error}</p>}
+      </form>
+    )
+  }
+
+  function renderProject(project: UiProjectRecord): React.JSX.Element {
+    const { projectId, name } = project
+    const expanded = expandedProjects.includes(projectId)
+    const sessions = sessionsByProject.get(projectId) ?? []
+    const Chevron = expanded ? ChevronDown : ChevronRight
+    return (
+      <div key={projectId}>
+        <div className="flex items-center rounded-lg pr-1 hover:bg-black/[0.045]">
+          <button type="button" aria-expanded={expanded} onClick={() => setExpandedProjects((ids) => toggleId(ids, projectId))}
+            className="flex min-w-0 flex-1 items-center gap-1 px-1.5 py-1.5 text-left text-[13px] text-[#444444]">
+            <Chevron aria-hidden="true" className="size-3 shrink-0" />
+            <Folder aria-hidden="true" className="size-4 shrink-0 text-[#EA580C]" />
+            <span className="truncate">{name}</span>
+          </button>
+          <ProjectIconButton label="项目内新对话" icon={MessageSquarePlus} disabled={busy || creating} onClick={() => {
+            setLaunchError(null)
+            setExpandedProjects((ids) => ids.includes(projectId) ? ids : [...ids, projectId])
+            onNavigate(() => void launchProjectChat(project))
+          }} />
+          <ProjectIconButton label="项目资料与要求" icon={FileText} onClick={() => (onOpenProjectDrawer ?? openManagedProjectDrawer)(projectId)} />
+          <ProjectIconButton label="更多项目管理" icon={MoreHorizontal} disabled={busy}
+            onClick={() => edit(editor?.id === projectId ? null : { kind: 'manageProject', id: projectId })} />
+        </div>
+        {renderEditor(projectId)}
+        {expanded && (sessions.length ? (
+          <ManagedChatHistorySection inProject sessions={sessions} activeSessionId={activeSessionId}
+            chatActive={chatActive} onNavigate={onNavigate} />
+        ) : <p className="ml-7 py-1 text-xs text-[#666666]">暂无项目对话</p>)}
+      </div>
+    )
+  }
+
+  const Chevron = open ? ChevronDown : ChevronRight
+  const groupIds = new Set(groups.map((group) => group.groupId))
+  return (
+    <section aria-label="我的项目" className="mt-4 px-1">
+      <h2>
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+          className="flex items-center gap-1 rounded px-1.5 py-1 text-xs font-medium text-[#666666]">
+          <Chevron aria-hidden="true" className="size-3.5" />我的项目
+        </button>
+      </h2>
+      {open && (
+        <>
+          <div className="flex gap-1">
+            <button type="button" className={projectTextButton} disabled={busy || loading} onClick={() => edit({ kind: 'newProject' })}>新建项目</button>
+            <button type="button" className={projectTextButton} disabled={busy || loading} onClick={() => edit({ kind: 'newGroup' })}>新建分组</button>
+          </div>
+          {renderEditor()}
+          {launchError && <p role="alert" className="px-1.5 text-xs text-[#B91C1C]">{launchError}</p>}
+          {loading && <p role="status" className="px-1.5 text-xs text-[#666666]">正在打开项目列表…</p>}
+          {loadError && (
+            <div className="px-1.5 text-xs">
+              <p role="alert" className="text-[#B91C1C]">{loadError}</p>
+              <button type="button" className={projectTextButton} onClick={() => void refreshManagedProjects(true)}>重新打开列表</button>
+            </div>
+          )}
+          {projects.filter((project) => !project.groupId || !groupIds.has(project.groupId)).map(renderProject)}
+          {groups.map((group) => {
+            const expanded = !collapsedGroups.includes(group.groupId)
+            const GroupChevron = expanded ? ChevronDown : ChevronRight
+            const editingGroup = editor?.id === group.groupId
+            return (
+              <div key={group.groupId}>
+                <div className="group flex items-center rounded-lg pr-1 hover:bg-black/[0.045]">
+                  <button type="button" aria-expanded={expanded} onClick={() => setCollapsedGroups((ids) => toggleId(ids, group.groupId))}
+                    className="flex min-w-0 flex-1 items-center gap-1 px-1.5 py-1.5 text-left text-[13px] font-medium">
+                    <GroupChevron aria-hidden="true" className="size-3 shrink-0" />
+                    <span className="truncate">{group.name}</span>
+                  </button>
+                  <div className="flex opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+                    <ProjectIconButton label="重命名分组" icon={Pencil} disabled={busy}
+                      onClick={() => edit({ kind: 'renameGroup', id: group.groupId, value: group.name })} />
+                    <ProjectIconButton label="删除分组" icon={Trash2} disabled={busy}
+                      onClick={() => edit({ kind: 'deleteGroup', id: group.groupId })} />
+                  </div>
+                </div>
+                {editingGroup && renderEditor(group.groupId)}
+                {expanded && <div className="ml-3 border-l border-black/10 pl-0.5">
+                  {projects.filter((project) => project.groupId === group.groupId).map(renderProject)}
+                </div>}
+              </div>
+            )
+          })}
+        </>
+      )}
+    </section>
+  )
+}
+
 export function ManagedSidebarNav({
   onCollapse,
   onNavigate,
-  onPrefetchView
+  onPrefetchView,
+  onOpenProjectDrawer
 }: ManagedSidebarNavProps): React.JSX.Element {
   const activeView = useAppStoreKey('activeView')
   const chatActive = activeView === 'terminal'
@@ -332,6 +606,20 @@ export function ManagedSidebarNav({
     }
   ]
   const adminTier = resolveUiPlatformAdminTier(userSummary)
+  const projects = useManagedProjectsStore((state) => state.projects)
+  const sessionProjects = useManagedProjectsStore((state) => state.sessionProjects)
+  const validProjectIds = new Set(projects.map(({ projectId }) => projectId))
+  const sessionsByProject = new Map<string, ManagedChatSessionEntry[]>()
+  const recentSessions = (chatStore.sessions ?? []).filter((session) => {
+    const projectId = sessionProjects[session.sessionId]
+    if (adminTier === 'ops_readonly' || !projectId || !validProjectIds.has(projectId)) {
+      return true
+    }
+    const items = sessionsByProject.get(projectId) ?? []
+    items.push(session)
+    sessionsByProject.set(projectId, items)
+    return false
+  })
   if (adminTier !== 'ops_readonly') {
     navItems.push({
       label: '额度统计',
@@ -446,8 +734,18 @@ export function ManagedSidebarNav({
           ))}
         </nav>
 
+        {adminTier !== 'ops_readonly' && (
+          <ManagedSidebarProjectsSection
+            sessionsByProject={sessionsByProject}
+            activeSessionId={chatStore.activeSessionId}
+            chatActive={chatActive}
+            creating={chatStore.creating}
+            onNavigate={navigate}
+            onOpenProjectDrawer={onOpenProjectDrawer}
+          />
+        )}
         <ManagedChatHistorySection
-          sessions={chatStore.sessions}
+          sessions={recentSessions}
           activeSessionId={chatStore.activeSessionId}
           chatActive={chatActive}
           onNavigate={navigate}

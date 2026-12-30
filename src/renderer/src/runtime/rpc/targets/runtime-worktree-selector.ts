@@ -6,7 +6,11 @@ const RUNTIME_WORKTREE_ID_SELECTOR_PREFIX = 'id:'
 /** Address a raw worktree id as a runtime `id:` selector; passes through empty or already-prefixed values. */
 export function toRuntimeWorktreeSelector(worktreeId: string): string {
   const trimmed = worktreeId.trim()
-  if (!trimmed || trimmed.startsWith(RUNTIME_WORKTREE_ID_SELECTOR_PREFIX)) {
+  if (
+    !trimmed ||
+    trimmed.startsWith(RUNTIME_WORKTREE_ID_SELECTOR_PREFIX) ||
+    trimmed.startsWith('path:')
+  ) {
     return trimmed
   }
   return `${RUNTIME_WORKTREE_ID_SELECTOR_PREFIX}${trimmed}`
