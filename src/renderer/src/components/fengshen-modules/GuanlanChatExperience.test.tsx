@@ -322,11 +322,7 @@ type RowSlot = Extract<TranscriptProps['slot'], { kind: 'message' }>
 type Status = NonNullable<RowSlot['status']>
 
 function turnStatus(startedAt: number, workedSeconds?: number): Status {
-  return {
-    thinking: workedSeconds == null,
-    startedAt,
-    workedSeconds: workedSeconds ?? null
-  }
+  return { thinking: workedSeconds == null, startedAt, workedSeconds: workedSeconds ?? null }
 }
 
 const rowContext: TranscriptProps['context'] = {
@@ -591,6 +587,8 @@ describe('对话分析进度卡片', () => {
     const slots = [rowSlot(prompt, { status: turnStatus(Date.now()) }), rowSlot(syncCall)]
     render(<TranscriptFixture slots={slots} turnMessages={[prompt, syncCall]} />)
     expect(screen.getAllByTestId(avatarId)).toHaveLength(1)
+    expect(screen.getByTestId(avatarId).className).toContain('size-9')
+    expect(screen.getByTestId(avatarId).className).toContain('rounded-[10px]')
     expectOrder(avatarId, progressCardId)
     expect(screen.queryByTestId('msg-final')).toBeNull()
   })

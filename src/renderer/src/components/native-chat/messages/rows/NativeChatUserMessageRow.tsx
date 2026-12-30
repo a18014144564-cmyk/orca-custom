@@ -181,7 +181,11 @@ export function NativeChatUserMessageRow({
     (Boolean(markdown) || message.timestamp !== null || rewindAction !== undefined)
   const showCompanyAvatar = !from && isManagedWebClient()
   const bubble = from ? null : (
-    <NativeChatUserBubble className={showCompanyAvatar ? 'shrink-0 select-text' : 'select-text'}>
+    <NativeChatUserBubble
+      className={
+        showCompanyAvatar ? 'max-w-[calc(100%-3rem)] sm:max-w-[80%] select-text' : 'select-text'
+      }
+    >
       {temporary ? (
         <PendingUserBubbleContent
           messageId={message.id}
@@ -265,12 +269,12 @@ export function NativeChatUserMessageRow({
           onRefolded={onRefolded}
         />
       ) : showCompanyAvatar ? (
-        <div className="flex w-full items-start justify-end gap-2">
+        <div className="flex w-full items-start justify-end gap-2.5 sm:gap-3">
           {bubble}
           <GuanlanCompanyAvatar
             size="chat"
             popoverPlacement="bottom-right"
-            className="mt-1"
+            className="mt-0.5"
             editable
           />
         </div>
