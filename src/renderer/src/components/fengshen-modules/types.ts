@@ -14,6 +14,9 @@ export type ManagedUserSummary = {
   user_id?: number
   username?: string
   role?: string
+  role_codes?: string[]
+  can_manage_accounts?: boolean
+  canManageAccounts?: boolean
   is_boss?: boolean
   is_superadmin?: boolean
   scope_mode?: string
@@ -23,6 +26,47 @@ export type ManagedUserSummary = {
   collectStatus?: 'ok' | 'paused' | 'expired'
   lastSyncLabel?: string
 }
+
+export type UiTeamStationItem = {
+  sourceAccount: string
+  stationId: string
+  stationName?: string
+}
+
+export type UiTeamMember = {
+  userId: number
+  username: string
+  displayName: string
+  roleCodes: string[]
+  roleLabels: string[]
+  isBoss: boolean
+  isActive: boolean
+  stationScopeMode: 'company' | 'stations'
+  stations: UiTeamStationItem[]
+  lastLoginAt: string | null
+  mustChangePassword: boolean
+}
+
+export type UiTeamRoleOption = { code: string; label: string; assignableByActor: boolean }
+export type UiTeamStationOption = UiTeamStationItem
+export type UiTeamStationCityGroup = { city: string; stations: UiTeamStationOption[] }
+export type UiTeamStationDeliveryLineGroup = { deliveryLine: string; cities: UiTeamStationCityGroup[] }
+
+export type UiTeamMembersOverview = {
+  ok: true
+  members: UiTeamMember[]
+  roles: UiTeamRoleOption[]
+  activeSourceAccounts: (string | { sourceAccount: string })[]
+  stationTree: UiTeamStationDeliveryLineGroup[]
+}
+
+export type UiTeamMemberCreateInput = Pick<
+  UiTeamMember,
+  'displayName' | 'username' | 'roleCodes' | 'stationScopeMode' | 'stations'
+>
+export type UiTeamMemberUpdateInput = Partial<Omit<UiTeamMemberCreateInput, 'username'>>
+export type UiTeamMemberMutationResult = { ok: true; userId: number; accessSyncPending?: true }
+export type UiTeamMemberPasswordResult = UiTeamMemberMutationResult & { tempPassword: string }
 
 export type DataSyncBadgeState = {
   tone: 'normal' | 'warning'

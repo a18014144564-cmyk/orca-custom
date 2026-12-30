@@ -7,7 +7,8 @@ import {
   MessageSquarePlus,
   PanelLeftClose,
   ShieldCheck,
-  Trash2
+  Trash2,
+  Users
 } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -33,36 +34,64 @@ const CHINESE_CHARACTER = /[\u4e00-\u9fff]/
 export type UiPlatformAdminTier = 'superadmin' | 'ops_readonly'
 
 export function resolveUiPlatformAdminTier(user: ManagedUserSummary): UiPlatformAdminTier | null {
-  const { role, role_codes, ops_readonly } = user as ManagedUserSummary & {
-    role_codes?: string[]
-    ops_readonly?: boolean
-  }
+  const { role, ops_readonly } = user as ManagedUserSummary & { ops_readonly?: boolean }
   if (
     ops_readonly === true ||
     (typeof role === 'string' && role.trim().toLowerCase() === 'ops_readonly') ||
-    (Array.isArray(role_codes) &&
-      role_codes.some((code) => typeof code === 'string' && code.toLowerCase() === 'ops_readonly'))
+    readSeatRoleCodes(user).includes('ops_readonly')
   ) {
     return 'ops_readonly'
   }
   return user.is_superadmin === true ? 'superadmin' : null
 }
 
+function readSeatRoleCodes(user: ManagedUserSummary): string[] {
+  return Array.isArray(user.role_codes)
+    ? user.role_codes.flatMap((code) =>
+        typeof code === 'string' && code.trim() ? [code.trim().toLowerCase()] : []
+      )
+    : []
+}
+
+export function canManageUiTeamMembers(user: ManagedUserSummary): boolean {
+  return (
+    resolveUiPlatformAdminTier(user) !== 'ops_readonly' &&
+    (user.is_boss === true ||
+      user.role === 'owner' ||
+      user.can_manage_accounts === true ||
+      user.canManageAccounts === true ||
+      readSeatRoleCodes(user).includes('boss'))
+  )
+}
+
+const seatRoleLabels = [
+  ['boss', '老板'],
+  ['caopan', '操盘'],
+  ['finance', '财务'],
+  ['op', '运营'],
+  ['hr', '人事'],
+  ['station', '站长']
+] as const
+
 export function resolveFriendlySeatDisplay(user: ManagedUserSummary): {
   label: string
   roleTag: string
   avatarChar: string
 } {
+  const codes = readSeatRoleCodes(user)
+  const roleLabel = seatRoleLabels.find(([code]) => codes.includes(code))?.[1]
   const [fallbackLabel, roleTag] =
-    user.is_boss || user.role === 'owner'
-      ? ['老板', '企业主']
-      : user.role === 'finance'
-        ? ['财务', '财务席位']
-        : user.role === 'station_manager'
-          ? ['站长', '站点管理']
-          : user.role === 'ops'
-            ? ['运营', '运营席位']
-            : ['经营成员', '成员席位']
+    codes.length > 0
+      ? [roleLabel ?? '经营成员', roleLabel ?? '成员席位']
+      : user.is_boss || user.role === 'owner'
+        ? ['老板', '企业主']
+        : user.role === 'finance'
+          ? ['财务', '财务席位']
+          : user.role === 'station_manager'
+            ? ['站长', '站点管理']
+            : user.role === 'ops'
+              ? ['运营', '运营席位']
+              : ['经营成员', '成员席位']
   const displayName = typeof user.displayName === 'string' ? user.displayName.trim() : ''
   const label = CHINESE_CHARACTER.test(displayName) ? displayName : fallbackLabel
   const avatarChar = label.match(CHINESE_CHARACTER)?.[0] ?? fallbackLabel.charAt(0)
@@ -304,6 +333,15 @@ export function ManagedSidebarNav({
       prefetchView: 'activity',
       selected: activeView === 'activity',
       action: () => appStoreActions.setActiveView('activity')
+    })
+  }
+  if (canManageUiTeamMembers(userSummary)) {
+    navItems.push({
+      label: '团队账号',
+      icon: Users,
+      prefetchView: 'space',
+      selected: activeView === 'space',
+      action: () => appStoreActions.setActiveView('space')
     })
   }
   if (adminTier !== null) {
