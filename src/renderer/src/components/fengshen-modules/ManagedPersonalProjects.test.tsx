@@ -109,6 +109,7 @@ beforeEach(() => {
   vi.stubEnv('VITE_ORCA_MANAGED', '0')
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  window.localStorage.clear()
   mocks.user = { role: 'member' }
   resetManagedChatStoreForTest({ sessions, historyLoaded: true })
   resetManagedProjectsStoreForTest()
@@ -249,6 +250,17 @@ describe('我的项目', () => {
     expect(getManagedProjectsStoreSnapshot()).toMatchObject({
       projects: [project], sessionProjects, error: null, loading: false
     })
+  })
+
+  it('空态显示轻引导卡，点击打开新建项目输入框', async () => {
+    resetManagedProjectsStoreForTest({ loaded: true })
+    routes['fengshen.projects.list'] = () => ({ groups: [], projects: [], sessionProjects: {} })
+    await render(<ManagedSidebarNav />)
+    const tree = find('[aria-label="我的项目"]')
+    expect(tree.textContent).toContain('新建项目，沉淀资料与对话')
+    await click('新建项目，沉淀资料与对话', tree)
+    expect(find('[aria-label="项目名称"]')).toBeDefined()
+    expect(tree.textContent).not.toContain('新建项目，沉淀资料与对话')
   })
 
   it('只读运维不显示个人项目，也不拉取项目列表', async () => {

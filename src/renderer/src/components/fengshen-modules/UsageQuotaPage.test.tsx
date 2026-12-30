@@ -123,6 +123,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   rpc.mockReset()
   resetUsageQuotaStore()
+  window.localStorage.clear()
   user.mockReturnValue({ role: 'employee' })
   activeView.mockReturnValue('terminal')
 })
@@ -140,6 +141,8 @@ describe('额度统计入口', () => {
       rpc.mockResolvedValue(makeSummary())
       render(<ManagedSidebarNav />)
       await screen.findByTestId('sidebar-quota-entry')
+      expect(screen.queryByRole('button', { name: '额度统计' })).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: /管理与配置/ }))
       fireEvent.click(screen.getByRole('button', { name: '额度统计' }))
       expect(appStoreActions.setActiveView).toHaveBeenCalledWith('activity')
     }
@@ -148,6 +151,7 @@ describe('额度统计入口', () => {
   it('运维协管没有入口，直接切到额度视图也只打开参谋页', async () => {
     user.mockReturnValue({ role: 'ops_readonly' })
     const sidebar = render(<ManagedSidebarNav />)
+    fireEvent.click(screen.getByRole('button', { name: /管理与配置/ }))
     expect(screen.queryByRole('button', { name: '额度统计' })).toBeNull()
     expect(screen.queryByTestId('sidebar-quota-entry')).toBeNull()
     expect(screen.getByRole('button', { name: '平台运维' })).toBeTruthy()

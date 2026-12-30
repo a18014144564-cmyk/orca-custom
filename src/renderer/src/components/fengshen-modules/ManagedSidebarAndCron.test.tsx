@@ -40,7 +40,8 @@ vi.mock('@/store/actions', () => ({
     openAutomationsPage: vi.fn()
   }
 }))
-vi.mock('@/store/use-app-store-keys', () => ({ useAppStoreKey: () => 'terminal' }))
+const appView = vi.hoisted(() => ({ current: 'terminal' }))
+vi.mock('@/store/use-app-store-keys', () => ({ useAppStoreKey: () => appView.current }))
 vi.mock('../error-boundaries/RecoverableRenderErrorBoundary', () => ({
   RecoverableRenderErrorBoundary: ({ children }: { children: ReactNode }) => children
 }))
@@ -275,6 +276,8 @@ function expectMinimalBanner(): HTMLElement {
 beforeEach(() => {
   vi.clearAllMocks()
   chat.reset()
+  appView.current = 'terminal'
+  window.localStorage.clear()
   resetCollectionStatusStore()
   resetUsageQuotaStore()
   vi.mocked(fetchFengshenCollectionStatus).mockResolvedValue(status('normal'))
@@ -391,6 +394,26 @@ describe('观澜侧边栏', () => {
     fireEvent.click(badge)
     expect(appStoreActions.setActiveView).toHaveBeenCalledWith('artifacts')
     expect(navigate).toHaveBeenCalledTimes(2)
+  })
+  it('管理与配置默认收起带待办提示，展开可见子项，切到子视图自动展开', () => {
+    setCollectionStatusSnapshot(status('collecting'))
+    const { rerender } = render(<ManagedSidebarNav />)
+    const toggle = screen.getByRole('button', { name: /管理与配置/ })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(toggle.textContent).toContain('同步中')
+    expect(screen.queryByRole('button', { name: '数据采集' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /钉钉连接/ })).toBeNull()
+    fireEvent.click(toggle)
+    expect(screen.getByRole('button', { name: /管理与配置/ }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: '数据采集' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /钉钉连接/ }).textContent).toContain('已连接')
+    fireEvent.click(screen.getByRole('button', { name: /管理与配置/ }))
+    expect(screen.getByRole('button', { name: /管理与配置/ }).getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: '数据采集' })).toBeNull()
+    appView.current = 'artifacts'
+    rerender(<ManagedSidebarNav />)
+    expect(screen.getByRole('button', { name: /管理与配置/ }).getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: '数据采集' }).getAttribute('aria-current')).toBe('page')
   })
   it('桌面展开没有顶栏，收起后只显示展开按钮', async () => {
     viewport(true)
