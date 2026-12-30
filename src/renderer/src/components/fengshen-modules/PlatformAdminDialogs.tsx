@@ -109,8 +109,8 @@ export function EditTenantQuotaDialog({
   const descriptionId = useId()
   const quotaId = useId()
   const errorId = useId()
+  const dialogRef = useRef<HTMLFormElement>(null)
   const firstRef = useRef<HTMLInputElement>(null)
-  const lastRef = useRef<HTMLButtonElement>(null)
   const [unlimited, setUnlimited] = useState(edit.monthlyQuota === null)
   const [value, setValue] = useState(String(edit.monthlyQuota ?? ''))
   const [invalid, setInvalid] = useState(false)
@@ -129,6 +129,7 @@ export function EditTenantQuotaDialog({
       }}
     >
       <form
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
@@ -139,10 +140,18 @@ export function EditTenantQuotaDialog({
             event.preventDefault()
             onCancel()
           } else if (event.key === 'Tab') {
-            const [from, to] = event.shiftKey ? [firstRef, lastRef] : [lastRef, firstRef]
-            if (document.activeElement === from.current) {
+            const controls = Array.from(
+              dialogRef.current?.querySelectorAll<HTMLElement>(
+                'input:not([disabled]), button:not([disabled])'
+              ) ?? []
+            )
+            const first = controls.at(0)
+            const last = controls.at(-1)
+            const active = document.activeElement
+            if (!first || active === (event.shiftKey ? first : last)) {
               event.preventDefault()
-              to.current?.focus()
+              const target = event.shiftKey ? last : first
+              target?.focus()
             }
           }
         }}
@@ -233,7 +242,7 @@ export function EditTenantQuotaDialog({
           <button type="button" onClick={onCancel} className={adminButtonClass}>
             取消
           </button>
-          <button ref={lastRef} type="submit" className={adminPrimaryClass}>
+          <button type="submit" className={adminPrimaryClass}>
             保存月额度
           </button>
         </div>

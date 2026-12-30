@@ -303,11 +303,17 @@ export default function PlatformAdminPage({
     menuTriggerRef.current = trigger
     const rect = trigger.getBoundingClientRect()
     const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200
+    const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800
+    const estimatedHeight = ownEnabledTenant ? 116 : 84
+    const flipUp =
+      viewportHeight - rect.bottom < estimatedHeight + 12 && rect.top > estimatedHeight + 12
     setRowMenu({
       tenant,
       label,
       ownEnabledTenant,
-      top: Math.round(rect.bottom + 6),
+      top: flipUp
+        ? Math.max(8, Math.round(rect.top - estimatedHeight - 6))
+        : Math.round(rect.bottom + 6),
       right: Math.max(12, Math.round(viewportWidth - rect.right))
     })
   }
