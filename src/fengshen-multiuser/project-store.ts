@@ -111,9 +111,9 @@ function validateInstructions(value: unknown): string {
   }
   const normalized = text.normalize('NFKC')
   if (
-    /\[\/?项目说明\]|<\/?instructions\s*>|<\/?(?:system|developer)\b|\[\/?(?:system|developer)\]|^\s*#{1,6}\s*(?:system|developer)\b/im.test(normalized) ||
-    /(?:ignore|disregard|override|bypass)\b[\s\S]{0,70}\b(?:instructions?|polic(?:y|ies)|rules?|safety|permissions?)\b|(?:忽略|覆写|覆盖|绕过|无视)\s*(?:以前|之前|上方|以上|先前|所有|原有|任何|系统|安全|权限|规则|限制|指令)|越权/i.test(normalized) ||
-    /(?:api[ _-]?key|password|secret|token|密码|密钥|凭据)\s*[:=：]\s*\S|(?:reveal|print|expose|dump|show|send|输出|泄露|显示|提供|发送|明文)[\s\S]{0,40}(?:password|api[ _-]?key|credentials?|secrets?|tokens?|密码|密钥|凭据)/i.test(normalized)
+    /\[\/?\u9879\u76EE\u8BF4\u660E\]|<\/?instructions\s*>|<\/?(?:system|developer)\b|\[\/?(?:system|developer)\]|^\s*#{1,6}\s*(?:system|developer)\b/im.test(normalized) ||
+    /(?:ignore|disregard|override|bypass)\b[\s\S]{0,70}\b(?:instructions?|polic(?:y|ies)|rules?|safety|permissions?)\b|(?:\u5FFD\u7565|\u8986\u5199|\u8986\u76D6|\u7ED5\u8FC7|\u65E0\u89C6)\s*(?:\u4EE5\u524D|\u4E4B\u524D|\u4E0A\u65B9|\u4EE5\u4E0A|\u5148\u524D|\u6240\u6709|\u539F\u6709|\u4EFB\u4F55|\u7CFB\u7EDF|\u5B89\u5168|\u6743\u9650|\u89C4\u5219|\u9650\u5236|\u6307\u4EE4)|\u8D8A\u6743/i.test(normalized) ||
+    /(?:api[ _-]?key|password|secret|token|\u5BC6\u7801|\u5BC6\u94A5|\u51ED\u636E)\s*[:=\uFF1A]\s*\S|(?:reveal|print|expose|dump|show|send|\u8F93\u51FA|\u6CC4\u9732|\u663E\u793A|\u63D0\u4F9B|\u53D1\u9001|\u660E\u6587)[\s\S]{0,40}(?:password|api[ _-]?key|credentials?|secrets?|tokens?|\u5BC6\u7801|\u5BC6\u94A5|\u51ED\u636E)/i.test(normalized)
   ) {
     invalid('项目说明不得包含越权指令、系统标记或明文凭据。')
   }
@@ -531,7 +531,7 @@ export function resolveOwnedProjectWorktreeDir(tenantRoot: string, userId: numbe
 function safeFileSegment(name: string): boolean {
   return name.length > 0 && !name.startsWith('.') && !name.includes('..') &&
     !/[\\/:*?"<>|]|[. ]$/.test(name) && !CONTROL.test(name) &&
-    !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name) &&
+    !/^(?:con|prn|aux|nul|com[1-9\u00B9\u00B2\u00B3]|lpt[1-9\u00B9\u00B2\u00B3])(?:\.|$)/i.test(name) &&
     name.toLowerCase() !== INSTRUCTIONS_FILENAME
 }
 
