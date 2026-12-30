@@ -235,6 +235,9 @@ export async function callFengshenRpc<TResult>(
         throw new Error('服务正在短暂重启或繁忙，请稍后重试。')
       }
     }
+    if (method.startsWith('fengshen.projects.')) {
+      throw new Error(describeProjectError(`${code ?? ''} ${response.error?.message ?? ''}`))
+    }
     throw new Error(sanitizeUiErrorMessage(response.error?.message, '服务处理失败，请稍后重试。'))
   }
   return response.result as TResult
@@ -290,6 +293,160 @@ export function issueFengshenRemoteLoginTicket(): Promise<UiRemoteLoginTicketRes
 
 export function recheckFengshenRemoteLogin(): Promise<UiRemoteLoginRecheckResult> {
   return callFengshenRpc('fengshen.collection.remoteLoginRecheck')
+}
+
+export type UiProjectGroup = {
+  groupId: string
+  name: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type UiProjectRecord = {
+  projectId: string
+  name: string
+  groupId: string | null
+  instructions: string
+  createdAt: string
+  updatedAt: string
+  relativePath?: string
+  fileCount?: number
+}
+
+export type UiProjectsListResult = {
+  groups: UiProjectGroup[]
+  projects: UiProjectRecord[]
+  sessionProjects: Record<string, string>
+}
+
+export type UiProjectFile = {
+  relativePath: string
+  name: string
+  size: number
+  updatedAt: string
+  source: 'uploaded' | 'generated'
+}
+
+export type UiProjectUploadChunkResult = {
+  relativePath: string
+  name: string
+  writtenBytes: number
+  completed: boolean
+}
+
+export type UiProjectDownloadChunkResult = {
+  relativePath: string
+  name: string
+  totalSize: number
+  offset: number
+  bytesRead: number
+  eof: boolean
+  contentBase64: string
+}
+
+export type UiProjectCreateInput = { name: string; groupId?: string | null; instructions?: string }
+export type UiProjectUpdateInput = Partial<UiProjectCreateInput> & { projectId: string }
+
+export function describeProjectError(error: unknown, fallback = '操作未完成，请稍后重试。'): string {
+  const message = typeof error === 'string' ? error : error && typeof error === 'object'
+    ? [
+        'code' in error && typeof error.code === 'string' ? error.code : '',
+        'message' in error && typeof error.message === 'string' ? error.message : ''
+      ].join(' ')
+    : ''
+  const hints: [RegExp, string][] = [
+    [/quota[_ ]exceeded|配额|空间已满/i, '个人工作区空间已满，请先清理旧文件后再上传。'],
+    [/project_has_active_session|active session|正在进行的对话/i, '该项目有正在进行的对话，请先停止对话后再删除。'],
+    [/too[_ ]large|30\s*m[b]?|file_size_limit|file_size_exceeded/i, '单个文件不能超过 30 MB，请压缩或拆分后再上传。'],
+    [/unsupported|not allowed.*(?:file|extension)|格式|extension/i, '暂不支持该文件格式，请上传表格、文档、文本或图片文件。'],
+    [/already exists|duplicate|重名|同名|名称已被使用/i, '名称已被使用，请换一个名称。'],
+    [/登录|unauthorized/i, '请重新登录后再试。'],
+    [/not found|not_found|不存在|找不到要操作的内容/i, '找不到要操作的内容，请刷新后再试。'],
+    [/forbidden|permission denied|没有权限|账号无法进行此操作/i, '当前账号无法进行此操作。'],
+    [/资料内容不完整/, '资料内容不完整，请重新下载。'],
+    [/服务正在短暂重启或繁忙/, '服务正在短暂重启或繁忙，请稍后重试。']
+  ]
+  const hint = hints.find(([pattern]) => pattern.test(message))?.[1]
+  return sanitizeUiErrorMessage(hint ?? fallback, fallback)
+}
+
+async function callProject<TResult>(
+  action: string,
+  input: unknown = {},
+  timeoutMs?: number
+): Promise<TResult> {
+  try {
+    return await callFengshenRpc<TResult>(`fengshen.projects.${action}`, input, timeoutMs)
+  } catch (error) {
+    throw new Error(describeProjectError(error))
+  }
+}
+
+export async function fetchFengshenProjects(): Promise<UiProjectsListResult | undefined> {
+  if (!getActiveManagedRuntimeBinding()) {
+    return undefined
+  }
+  return callProject('list')
+}
+
+export async function createFengshenProjectGroup(name: string): Promise<UiProjectGroup> {
+  const result = await callProject<UiProjectGroup | { group: UiProjectGroup }>('createGroup', { name })
+  return 'group' in result ? result.group : result
+}
+
+export async function renameFengshenProjectGroup(groupId: string, name: string): Promise<UiProjectGroup> {
+  const result = await callProject<UiProjectGroup | { group: UiProjectGroup }>('renameGroup', { groupId, name })
+  return 'group' in result ? result.group : result
+}
+
+export function deleteFengshenProjectGroup(groupId: string): Promise<unknown> {
+  return callProject('deleteGroup', { groupId })
+}
+
+export async function createFengshenProject(input: UiProjectCreateInput): Promise<UiProjectRecord> {
+  const result = await callProject<UiProjectRecord | { project: UiProjectRecord }>('create', input)
+  return 'project' in result ? result.project : result
+}
+
+export async function updateFengshenProject(input: UiProjectUpdateInput): Promise<UiProjectRecord> {
+  const result = await callProject<UiProjectRecord | { project: UiProjectRecord }>('update', input)
+  return 'project' in result ? result.project : result
+}
+
+export function deleteFengshenProject(projectId: string): Promise<unknown> {
+  return callProject('delete', { projectId })
+}
+
+export function bindFengshenProjectSession(sessionId: string, projectId: string | null): Promise<unknown> {
+  return callProject('bindSession', { sessionId, projectId })
+}
+
+export async function listFengshenProjectFiles(projectId: string): Promise<UiProjectFile[]> {
+  const result = await callProject<UiProjectFile[] | { files: UiProjectFile[] }>('files.list', { projectId })
+  return Array.isArray(result) ? result : (result?.files ?? [])
+}
+
+export function uploadFengshenProjectFileChunk(input: {
+  projectId: string
+  fileName: string
+  contentBase64: string
+  offset: number
+  totalSize: number
+}): Promise<UiProjectUploadChunkResult> {
+  return callProject('files.uploadChunk', input, 30_000)
+}
+
+export function downloadFengshenProjectFileChunk(input: {
+  projectId: string
+  relativePath: string
+  offset?: number
+  length?: number
+}): Promise<UiProjectDownloadChunkResult> {
+  return callProject('files.downloadChunk', input, 30_000)
+}
+
+export function deleteFengshenProjectFile(projectId: string, relativePath: string): Promise<unknown> {
+  return callProject('files.delete', { projectId, relativePath })
 }
 
 export function logoutManagedWebSession(notice?: string): void {

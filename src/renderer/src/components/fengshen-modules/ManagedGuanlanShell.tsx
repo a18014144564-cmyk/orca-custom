@@ -8,7 +8,7 @@ import {
   useState,
   useSyncExternalStore
 } from 'react'
-import { PanelLeftOpen } from 'lucide-react'
+import { Folder, PanelLeftOpen } from 'lucide-react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { cn } from '@/lib/class-names'
 import { useAppStoreKey } from '@/store/use-app-store-keys'
@@ -18,7 +18,12 @@ import {
   canManageUiTeamMembers,
   resolveUiPlatformAdminTier
 } from './ManagedSidebarNav'
-import { refreshManagedChatHistory } from './managed-chat-store'
+import * as managedChat from './managed-chat-store'
+import {
+  openManagedProjectDrawer,
+  refreshManagedProjects,
+  useManagedProjectsStore
+} from './managed-projects-store'
 import { refreshGlobalCollectionStatus } from './collection-status-store'
 import * as fengshenRpc from './fengshen-rpc-client'
 import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
@@ -40,6 +45,23 @@ const ManagedAdvisorChatSurface = lazy(() => import('./ManagedAdvisorChatSurface
 const PlatformAdminPage = lazy(loadPlatformAdminPage)
 const UsageQuotaPage = lazy(loadUsageQuotaPage)
 const TeamMembersPage = lazy(loadTeamMembersPage)
+const ManagedProjectDrawer = lazy(() => import('./ManagedProjectDrawer'))
+
+function subscribeToChat(onChange: () => void): () => void {
+  try {
+    return managedChat.subscribeManagedChatStore(onChange)
+  } catch {
+    return () => {}
+  }
+}
+
+function readActiveSessionId(): string | null {
+  try {
+    return managedChat.getManagedChatStoreSnapshot().activeSessionId
+  } catch {
+    return null
+  }
+}
 
 const sidebarViewLoaders = new Map<string, () => Promise<unknown>>([
   ['skills', loadFengshenModulesPage],
@@ -114,6 +136,21 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
   const [userSummary, setUserSummary] = useState(readStoredManagedUserSummary)
   const adminTier = readManagedAdminTier(userSummary)
   const canManageTeam = canOpenTeamMembers(userSummary)
+  const activeSessionId = useSyncExternalStore(subscribeToChat, readActiveSessionId, () => null)
+  const activeProject = useManagedProjectsStore(({ projects, sessionProjects }) =>
+    pageView === 'terminal' && adminTier !== 'ops_readonly' && activeSessionId
+      ? projects.find((project) => project.projectId === sessionProjects[activeSessionId])
+      : undefined
+  )
+  const drawerProject = useManagedProjectsStore(({ projects, activeDrawerProjectId }) =>
+    adminTier !== 'ops_readonly' && activeDrawerProjectId
+      ? projects.find((project) => project.projectId === activeDrawerProjectId)
+      : undefined
+  )
+  const [projectLaunchErrorId, setProjectLaunchErrorId] = useState<string | null>(null)
+  const closeProjectDrawer = useCallback(() => openManagedProjectDrawer(null), [])
+  const launchingProject = useRef(false)
+  const [projectLaunching, setProjectLaunching] = useState(false)
   const sidebarOpen = isDesktop && desktopSidebarOpen
   const drawerOpen = !isDesktop && mobileDrawerOpen
   const sidebarVisible = sidebarOpen || drawerOpen
@@ -173,8 +210,41 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
   }, [])
 
   useEffect(() => {
-    void refreshManagedChatHistory()
+    try {
+      void managedChat.refreshManagedChatHistory()?.catch(() => {})
+    } catch {
+      return
+    }
   }, [])
+
+  useEffect(() => {
+    if (adminTier !== 'ops_readonly') {
+      void refreshManagedProjects()
+    }
+  }, [adminTier])
+
+  async function launchProjectChat(projectId: string, name: string): Promise<void> {
+    if (launchingProject.current) {
+      return
+    }
+    launchingProject.current = true
+    setProjectLaunching(true)
+    setProjectLaunchErrorId(null)
+    try {
+      const session = await managedChat.startNewManagedAdvisorChat({
+        projectId,
+        title: `${name} · 新对话`
+      })
+      if (!session) {
+        setProjectLaunchErrorId(projectId)
+      }
+    } catch {
+      setProjectLaunchErrorId(projectId)
+    } finally {
+      launchingProject.current = false
+      setProjectLaunching(false)
+    }
+  }
 
   useEffect(() => {
     void refreshGlobalCollectionStatus()
@@ -301,6 +371,27 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
           </header>
         ) : null}
 
+        {activeProject && (
+          <section aria-label="当前项目" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-black/[0.06] bg-white px-3 py-2 sm:px-4">
+            <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+              <Folder aria-hidden="true" className="size-4 shrink-0 text-[#EA580C]" />
+              <strong className="truncate font-medium">{activeProject.name}</strong>
+              <span className="shrink-0 rounded-full bg-[#F9F9F9] px-2 py-0.5 text-xs text-[#666666]">
+                {activeProject.fileCount ?? 0} 份资料
+              </span>
+            </div>
+            <div className="flex gap-1 text-xs text-[#444444]">
+              <button type="button" className="rounded-lg px-2 py-1.5 hover:bg-black/[0.06]"
+                onClick={() => openManagedProjectDrawer(activeProject.projectId)}>项目资料与要求</button>
+              <button type="button" className="rounded-lg px-2 py-1.5 hover:bg-black/[0.06] disabled:opacity-50" disabled={projectLaunching}
+                onClick={() => void launchProjectChat(activeProject.projectId, activeProject.name)}>项目内新对话</button>
+            </div>
+            {projectLaunchErrorId === activeProject.projectId && (
+              <p role="alert" className="w-full text-xs text-[#B91C1C]">未能打开项目内对话，请稍后重试。</p>
+            )}
+          </section>
+        )}
+
         <main className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-[#FFFFFF]">
           <Suspense
             fallback={
@@ -324,6 +415,23 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
           </Suspense>
         </main>
       </div>
+      {drawerProject && (
+        <Suspense fallback={null}>
+          <RecoverableRenderErrorBoundary
+            boundaryId="managed.project-drawer"
+            surface="page"
+            resetKey={drawerProject.projectId}
+            title="暂时无法打开项目资料与要求"
+            description="请关闭后再试。"
+          >
+            <ManagedProjectDrawer
+              key={drawerProject.projectId}
+              project={drawerProject}
+              onClose={closeProjectDrawer}
+            />
+          </RecoverableRenderErrorBoundary>
+        </Suspense>
+      )}
     </div>
   )
 }
