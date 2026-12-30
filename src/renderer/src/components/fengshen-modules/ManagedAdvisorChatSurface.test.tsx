@@ -113,12 +113,12 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
     )
   })
 
-  it('切换为超级后点击快捷提问透传对应档位与提问', async () => {
+  it('切换为旗舰后点击快捷提问透传对应档位与提问', async () => {
     render(<ManagedAdvisorChatSurface />)
     fireEvent.click(screen.getByRole('button', { name: '选择参谋模式' }))
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /^超级/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /^旗舰/ }))
     expect(screen.getByRole('button', { name: '选择参谋模式' }).textContent).toContain(
-      '观澜 · 超级'
+      '观澜 · 旗舰'
     )
     fireEvent.click(screen.getByRole('button', { name: '昨日商圈片盈亏' }))
     await waitFor(() => expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1))

@@ -14,7 +14,7 @@ import {
 export const GUANLAN_MODEL_TIERS = [
   { value: 'tenant/guanlan-simple', label: '简单' },
   { value: 'tenant/guanlan-pro', label: '高级' },
-  { value: 'tenant/guanlan-ultra', label: '超级' }
+  { value: 'tenant/guanlan-ultra', label: '旗舰' }
 ] as const
 
 export type GuanlanModelTierValue = (typeof GUANLAN_MODEL_TIERS)[number]['value']

@@ -83,7 +83,7 @@ afterEach(() => {
 const choices = [
   { value: 'tenant/guanlan-simple', label: '观澜/简单' },
   { value: 'tenant/guanlan-pro', label: '观澜/高级' },
-  { value: 'tenant/guanlan-ultra', label: '观澜/超级' }
+  { value: 'tenant/guanlan-ultra', label: '观澜/旗舰' }
 ]
 
 type PickerProps = ComponentProps<typeof NativeChatSessionOptionPickers>
@@ -119,6 +119,19 @@ describe('观澜参谋模式', () => {
     }
   )
 
+  it.each([
+    'tenant/guanlan-ultra',
+    'guanlan-ultra',
+    '旗舰',
+    '观澜/旗舰',
+    '观澜 · 旗舰',
+    '超级',
+    '观澜/超级',
+    '观澜 · 超级'
+  ])('归一化旗舰档 %s', (current) => {
+    expect(resolveGuanlanTierFromOption(current, choices)).toBe('tenant/guanlan-ultra')
+  })
+
   it('托管端仅展示三档并提交原始路由', async () => {
     vi.stubEnv('VITE_ORCA_MANAGED', '1')
     const { props, setOption, demandModelCatalog } = modelPicker()
@@ -151,7 +164,7 @@ describe('观澜参谋模式', () => {
     )
     expect(trigger.textContent).toContain('观澜 · 高级')
     fireEvent.click(trigger)
-    await act(async () => fireEvent.click(screen.getByRole('menuitemradio', { name: /^超级/ })))
+    await act(async () => fireEvent.click(screen.getByRole('menuitemradio', { name: /^旗舰/ })))
     expect(setOption).toHaveBeenNthCalledWith(2, 'model', 'tenant/guanlan-ultra')
     expect(screen.queryByRole('menu')).toBeNull()
   })
@@ -168,7 +181,7 @@ describe('观澜参谋模式', () => {
     await act(async () => fireEvent.click(screen.getByRole('menuitemradio', { name: /^高级/ })))
     expect(setOption).toHaveBeenNthCalledWith(1, 'model', 'alias-pro')
     fireEvent.click(trigger)
-    await act(async () => fireEvent.click(screen.getByRole('menuitemradio', { name: /^超级/ })))
+    await act(async () => fireEvent.click(screen.getByRole('menuitemradio', { name: /^旗舰/ })))
     expect(setOption).toHaveBeenNthCalledWith(2, 'model', 'tenant/guanlan-ultra')
   })
 

@@ -249,7 +249,7 @@ describe('额度统计', () => {
       expect(hero.getByText(metric)).toBeTruthy()
     }
     expect(screen.getByRole('heading', { name: '参谋模式消耗占比' })).toBeTruthy()
-    for (const name of ['观澜 · 简单', '观澜 · 高级', '观澜 · 超级']) {
+    for (const name of ['观澜 · 简单', '观澜 · 高级', '观澜 · 旗舰']) {
       expect(screen.getByText(name)).toBeTruthy()
     }
     expect(screen.queryByText('其他')).toBeNull()
