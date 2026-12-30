@@ -40,6 +40,13 @@ const confirmationAsks = [
 const techJargon =
   /api|sql|json|csv|xml|http|url|token|rpc|cli|mcp|sdk|schema|endpoint|webhook|接口|字段|脚本|数据库|正则|回调|枚举|序列化|埋点/i
 
+const invitationSuffix =
+  /[，,]?\s*(?:有需要的话|需要的话|需要时)?\s*(?:请|直接|随时)?(?:告诉我|说一声|跟我说|回复我)(?:即可|就行|就好|吧)?$/
+const statementOffer = /(?<![不无需])(?:如果需要|如需|需要我)([^。！？!?\n]*)/
+const helpOffer = /(?<!不)(?:我也|我|也)?可以(?:帮你|为您)([^。！？!?\n]*)/
+const negatedOffer = /(?:不需要|无需|不用)我|不可以(?:帮你|为您)/
+const questionOffer = /(?:您看)?(?:要不要|是否要我|要我|是否需要|需要我|需要)([^。！？!?\n]*)/
+
 function cleanManagedPredictionText(raw: string): string | null {
   const text = raw
     .replace(/<[^>]*>/g, '')
@@ -92,24 +99,51 @@ export function stripManagedNextReplyProtocol(
   return result
 }
 
+function cleanOfferAction(raw: string): string {
+  const phrase =
+    raw
+      .replace(/^我/, '')
+      .replace(invitationSuffix, '')
+      .split(/[，,]\s*或(?:者)?|或者/)[0] ?? ''
+  return phrase
+    .replace(/^(?:帮你|为您)/, '帮我')
+    .replace(/[吗呢？?。！!，,\s]+$/g, '')
+    .trim()
+}
+
+function extractOfferPhrase(tail: string): string | null {
+  const statement = statementOffer.exec(tail)
+  if (statement && invitationSuffix.test(statement[1] ?? '')) {
+    const phrase = cleanOfferAction(statement[1] ?? '')
+    return phrase === '' || phrase.startsWith('帮我') ? phrase : `帮我${phrase}`
+  }
+  const help = helpOffer.exec(tail)
+  if (help) {
+    const phrase = cleanOfferAction(help[1] ?? '')
+    return phrase === '' ? '' : `帮我${phrase}`
+  }
+  if (!confirmationAsks.some((ask) => tail.includes(ask))) {
+    return null
+  }
+  return cleanOfferAction(questionOffer.exec(tail)?.[1] ?? '')
+}
+
 export function inferManagedNextReplyFallback(assistantText: string): string | null {
   const prose = stripManagedNextReplyProtocol(assistantText)
     .replace(/```[\s\S]*?```/g, '')
     .replace(/`[^`\n]*`/g, '')
   const sentences = prose.split(/(?<=[。！？!?\n])/).filter((sentence) => sentence.trim() !== '')
   const tail = sentences.slice(-2).join('').trim()
-  if (!tail || !confirmationAsks.some((ask) => tail.includes(ask))) {
+  if (!tail || negatedOffer.test(tail)) {
+    return null
+  }
+  const phrase = extractOfferPhrase(tail)
+  if (phrase === null) {
     return null
   }
   if (/确认后|确认的话/.test(tail)) {
     return ACK_CONFIRMATION
   }
-  const action = /(?:您看)?(?:要不要|是否要我|要我|是否需要|需要我|需要)([^。！？!?\n]*)/.exec(tail)
-  const phrase = (action?.[1] ?? '')
-    .replace(/^我/, '')
-    .replace(/^(?:帮你|为您)/, '帮我')
-    .replace(/[吗呢？?。！!，,\s]+$/g, '')
-    .trim()
   const confirmation = phrase ? `${CONFIRMATION_PREFIX}${phrase}` : ''
   if (
     confirmation &&

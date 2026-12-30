@@ -231,6 +231,61 @@ describe('inferManagedNextReplyFallback', () => {
     const tagged = '正文。<!-- guanlan-next-reply: 好的，继续 -->'
     expect(inferManagedNextReplyFallback(tagged)).toBeNull()
   })
+
+  it('extracts declarative offers ending with an invitation', () => {
+    const live = '需要我出一张分站履约看板长图，或导出到在线表，告诉我即可。'
+    const prediction = inferManagedNextReplyFallback(live)
+    expect(prediction).toBe('好的，帮我出一张分站履约看板长图')
+    expect([...(prediction ?? '')].length).toBeLessThanOrEqual(28)
+    expect(inferManagedNextReplyFallback('如需查看异常站点明细，请告诉我。')).toBe(
+      '好的，帮我查看异常站点明细'
+    )
+    expect(inferManagedNextReplyFallback('如果需要导出到在线表，告诉我即可。')).toBe(
+      '好的，帮我导出到在线表'
+    )
+    expect(inferManagedNextReplyFallback('如果需要查看异常明细，随时告诉我。')).toBe(
+      '好的，帮我查看异常明细'
+    )
+    expect(inferManagedNextReplyFallback('需要我整理本周报表，随时告诉我。')).toBe(
+      '好的，帮我整理本周报表'
+    )
+    expect(inferManagedNextReplyFallback('需要我导出明细，说一声即可。')).toBe('好的，帮我导出明细')
+    expect(inferManagedNextReplyFallback('需要我导出明细或者生成看板，告诉我即可。')).toBe(
+      '好的，帮我导出明细'
+    )
+  })
+
+  it('converts help offers into first-person confirmations', () => {
+    expect(
+      inferManagedNextReplyFallback('可以帮你把分站异常明细导出到在线表，需要的话告诉我。')
+    ).toBe('好的，帮我把分站异常明细导出到在线表')
+    expect(inferManagedNextReplyFallback('我也可以为您拆解各站点达成情况。')).toBe(
+      '好的，帮我拆解各站点达成情况'
+    )
+    expect(inferManagedNextReplyFallback('也可以帮你导出明细。')).toBe('好的，帮我导出明细')
+    expect(inferManagedNextReplyFallback('我可以帮你整理报表，随时告诉我。')).toBe(
+      '好的，帮我整理报表'
+    )
+    expect(inferManagedNextReplyFallback('我可以为您整理报表，需要的话告诉我。')).toBe(
+      '好的，帮我整理报表'
+    )
+  })
+
+  it('returns null for negated offers', () => {
+    expect(inferManagedNextReplyFallback('不需要我再补充数据，本月已结账。')).toBeNull()
+    expect(inferManagedNextReplyFallback('暂时无需我处理，整体平稳。')).toBeNull()
+    expect(inferManagedNextReplyFallback('不用我继续跟进，已完成。')).toBeNull()
+    expect(inferManagedNextReplyFallback('不可以帮你导出明细。')).toBeNull()
+  })
+
+  it('still degrades long or technical declarative offers', () => {
+    expect(inferManagedNextReplyFallback(`需要我${'整理明细'.repeat(10)}，告诉我即可。`)).toBe(
+      '好的，按你建议处理'
+    )
+    expect(inferManagedNextReplyFallback('需要我调用 API 导出，告诉我即可。')).toBe(
+      '好的，按你建议处理'
+    )
+  })
 })
 
 describe('deriveManagedNextReply', () => {
@@ -253,6 +308,24 @@ describe('deriveManagedNextReply', () => {
     expect(deriveManagedNextReply([message], false)).toEqual({
       messageId: 'm1',
       text: '好的，现在触发补采'
+    })
+  })
+
+  it('prefers the hidden tag over declarative fallback offers', () => {
+    const raw =
+      '需要我出一张分站履约看板长图，或导出到在线表，告诉我即可。\n<!-- guanlan-next-reply: 好的，现在触发补采 -->'
+    const message = chatMessage('m5', 'assistant', raw)
+    expect(deriveManagedNextReply([message], false)).toEqual({
+      messageId: 'm5',
+      text: '好的，现在触发补采'
+    })
+  })
+
+  it('derives a confirmation from a declarative offer without a tag', () => {
+    const offer = chatMessage('m6', 'assistant', '如需查看异常站点明细，请告诉我。')
+    expect(deriveManagedNextReply([offer], false)).toEqual({
+      messageId: 'm6',
+      text: '好的，帮我查看异常站点明细'
     })
   })
 
