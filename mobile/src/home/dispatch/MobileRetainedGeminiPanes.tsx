@@ -2,7 +2,6 @@ import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from
 import { Platform, StyleSheet, View } from 'react-native'
 import {
   DEFAULT_GEMINI_URL,
-  isGeminiSpecificUrl,
   type DispatchTask
 } from '../../../../src/shared/dispatch/dispatch-model'
 import { hasDuplicateDispatchGeminiUrl } from '../../../../src/shared/dispatch/dispatch-session-binding'
@@ -12,7 +11,7 @@ import {
   type MobileDispatchGeminiHandle
 } from './MobileDispatchGeminiPane'
 
-const MAX_RETAINED_MOBILE_GEMINI = 4
+const MAX_RETAINED_MOBILE_GEMINI = 3
 
 type Props = {
   tasks: readonly DispatchTask[]
@@ -39,50 +38,27 @@ export const MobileRetainedGeminiPanes = React.forwardRef<MobileDispatchGeminiHa
     ref
   ) {
     const activeId = activeTask?.id ?? '__default__'
-    const [retainedIds, setRetainedIds] = useState<string[]>(() => [activeId])
+    const [retainedIds, setRetainedIds] = useState<string[]>(() => (visible ? [activeId] : []))
     const [liveUrlByTaskId, setLiveUrlByTaskId] = useState<Record<string, string>>({})
     const handlesRef = useRef(new Map<string, MobileDispatchGeminiHandle>())
 
+    // Mount Gemini WebViews strictly on demand when visible, avoiding upfront multi-pane pre-warming.
     useEffect(() => {
       const validIds = new Set(tasks.map((t) => t.id))
       setRetainedIds((prev) => {
         const filtered = prev.filter((id) => id === '__default__' || validIds.has(id))
-        const withoutActive = filtered.filter((id) => id !== activeId)
-        const next = [activeId, ...withoutActive].slice(0, MAX_RETAINED_MOBILE_GEMINI)
+        const next = visible
+          ? [activeId, ...filtered.filter((id) => id !== activeId)].slice(
+              0,
+              MAX_RETAINED_MOBILE_GEMINI
+            )
+          : filtered
         if (next.length === prev.length && next.every((id, i) => id === prev[i])) {
           return prev
         }
         return next
       })
-    }, [activeId, tasks])
-
-    // Stagger pre-warming other open tasks so switching tasks on phone is instant without cold-loading Gemini.
-    useEffect(() => {
-      const candidates = tasks
-        .filter((t) => t.id !== activeId && !retainedIds.includes(t.id))
-        .sort(
-          (a, b) =>
-            Number(isGeminiSpecificUrl(b.geminiUrl)) - Number(isGeminiSpecificUrl(a.geminiUrl))
-        )
-        .slice(0, Math.max(0, MAX_RETAINED_MOBILE_GEMINI - retainedIds.length))
-      if (candidates.length === 0) {
-        return undefined
-      }
-      const timers = candidates.map((task, idx) =>
-        setTimeout(
-          () => {
-            setRetainedIds((prev) => {
-              if (prev.includes(task.id) || prev.length >= MAX_RETAINED_MOBILE_GEMINI) {
-                return prev
-              }
-              return [...prev, task.id]
-            })
-          },
-          (idx + 1) * 700
-        )
-      )
-      return () => timers.forEach(clearTimeout)
-    }, [activeId, retainedIds, tasks])
+    }, [activeId, tasks, visible])
 
     useImperativeHandle(ref, () => {
       const getActive = (taskId?: string) =>
