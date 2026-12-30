@@ -1,11 +1,20 @@
 import '../assets/renderer.css'
 
-import { Suspense, useMemo, useState, type ComponentProps } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import ReactDOM from 'react-dom/client'
 import ManagedWebLogin from './pairing/ManagedWebLogin'
 import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
-import { installManagedWebPwa } from './pwa/managed-web-pwa'
+import {
+  clearStoredStandalonePlatformAdmin,
+  probeStandalonePlatformAdminSession,
+  readStoredStandalonePlatformAdmin,
+  STANDALONE_PLATFORM_ADMIN_EXPIRED_NOTICE,
+  STANDALONE_PLATFORM_ADMIN_TITLE,
+  subscribeStandalonePlatformAdmin,
+  writeStoredStandalonePlatformAdmin
+} from '../components/fengshen-modules/standalonePlatformAdminClient'
+import { installManagedWebPwa, syncManagedWebDocumentTitle } from './pwa/managed-web-pwa'
 import { RecoverableRenderErrorBoundary } from '../components/error-boundaries/RecoverableRenderErrorBoundary'
 import {
   clearPairingInputFromAddressBar,
@@ -19,7 +28,11 @@ import {
 } from './pairing/web-runtime-environment'
 import { initWebDeviceKeySupport } from './runtime/security/web-device-key-support'
 import { startWebPresenceReporter } from './runtime/client/web-presence-reporter'
-import { pairingRevisionOf, readKeylessPairingRevision } from './runtime/client/web-runtime-session'
+import {
+  MANAGED_AUTH_NOTICE_STORAGE_KEY,
+  pairingRevisionOf,
+  readKeylessPairingRevision
+} from './runtime/client/web-runtime-session'
 import { useTranslate } from '@/i18n/use-translate'
 import { installOsFileDropCancellationGuard } from '../lib/files/drop/os-file-drop-cancellation-guard'
 import { installBodyOverlayAttributes } from '../lib/overlay-interaction/body-overlay-attributes'
@@ -50,6 +63,9 @@ const WebConnect = lazy(async () => {
     }
   }
 })
+const StandalonePlatformAdminShell = lazy(
+  () => import('../components/fengshen-modules/StandalonePlatformAdminShell')
+)
 let webPreloadInstalled = false
 const ManagedReadyApp = lazy(async () => {
   if (import.meta.env.VITE_ORCA_MANAGED === '1') {
@@ -129,9 +145,64 @@ function WebRoot({ keylessPairingRevision }: WebRootProps): React.JSX.Element {
     )
   })
 
+  const standaloneEnabled = isManagedWebClient() && !hasEnvironment
+  const [standaloneUser, setStandaloneUser] = useState(() =>
+    standaloneEnabled ? readStoredStandalonePlatformAdmin() : null
+  )
+  const onStandaloneLoggedOut = useCallback((notice?: string) => {
+    if (notice) {
+      try {
+        window.sessionStorage.setItem(MANAGED_AUTH_NOTICE_STORAGE_KEY, notice)
+      } catch {
+        /* ignore */
+      }
+    }
+    clearStoredStandalonePlatformAdmin()
+    setStandaloneUser(null)
+  }, [])
+
+  useEffect(() => {
+    if (!standaloneEnabled) return
+    let probeCurrent = true
+    const hadStandaloneUser = readStoredStandalonePlatformAdmin() !== null
+    if (hadStandaloneUser) syncManagedWebDocumentTitle(STANDALONE_PLATFORM_ADMIN_TITLE)
+    const unsubscribe = subscribeStandalonePlatformAdmin((user) => {
+      probeCurrent = false
+      if (user) syncManagedWebDocumentTitle(STANDALONE_PLATFORM_ADMIN_TITLE)
+      else if (document.title.includes(STANDALONE_PLATFORM_ADMIN_TITLE)) {
+        syncManagedWebDocumentTitle('观澜 · 经营参谋')
+      }
+      setStandaloneUser(user)
+    })
+    void probeStandalonePlatformAdminSession().then((result) => {
+      if (!probeCurrent) return
+      if (result.status === 'active') {
+        writeStoredStandalonePlatformAdmin(result.user)
+      } else if (result.status === 'unauthorized') {
+        onStandaloneLoggedOut(hadStandaloneUser ? STANDALONE_PLATFORM_ADMIN_EXPIRED_NOTICE : undefined)
+      }
+    })
+    return () => {
+      probeCurrent = false
+      unsubscribe()
+    }
+  }, [standaloneEnabled, onStandaloneLoggedOut])
+
   if (!hasEnvironment) {
-    if (isManagedWebClient() && startupDecision.kind !== 'confirm-replace-saved-server') {
-      return <ManagedWebLogin onConnected={() => setHasEnvironment(true)} />
+    if (standaloneEnabled && standaloneUser) {
+      return (
+        <Suspense fallback={<div className="min-h-dvh bg-background" />}>
+          <StandalonePlatformAdminShell user={standaloneUser} onLoggedOut={onStandaloneLoggedOut} />
+        </Suspense>
+      )
+    }
+    if (standaloneEnabled && startupDecision.kind !== 'confirm-replace-saved-server') {
+      return (
+        <ManagedWebLogin
+          onConnected={() => setHasEnvironment(true)}
+          onStandaloneAdminConnected={setStandaloneUser}
+        />
+      )
     }
     return (
       <Suspense fallback={<div className="min-h-dvh bg-background" />}>

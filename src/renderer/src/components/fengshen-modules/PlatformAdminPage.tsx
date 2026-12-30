@@ -4,57 +4,19 @@ import { RefreshCw } from 'lucide-react'
 import { callFengshenRpc } from './fengshen-rpc-client'
 import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
 import { resolveUiPlatformAdminTier, type UiPlatformAdminTier } from './ManagedSidebarNav'
+import type {
+  PlatformAdminOnboardResult as OnboardResult,
+  PlatformAdminOverview,
+  PlatformAdminQuotaUsage as QuotaUsage,
+  PlatformAdminScheduler as Scheduler,
+  PlatformAdminTenant as Tenant,
+  PlatformAdminTransport,
+  StandalonePlatformRole
+} from './standalonePlatformAdminClient'
 
-type QuotaUsage = {
-  monthlyQuota: number | null
-  usedToday: number
-  usedMonth: number
-  requestsMonth: number
-  remainingMonth: number | null
-  usagePercent: number | null
-  warningLevel: 'normal' | 'warning' | 'exhausted'
-}
-
-type QuotaSummary = {
-  quotaConfiguredTenantCount: number
-  warningTenantCount: number
-  exhaustedTenantCount: number
-  totalUsedToday: number
-  totalUsedMonth: number
-  totalRequestsMonth: number
-}
-
-type Tenant = {
-  quotaUsage?: QuotaUsage
-  tenantId: string
-  slug: string
-  name: string
-  enabled: boolean
-  boundCityCount: number
-  inGuanlanScheduler: boolean
-  collectionStatus: { overallStatus: string; lastSuccessAt: string | null }
-}
-
-type Scheduler = {
-  tenantIds: string[]
-  browserPoolEnabled: boolean
-  browserPoolMaxActive: number
-  allowBrowserRefresh: boolean
-}
-
-type Overview = {
-  actorTier: UiPlatformAdminTier
-  tenants: Tenant[]
-  quotaSummary?: QuotaSummary
-  scheduler: Scheduler
-  browserPool: { enabled: boolean; maxActive: number; activeCount: number }
-  backup: {
-    status: 'healthy' | 'degraded' | 'empty'
-    createdAt: string | null
-    databasesOkCount: number
-    databasesFailedCount: number
-  }
-  aiGatewayHealth?: { hasFallback: boolean; activeGateway: 'primary' | 'fallback' }
+type Overview = Omit<PlatformAdminOverview, 'actorTier'> & { actorTier: UiPlatformAdminTier }
+type PageTransport = Omit<PlatformAdminTransport, 'fetchOverview'> & {
+  fetchOverview(): Promise<Overview>
 }
 
 type Notice = { text: string; error?: boolean }
@@ -67,6 +29,15 @@ type StatusChange = { tenant: Tenant; label: string }
 type QuotaEdit = { tenantId: string; label: string; monthlyQuota: number | null }
 
 const rpcPrefix = 'fengshen.platformAdmin.'
+const rpcTransport: PageTransport = {
+  fetchOverview: () => callFengshenRpc(`${rpcPrefix}overview`, {}),
+  triggerCollection: (input) => callFengshenRpc(`${rpcPrefix}triggerCollection`, input),
+  syncTenantSeats: (input) => callFengshenRpc(`${rpcPrefix}syncTenantSeats`, input),
+  setTenantStatus: (input) => callFengshenRpc(`${rpcPrefix}setTenantStatus`, input),
+  setTenantQuota: (input) => callFengshenRpc(`${rpcPrefix}setTenantQuota`, input),
+  updateSchedulerConfig: (input) => callFengshenRpc(`${rpcPrefix}updateSchedulerConfig`, input),
+  onboardTenant: (input) => callFengshenRpc(`${rpcPrefix}onboardTenant`, input)
+}
 const buttonClass =
   'rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm hover:bg-black/[0.04] disabled:cursor-not-allowed disabled:opacity-50'
 const cellClass = 'px-3 py-2.5'
@@ -378,18 +349,6 @@ function EditTenantQuotaDialog({ edit, onCancel, onSave }: {
   )
 }
 
-type OnboardResult = {
-  ok: true
-  tenantId: string
-  slug: string
-  companyName: string
-  bossUsername: string
-  bossName?: string
-  tempPassword: string
-  monthlyQuota: number | null
-  browserReady: boolean
-  schedulerAdded: boolean
-}
 
 const reservedCodePattern =
   /^(?:root|ubuntu|postgres|fengshen|fs-staging|www-data|nobody|admin|superadmin|system|orca|opencode|agent_poc|platform|default|public|template0|template1|information_schema|guanlan|api|www)$/
@@ -406,9 +365,11 @@ const onboardFields = [
 const onboardPrimaryClass =
   'rounded-lg border border-[#A6472C] bg-[#A6472C] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#903B23] disabled:cursor-not-allowed disabled:opacity-50'
 
-function OnboardTenantDialog({ onClose, onOpened }: {
+function OnboardTenantDialog({ onClose, onOpened, transport, standaloneMode }: {
   onClose: () => void
   onOpened: () => void
+  transport: PageTransport
+  standaloneMode: boolean
 }): React.JSX.Element {
   const dialogId = useId()
   const dialogRef = useRef<HTMLFormElement>(null)
@@ -469,7 +430,7 @@ function OnboardTenantDialog({ onClose, onOpened }: {
       setSubmitting(true)
       setError('')
       try {
-        const opened = await callFengshenRpc<OnboardResult>(`${rpcPrefix}onboardTenant`, {
+        const opened = await transport.onboardTenant({
           companyName, slug, bossUsername, bossName, monthlyQuota: unlimited ? null : amount, agencyId: agencyId || null
         })
         if (mounted.current) {
@@ -539,7 +500,7 @@ function OnboardTenantDialog({ onClose, onOpened }: {
             </p>
             <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 break-all text-sm">
               <dt>客户名称</dt><dd>{result.companyName}</dd>
-              <dt>登录网址</dt><dd>{loginUrl}</dd>
+              <dt>登录网址</dt><dd>{standaloneMode ? <a href={loginUrl}>打开登录页</a> : loginUrl}</dd>
               <dt>老板账号</dt><dd>{result.bossUsername}</dd>
               {hasBossName && <><dt>老板姓名</dt><dd>{result.bossName}</dd></>}
               <dt>一次性初始密码</dt><dd className="select-all font-mono font-bold">{result.tempPassword}</dd>
@@ -677,8 +638,19 @@ function SchedulerSettings({
   )
 }
 
-export default function PlatformAdminPage(): React.JSX.Element {
-  const [user] = useState(readStoredManagedUserSummary)
+export type PlatformAdminPageProps = {
+  transport?: PlatformAdminTransport
+  standaloneMode?: boolean
+  actorRole?: StandalonePlatformRole
+}
+
+export default function PlatformAdminPage({
+  transport,
+  standaloneMode = false,
+  actorRole
+}: PlatformAdminPageProps = {}): React.JSX.Element {
+  const activeTransport = transport ?? rpcTransport
+  const [user] = useState(() => standaloneMode ? null : readStoredManagedUserSummary())
   const [overview, setOverview] = useState<Overview | null>(null)
   const [draft, setDraft] = useState<Scheduler | null>(null)
   const [notice, setNotice] = useState<Notice>({ text: '正在读取运维状态…' })
@@ -691,9 +663,19 @@ export default function PlatformAdminPage(): React.JSX.Element {
   const refreshRef = useRef<HTMLButtonElement>(null)
   const inFlight = useRef(false)
   const overviewRequest = useRef(0)
-  const isSuperadmin =
-    overview?.actorTier === 'superadmin' && resolveUiPlatformAdminTier(user) !== 'ops_readonly'
+  const isSuperadmin = standaloneMode
+    ? (overview?.actorTier ?? actorRole) === 'superadmin' && actorRole !== 'ops_readonly'
+    : overview?.actorTier === 'superadmin' && user !== null && resolveUiPlatformAdminTier(user) !== 'ops_readonly'
+  const canTriggerCollection = !standaloneMode || isSuperadmin
 
+  useEffect(() => {
+    if (standaloneMode && !isSuperadmin) {
+      setStatusChange(null)
+      setQuotaEdit(null)
+      setOnboardOpen(false)
+    }
+  }, [standaloneMode, isSuperadmin])
+ 
   useEffect(() => {
     const trigger = quotaTriggerRef.current
     if (quotaEdit === null && !busy && trigger) {
@@ -714,7 +696,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
   const loadOverview = useCallback(async (keepCurrentOnError = false) => {
     const request = ++overviewRequest.current
     try {
-      const next = await callFengshenRpc<Overview>(`${rpcPrefix}overview`, {})
+      const next = await activeTransport.fetchOverview()
       if (request !== overviewRequest.current) return true
       setOverview(next)
       if (next.actorTier !== 'superadmin') setOnboardOpen(false)
@@ -732,7 +714,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
       }
       return false
     }
-  }, [])
+  }, [activeTransport])
 
   const refreshOverview = useCallback(async () => {
     if (inFlight.current) {
@@ -762,8 +744,11 @@ export default function PlatformAdminPage(): React.JSX.Element {
       const result = await perform()
       const refreshed = !refresh || (await loadOverview())
       setNotice(refreshed ? result : { text: `${result.text}${refreshFailure}`, error: true })
-    } catch {
-      setNotice({ text: failure, error: true })
+    } catch (cause) {
+      const message = transport && cause instanceof Error ? cause.message : ''
+      const safe = message.length <= 80 && /\p{Script=Han}/u.test(message) &&
+        /^[\p{Script=Han}0-9 ，。！？、：；（）「」《》～…]+$/u.test(message)
+      setNotice({ text: safe ? message : failure, error: true })
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -771,11 +756,10 @@ export default function PlatformAdminPage(): React.JSX.Element {
   }
 
   function triggerCollection(tenantId: string): void {
+    if (!canTriggerCollection) return
     void runOperation({
       perform: async () => {
-        const result = await callFengshenRpc<{ queued?: boolean }>(`${rpcPrefix}triggerCollection`, {
-          tenantId
-        })
+        const result = await activeTransport.triggerCollection({ tenantId })
         return { text: result.queued ? '补采已排队。' : '补采请求已提交。' }
       },
       failure: '未能提交补采，请稍后重试。'
@@ -783,12 +767,10 @@ export default function PlatformAdminPage(): React.JSX.Element {
   }
 
   function syncTenantSeats(tenantId: string): void {
+    if (standaloneMode && !isSuperadmin) return
     void runOperation({
       perform: async () => {
-        const { syncedCount, failedCount } = await callFengshenRpc<{
-          syncedCount: number
-          failedCount: number
-        }>(`${rpcPrefix}syncTenantSeats`, { tenantId })
+        const { syncedCount, failedCount } = await activeTransport.syncTenantSeats({ tenantId })
         return {
           text: `权限视图同步结束：成功 ${formatCount(syncedCount)} 项，失败 ${formatCount(failedCount)} 项。`,
           error: failedCount > 0
@@ -799,14 +781,15 @@ export default function PlatformAdminPage(): React.JSX.Element {
   }
 
   function confirmTenantStatus(): void {
-    if (!isSuperadmin || !statusChange || (statusChange.tenant.enabled && isOwnTenant(user, statusChange.tenant))) {
+    if (!isSuperadmin || !statusChange ||
+      (!standaloneMode && user && statusChange.tenant.enabled && isOwnTenant(user, statusChange.tenant))) {
       return
     }
     const { tenantId, enabled } = statusChange.tenant
     setStatusChange(null)
     void runOperation({
       perform: async () => {
-        await callFengshenRpc(`${rpcPrefix}setTenantStatus`, { tenantId, enabled: !enabled })
+        await activeTransport.setTenantStatus({ tenantId, enabled: !enabled })
         return { text: enabled ? '客户已停用。' : '客户已启用。' }
       },
       failure: enabled ? '未能停用客户，请稍后重试。' : '未能启用客户，请稍后重试。',
@@ -820,7 +803,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
     setQuotaEdit(null)
     void runOperation({
       perform: async () => {
-        await callFengshenRpc(`${rpcPrefix}setTenantQuota`, { tenantId, monthlyQuota })
+        await activeTransport.setTenantQuota({ tenantId, monthlyQuota })
         return { text: '月额度已更新。' }
       },
       failure: '未能保存月额度，请稍后重试。',
@@ -834,7 +817,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
     }
     void runOperation({
       perform: async () => {
-        await callFengshenRpc(`${rpcPrefix}updateSchedulerConfig`, {
+        await activeTransport.updateSchedulerConfig({
           config: {
             ORCA_SCHEDULER_TENANT_IDS: draft.tenantIds,
             ORCA_BROWSER_POOL_ENABLED: draft.browserPoolEnabled,
@@ -909,7 +892,7 @@ export default function PlatformAdminPage(): React.JSX.Element {
                   <tbody>
                     {overview.tenants.map((tenant, index) => {
                       const label = customerLabel(tenant, index)
-                      const ownEnabledTenant = tenant.enabled && isOwnTenant(user, tenant)
+                      const ownEnabledTenant = !standaloneMode && user !== null && tenant.enabled && isOwnTenant(user, tenant)
                       return (
                         <tr key={tenant.tenantId} className="border-b border-black/5 last:border-0">
                           <th
@@ -934,9 +917,11 @@ export default function PlatformAdminPage(): React.JSX.Element {
                           <TenantQuotaCell label={label} usage={tenant.quotaUsage} />
                           <td className={cellClass}>
                             <div className="flex flex-wrap justify-center gap-1.5 whitespace-nowrap">
-                              <button type="button" disabled={busy} onClick={() => triggerCollection(tenant.tenantId)} className={buttonClass}>
-                                立即补采
-                              </button>
+                              {canTriggerCollection ? (
+                                <button type="button" disabled={busy} onClick={() => triggerCollection(tenant.tenantId)} className={buttonClass}>
+                                  立即补采
+                                </button>
+                              ) : '仅查看'}
                               {isSuperadmin && (
                                 <>
                                   <button type="button" disabled={busy} onClick={() => syncTenantSeats(tenant.tenantId)} className={buttonClass}>
@@ -984,14 +969,14 @@ export default function PlatformAdminPage(): React.JSX.Element {
           </>
         )}
       </div>
-      {statusChange && (
+      {statusChange && (!standaloneMode || isSuperadmin) && (
         <ConfirmTenantStatus change={statusChange} onCancel={() => setStatusChange(null)} onConfirm={confirmTenantStatus} />
       )}
       {isSuperadmin && quotaEdit && (
         <EditTenantQuotaDialog edit={quotaEdit} onCancel={() => setQuotaEdit(null)} onSave={saveTenantQuota} />
       )}
       {overview && isSuperadmin && onboardOpen && (
-        <OnboardTenantDialog onClose={() => setOnboardOpen(false)} onOpened={() => {
+        <OnboardTenantDialog transport={activeTransport} standaloneMode={standaloneMode} onClose={() => setOnboardOpen(false)} onOpened={() => {
           void loadOverview(true).then((refreshed) => {
             if (!refreshed) setNotice({ text: refreshFailure, error: true })
           })
