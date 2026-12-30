@@ -6,7 +6,6 @@ import {
   DEFAULT_GEMINI_URL,
   filterDispatchTasks,
   removeDispatchTask,
-  selectDispatchTask,
   setDispatchLayout,
   updateDispatchTask,
   useDispatchState,
@@ -26,12 +25,14 @@ import {
   removeDesktopDispatchWindow,
   renameDesktopDispatchTask,
   resolveDesktopDispatchWindowLabel,
+  selectDesktopDispatchTask,
   useDispatchGeminiReturnBridge,
   useDispatchSplitRatio
 } from './dispatch-split-state'
 import { hasDuplicateDispatchGeminiUrl } from '../../../../shared/dispatch/dispatch-session-binding'
 import { useLocalDispatchHostId } from './dispatch-host-identity'
 import { useDispatchTargets } from './use-dispatch-targets'
+import { acknowledgeDesktopDispatchWindow } from './dispatch-target-status'
 import { useGeminiHubTarget } from './use-gemini-hub-target'
 import { focusDispatchWindow } from './dispatch-actions'
 import { renameDispatchWindowAndNotify } from './dispatch-window-rename'
@@ -113,8 +114,14 @@ export default function DispatchPage({
     (text: string, tone: 'ok' | 'warn' = 'ok') => setNotice({ tone, text }),
     []
   )
-  const focusGeminiPane = useCallback(() => setFocusedPane('gemini'), [])
-  const focusChatPane = useCallback(() => setFocusedPane('chat'), [])
+  const focusGeminiPane = useCallback(() => {
+    setFocusedPane('gemini')
+    clearDispatchGeminiReplyReady(activeTask?.id)
+  }, [activeTask?.id])
+  const focusChatPane = useCallback(() => {
+    setFocusedPane('chat')
+    acknowledgeDesktopDispatchWindow(activeWindow)
+  }, [activeWindow])
   useDispatchGeminiReturnBridge(geminiRef, showNotice, focusGeminiPane)
 
   const openWizard = useCallback(
@@ -178,12 +185,27 @@ export default function DispatchPage({
 
   const rightOpen = !state.rightCollapsed && Boolean(activeTask)
 
+  const selectTask = (taskId: string) => {
+    setSuggestedAction(null)
+    selectDesktopDispatchTask(taskId)
+  }
   const selectTaskWindow = (taskId: string, idx: number, focusWin?: DispatchWindowRef) => {
     setSuggestedAction(null)
-    selectDispatchTask(taskId)
-    updateDispatchTask(taskId, (prev) => ({ ...prev, activeWindowIndex: idx }))
+    selectDesktopDispatchTask(taskId, { windowIndex: idx, focusWin })
     if (focusWin) {
       void focusDispatchWindow(focusWin).then((res) => !res.ok && showNotice(res.note, 'warn'))
+    }
+  }
+  const selectActiveWindowIndex = (idx: number) => {
+    if (!activeTask) {
+      return
+    }
+    acknowledgeDesktopDispatchWindow(activeTask.windows[idx] ?? null)
+    updateDispatchTask(activeTask.id, (prev) => ({ ...prev, activeWindowIndex: idx }))
+  }
+  const focusActiveWindow = () => {
+    if (activeWindow) {
+      void focusDispatchWindow(activeWindow).then((res) => !res.ok && showNotice(res.note, 'warn'))
     }
   }
 
@@ -199,10 +221,7 @@ export default function DispatchPage({
         resolveWindowLabel={resolveWindowLabel}
         onFilterChange={setFilter}
         onNewTask={() => openWizard('create')}
-        onSelectTask={(taskId) => {
-          setSuggestedAction(null)
-          selectDispatchTask(taskId)
-        }}
+        onSelectTask={selectTask}
         onSelectWindow={(taskId, idx) => selectTaskWindow(taskId, idx)}
         onOpenWindow={(taskId, idx, win) => selectTaskWindow(taskId, idx, win)}
         onRemoveWindow={removeDesktopDispatchWindow}
@@ -227,23 +246,11 @@ export default function DispatchPage({
           rightOpen={rightOpen}
           notice={notice}
           onDismissNotice={() => setNotice(null)}
-          onSelectWindowIndex={(idx) => {
-            if (activeTask) {
-              updateDispatchTask(activeTask.id, (prev) => ({ ...prev, activeWindowIndex: idx }))
-            }
-          }}
+          onSelectWindowIndex={selectActiveWindowIndex}
           onOpenWizard={openWizard}
           onOpenComposer={() => setComposerOpen(true)}
           onToggleRightPane={() => setDispatchLayout({ rightCollapsed: !state.rightCollapsed })}
-          onFocusWindow={() => {
-            if (activeWindow) {
-              void focusDispatchWindow(activeWindow).then((res) => {
-                if (!res.ok) {
-                  showNotice(res.note, 'warn')
-                }
-              })
-            }
-          }}
+          onFocusWindow={focusActiveWindow}
         />
 
         <div ref={stageRef} className="dispatch-split-stage flex min-h-0 flex-1 overflow-hidden">
@@ -320,10 +327,7 @@ export default function DispatchPage({
                 onActionFromGemini={handleActionFromGemini}
                 onConversationUrlChange={handleConversationUrlChange}
                 onBindCurrentToTask={handleBindCurrentToTask}
-                onSelectTask={(taskId) => {
-                  setSuggestedAction(null)
-                  selectDispatchTask(taskId)
-                }}
+                onSelectTask={selectTask}
                 onFocus={focusGeminiPane}
               />
             )}
@@ -357,14 +361,7 @@ export default function DispatchPage({
                 localRuntimeId={localRuntimeId}
                 peers={peers}
                 busy={busy}
-                onSelectWindowIndex={(idx) => {
-                  if (activeTask) {
-                    updateDispatchTask(activeTask.id, (prev) => ({
-                      ...prev,
-                      activeWindowIndex: idx
-                    }))
-                  }
-                }}
+                onSelectWindowIndex={selectActiveWindowIndex}
                 onRemoveWindow={(windowId) =>
                   activeTask && removeDesktopDispatchWindow(activeTask.id, windowId)
                 }
@@ -372,15 +369,7 @@ export default function DispatchPage({
                   renameDispatchWindowAndNotify(activeTask?.id, win, nextName, showNotice)
                 }
                 onAddWindow={() => openWizard('add')}
-                onFocusWindow={() => {
-                  if (activeWindow) {
-                    void focusDispatchWindow(activeWindow).then((res) => {
-                      if (!res.ok) {
-                        showNotice(res.note, 'warn')
-                      }
-                    })
-                  }
-                }}
+                onFocusWindow={focusActiveWindow}
                 onCollapse={() => setDispatchLayout({ rightCollapsed: true })}
                 onStartWindow={() => {
                   setSuggestedAction('send-bound')

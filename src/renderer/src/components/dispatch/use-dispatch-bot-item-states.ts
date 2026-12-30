@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { callBotRpc } from '@/lib/bot-hosts'
 import { onBotsChanged } from '@/lib/bots-changed-window-event'
+import { useAppStoreKey } from '@/store/use-app-store-keys'
 import type { Bot } from '../../../../shared/bot-types'
 import type { BotItemsListRead } from '../../../../shared/bots/bot-item-schema'
 import { chatPaneKeySessionId } from '../../../../shared/agent-session/view/chat-pane-address'
+import { useDispatchSeenWindowsVersion } from '../../../../shared/dispatch/dispatch-seen-windows'
 import {
   classifyDispatchBotItemsBySession,
   type DispatchChatBotItemState
@@ -117,6 +119,8 @@ export function useSyncDesktopDispatchStatuses(args: {
     agentStatusByPaneKey
   } = args
   const botItemStateBySession = useDispatchBotItemStates(bots)
+  const acknowledgedAgentsByPaneKey = useAppStoreKey('acknowledgedAgentsByPaneKey')
+  const seenWindowsVersion = useDispatchSeenWindowsVersion()
   const live = useMemo(
     () =>
       collectLiveWindowsByHost(
@@ -128,16 +132,25 @@ export function useSyncDesktopDispatchStatuses(args: {
     [allThreads, hosts, runtimeEnvironments, runtimeStatusByEnvironmentId]
   )
   useEffect(() => {
+    void seenWindowsVersion
     updateDispatchState((prev) => {
       const next = applyLiveStatusesToTasks({
         tasks: prev.tasks,
         activeTaskId: prev.activeTaskId,
         localRuntimeId,
         agentStatusByPaneKey,
+        acknowledgedAgentsByPaneKey,
         live,
         botItemStateBySession
       })
       return next ? { ...prev, tasks: next } : prev
     })
-  }, [agentStatusByPaneKey, botItemStateBySession, live, localRuntimeId])
+  }, [
+    acknowledgedAgentsByPaneKey,
+    agentStatusByPaneKey,
+    botItemStateBySession,
+    live,
+    localRuntimeId,
+    seenWindowsVersion
+  ])
 }

@@ -10,6 +10,7 @@ import {
 import type { DispatchGeminiImageAttachment } from '../../../../shared/dispatch/dispatch-gemini-fill-script'
 import { consumeDispatchApprovalDecision } from '../../../../shared/dispatch/dispatch-return-sanitize'
 import { markReturnedToGemini } from '../../../../shared/dispatch/dispatch-sent-marks'
+import { acknowledgeDesktopDispatchWindow } from './dispatch-target-status'
 import {
   buildReturnToGeminiMessage,
   getDispatchState,
@@ -143,6 +144,7 @@ export function returnChatReplyToDispatchGemini(
   if (trimmed || match?.messageId) {
     markReturnedToGemini(trimmed, match?.messageId)
   }
+  acknowledgeDesktopDispatchWindow(binding.window)
   selectDispatchTask(binding.task.id)
   if (useAppStore.getState().activeView !== 'dispatch') {
     useAppStore.getState().openDispatchPage()

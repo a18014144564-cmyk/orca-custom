@@ -14,6 +14,7 @@ import {
 import { consumeDispatchApprovalDecision } from '../../../../src/shared/dispatch/dispatch-return-sanitize'
 import type { MobileHomeData } from '../use-mobile-home-data'
 import { readMobileDispatchWindowResult } from './mobile-dispatch-actions'
+import { acknowledgeMobileDispatchWindow } from './use-mobile-dispatch-bot-item-states'
 import { openNewMobileBotTabAndDispatch } from './mobile-dispatch-bot-launch'
 import type { MobileDispatchGeminiHandle } from './MobileDispatchGeminiPane'
 import type { MobileCreateTaskPayload } from './MobileDispatchWizardSheet'
@@ -181,6 +182,7 @@ export function returnMobileWindowToGemini(args: {
   if (!activeTask || !activeWindow) {
     return
   }
+  acknowledgeMobileDispatchWindow(data, activeWindow)
   selectMobileDispatchTask(activeTask.id)
   void readMobileDispatchWindowResult(data, activeWindow, { markReturned: true }).then(
     async (summary) => {

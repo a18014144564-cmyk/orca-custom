@@ -1,5 +1,7 @@
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
 import type { AgentPaneThread } from '@/components/activity/threads/activity-thread-types'
+import { useAppStore } from '@/store'
+import { appStoreActions } from '@/store/actions'
 import {
   resolveDesktopDispatchHost,
   type DispatchPeerIdentity
@@ -10,17 +12,26 @@ import {
   type AgentMainAgentVerdictSource
 } from '../../../../shared/agent-status/lifecycle/agent-main-agent-verdict'
 import type { AgentStatusState } from '../../../../shared/agent-status/contracts/agent-status-types'
-import { chatPaneKeySessionId } from '../../../../shared/agent-session/view/chat-pane-address'
+import {
+  chatPaneKey,
+  chatPaneKeySessionId
+} from '../../../../shared/agent-session/view/chat-pane-address'
+import {
+  isDispatchWindowDoneSeen,
+  markDispatchWindowDoneSeen
+} from '../../../../shared/dispatch/dispatch-seen-windows'
 import {
   hasLiveDispatchChildWork,
   resolveDispatchLiveWindowStatus,
   type DispatchChatBotItemState
 } from '../../../../shared/dispatch/dispatch-window-sync'
-import type { DispatchTask } from './dispatch-model'
+import type { DispatchTask, DispatchWindowRef } from './dispatch-model'
 import { extractOrcaSessionId, type DispatchTargetHost } from './dispatch-target-types'
 
 type DesktopLiveStatusLike = {
   state?: string
+  stateStartedAt?: number
+  updatedAt?: number
   interrupted?: boolean
   sessionBoundary?: boolean
   mainAgent?: AgentMainAgentVerdictSource['mainAgent']
@@ -28,6 +39,38 @@ type DesktopLiveStatusLike = {
   children?: readonly { state?: string }[]
   subagents?: readonly { state?: string }[]
   orchestration?: { parentPaneKey?: string | null }
+}
+
+/** Marks a Dispatch sub-window as seen locally and acknowledges its pane in Orca so `done` becomes `idle`. */
+export function acknowledgeDesktopDispatchWindow(win: DispatchWindowRef | null | undefined): void {
+  if (!win) {
+    return
+  }
+  const paneKeys: string[] = []
+  const pushKey = (key: string | null | undefined) => {
+    if (key && !paneKeys.includes(key)) {
+      paneKeys.push(key)
+    }
+  }
+  pushKey(win.paneKey)
+  if (win.orcaSessionId) {
+    pushKey(chatPaneKey(win.orcaSessionId))
+  }
+  if (win.botSessionId) {
+    pushKey(chatPaneKey(win.botSessionId))
+  }
+  const statusMap = useAppStore.getState().agentStatusByPaneKey
+  let turnStartedAt = 0
+  for (const key of paneKeys) {
+    const entry = statusMap.get(key)
+    if (entry?.stateStartedAt && entry.stateStartedAt > turnStartedAt) {
+      turnStartedAt = entry.stateStartedAt
+    }
+  }
+  markDispatchWindowDoneSeen(win, turnStartedAt)
+  if (paneKeys.length > 0) {
+    appStoreActions.acknowledgeAgents(paneKeys, undefined, 'explicit')
+  }
 }
 
 export function collectLiveWindowsByHost(
@@ -110,6 +153,7 @@ export function applyLiveStatusesToTasks(args: {
   activeTaskId: string | null
   localRuntimeId: string | null
   agentStatusByPaneKey: ReadonlyMap<string, DesktopLiveStatusLike>
+  acknowledgedAgentsByPaneKey?: Readonly<Record<string, number>>
   live: ReturnType<typeof collectLiveWindowsByHost>
   botItemStateBySession?: ReadonlyMap<string, DispatchChatBotItemState>
 }): DispatchTask[] | null {
@@ -159,7 +203,13 @@ export function applyLiveStatusesToTasks(args: {
       if (resolved.kind === 'unresolved') {
         return win
       }
-      const entry = win.paneKey ? args.agentStatusByPaneKey.get(win.paneKey) : undefined
+      const sid =
+        win.orcaSessionId ||
+        win.botSessionId ||
+        (win.paneKey ? chatPaneKeySessionId(win.paneKey) : null)
+      const entry =
+        (win.paneKey ? args.agentStatusByPaneKey.get(win.paneKey) : undefined) ??
+        (sid ? args.agentStatusByPaneKey.get(chatPaneKey(sid)) : undefined)
       const hostId = resolved.kind === 'local' ? LOCAL_EXECUTION_HOST_ID : resolved.hostId
       const hostPanes = panesByHost.get(hostId)
       const isLive =
@@ -172,15 +222,25 @@ export function applyLiveStatusesToTasks(args: {
         childWork.running || Boolean(win.paneKey && childRunningByParent.has(win.paneKey))
       const hasWaitingWorkers =
         childWork.waiting || Boolean(win.paneKey && childWaitingByParent.has(win.paneKey))
-      const sid =
-        win.orcaSessionId ||
-        win.botSessionId ||
-        (win.paneKey ? chatPaneKeySessionId(win.paneKey) : null)
       const botItemState = sid ? args.botItemStateBySession?.get(sid) : undefined
       const unread =
         (win.paneKey ? unreadByPaneKey.get(win.paneKey) : undefined) ??
         (sid ? unreadBySessionId.get(sid) : undefined) ??
         null
+      const ackMap = args.acknowledgedAgentsByPaneKey
+      const ackAt = Math.max(
+        win.paneKey ? (ackMap?.[win.paneKey] ?? 0) : 0,
+        sid ? (ackMap?.[chatPaneKey(sid)] ?? 0) : 0
+      )
+      const turnStartedAt = entry?.stateStartedAt ?? null
+      const ackCoversEntry =
+        ackAt > 0 &&
+        (turnStartedAt
+          ? ackAt >= turnStartedAt
+          : entry?.updatedAt
+            ? ackAt >= entry.updatedAt
+            : true)
+      const seenDone = isDispatchWindowDoneSeen(win, turnStartedAt) || ackCoversEntry
       const uncleanEnd = Boolean(
         entry &&
         entry.state === 'done' &&
@@ -197,14 +257,16 @@ export function applyLiveStatusesToTasks(args: {
               rawState: entry?.state,
               hasRunningWorkers,
               hasWaitingWorkers,
-              unread,
+              unread: seenDone ? false : unread,
               botItemState,
               uncleanEnd,
               sessionBoundary: entry?.sessionBoundary
             })
           : nextClosed
             ? 'idle'
-            : win.status
+            : win.status === 'done' && (seenDone || unread === false)
+              ? 'idle'
+              : win.status
       const liveTitle =
         (win.paneKey ? titlesByPaneKey.get(win.paneKey) : undefined) ??
         (win.orcaSessionId ? titlesBySessionId.get(win.orcaSessionId) : undefined)

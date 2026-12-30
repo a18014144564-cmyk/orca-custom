@@ -17,6 +17,7 @@ import {
   resolveDispatchLiveWindowStatus,
   type DispatchChatBotItemState
 } from '../../../../src/shared/dispatch/dispatch-window-sync'
+import { isDispatchWindowDoneSeen } from '../../../../src/shared/dispatch/dispatch-seen-windows'
 import { agentTurnEndedUncleanly } from '../../../../src/shared/agent-status/lifecycle/agent-main-agent-verdict'
 import { chatPaneKeySessionId } from '../../../../src/shared/agent-session/view/chat-pane-address'
 import type { GeminiHubViewMode } from '../../../../src/shared/dispatch/dispatch-gemini-hub'
@@ -158,6 +159,17 @@ export function extractDispatchWindowShortTitle(win: DispatchWindowRef): string 
   return formatDispatchWindowShortTitle(win)
 }
 
+type LiveAgentSnapshot = {
+  rawState: string
+  title: string
+  runningChildren: boolean
+  waitingChildren: boolean
+  unread: boolean | null
+  activityStatus: string | null
+  stateStartedAt: number | null
+  uncleanEnd: boolean
+}
+
 export function enrichMobileDispatchTasksWithLiveAgents(
   tasks: readonly DispatchTask[],
   worktreeInfo: Readonly<Record<string, HostWorktreeInfo>>,
@@ -166,19 +178,8 @@ export function enrichMobileDispatchTasksWithLiveAgents(
   botRows?: readonly HomeBotRow[],
   botItemStateBySession?: ReadonlyMap<string, DispatchChatBotItemState>
 ): DispatchTask[] {
-  const byPaneKey = new Map<
-    string,
-    {
-      rawState: string
-      title: string
-      runningChildren: boolean
-      waitingChildren: boolean
-      unread: boolean | null
-      activityStatus: string | null
-      uncleanEnd: boolean
-    }
-  >()
-  const bySessionId = new Map<string, typeof byPaneKey extends Map<string, infer V> ? V : never>()
+  const byPaneKey = new Map<string, LiveAgentSnapshot>()
+  const bySessionId = new Map<string, LiveAgentSnapshot>()
   const childRunningByParent = new Set<string>()
   const childWaitingByParent = new Set<string>()
   const botWorkersBySession = new Map<string, { count: number; waiting: boolean }>()
@@ -215,17 +216,16 @@ export function enrichMobileDispatchTasksWithLiveAgents(
       }
       const childWork = hasLiveDispatchChildWork(entry.agent.children, entry.agent.subagents)
       const act = entry.agent.activity
-      const unread = act ? (act.listed ? act.unread : Boolean(act.unread)) : null
-      const activityStatus = act && act.listed ? act.status : null
-      const title =
-        entry.agent.conversationName || entry.agent.displayName || entry.agent.taskTitle || ''
-      const item = {
+      const item: LiveAgentSnapshot = {
         rawState: entry.agent.state,
-        title,
+        title:
+          entry.agent.conversationName || entry.agent.displayName || entry.agent.taskTitle || '',
         runningChildren: childWork.running,
         waitingChildren: childWork.waiting,
-        unread,
-        activityStatus,
+        unread: act ? (act.listed ? act.unread : Boolean(act.unread)) : null,
+        activityStatus: act && act.listed ? act.status : null,
+        stateStartedAt:
+          typeof entry.agent.stateStartedAt === 'number' ? entry.agent.stateStartedAt : null,
         uncleanEnd: Boolean(entry.agent.interrupted || agentTurnEndedUncleanly(entry.agent))
       }
       byPaneKey.set(entry.agent.paneKey, item)
@@ -263,6 +263,7 @@ export function enrichMobileDispatchTasksWithLiveAgents(
         Boolean(live?.waitingChildren) ||
         Boolean(win.paneKey && childWaitingByParent.has(win.paneKey)) ||
         Boolean(botWorkers?.waiting)
+      const seenDone = isDispatchWindowDoneSeen(win, live?.stateStartedAt ?? null)
       if (!live) {
         let nextClosed = win.closed
         if (win.kind === 'project' && (win.paneKey || win.orcaSessionId) && peers) {
@@ -276,7 +277,7 @@ export function enrichMobileDispatchTasksWithLiveAgents(
             ? 'waiting'
             : hasRunningWorkers || botItemState === 'working'
               ? 'working'
-              : nextClosed
+              : nextClosed || (win.status === 'done' && seenDone)
                 ? 'idle'
                 : win.status
         if (Boolean(nextClosed) === Boolean(win.closed) && nextStatus === win.status) {
@@ -289,7 +290,7 @@ export function enrichMobileDispatchTasksWithLiveAgents(
         rawState: live.rawState,
         hasRunningWorkers,
         hasWaitingWorkers,
-        unread: live.unread,
+        unread: seenDone ? false : live.unread,
         activityStatus: live.activityStatus,
         botItemState,
         uncleanEnd: live.uncleanEnd

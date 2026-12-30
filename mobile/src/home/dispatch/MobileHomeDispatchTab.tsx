@@ -26,8 +26,6 @@ import { mobileDispatchTabStyles as stylesSheet } from './mobile-dispatch-tab-st
 import {
   getCachedMobileHostRuntimeId,
   removeMobileDispatchTask,
-  selectMobileDispatchTask,
-  updateMobileDispatchTask,
   useMobileDispatchState,
   useMobileDispatchSyncError
 } from './mobile-dispatch-store'
@@ -55,7 +53,11 @@ import { MobileDispatchWizardSheet, type MobileWizardMode } from './MobileDispat
 import { MobileRemoteGeminiPane } from './MobileRemoteGeminiPane'
 import { useMobileDispatchHandler } from './use-mobile-dispatch-handler'
 import { useMobileDispatchTargets } from './use-mobile-dispatch-targets'
-import { useMobileDispatchLiveTasks } from './use-mobile-dispatch-bot-item-states'
+import {
+  acknowledgeMobileDispatchWindow,
+  selectMobileTaskWithRead,
+  useMobileDispatchLiveTasks
+} from './use-mobile-dispatch-bot-item-states'
 import { useMobileGeminiHubTarget } from './use-mobile-gemini-hub-target'
 
 export function MobileHomeDispatchTab(props: {
@@ -106,14 +108,22 @@ export function MobileHomeDispatchTab(props: {
   const switchToGemini = useCallback(() => setPhonePane('gemini'), [])
   useMobileDispatchGeminiReturnBridge(geminiRef, setNotice, switchToGemini)
 
-  const selectTaskWindow = useCallback((taskId: string, idx: number) => {
+  const selectTaskWindow = (taskId: string, idx: number) => {
     setSuggestedAction(null)
-    selectMobileDispatchTask(taskId)
-    updateMobileDispatchTask(taskId, (prev) => ({ ...prev, activeWindowIndex: idx }))
-  }, [])
-  const openWizard = useCallback((mode: MobileWizardMode) => {
+    selectMobileTaskWithRead({
+      data: props.data,
+      taskId,
+      wideLayout: props.wideLayout,
+      phonePane,
+      windowIndex: idx
+    })
+  }
+  const selectTask = (taskId: string) => {
+    setSuggestedAction(null)
+    selectMobileTaskWithRead({ data: props.data, taskId, wideLayout: props.wideLayout, phonePane })
+  }
+  const openWizard = (mode: MobileWizardMode) =>
     setWizardState((prev) => ({ open: true, mode, seq: prev.seq + 1 }))
-  }, [])
   const taskDrawerFollowUp = useBottomDrawerFollowUp(() => setTaskDrawerOpen(false))
   const sourcePickerFollowUp = useBottomDrawerFollowUp(() => setSourcePickerOpen(false))
   const targetPickerFollowUp = useBottomDrawerFollowUp(() => setTargetPickerOpen(false))
@@ -155,15 +165,16 @@ export function MobileHomeDispatchTab(props: {
     setSuggestedAction(action)
     setComposerOpen(true)
   }, [])
-  const selectTask = useCallback((taskId: string) => {
-    setSuggestedAction(null)
-    selectMobileDispatchTask(taskId)
-  }, [])
-  const handleRenameWindow = useCallback(
-    (win: DispatchWindowRef, nextName: string) =>
-      renameMobileDispatchWindowAndNotify(props.data, activeTask?.id, win, nextName, setNotice),
-    [activeTask?.id, props.data]
-  )
+  const handleSelectPhonePane = (nextPane: 'gemini' | 'chat') => {
+    setPhonePane(nextPane)
+    if (nextPane === 'gemini') {
+      clearDispatchGeminiReplyReady(activeTask?.id)
+    } else {
+      acknowledgeMobileDispatchWindow(props.data, activeWindow)
+    }
+  }
+  const handleRenameWindow = (win: DispatchWindowRef, nextName: string) =>
+    renameMobileDispatchWindowAndNotify(props.data, activeTask?.id, win, nextName, setNotice)
   const sourceLabel =
     hub.hubMode === 'remote'
       ? (hub.remoteHubHost?.label ?? t('dispatch.hubWaitingShort', 'No Hub'))
@@ -211,7 +222,7 @@ export function MobileHomeDispatchTab(props: {
         wideLayout={props.wideLayout}
         rightOpen={rightOpen}
         phonePane={phonePane}
-        onSelectPhonePane={setPhonePane}
+        onSelectPhonePane={handleSelectPhonePane}
         notice={notice}
         onOpenTaskDrawer={() => setTaskDrawerOpen(true)}
         onOpenSourcePicker={() => setSourcePickerOpen(true)}

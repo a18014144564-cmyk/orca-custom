@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  isDispatchWindowDoneSeen,
+  markDispatchWindowDoneSeen,
+  resetDispatchSeenWindowsForTests
+} from './dispatch-seen-windows'
+import { resolveDispatchLiveWindowStatus } from './dispatch-window-sync'
+import {
   isDispatchTaskCollapsed,
   registerDispatchCollapsedTasksStorage,
   resetDispatchCollapsedTasksForTests,
@@ -118,5 +124,36 @@ describe('dispatch live Gemini status integration', () => {
     expect(isDispatchTaskCollapsed('task-c')).toBe(true)
     expect(store.get('orca.dispatch.collapsedTasks.v1')).toContain('task-b')
     resetDispatchCollapsedTasksForTests()
+  })
+
+  it('marks completed windows as seen -> idle and resurfaces done when a newer turn finishes', () => {
+    resetDispatchSeenWindowsForTests()
+    const win = {
+      id: 'win-1',
+      paneKey: 'chat:sess-1',
+      orcaSessionId: 'sess-1'
+    }
+    expect(isDispatchWindowDoneSeen(win, 1000)).toBe(false)
+    expect(resolveDispatchLiveWindowStatus({ rawState: 'done', unread: null })).toBe('done')
+
+    markDispatchWindowDoneSeen(win, 1000)
+    expect(isDispatchWindowDoneSeen(win, 1000)).toBe(true)
+    expect(
+      resolveDispatchLiveWindowStatus({
+        rawState: 'done',
+        unread: isDispatchWindowDoneSeen(win, 1000) ? false : null
+      })
+    ).toBe('idle')
+
+    // A newer completed turn with a larger stateStartedAt resurfaces as `done`
+    const futureTurnAt = Date.now() + 60_000
+    expect(isDispatchWindowDoneSeen(win, futureTurnAt)).toBe(false)
+    expect(
+      resolveDispatchLiveWindowStatus({
+        rawState: 'done',
+        unread: isDispatchWindowDoneSeen(win, futureTurnAt) ? false : null
+      })
+    ).toBe('done')
+    resetDispatchSeenWindowsForTests()
   })
 })

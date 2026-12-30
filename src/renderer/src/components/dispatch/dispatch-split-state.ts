@@ -14,10 +14,13 @@ import {
   formatGeminiShortLabel,
   getDispatchState,
   removeDispatchTask,
+  selectDispatchTask,
   updateDispatchTask,
   type DispatchTask,
   type DispatchWindowRef
 } from './dispatch-model'
+import { clearDispatchGeminiReplyReady } from '../../../../shared/dispatch/dispatch-gemini-live-state'
+import { acknowledgeDesktopDispatchWindow } from './dispatch-target-status'
 import { isDispatchTaskClosed } from '../../../../shared/dispatch/dispatch-model'
 import {
   cleanGeminiPageTitle,
@@ -27,6 +30,24 @@ import {
 } from '../../../../shared/dispatch/dispatch-session-binding'
 import type { DispatchGeminiPaneHandle } from './DispatchGeminiPane'
 import type { CreateTaskPayload } from './DispatchWizardDialog'
+
+export function selectDesktopDispatchTask(
+  taskId: string,
+  opts?: { windowIndex?: number; focusWin?: DispatchWindowRef }
+): void {
+  selectDispatchTask(taskId)
+  clearDispatchGeminiReplyReady(taskId)
+  const task = getDispatchState().tasks.find((t) => t.id === taskId)
+  const win =
+    opts?.focusWin ??
+    (opts?.windowIndex !== undefined
+      ? task?.windows[opts.windowIndex]
+      : (task?.windows[task.activeWindowIndex] ?? task?.windows[0]))
+  acknowledgeDesktopDispatchWindow(win ?? null)
+  if (opts?.windowIndex !== undefined) {
+    updateDispatchTask(taskId, (prev) => ({ ...prev, activeWindowIndex: opts.windowIndex! }))
+  }
+}
 
 export function applyDesktopConversationUrlChange(
   taskId: string,

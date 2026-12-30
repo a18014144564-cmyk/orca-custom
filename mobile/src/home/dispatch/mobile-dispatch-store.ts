@@ -29,9 +29,15 @@ import {
   type DispatchSyncPayload
 } from '../../../../src/shared/dispatch/dispatch-sync'
 import { registerDispatchCollapsedTasksStorage } from '../../../../src/shared/dispatch/dispatch-collapsed-tasks'
+import { registerDispatchSeenWindowsStorage } from '../../../../src/shared/dispatch/dispatch-seen-windows'
 import { registerDispatchSentMarksStorage } from '../../../../src/shared/dispatch/dispatch-sent-marks'
 
 registerDispatchCollapsedTasksStorage({
+  load: (key) => AsyncStorage.getItem(key),
+  save: (key, value) => AsyncStorage.setItem(key, value)
+})
+
+registerDispatchSeenWindowsStorage({
   load: (key) => AsyncStorage.getItem(key),
   save: (key, value) => AsyncStorage.setItem(key, value)
 })
