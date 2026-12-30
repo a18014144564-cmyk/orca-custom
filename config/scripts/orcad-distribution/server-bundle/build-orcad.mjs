@@ -259,6 +259,16 @@ if (existsSync(sandboxBridgeSource)) {
     chmodSync(sandboxBridgeOut, 0o755)
   }
 }
+// Ship the zero-dependency controlled collection CLI/MCP tool beside the sandbox bridge.
+const collectionCliSource = join(ROOT, 'src', 'fengshen-multiuser', 'guanlan-collection-cli.mjs')
+if (existsSync(collectionCliSource)) {
+  const collectionCliOut = join(OUT_DIR, 'sandbox', 'guanlan-collection-cli.mjs')
+  mkdirSync(dirname(collectionCliOut), { recursive: true })
+  copyFileSync(collectionCliSource, collectionCliOut)
+  if (!targetIsWindows) {
+    chmodSync(collectionCliOut, 0o755)
+  }
+}
 stageOrcadMobileWebBundle(OUT_DIR)
 
 const sharedJavaScript = process.env.ORCAD_TEMPLATE_JAVASCRIPT

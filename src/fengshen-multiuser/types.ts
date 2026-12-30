@@ -43,6 +43,7 @@ export type MultiUserRuntimeConfig = {
   opencodeDir: string
   sandboxBridgeDir: string
   sandboxBridgeScript: string
+  sandboxCollectionCliScript: string
   sandboxNodeBinary: string
   maxHeavyConcurrency: number
   globalSlotsDir: string
@@ -75,6 +76,7 @@ export const COMPANY_QUOTA_EXHAUSTED_MESSAGE =
 
 export const SANDBOX_AI_PORT = 18080
 export const SANDBOX_EGRESS_PORT = 18081
+export const SANDBOX_COLLECTION_PORT = 18082
 export const SANDBOX_PG_PORT = 5432
 
 // Phase 2 P1-4: Exclude oapi.dingtalk.com by default to prevent blind CONNECT tunnels to /robot/send.
@@ -193,6 +195,7 @@ export function readMultiUserRuntimeConfig(
 
   const rawMonthlyQuota = env.ORCA_MONTHLY_TOKEN_QUOTA?.trim() ?? ''
   const monthlyQuota = /^\d+$/.test(rawMonthlyQuota) ? Number(rawMonthlyQuota) : 0
+  const sandboxBridgeDir = (env.ORCA_SANDBOX_BRIDGE_DIR || '/opt/orca-runtime/sandbox').trim()
 
   return {
     enabled,
@@ -209,9 +212,13 @@ export function readMultiUserRuntimeConfig(
     ).trim(),
     runtimesDir: (env.ORCA_RUNTIMES_DIR || '/opt/orca-runtime/runtimes').trim(),
     opencodeDir: (env.ORCA_OPENCODE_DIR || '/opt/orca-runtime/opencode').trim(),
-    sandboxBridgeDir: (env.ORCA_SANDBOX_BRIDGE_DIR || '/opt/orca-runtime/sandbox').trim(),
+    sandboxBridgeDir,
     sandboxBridgeScript: (
       env.ORCA_SANDBOX_BRIDGE_SCRIPT || '/opt/orca-runtime/sandbox/sandbox-uds-bridge.mjs'
+    ).trim(),
+    sandboxCollectionCliScript: (
+      env.ORCA_SANDBOX_COLLECTION_CLI ||
+      `${sandboxBridgeDir.replace(/\/+$/, '')}/guanlan-collection-cli.mjs`
     ).trim(),
     sandboxNodeBinary: (env.ORCA_SANDBOX_NODE_BIN || '').trim(),
     maxHeavyConcurrency: parseIntEnv(env.ORCA_MAX_HEAVY_CONCURRENCY, 3, 1, 4),
@@ -219,7 +226,9 @@ export function readMultiUserRuntimeConfig(
     globalMaxSlots: parseIntEnv(env.ORCA_GLOBAL_MAX_SLOTS, 9, 1, 64),
     warmStandbyEnabled: env.ORCA_WARM_STANDBY_ENABLED !== '0',
     warmStandbyIdleMs: parseIntEnv(env.ORCA_WARM_STANDBY_IDLE_MS, 180_000, 5_000, 600_000),
-    warmStandbyOpencodeBin: (env.ORCA_WARM_STANDBY_OPENCODE_BIN || '/usr/local/bin/opencode').trim(),
+    warmStandbyOpencodeBin: (
+      env.ORCA_WARM_STANDBY_OPENCODE_BIN || '/usr/local/bin/opencode'
+    ).trim(),
     cronHourlyMaxJitterSec: parseIntEnv(env.ORCA_CRON_HOURLY_JITTER_SEC, 180, 0, 600),
     dailyTokenSoftCap: parseIntEnv(env.ORCA_DAILY_TOKEN_SOFT_CAP, 200_000, 1_000, 100_000_000),
     monthlyTokenQuota:

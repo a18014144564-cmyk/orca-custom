@@ -67,7 +67,7 @@ export type CollectionStatusPayload = {
   accounts?: CollectionAccountSummary[]
 }
 export type CollectionActionInput =
-  | { action: 'unlock_and_retry' }
+  | { action: 'unlock_and_retry'; taskKey?: string; task_key?: string }
   | { action: 'trigger'; taskKey?: string; accountId?: string; account_id?: string }
   | { action: 'switch_mode'; mode: CollectionMode }
 export type CollectionActionResult = {
@@ -493,8 +493,10 @@ function readAccounts(value: unknown): CollectionAccountSummary[] {
       statusLabel: safeMessage(item.statusLabel ?? item.status_label) ?? '',
       lastSuccessAt: readTime(item.lastSuccessAt ?? item.last_success_at),
       enabledTaskCount: nonNegativeInteger(item.enabledTaskCount ?? item.enabled_task_count) ?? 0,
-      succeededTaskCount: nonNegativeInteger(item.succeededTaskCount ?? item.succeeded_task_count) ?? 0,
-      attentionTaskCount: nonNegativeInteger(item.attentionTaskCount ?? item.attention_task_count) ?? 0,
+      succeededTaskCount:
+        nonNegativeInteger(item.succeededTaskCount ?? item.succeeded_task_count) ?? 0,
+      attentionTaskCount:
+        nonNegativeInteger(item.attentionTaskCount ?? item.attention_task_count) ?? 0,
       tasks: readAccountTasks(item.tasks)
     })
   }
@@ -506,7 +508,11 @@ export async function fetchCollectionStatusLoopback(
 ): Promise<CollectionStatusPayload> {
   const payload = await requestCollection(options, 'status')
   const status = payload.overallStatus ?? payload.overall_status ?? payload.status
-  if (typeof status !== 'string' && !Array.isArray(payload.tasks) && !Array.isArray(payload.accounts)) {
+  if (
+    typeof status !== 'string' &&
+    !Array.isArray(payload.tasks) &&
+    !Array.isArray(payload.accounts)
+  ) {
     throw unavailable()
   }
   return {
@@ -547,8 +553,8 @@ export async function performCollectionActionLoopback({
   const taskKey = readAliasedField(params, 'taskKey', 'task_key')
   const upstreamMode = ACTION_MODE.get(mode)
   let fields: JsonObject
-  if (action === 'unlock_and_retry') {
-    fields = { action }
+  if (action === 'unlock_and_retry' && (taskKey === undefined || isTaskKey(taskKey))) {
+    fields = taskKey !== undefined ? { action, task_key: taskKey } : { action }
   } else if (action === 'trigger' && (taskKey === undefined || isTaskKey(taskKey))) {
     fields = { action, task_key: taskKey, account_id: accountTarget }
   } else if (action === 'switch_mode' && upstreamMode !== undefined) {
@@ -590,16 +596,41 @@ const SCHEDULE_TASK_LABELS = new Map([
   ['compass', '罗盘与月度规则']
 ])
 const LOW_FREQUENCY_SCHEDULE_TASKS = new Set([
-  'evaluation', 'hr', 'salary', 'timeouts', 'risk', 'compass'
+  'evaluation',
+  'hr',
+  'salary',
+  'timeouts',
+  'risk',
+  'compass'
 ])
 const SCHEDULE_INPUT_FIELDS = new Set([
-  'taskKey', 'task_key', 'accountId', 'account_id', 'enabled',
-  'intervalMinutes', 'interval_minutes', 'scheduledTimes', 'scheduled_times'
+  'taskKey',
+  'task_key',
+  'accountId',
+  'account_id',
+  'enabled',
+  'intervalMinutes',
+  'interval_minutes',
+  'scheduledTimes',
+  'scheduled_times'
 ])
 const SCHEDULE_IDENTITY_FIELDS = new Set([
-  'tenantId', 'tenant_id', 'tenantSlug', 'tenant_slug', 'userId', 'user_id', 'actor',
-  'username', 'role', 'roles', 'roleCodes', 'role_codes', 'isBoss', 'is_boss',
-  'isSuperAdmin', 'is_super_admin'
+  'tenantId',
+  'tenant_id',
+  'tenantSlug',
+  'tenant_slug',
+  'userId',
+  'user_id',
+  'actor',
+  'username',
+  'role',
+  'roles',
+  'roleCodes',
+  'role_codes',
+  'isBoss',
+  'is_boss',
+  'isSuperAdmin',
+  'is_super_admin'
 ])
 
 export async function updateCollectionScheduleLoopback({
@@ -607,8 +638,15 @@ export async function updateCollectionScheduleLoopback({
   ...options
 }: CollectionLoopbackOptions & { input: unknown }): Promise<CollectionScheduleResult> {
   const params = asObject(input)
-  if (Object.keys(params).some((key) => !SCHEDULE_INPUT_FIELDS.has(key) && !SCHEDULE_IDENTITY_FIELDS.has(key))) {
-    throw new CollectionBridgeError('unknown_schedule_fields', '只可调整采集开关、采集间隔或固定时间点。')
+  if (
+    Object.keys(params).some(
+      (key) => !SCHEDULE_INPUT_FIELDS.has(key) && !SCHEDULE_IDENTITY_FIELDS.has(key)
+    )
+  ) {
+    throw new CollectionBridgeError(
+      'unknown_schedule_fields',
+      '只可调整采集开关、采集间隔或固定时间点。'
+    )
   }
   const taskKey = readAliasedField(params, 'taskKey', 'task_key')
   if (typeof taskKey !== 'string' || !SCHEDULE_TASK_LABELS.has(taskKey)) {
@@ -673,11 +711,18 @@ export async function updateCollectionScheduleLoopback({
     action: 'update_schedule',
     taskKey,
     ...(taskLabel && { taskLabel }),
-    accountId: returnedAccount === undefined ? (accountId ?? null) : isAccountId(returnedAccount) ? returnedAccount : null,
+    accountId:
+      returnedAccount === undefined
+        ? (accountId ?? null)
+        : isAccountId(returnedAccount)
+          ? returnedAccount
+          : null,
     schedule: {
       scheduleMode: schedule.scheduleMode ?? null,
       ...(schedule.enabled !== undefined && { enabled: schedule.enabled }),
-      ...(typeof schedule.intervalMinutes === 'number' && { intervalMinutes: schedule.intervalMinutes }),
+      ...(typeof schedule.intervalMinutes === 'number' && {
+        intervalMinutes: schedule.intervalMinutes
+      }),
       ...(schedule.scheduledTimes !== undefined && { scheduledTimes: schedule.scheduledTimes })
     },
     ...(message && { message }),
@@ -765,9 +810,20 @@ export function isCollectionTroubleshootingQuery(text: string): boolean {
     /(?:\u6570\u636E|\u62A5\u8868|\u770B\u677F|\u91C7\u96C6)[^\u3002\uFF01\uFF1F\uFF1B\n]{0,16}(?:\u6CA1(?:\u6709)?|\u4E0D|\u672A)[^\u3002\uFF01\uFF1F\uFF1B\n]{0,5}(?:\u66F4\u65B0|\u5237\u65B0|\u540C\u6B65|\u91C7\u96C6)/
   const question =
     /(?:\u4E3A\u4EC0\u4E48|\u600E\u4E48|\u4E3A\u4F55|\u5982\u4F55)(?:[^\u3002\uFF01\uFF1F\uFF1B\n]{0,8})(?:\u6CA1(?:\u6709)?\u66F4\u65B0|\u6CA1(?:\u6709)?\u5237\u65B0|\u6CA1(?:\u6709)?\u540C\u6B65|\u4E0D\u66F4\u65B0|\u4E0D\u5237\u65B0|\u4E0D\u540C\u6B65|\u6062\u590D\u91C7\u96C6)/
-  const cities = /(?:\u57CE\u5E02|\u5168\u56FD|\u5404\u5730)[^\u3002\uFF01\uFF1F\uFF1B\n]{0,12}(?:\u91C7\u96C6|\u540C\u6B65)/
-  const operations = /\u8865\u91C7|\u91C7\u96C6(?:\u9891\u7387|\u95F4\u9694|\u5B9A\u65F6|\u8BA1\u5212|\u65F6\u95F4)|\u5B9A\u65F6\u91C7\u96C6/
-  return issue.test(text) || stale.test(text) || question.test(text) || cities.test(text) || operations.test(text)
+  const cities =
+    /(?:\u57CE\u5E02|\u5168\u56FD|\u5404\u5730)[^\u3002\uFF01\uFF1F\uFF1B\n]{0,12}(?:\u91C7\u96C6|\u540C\u6B65)/
+  const operations =
+    /\u8865\u91C7|\u91C7\u96C6(?:\u9891\u7387|\u95F4\u9694|\u5B9A\u65F6|\u8BA1\u5212|\u65F6\u95F4)|\u5B9A\u65F6\u91C7\u96C6/
+  const direct =
+    /\u8BCA\u65AD\u91C7\u96C6|\u91C7\u96C6\u8BCA\u65AD|\u91C7\u96C6\u662F\u5426\u6B63\u5E38|\u91C7\u96C6\u6B63\u5E38\u5417|\u91C7\u96C6\u72B6\u6001|\u91C7\u96C6\u5931\u8D25|\u91C7\u96C6\u62A5\u9519|\u91C7\u96C6\u5F02\u5E38|\u91C7\u96C6\u8FDB\u5EA6|\u89E3\u9501\u91CD\u8BD5|\u89E3\u9664\u4FDD\u62A4|\u5B9A\u65F6\u91C7\u96C6/
+  return (
+    issue.test(text) ||
+    stale.test(text) ||
+    question.test(text) ||
+    cities.test(text) ||
+    operations.test(text) ||
+    direct.test(text)
+  )
 }
 
 const COLLECTION_TIME_FORMAT = new Intl.DateTimeFormat('zh-CN', {
@@ -796,18 +852,31 @@ function summarizeAccounts(accounts: CollectionAccountSummary[]): string {
     const name = safeMessage(account.agencyName) ?? `已绑定城市${index + 1}`
     const label = safeMessage(account.statusLabel) ?? describeAccountStatus(account.status)
     const time = readTime(account.lastSuccessAt)
-    const latest = time ? `最近成功同步于${COLLECTION_TIME_FORMAT.format(new Date(time))}` : '暂未查到成功同步的时间'
+    const latest = time
+      ? `最近成功同步于${COLLECTION_TIME_FORMAT.format(new Date(time))}`
+      : '暂未查到成功同步的时间'
     return `${name}：${label}，${latest}。`
   })
   const attention = accounts.length - normal - collecting
   const inProgress = collecting ? `，采集中${collecting}个` : ''
-  return [`共${accounts.length}个城市，正常${normal}个${inProgress}，需关注${attention}个。`, ...details].join('\n')
+  return [
+    `共${accounts.length}个城市，正常${normal}个${inProgress}，需关注${attention}个。`,
+    ...details
+  ].join('\n')
 }
 function summarizeSchedules(tasks: CollectionTaskStatus[]): string {
   const lines: string[] = []
   for (const task of tasks) {
-    const { enabled, scheduleMode, intervalMinutes, scheduledTimes } = readTaskSchedule(task, task.taskKey)
-    if (enabled === undefined && scheduleMode === undefined && intervalMinutes === undefined && scheduledTimes === undefined) {
+    const { enabled, scheduleMode, intervalMinutes, scheduledTimes } = readTaskSchedule(
+      task,
+      task.taskKey
+    )
+    if (
+      enabled === undefined &&
+      scheduleMode === undefined &&
+      intervalMinutes === undefined &&
+      scheduledTimes === undefined
+    ) {
       continue
     }
     const name = readTaskLabel(task.name) ?? SCHEDULE_TASK_LABELS.get(task.taskKey) ?? '采集任务'
@@ -819,7 +888,11 @@ function summarizeSchedules(tasks: CollectionTaskStatus[]): string {
       details.push(`每天${scheduledTimes.join('、')}采集`)
     } else if (scheduleMode !== 'times' && typeof intervalMinutes === 'number') {
       details.push(`每隔${intervalMinutes}分钟采集一次`)
-    } else if (scheduleMode !== undefined || intervalMinutes !== undefined || scheduledTimes !== undefined) {
+    } else if (
+      scheduleMode !== undefined ||
+      intervalMinutes !== undefined ||
+      scheduledTimes !== undefined
+    ) {
       details.push('暂未设置采集时间')
     }
     lines.push(`${name}：${details.join('，')}。`)
@@ -847,7 +920,10 @@ export function buildCollectionAdvisorContext(
   }
 }
 function appendAdvisorSection(sections: string[], title: string, text?: string): void {
-  const lines = text?.split('\n').map((line) => safeMessage(line, 480)).filter(Boolean)
+  const lines = text
+    ?.split('\n')
+    .map((line) => safeMessage(line, 480))
+    .filter(Boolean)
   if (lines?.length) {
     sections.push(`## ${title}`, ...lines.map(String))
   }
@@ -871,7 +947,10 @@ export function syncUserCollectionAdvisorContextFile(
   const sections = [
     '# 数据采集只读摘要',
     `查看时间（北京时间）：${COLLECTION_TIME_FORMAT.format(new Date())}`,
-    ...[ctx.summary, ctx.reason, ctx.guidance].map((paragraph) => safeMessage(paragraph)).filter(Boolean).map(String)
+    ...[ctx.summary, ctx.reason, ctx.guidance]
+      .map((paragraph) => safeMessage(paragraph))
+      .filter(Boolean)
+      .map(String)
   ]
   appendAdvisorSection(sections, '各城市采集进度', ctx.accountsSummary)
   appendAdvisorSection(sections, '采集计划', ctx.scheduleSummary)
