@@ -23,6 +23,7 @@ import {
 } from './native-chat-prompt-suggestion-accept'
 import { NativeChatPromptSuggestionBadge } from './NativeChatPromptSuggestionBadge'
 import { useNativeChatDockJoinedCard } from '../../pane/dock/native-chat-dock-joined-card'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 
 function noop(): void {}
 
@@ -40,6 +41,7 @@ export function NativeChatComposerField({
   placeholderHint,
   idleHint,
   promptSuggestion,
+  onDismissPromptSuggestion,
   autocomplete,
   mentionFiles,
   activeSuggestion,
@@ -93,6 +95,7 @@ export function NativeChatComposerField({
   sideChat
 }: NativeChatComposerFieldProps): React.JSX.Element {
   const t = useTranslate()
+  const managed = isManagedWebClient()
   // Save is disabled and so never focused: the box names why too, so Enter doing nothing is explained.
   const saveReasonId = useId()
   const saveReason = editSession && sendButtonDisabled ? editSession.saveBlockedReason : undefined
@@ -148,7 +151,8 @@ export function NativeChatComposerField({
         event,
         placeholderSuggestion,
         textareaRef.current,
-        imeEnterGesture.isComposing
+        imeEnterGesture.isComposing,
+        managed ? { acceptEnter: true, onDismiss: onDismissPromptSuggestion } : undefined
       )
     ) {
       onKeyDown(event)
@@ -373,10 +377,19 @@ export function NativeChatComposerField({
                 )}
               />
               {placeholderSuggestion ? (
-                <NativeChatPromptSuggestionBadge
-                  suggestion={placeholderSuggestion}
-                  onAccept={acceptSuggestion}
-                />
+                managed ? (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1 right-2 hidden select-none text-xs text-chat-foreground-faint opacity-60 group-has-[p.is-editor-empty:only-child]/suggestion:inline"
+                  >
+                    Enter 填充
+                  </span>
+                ) : (
+                  <NativeChatPromptSuggestionBadge
+                    suggestion={placeholderSuggestion}
+                    onAccept={acceptSuggestion}
+                  />
+                )
               ) : null}
             </div>
             <div className={launch ? 'shrink-0' : 'flex flex-wrap items-center gap-2 pt-0.5'}>

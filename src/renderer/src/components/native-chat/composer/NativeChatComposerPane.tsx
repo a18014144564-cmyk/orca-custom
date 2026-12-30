@@ -1,7 +1,15 @@
 import { useNativeChatComposerEditSession } from '../queue/editing/use-native-chat-composer-edit-session'
 import { useNativeChatComposerNotice } from './controls/use-native-chat-composer-notice'
 import { useNativeChatMobileHoldNotice } from '../host-access/use-native-chat-mobile-hold-notice'
-import { forwardRef, useCallback, useContext, useLayoutEffect, useRef } from 'react'
+import {
+  forwardRef,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import { NativeChatMarkdownImageOwnerContext } from '../media/images/native-chat-markdown-image-owner'
 import { useNativeChatComposerCaret } from './editor/use-native-chat-composer-caret'
 import { useNativeChatComposerInterrupt } from './submit/use-native-chat-composer-interrupt'
@@ -30,9 +38,73 @@ import { useNativeChatComposerAppMenuSelection } from './focus/use-native-chat-c
 import { useNativeChatComposerSubmit } from './submit/use-native-chat-composer-submit'
 import { useNativeChatComposerCommandPicker } from './pickers/use-native-chat-composer-command-picker'
 import { useUploadNotices as useUp } from '../attachments/uploads/native-chat-upload-refusal-copy'
+import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
+import { deriveManagedNextReply, type ManagedNextReplyMessage } from '../managed-next-reply'
+import type { NativeChatComposerInput } from './editor/native-chat-composer-input'
 import type * as C from './native-chat-composer-types'
 
 type ComposerHandle = C.NativeChatComposerHandle
+
+function useManagedNextReplySuggestion({
+  messages,
+  isWorking,
+  draftScopeKey,
+  draft,
+  suggestionBlocked,
+  fallbackSuggestion,
+  onDraftChange
+}: {
+  messages: readonly ManagedNextReplyMessage[] | undefined
+  isWorking: boolean
+  draftScopeKey: string
+  draft: string
+  suggestionBlocked: boolean
+  fallbackSuggestion: string | undefined
+  onDraftChange: (value: string, input: NativeChatComposerInput) => void
+}): {
+  promptSuggestion: string | undefined
+  onDismissPromptSuggestion: (() => void) | undefined
+  onDraftChange: (value: string, input: NativeChatComposerInput) => void
+} {
+  const managed = isManagedWebClient()
+  const prediction = useMemo(
+    () => (managed ? deriveManagedNextReply(messages, isWorking) : null),
+    [managed, messages, isWorking]
+  )
+  const predictionKey = prediction
+    ? `${draftScopeKey}::${prediction.messageId}::${prediction.text}`
+    : null
+  const [dismissedPredictionKey, setDismissedPredictionKey] = useState<string | null>(null)
+  const dismiss = useCallback(() => {
+    if (predictionKey !== null) {
+      setDismissedPredictionKey(predictionKey)
+    }
+  }, [predictionKey])
+  // Typing consumes this round's prediction: even an emptied draft stays quiet afterwards.
+  const handleDraftChange = useCallback(
+    (value: string, input: NativeChatComposerInput) => {
+      if (value !== '') {
+        dismiss()
+      }
+      onDraftChange(value, input)
+    },
+    [dismiss, onDraftChange]
+  )
+  const promptSuggestion =
+    prediction !== null &&
+    predictionKey !== null &&
+    dismissedPredictionKey !== predictionKey &&
+    draft === '' &&
+    !isWorking &&
+    !suggestionBlocked
+      ? prediction.text
+      : undefined
+  return {
+    promptSuggestion: managed ? promptSuggestion : fallbackSuggestion,
+    onDismissPromptSuggestion: managed ? dismiss : undefined,
+    onDraftChange: handleDraftChange
+  }
+}
 
 /** Send through the chat’s structured transport or verified PTY route, with agent-aware autocomplete and image handling. */
 export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatComposerProps>(
@@ -363,6 +435,23 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
       flushPendingAttachments: attachments.flushPendingAttachments
     })
 
+    const managedSuggestion = useManagedNextReplySuggestion({
+      messages: recallSource?.messages,
+      isWorking,
+      draftScopeKey,
+      draft,
+      suggestionBlocked:
+        imageAttachments.length > 0 ||
+        disabled ||
+        Boolean(editSession) ||
+        Boolean(launchPrompt) ||
+        goalMode.active ||
+        unavailableHint !== undefined ||
+        ('sendPending' in sendButton && sendButton.sendPending === true),
+      fallbackSuggestion: sendButton.promptSuggestion,
+      onDraftChange: draftEvents.onDraftChange
+    })
+
     const workspace = useWorkspaceProps(terminalTabId, structuredTransport, isWorking)
     const workspaceFooter =
       editSession || launchPrompt ? undefined : <NativeChatComposerDetails {...workspace} />
@@ -395,9 +484,12 @@ export const NativeChatComposerPane = forwardRef<ComposerHandle, C.NativeChatCom
             attachmentEnvironmentId={structuredTransport?.runtimeEnvironmentId ?? undefined}
             terminalHost={structuredTransport ? undefined : imageOwner?.runtimeContext}
             {...sendButton}
+            promptSuggestion={managedSuggestion.promptSuggestion}
+            onDismissPromptSuggestion={managedSuggestion.onDismissPromptSuggestion}
             {...{ isWorking, isStopping, afterStop, attachDisabled, imeEnterGesture }}
             {...Dictation.nativeChatDictationFieldProps(dict)}
             {...draftEvents}
+            onDraftChange={managedSuggestion.onDraftChange}
             onKeyDown={handleKeyDown}
             onPaste={handlePasteEvent}
             pickerListboxId={picker.listboxId}

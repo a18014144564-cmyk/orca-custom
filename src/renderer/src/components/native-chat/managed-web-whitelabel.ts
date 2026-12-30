@@ -2,6 +2,7 @@ import {
   nativeChatSelectionText,
   shadowTreeSelection
 } from '../../../../shared/native-chat/input/quotes/native-chat-quote-selection'
+import { stripManagedNextReplyProtocol } from './managed-next-reply'
 
 export const MANAGED_RECONNECT_COPY = '经营参谋服务正在重连，请稍后重试。'
 export const MANAGED_RECONNECTING_COPY = '经营参谋服务正在重连，请稍候…'
@@ -47,9 +48,13 @@ const maxStepsNotice = new RegExp(
   'gi'
 )
 
-export function sanitizeManagedAssistantText(text: string): string {
-  const sanitized = text.replace(maxStepsNotice, (notice: string, offset: number) => {
-    if (offset + notice.length === text.length) {
+export function sanitizeManagedAssistantText(
+  text: string,
+  options?: { streaming?: boolean }
+): string {
+  const stripped = stripManagedNextReplyProtocol(text, options)
+  const sanitized = stripped.replace(maxStepsNotice, (notice: string, offset: number) => {
+    if (offset + notice.length === stripped.length) {
       return MANAGED_MAX_STEPS_COPY
     }
     const indent = notice.match(/\n([ \t]*)$/)?.[1] ?? ''
