@@ -595,11 +595,12 @@ async function openOnboardDialog() {
 function fillOnboardForm(form: ReturnType<typeof within>) {
   for (const [name, value] of [
     ['客户名称', onboardResult.companyName],
-    ['专属短码', onboardResult.slug],
     ['老板登录账号', onboardResult.bossUsername]
   ]) {
     fireEvent.change(form.getByRole('textbox', { name }), { target: { value } })
   }
+  fireEvent.click(form.getByRole('button', { name: '高级设置（可选）' }))
+  fireEvent.change(form.getByRole('textbox', { name: '专属短码（选填）' }), { target: { value: onboardResult.slug } })
 }
 
 describe('新增客户', () => {
@@ -631,12 +632,13 @@ describe('新增客户', () => {
     { field: '客户名称', value: '', message: '请填写 2 至 60 个字符的客户名称' },
     { field: '客户名称', value: '海港“商贸”', message: '请填写 2 至 60 个字符的客户名称' },
     { field: '客户名称', value: '海港 密钥', message: '请填写 2 至 60 个字符的客户名称' },
-    { field: '专属短码', value: 'Bad-Code', message: '专属短码不合要求或已被系统保留' },
-    { field: '专属短码', value: 'root', message: '专属短码不合要求或已被系统保留' },
-    { field: '专属短码', value: 'harbor_u1', message: '专属短码不合要求或已被系统保留' },
+    { field: '专属短码（选填）', value: 'Bad-Code', message: '专属短码不合要求或已被系统保留' },
+    { field: '专属短码（选填）', value: 'root', message: '专属短码不合要求或已被系统保留' },
+    { field: '专属短码（选填）', value: 'harbor_u1', message: '专属短码不合要求或已被系统保留' },
     { field: '老板登录账号', value: '12老板', message: '老板登录账号格式不正确' },
+    { field: '老板登录账号', value: 'boss..name', message: '老板登录账号格式不正确' },
     { field: '初始月度额度', value: '9999', message: '初始月度额度须为' },
-    { field: '代理商编号', value: '12a', message: '代理商编号只能填写 1 至 32 位数字' }
+    { field: '代理商编号（选填）', value: '12a', message: '代理商编号只能填写 1 至 32 位数字' }
   ])('拦截无效的$field（$value），不发出开户请求', async ({ field, value, message }) => {
     mocks.rpc.mockResolvedValueOnce(makeOverview('superadmin'))
     const { form } = await openOnboardDialog()
@@ -714,7 +716,7 @@ describe('新增客户', () => {
     fillOnboardForm(form)
     fireEvent.click(form.getByRole('checkbox', { name: '不限量' }))
     fireEvent.change(form.getByRole('textbox', { name: '初始月度额度' }), { target: { value: '50000' } })
-    fireEvent.change(form.getByRole('textbox', { name: '代理商编号' }), { target: { value: '000123' } })
+    fireEvent.change(form.getByRole('textbox', { name: '代理商编号（选填）' }), { target: { value: '000123' } })
     fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
       companyName: onboardResult.companyName, slug: onboardResult.slug, bossUsername: onboardResult.bossUsername,
@@ -809,5 +811,83 @@ describe('新增客户', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.body.textContent).not.toContain(onboardResult.tempPassword)
     expect(document.activeElement).toBe(trigger)
+  })
+
+  it('手机号账号免填短码直接开通，回执展示自动生成的专属短码与老板账号', async () => {
+    const overview = makeOverview('superadmin')
+    const opened = { ...onboardResult, slug: 'c_ab12cd34', bossUsername: '13142841002' }
+    mocks.rpc.mockResolvedValueOnce(overview).mockResolvedValueOnce(opened).mockResolvedValueOnce(overview)
+    const { form } = await openOnboardDialog()
+    fireEvent.change(form.getByRole('textbox', { name: '客户名称' }), { target: { value: onboardResult.companyName } })
+    const username = form.getByRole('textbox', { name: '老板登录账号' })
+    expect(username).toHaveProperty('placeholder', '支持手机号或字母开头的登录账号')
+    fireEvent.change(username, { target: { value: '13142841002' } })
+    const advanced = form.getByRole('button', { name: '高级设置（可选）' })
+    expect(advanced.getAttribute('aria-expanded')).toBe('false')
+    expect(form.queryByRole('textbox', { name: '专属短码（选填）' })).toBeNull()
+    fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
+      companyName: onboardResult.companyName, slug: '', bossUsername: '13142841002',
+      bossName: '', monthlyQuota: null, agencyId: null
+    })
+    const delivery = within(await screen.findByRole('dialog', { name: '客户空间已开通' }))
+    expect(delivery.getByText('专属短码', { selector: 'dt' }).nextElementSibling).toBe(delivery.getByText('c_ab12cd34', { selector: 'dd' }))
+    expect(delivery.getByText('13142841002')).toBeTruthy()
+  })
+
+  it('高级设置里大写短码自动转小写提交', async () => {
+    const overview = makeOverview('superadmin')
+    mocks.rpc.mockResolvedValueOnce(overview)
+      .mockResolvedValueOnce({ ...onboardResult, slug: 'my_shop_01' })
+      .mockResolvedValueOnce(overview)
+    const { form } = await openOnboardDialog()
+    fireEvent.change(form.getByRole('textbox', { name: '客户名称' }), { target: { value: onboardResult.companyName } })
+    fireEvent.change(form.getByRole('textbox', { name: '老板登录账号' }), { target: { value: onboardResult.bossUsername } })
+    const advanced = form.getByRole('button', { name: '高级设置（可选）' })
+    fireEvent.click(advanced)
+    expect(advanced.getAttribute('aria-expanded')).toBe('true')
+    const slugInput = form.getByRole('textbox', { name: '专属短码（选填）' })
+    fireEvent.change(slugInput, { target: { value: 'My_Shop_01' } })
+    expect(slugInput).toHaveProperty('value', 'my_shop_01')
+    fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
+      companyName: onboardResult.companyName, slug: 'my_shop_01', bossUsername: onboardResult.bossUsername,
+      bossName: '', monthlyQuota: null, agencyId: null
+    })
+    expect(await screen.findByRole('dialog', { name: '客户空间已开通' })).toBeTruthy()
+  })
+
+  it('快捷档位一键填入额度并展示中文换算，不限量可随时切回', async () => {
+    const overview = makeOverview('superadmin')
+    mocks.rpc.mockResolvedValueOnce(overview)
+      .mockResolvedValueOnce({ ...onboardResult, monthlyQuota: 5_000_000 })
+      .mockResolvedValueOnce(overview)
+    const { form } = await openOnboardDialog()
+    fillOnboardForm(form)
+    const quota = form.getByRole('textbox', { name: '初始月度额度' })
+    const unlimited = form.getByRole('checkbox', { name: '不限量' })
+    expect(unlimited).toHaveProperty('checked', true)
+    for (const [label, value, hint] of [
+      ['100万', '1000000', '当前约 100 万'],
+      ['500万', '5000000', '当前约 500 万'],
+      ['1000万', '10000000', '当前约 1000 万']
+    ] as const) {
+      fireEvent.click(form.getByRole('button', { name: label }))
+      expect(unlimited).toHaveProperty('checked', false)
+      expect(quota).toHaveProperty('value', value)
+      expect(quota).toHaveProperty('disabled', false)
+      expect(form.getByText(hint)).toBeTruthy()
+    }
+    fireEvent.click(unlimited)
+    expect(unlimited).toHaveProperty('checked', true)
+    expect(quota).toHaveProperty('disabled', true)
+    expect(form.queryByText('当前约 1000 万')).toBeNull()
+    fireEvent.click(form.getByRole('button', { name: '500万' }))
+    fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
+      companyName: onboardResult.companyName, slug: onboardResult.slug, bossUsername: onboardResult.bossUsername,
+      bossName: '', monthlyQuota: 5_000_000, agencyId: null
+    })
+    expect(await screen.findByRole('dialog', { name: '客户空间已开通' })).toBeTruthy()
   })
 })

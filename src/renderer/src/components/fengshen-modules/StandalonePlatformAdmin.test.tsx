@@ -315,6 +315,29 @@ describe('平台运维直连', () => {
     expect(request).toHaveBeenCalledTimes(6)
   })
 
+  it('开户可省略短码或传大写短码，并返回后端分配的短码', async () => {
+    const base = {
+      companyName: '示例商贸', bossUsername: '13142841002', bossName: '', monthlyQuota: null, agencyId: null
+    }
+    const opened = {
+      ok: true, tenant_id: tenantId, company_name: '示例商贸', boss_username: '13142841002',
+      temp_password: 'initial-pass', monthly_quota: null, browser_ready: true, scheduler_added: true
+    }
+    const request = fetchMock()
+      .mockResolvedValueOnce(json({ ...opened, slug: 'c_ab12cd34' }))
+      .mockResolvedValueOnce(json({ ...opened, tenant_slug: 'my_shop_01' }))
+    const client = createStandalonePlatformAdminClient({ fetchImpl: request })
+    const omitted = await client.onboardTenant({ ...base })
+    expect(omitted.slug).toBe('c_ab12cd34')
+    expectPost(request, '/tenants/onboard', {
+      company_name: '示例商贸', slug: '', boss_username: '13142841002', boss_name: '',
+      monthly_quota: null, agency_id: null
+    })
+    const upper = await client.onboardTenant({ ...base, slug: '  My_Shop_01  ' })
+    expect(upper.slug).toBe('my_shop_01')
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body)).slug).toBe('my_shop_01')
+  })
+
   it.each([
     [403, 'platform_admin_superadmin_required', '只有平台总管可以执行此操作。'],
     [403, 'csrf_origin_mismatch', '请求来源校验未通过，请刷新页面后重试。'],
@@ -400,7 +423,8 @@ describe('独立平台总后台', () => {
     render(<StandalonePlatformAdminShell user={superadmin} onLoggedOut={vi.fn()} />)
     fireEvent.click(await screen.findByRole('button', { name: '新增客户' }))
     fireEvent.change(screen.getByRole('textbox', { name: '客户名称' }), { target: { value: '示例科技' } })
-    fireEvent.change(screen.getByRole('textbox', { name: '专属短码' }), { target: { value: 'example_tech' } })
+    fireEvent.click(screen.getByRole('button', { name: '高级设置（可选）' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '专属短码（选填）' }), { target: { value: 'example_tech' } })
     fireEvent.change(screen.getByRole('textbox', { name: '老板登录账号' }), { target: { value: 'laoban' } })
     fireEvent.change(screen.getByRole('textbox', { name: '老板姓名（选填）' }), { target: { value: '王经理' } })
     fireEvent.click(screen.getByRole('button', { name: '开通客户空间' }))

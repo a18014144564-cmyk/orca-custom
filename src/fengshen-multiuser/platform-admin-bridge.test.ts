@@ -735,7 +735,13 @@ it('rejects invalid onboarding inputs without making an upstream request', async
     [{ slug: 'agent_poc' }, 'invalid_slug'],
     [{ slug: 'customer_u12' }, 'invalid_slug'],
     [{ slug: 'customer_u12_other' }, 'invalid_slug'],
-    [{ bossUsername: '1boss' }, 'invalid_boss_username'],
+    [{ slug: 'bad-code' }, 'invalid_slug'],
+    [{ slug: '1abc' }, 'invalid_slug'],
+    [{ slug: 123 }, 'invalid_slug'],
+    [{ bossUsername: 'ab' }, 'invalid_boss_username'],
+    [{ bossUsername: '_boss' }, 'invalid_boss_username'],
+    [{ bossUsername: 'boss..name' }, 'invalid_boss_username'],
+    [{ bossUsername: '老板账号' }, 'invalid_boss_username'],
     [{ monthlyQuota: 9_999 }, 'invalid_monthly_quota'],
     [{ monthlyQuota: true }, 'invalid_monthly_quota'],
     [{ monthlyQuota: '10000' }, 'invalid_monthly_quota'],
@@ -750,6 +756,49 @@ it('rejects invalid onboarding inputs without making an upstream request', async
       .rejects.toMatchObject({ code })
   }
   expect(fetchImpl).not.toHaveBeenCalled()
+})
+
+it('accepts an 11-digit phone number as the boss username and echoes it back', async () => {
+  const bossUsername = '13142841002'
+  const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => jsonResponse({ ...onboardResponse, boss_username: bossUsername }))
+  expectOnboardProjection(await onboardPlatformAdminTenantLoopback({
+    ...baseOptions, fetchImpl, input: { ...onboardInput, bossUsername }
+  }), { bossUsername })
+  expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body)).boss_username).toBe(bossUsername)
+})
+
+it('sends an empty slug when omitted or blank and returns the backend-generated slug', async () => {
+  for (const slug of [undefined, null, '', '   ']) {
+    const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => jsonResponse({ ...onboardResponse, slug: undefined, tenant_slug: 'c_ab12cd34' }))
+    expectOnboardProjection(await onboardPlatformAdminTenantLoopback({
+      ...baseOptions, fetchImpl, input: { ...onboardInput, slug }
+    }), { slug: 'c_ab12cd34' })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body)).slug).toBe('')
+  }
+})
+
+it('trims and lowercases manual slugs, including tenantSlug aliases', async () => {
+  for (const override of [
+    { slug: '  Demo_Co_01  ' },
+    { slug: undefined, tenantSlug: ' Demo_Co_01 ' },
+    { slug: undefined, tenant_slug: 'DEMO_CO_01' }
+  ]) {
+    const fetchImpl = vi.fn(async (_url: Parameters<typeof fetch>[0], _init?: RequestInit) => jsonResponse({ ...onboardResponse, slug: 'demo_co_01' }))
+    expectOnboardProjection(await onboardPlatformAdminTenantLoopback({
+      ...baseOptions, fetchImpl, input: { ...onboardInput, ...override }
+    }), { slug: 'demo_co_01' })
+    expect(JSON.parse(String(fetchImpl.mock.calls[0][1]?.body)).slug).toBe('demo_co_01')
+  }
+})
+
+it('rejects illegal or reserved backend slugs when auto-generating', async () => {
+  for (const slug of ['root', 'customer_u12', 'Bad_Slug', 'ab', '']) {
+    const fetchImpl = vi.fn(async () => jsonResponse({ ...onboardResponse, slug }))
+    const error = await onboardPlatformAdminTenantLoopback({
+      ...baseOptions, fetchImpl, input: { ...onboardInput, slug: '' }
+    }).catch((cause: unknown) => cause)
+    expect(error instanceof PlatformAdminBridgeError && error.code === 'platform_admin_unavailable').toBe(true)
+  }
 })
 
 it('normalizes omitted quota and blank agency and uses the longer onboarding timeout', async () => {
