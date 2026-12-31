@@ -469,7 +469,7 @@ export function readMultiUserRuntimeConfig(
     agentTaskTimeoutMs: parseIntEnv(env.ORCA_AGENT_TASK_TIMEOUT_MS, 900_000, 30_000, 3_600_000),
     subprocessMemLimitKb: parseMemoryLimitEnv(
       env.ORCA_SUBPROCESS_MEM_LIMIT_KB,
-      16_777_216,
+      0,
       131_072,
       67_108_864
     ),
