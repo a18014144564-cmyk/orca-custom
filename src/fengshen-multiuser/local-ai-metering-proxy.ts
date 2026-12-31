@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
 import type { DailyTokenQuotaGuard, UsageModelTier } from './concurrency-and-quota'
+import { sanitizeInferencePayloadToolOutputs } from './tool-output-guard'
 import {
   COMPANY_QUOTA_EXHAUSTED_MESSAGE,
   cloneDefaultModelComputeRates,
@@ -794,6 +795,7 @@ export class LocalAiMeteringProxy {
       requestedModel: tierKey
     })
     if (isCacheStickyEndpoint(normalizedPath)) {
+      sanitizeInferencePayloadToolOutputs(parsed)
       const slug = sanitizeStickyToken(user.tenantSlug) || 't'
       const responsesApi = isResponsesEndpoint(normalizedPath)
       if (!responsesApi && (typeof parsed.user !== 'string' || parsed.user.trim().length === 0)) {
