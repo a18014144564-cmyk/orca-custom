@@ -1,0 +1,210 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { DailyTokenQuotaGuard } from './concurrency-and-quota'
+import {
+  LocalAiMeteringProxy,
+  type UpstreamForwardFn,
+  type UpstreamForwardResponse
+} from './local-ai-metering-proxy'
+import {
+  DEFAULT_MAX_TOOL_OUTPUT_CHARS,
+  RENDER_LOOP_GUARD_MARKER,
+  SKILL_LOOP_GUARD_MARKER,
+  sanitizeInferencePayloadToolOutputs,
+  sanitizeToolOutputText
+} from './tool-output-guard'
+import type { FengshenUserContext } from './types'
+
+const cleanups: (() => Promise<void> | void)[] = []
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).toReversed()) {
+    await cleanup()
+  }
+})
+
+function makeUser(): FengshenUserContext {
+  return {
+    tenantId: 'tenant-1',
+    tenantSlug: 'demo-co',
+    userId: 12,
+    username: 'jiuteng',
+    role: 'owner',
+    roleCodes: ['boss'],
+    isBoss: true,
+    isSuperAdmin: false,
+    scopeMode: 'unrestricted',
+    allowedViews: [],
+    scopeHash: 'scope-hash'
+  }
+}
+
+describe('tool-output-guard', () => {
+  it('truncates oversized psql/bash tool output keeping head, tail, and LIMIT/aggregation hint', () => {
+    const header = 'biz_date | station_name | orders | revenue\n'
+    const filler = '2026-12-30 | station_row | 123 | 4567.89\n'.repeat(1200)
+    const footer = 'TOTAL_FOOTER_ROW: 49200 rows\n'
+    const huge = `${header}${filler}${footer}`
+    expect(huge.length).toBeGreaterThan(45_000)
+
+    const res = sanitizeToolOutputText(huge)
+    expect(res.truncated).toBe(true)
+    expect(res.omittedChars).toBeGreaterThan(30_000)
+    expect(res.text.length).toBeLessThan(DEFAULT_MAX_TOOL_OUTPUT_CHARS)
+    expect(res.text.startsWith(header)).toBe(true)
+    expect(res.text.endsWith(footer.trimStart())).toBe(true)
+    expect(res.text).toContain('LIMIT')
+    expect(res.text).toContain('GROUP BY')
+
+    // Deterministic and idempotent across turns (preserves prompt cache prefix)
+    const secondPass = sanitizeToolOutputText(res.text)
+    expect(secondPass.truncated).toBe(false)
+    expect(secondPass.text).toBe(res.text)
+  })
+
+  it('leaves normal <=10KB tool output untouched', () => {
+    const normal = 'station_name | orders\nmeiyuan | 520\n(1 row)\n'
+    const res = sanitizeToolOutputText(normal)
+    expect(res.truncated).toBe(false)
+    expect(res.loopGuardAdded).toBe(false)
+    expect(res.text).toBe(normal)
+  })
+
+  it('appends non-retryable stop-loop hint for pretty-report-renderer SIGTRAP / read-only failures', () => {
+    const sigtrapOut =
+      'Running ./render.sh --input /workspace/day.json\n' +
+      'BrowserType.launch: Target page, context or browser has been closed\n' +
+      '  - [pid=58] <process did exit: exitCode=null, signal=SIGTRAP>'
+    const res = sanitizeToolOutputText(sigtrapOut)
+    expect(res.loopGuardAdded).toBe(true)
+    expect(res.text).toContain(RENDER_LOOP_GUARD_MARKER)
+    expect(res.text).toContain('严禁再次执行 render.sh')
+
+    // Read-only output dir failure also triggers non-retryable hint
+    const roOut =
+      '{"ok": false, "error": "[Errno 30] Read-only file system: \'pretty-report-output\'"}'
+    const resRo = sanitizeToolOutputText(roOut)
+    expect(resRo.loopGuardAdded).toBe(true)
+    expect(resRo.text).toContain(RENDER_LOOP_GUARD_MARKER)
+
+    // Idempotent on subsequent turns
+    const again = sanitizeToolOutputText(res.text)
+    expect(again.loopGuardAdded).toBe(false)
+    expect(again.text).toBe(res.text)
+  })
+
+  it('appends non-retryable stop-loop hint for shared skill ripgrep execution failures', () => {
+    const res = sanitizeToolOutputText('Error: ripgrep execution failed')
+    expect(res.loopGuardAdded).toBe(true)
+    expect(res.text).toContain(SKILL_LOOP_GUARD_MARKER)
+    expect(res.text).not.toContain(RENDER_LOOP_GUARD_MARKER)
+  })
+
+  it('sanitizes Chat Completions messages and Responses API function_call_output without touching normal user/assistant prose', () => {
+    const hugeRow = 'col1|col2|col3|col4|col5|col6|col7|col8|col9|col10\n'.repeat(350)
+    const chatPayload: Record<string, unknown> = {
+      model: 'guanlan-simple',
+      messages: [
+        { role: 'user', content: hugeRow },
+        { role: 'assistant', content: hugeRow },
+        { role: 'tool', tool_call_id: 'call_1', content: hugeRow },
+        { role: 'tool', tool_call_id: 'call_2', content: 'ripgrep execution failed' }
+      ]
+    }
+    const chatSummary = sanitizeInferencePayloadToolOutputs(chatPayload)
+    expect(chatSummary).toEqual({ mutated: true, truncatedCount: 1, loopGuardHintsAdded: 1 })
+    const msgs = chatPayload.messages as Array<{ role: string; content: string }>
+    expect(msgs[0].content).toBe(hugeRow)
+    expect(msgs[1].content).toBe(hugeRow)
+    expect(msgs[2].content.length).toBeLessThan(DEFAULT_MAX_TOOL_OUTPUT_CHARS)
+    expect(msgs[2].content).toContain('LIMIT')
+    expect(msgs[3].content).toContain(SKILL_LOOP_GUARD_MARKER)
+
+    const respPayload: Record<string, unknown> = {
+      model: 'guanlan-ultra',
+      input: [
+        { role: 'user', content: hugeRow },
+        { type: 'function_call_output', call_id: 'fc_1', output: hugeRow },
+        {
+          type: 'function_call_output',
+          call_id: 'fc_2',
+          output: '{"ok": false, "retryable": false, "fallback_action": "stop_and_reply_text"}'
+        }
+      ]
+    }
+    const respSummary = sanitizeInferencePayloadToolOutputs(respPayload)
+    expect(respSummary).toEqual({ mutated: true, truncatedCount: 1, loopGuardHintsAdded: 1 })
+    const inputs = respPayload.input as Array<Record<string, unknown>>
+    expect(inputs[0].content).toBe(hugeRow)
+    expect(String(inputs[1].output).length).toBeLessThan(DEFAULT_MAX_TOOL_OUTPUT_CHARS)
+    expect(String(inputs[2].output)).toContain(RENDER_LOOP_GUARD_MARKER)
+  })
+
+  it('keeps all regex literals in tool-output-guard.ts strictly pure ASCII', () => {
+    const src = readFileSync(join(__dirname, 'tool-output-guard.ts'), 'utf8')
+    const regexLines = src.split(/\r?\n/).filter((line) => /^\s*\/.*\/[gimsuy]*\s*$/.test(line))
+    expect(regexLines.length).toBeGreaterThan(0)
+    for (const line of regexLines) {
+      for (let i = 0; i < line.length; i += 1) {
+        expect(line.charCodeAt(i)).toBeLessThan(128)
+      }
+    }
+  })
+
+  it('wires tool output truncation and loop guard end-to-end inside LocalAiMeteringProxy', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'orca-tool-guard-'))
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }))
+    const forwardedBodies: Array<Record<string, unknown>> = []
+    const forward: UpstreamForwardFn = async (args) => {
+      forwardedBodies.push(JSON.parse(args.body.toString('utf8')) as Record<string, unknown>)
+      const resp: UpstreamForwardResponse = {
+        status: 200,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+        body: Buffer.from(JSON.stringify({ id: 'ok', choices: [], usage: { total_tokens: 12 } }))
+      }
+      return resp
+    }
+    const proxy = new LocalAiMeteringProxy({
+      tenantAiKey: 'sk-master-test',
+      upstreamBaseUrl: 'http://127.0.0.1:3010/v1',
+      quotaGuard: new DailyTokenQuotaGuard(root, 5_000_000),
+      upstreamForward: forward
+    })
+    const started = await proxy.start({ port: 0 })
+    cleanups.push(() => proxy.stop())
+    const user = makeUser()
+    const { token } = proxy.mintUserToken(user)
+    const hugePsql = 'HEADER_LINE\n' + 'row_payload_value_1234567890\n'.repeat(800) + 'TAIL_LINE\n'
+
+    const resp = await fetch(`${started.baseUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        model: 'guanlan-simple',
+        stream: false,
+        messages: [
+          { role: 'user', content: '查昨日盈亏并出图' },
+          { role: 'tool', tool_call_id: 'c1', content: hugePsql },
+          {
+            role: 'tool',
+            tool_call_id: 'c2',
+            content: './render.sh failed: signal=SIGTRAP'
+          }
+        ]
+      })
+    })
+    expect(resp.status).toBe(200)
+    expect(forwardedBodies).toHaveLength(1)
+    const sentMessages = forwardedBodies[0].messages as Array<{ role: string; content: string }>
+    expect(sentMessages[1].content.length).toBeLessThan(DEFAULT_MAX_TOOL_OUTPUT_CHARS)
+    expect(sentMessages[1].content).toContain('HEADER_LINE')
+    expect(sentMessages[1].content).toContain('TAIL_LINE')
+    expect(sentMessages[1].content).toContain('LIMIT')
+    expect(sentMessages[2].content).toContain(RENDER_LOOP_GUARD_MARKER)
+  })
+})
