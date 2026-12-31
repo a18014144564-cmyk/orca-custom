@@ -525,6 +525,8 @@ export function buildBwrapSpawnSpec(args: {
     '--new-session',
     '--tmpfs',
     '/tmp',
+    '--tmpfs',
+    '/dev/shm',
     '--clearenv'
   ]
 
@@ -680,10 +682,11 @@ export function buildBwrapSpawnSpec(args: {
       ]
     : [args.program, ...args.programArgs]
 
-  // Two-layer memory protection: ulimit -v caps virtual address space (default 16 GB, which
-  // accommodates Node 24 V8 Wasm ~10 GB PROT_NONE guard pages used by fetch/undici while still
-  // blocking runaway VA allocation), and NODE_OPTIONS=--max-old-space-size caps the real V8
-  // physical heap; both complement systemd cgroup MemoryMax. Explicit '0' disables ulimit -v.
+  // Physical memory is enforced by systemd cgroup MemoryMax (tenant runtime unit) plus
+  // NODE_OPTIONS=--max-old-space-size (V8 physical heap cap). ulimit -v (RLIMIT_AS) caps only
+  // virtual address reservations and causes Chromium/headless-shell PartitionAlloc + V8 guard
+  // pages (>16 GB PROT_NONE at ~131 MB real RSS) to crash immediately with SIGTRAP, so it
+  // defaults to disabled (0) and remains opt-in via ORCA_SUBPROCESS_MEM_LIMIT_KB.
   const memKb = args.config.subprocessMemLimitKb
   if (memKb > 0) {
     bwrapArgs.push(

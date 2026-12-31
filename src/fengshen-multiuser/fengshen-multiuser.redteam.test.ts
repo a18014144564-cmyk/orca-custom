@@ -206,15 +206,14 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
     expect(() => assertUserWorkspaceWithinQuota(mgrLayout.workspaceDir, 1)).toThrow(/超过上限/)
   })
 
-  it('Node 24 memory regression: defaults to 16 GB ulimit -v (V8 Wasm guard pages) plus NODE_OPTIONS --max-old-space-size=1024 V8 heap cap', () => {
+  it('Chromium/Node 24 memory regression: omits ulimit -v by default (avoids PartitionAlloc/V8 PROT_NONE SIGTRAP), mounts isolated /dev/shm, and enforces NODE_OPTIONS --max-old-space-size=1024', () => {
     const tenantRoot = makeTenantDir()
     const config = readMultiUserRuntimeConfig({
       ORCA_MANAGED_MULTI_USER: '1',
       ORCA_TENANT_ROOT: tenantRoot,
       ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
     })
-    expect(config.subprocessMemLimitKb).toBe(16_777_216)
-    expect(config.subprocessMemLimitKb).toBeGreaterThanOrEqual(12 * 1024 * 1024)
+    expect(config.subprocessMemLimitKb).toBe(0)
     expect(config.subprocessNodeMaxOldSpaceMb).toBe(1024)
 
     const wrapped = buildBwrapSpawnSpec({
@@ -227,7 +226,11 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
       platform: 'linux',
       pathExists: () => true
     })
-    expect(wrapped.args.join(' ')).toContain('ulimit -v 16777216')
+    const joined = wrapped.args.join(' ')
+    expect(joined).not.toContain('ulimit -v')
+    expect(joined).toContain('--unshare-net')
+    expect(joined).toContain('--unshare-ipc')
+    expect(joined).toContain('--tmpfs /dev/shm')
     const nodeOptionsIdx = wrapped.args.indexOf('NODE_OPTIONS')
     expect(nodeOptionsIdx).toBeGreaterThan(0)
     expect(wrapped.args[nodeOptionsIdx - 1]).toBe('--setenv')
@@ -235,7 +238,7 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
     expect(wrapped.env.NODE_OPTIONS).toBe('--max-old-space-size=1024')
   })
 
-  it('ORCA_SUBPROCESS_MEM_LIMIT_KB: explicit 0 disables ulimit -v; negative/invalid never silently disable; values clamp to [131072, 67108864]', () => {
+  it('ORCA_SUBPROCESS_MEM_LIMIT_KB: defaults/invalid/0 keep ulimit -v disabled; explicit positive opt-in clamps to [131072, 67108864] and injects ulimit -v', () => {
     const tenantRoot = makeTenantDir()
     const baseEnv = {
       ORCA_MANAGED_MULTI_USER: '1',
@@ -243,29 +246,30 @@ describe('Fengshen Multi-User Red/Blue Adversarial Security Suite', () => {
       ORCA_INTERNAL_HMAC_SECRET: HMAC_SECRET
     }
 
-    const zeroConfig = readMultiUserRuntimeConfig({
+    for (const raw of ['0', '-1', 'abc', '']) {
+      expect(
+        readMultiUserRuntimeConfig({ ...baseEnv, ORCA_SUBPROCESS_MEM_LIMIT_KB: raw })
+          .subprocessMemLimitKb
+      ).toBe(0)
+    }
+
+    const optInConfig = readMultiUserRuntimeConfig({
       ...baseEnv,
-      ORCA_SUBPROCESS_MEM_LIMIT_KB: '0'
+      ORCA_SUBPROCESS_MEM_LIMIT_KB: '16777216'
     })
-    expect(zeroConfig.subprocessMemLimitKb).toBe(0)
-    const zeroWrapped = buildBwrapSpawnSpec({
+    expect(optInConfig.subprocessMemLimitKb).toBe(16_777_216)
+    const optInWrapped = buildBwrapSpawnSpec({
       program: '/usr/bin/opencode',
       programArgs: ['--version'],
       baseEnv: { PATH: '/usr/bin:/bin' },
       user: STATION_MGR,
-      config: zeroConfig,
+      config: optInConfig,
       seatDatabaseUrl: 'postgresql://ro_demo_co_u42:pw42@127.0.0.1:5432/fs_db_demo',
       platform: 'linux',
       pathExists: () => true
     })
-    expect(zeroWrapped.args.join(' ')).not.toContain('ulimit -v')
+    expect(optInWrapped.args.join(' ')).toContain('ulimit -v 16777216')
 
-    for (const raw of ['-1', 'abc', '']) {
-      expect(
-        readMultiUserRuntimeConfig({ ...baseEnv, ORCA_SUBPROCESS_MEM_LIMIT_KB: raw })
-          .subprocessMemLimitKb
-      ).toBe(16_777_216)
-    }
     expect(
       readMultiUserRuntimeConfig({ ...baseEnv, ORCA_SUBPROCESS_MEM_LIMIT_KB: '999999999' })
         .subprocessMemLimitKb
