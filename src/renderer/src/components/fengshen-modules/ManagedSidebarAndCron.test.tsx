@@ -296,37 +296,47 @@ function makeQuota(canManageTeam: boolean, used: number, cap: number | null): Us
   return {
     period: 'today',
     canManageTeam,
+    unit: 'compute_points',
     tierBreakdown: null,
+    tierBreakdownPoints: null,
     leaderboard: null,
     company: {
       monthlyQuota: cap,
+      monthlyQuotaPoints: cap,
       usedToday: used,
       usedMonth: used,
+      usedTodayPoints: used,
+      usedMonthPoints: used,
       requestsToday: 2,
       requestsMonth: 2,
       remainingMonth: remaining,
+      remainingMonthPoints: remaining,
       usagePercent: cap === null ? null : (used / cap) * 100,
       quotaExceededMonth: false
     },
     personal: {
       dailyCap: cap,
+      dailyCapPoints: cap,
       usedToday: used,
       usedMonth: used,
+      usedTodayPoints: used,
+      usedMonthPoints: used,
       requestsToday: 2,
       requestsMonth: 2,
       remainingToday: remaining,
+      remainingTodayPoints: remaining,
       capExceededToday: false
     }
   }
 }
 describe('侧边栏账号与额度进度融合卡', () => {
   it.each([
-    [true, 60000, 100000, '本月余 4 万', '60%', 'bg-emerald-500'],
-    [true, 80000, 100000, '本月余 2 万', '80%', 'bg-[#EA580C]'],
-    [true, 100000, 100000, '本月余 0', '100%', 'bg-red-500'],
-    [true, 0, null, '本月不限量 · 充裕', null, null],
-    [false, 25000, 50000, '今日余 2.5 万', '50%', 'bg-emerald-500'],
-    [false, 0, null, '今日不限量 · 充裕', null, null]
+    [true, 320, 2000, '剩余 1,680 / 2,000', '16%', 'bg-emerald-500'],
+    [true, 1600, 2000, '剩余 400 / 2,000', '80%', 'bg-[#EA580C]'],
+    [true, 2000, 2000, '剩余 0 / 2,000', '100%', 'bg-red-500'],
+    [true, 0, null, '观澜算力 · 不限量', null, null],
+    [false, 100, 200, '剩余 100 / 200', '50%', 'bg-emerald-500'],
+    [false, 0, null, '观澜算力 · 不限量', null, null]
   ] as const)(
     '根据权限 %s、已用 %s 与上限 %s 静默显示余量',
     async (manager, used, cap, label, percent, color) => {

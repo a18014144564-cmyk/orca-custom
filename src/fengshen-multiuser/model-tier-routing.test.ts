@@ -27,8 +27,21 @@ type ForwardCall = {
   body: Buffer
 }
 
-const DEFAULT_SIMPLE_MODELS = ['Deepseek-V4.1-Flash-1214', 'Deepseek-v4.1-flash-1017']
-const DEFAULT_PRO_MODELS = ['Qwen4-Max', 'DeepSeek-V4-Pro']
+const DEFAULT_SIMPLE_MODELS = [
+  'Deepseek-V4.1-Flash-1214',
+  'Deepseek-v4.1-flash-1017',
+  'Qwen3.8-Flash',
+  'Ling-3.1-flash',
+  'Ling-3.2-air',
+  'TokenSwitch-Standard'
+]
+const DEFAULT_PRO_MODELS = [
+  'Qwen4-Max',
+  'Kimi-K3.1-Pro',
+  'TokenSwitch-Confidential',
+  'MiniMax-M4',
+  'Step-5'
+]
 const DEFAULT_ULTRA_MODELS = ['TokenSwitch-Ultra']
 
 const cleanups: (() => Promise<void> | void)[] = []
@@ -174,6 +187,22 @@ describe('model tier route configuration', () => {
     })
     config.modelTierRoutes['guanlan-simple']?.push('polluted-model')
     expect(DEFAULT_MODEL_TIER_ROUTES['guanlan-simple']).toEqual(DEFAULT_SIMPLE_MODELS)
+    expect(DEFAULT_MODEL_TIER_ROUTES['guanlan-simple']).toHaveLength(6)
+    expect(DEFAULT_MODEL_TIER_ROUTES['guanlan-pro']).toHaveLength(5)
+    expect(DEFAULT_MODEL_TIER_ROUTES['guanlan-ultra']).toEqual(['TokenSwitch-Ultra'])
+    const allDefaultModels = Object.values(DEFAULT_MODEL_TIER_ROUTES).flat()
+    expect(allDefaultModels).toHaveLength(12)
+    for (const disabled of [
+      'GLM-5.4',
+      'GLM-5.3-Flash',
+      'MiniMax-M3.1-Flash',
+      'TokenSwitch-Pro',
+      'Qwen3.8-Max',
+      'DeepSeek-Flash',
+      'DeepSeek-V4-Pro'
+    ]) {
+      expect(allDefaultModels).not.toContain(disabled)
+    }
     expect(readMultiUserRuntimeConfig({}).modelTierRoutes['guanlan-simple']).toEqual(
       DEFAULT_SIMPLE_MODELS
     )
@@ -281,14 +310,14 @@ describe('LocalAiMeteringProxy model tier routing', () => {
     expect([0, 1, 2, 3].map((i) => forwardedModel(calls, i))).toEqual([
       'Deepseek-V4.1-Flash-1214',
       'Deepseek-v4.1-flash-1017',
-      'Deepseek-V4.1-Flash-1214',
-      'Deepseek-v4.1-flash-1017'
+      'Qwen3.8-Flash',
+      'Ling-3.1-flash'
     ])
     expect([4, 5, 6, 7].map((i) => forwardedModel(calls, i))).toEqual([
       'Qwen4-Max',
-      'DeepSeek-V4-Pro',
-      'Qwen4-Max',
-      'DeepSeek-V4-Pro'
+      'Kimi-K3.1-Pro',
+      'TokenSwitch-Confidential',
+      'MiniMax-M4'
     ])
   })
 
@@ -312,7 +341,40 @@ describe('LocalAiMeteringProxy model tier routing', () => {
     const res = await postChat(baseUrl, token, { model: 'guanlan-simple', messages: [] })
     expect(res.status).toBe(429)
     expect((await readJsonResponse(res)).error).toBe('all_limited')
+    expect(calls).toHaveLength(DEFAULT_SIMPLE_MODELS.length)
+  })
+
+  it('auto-switches to the backup model when upstream returns 404 for an unmapped model', async () => {
+    const { calls, forward } = recordingForward([
+      jsonResponse(404, { error: { message: 'Not Found' } }),
+      OK_UPSTREAM
+    ])
+    const { baseUrl, token } = await startProxy({ forward })
+    const res = await postChat(baseUrl, token, { model: 'guanlan-simple', messages: [] })
+    expect(res.status).toBe(200)
+    await res.text()
     expect(calls).toHaveLength(2)
+    expect(forwardedModel(calls, 0)).toBe(DEFAULT_SIMPLE_MODELS[0])
+    expect(forwardedModel(calls, 1)).toBe(DEFAULT_SIMPLE_MODELS[1])
+  })
+
+  it('auto-switches to the backup model when upstream wraps MPE-001 provider error in HTTP 400', async () => {
+    const { calls, forward } = recordingForward([
+      jsonResponse(400, {
+        error: {
+          message: 'event: error\ndata: {"error":{"message":"模型提供方错误","code":"MPE-001"}}',
+          type: 'upstream_error'
+        }
+      }),
+      OK_UPSTREAM
+    ])
+    const { baseUrl, token } = await startProxy({ forward })
+    const res = await postChat(baseUrl, token, { model: 'guanlan-simple', messages: [] })
+    expect(res.status).toBe(200)
+    await res.text()
+    expect(calls).toHaveLength(2)
+    expect(forwardedModel(calls, 0)).toBe(DEFAULT_SIMPLE_MODELS[0])
+    expect(forwardedModel(calls, 1)).toBe(DEFAULT_SIMPLE_MODELS[1])
   })
 
   it('auto-switches to the backup model on 503', async () => {
@@ -331,14 +393,14 @@ describe('LocalAiMeteringProxy model tier routing', () => {
 
   it('passes through the last 5xx without infinite retries when all candidates fail', async () => {
     const { calls, forward } = recordingForward([
-      jsonResponse(503, { error: 'first_down' }),
+      ...DEFAULT_SIMPLE_MODELS.slice(0, -1).map(() => jsonResponse(503, { error: 'first_down' })),
       jsonResponse(503, { error: 'last_down' })
     ])
     const { baseUrl, token } = await startProxy({ forward })
     const res = await postChat(baseUrl, token, { model: 'guanlan-simple', messages: [] })
     expect(res.status).toBe(503)
     expect((await readJsonResponse(res)).error).toBe('last_down')
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(DEFAULT_SIMPLE_MODELS.length)
   })
 
   it('auto-switches to the backup model when the first upstream connection throws', async () => {
@@ -362,7 +424,7 @@ describe('LocalAiMeteringProxy model tier routing', () => {
     expect(res.status).toBe(502)
     const payload = await readJsonResponse(res)
     expect(payload.code).toBe('upstream_unreachable')
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(DEFAULT_SIMPLE_MODELS.length)
   })
 
   it('returns the friendly Chinese 402 quota message immediately without retrying', async () => {
@@ -432,6 +494,73 @@ describe('LocalAiMeteringProxy model tier routing', () => {
     expect(calls).toHaveLength(2)
     expect(forwardedModel(calls, 0)).toBe('Custom-A')
     expect(forwardedModel(calls, 1)).toBe('Custom-B')
+  })
+
+  it('forwards stable sticky cache key and user id across turns with identical system prefix', async () => {
+    const { calls, forward } = recordingForward([OK_UPSTREAM, OK_UPSTREAM])
+    const { baseUrl, token } = await startProxy({ forward })
+    const staticSystem = '你是观澜经营参谋，请严格遵循企业数据权限边界。'
+    for (const userText of ['今天达成怎么样？', '再按站点拆一下超时原因']) {
+      const res = await postChat(baseUrl, token, {
+        model: 'guanlan-ultra',
+        messages: [
+          { role: 'system', content: staticSystem },
+          { role: 'user', content: userText }
+        ]
+      })
+      expect(res.status).toBe(200)
+      await res.text()
+    }
+    expect(calls).toHaveLength(2)
+    const firstBody = parseBodyJson(callAt(calls, 0).body)
+    const secondBody = parseBodyJson(callAt(calls, 1).body)
+    expect(firstBody.model).toBe('TokenSwitch-Ultra')
+    expect(secondBody.model).toBe('TokenSwitch-Ultra')
+    expect(firstBody.user).toBe('gl_demo-co_u101')
+    expect(secondBody.user).toBe('gl_demo-co_u101')
+    expect(typeof firstBody.prompt_cache_key).toBe('string')
+    expect(firstBody.prompt_cache_key).toBe(secondBody.prompt_cache_key)
+    expect(callAt(calls, 0).headers['X-Session-Id']).toBe(firstBody.prompt_cache_key)
+    expect(callAt(calls, 1).headers['X-Session-Id']).toBe(secondBody.prompt_cache_key)
+  })
+
+  it('folds /v1/responses instructions into developer input message without stream_options for Ultra cache hits', async () => {
+    const { calls, forward } = recordingForward([OK_UPSTREAM, OK_UPSTREAM])
+    const { baseUrl, token } = await startProxy({ forward })
+    const staticSystem = '你是观澜经营参谋，请严格遵循企业数据权限边界与经营诊断五段式结构。'
+    for (const userText of ['今天达成怎么样？', '再按站点拆一下超时原因']) {
+      const res = await fetch(`${baseUrl}/v1/responses`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Session-Id': 'sess-ultra-42'
+        },
+        body: JSON.stringify({
+          model: 'guanlan-ultra',
+          stream: true,
+          instructions: staticSystem,
+          input: [{ role: 'user', content: userText }]
+        })
+      })
+      expect(res.status).toBe(200)
+      await res.text()
+    }
+    expect(calls).toHaveLength(2)
+    const firstBody = parseBodyJson(callAt(calls, 0).body)
+    const secondBody = parseBodyJson(callAt(calls, 1).body)
+    expect(firstBody.model).toBe('TokenSwitch-Ultra')
+    expect(firstBody.instructions).toBeUndefined()
+    expect(firstBody.stream_options).toBeUndefined()
+    expect(firstBody.user).toBeUndefined()
+    expect(Array.isArray(firstBody.input)).toBe(true)
+    expect((firstBody.input as Array<Record<string, unknown>>)[0]).toEqual({
+      role: 'developer',
+      content: staticSystem
+    })
+    expect(firstBody.prompt_cache_key).toBe('gl_demo-co_u101_sess-ultra-42')
+    expect(secondBody.prompt_cache_key).toBe('gl_demo-co_u101_sess-ultra-42')
+    expect(callAt(calls, 0).headers['X-Session-Id']).toBe('gl_demo-co_u101_sess-ultra-42')
   })
 })
 

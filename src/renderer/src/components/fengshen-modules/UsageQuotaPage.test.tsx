@@ -74,26 +74,36 @@ function makeSummary(canManageTeam = true, period: UsagePeriod = 'today'): Usage
   return {
     period,
     canManageTeam,
+    unit: 'compute_points',
     personal: {
       usedToday: 3200,
       usedMonth: 125000,
+      usedTodayPoints: 200,
+      usedMonthPoints: 625,
       requestsToday: 3,
       requestsMonth: 45,
       dailyCap: 3200,
+      dailyCapPoints: 200,
       remainingToday: 0,
+      remainingTodayPoints: 0,
       capExceededToday: true
     },
     company: {
       monthlyQuota: 1_000_000,
+      monthlyQuotaPoints: 2000,
       usedToday: 50000,
       usedMonth: 800000,
+      usedTodayPoints: 120,
+      usedMonthPoints: 320,
       requestsToday: 12,
       requestsMonth: 240,
       remainingMonth: 200000,
-      usagePercent: 80,
+      remainingMonthPoints: 1680,
+      usagePercent: 16,
       quotaExceededMonth: false
     },
     tierBreakdown: { simple: 30000, pro: 12500, ultra: 7500, other: 0 },
+    tierBreakdownPoints: { simple: 60, pro: 40, ultra: 20, other: 0 },
     leaderboard: [
       {
         rank: 1,
@@ -101,8 +111,10 @@ function makeSummary(canManageTeam = true, period: UsagePeriod = 'today'): Usage
         displayName: `小李 ${technicalDetails}`,
         requests: 5,
         used: 25000,
+        usedPoints: 80,
         sharePercent: 50,
         dailyCap: 25000,
+        dailyCapPoints: 80,
         isCapExceeded: true
       },
       {
@@ -111,8 +123,10 @@ function makeSummary(canManageTeam = true, period: UsagePeriod = 'today'): Usage
         displayName: '王小红',
         requests: 3,
         used: 12000,
-        sharePercent: 24,
+        usedPoints: 40,
+        sharePercent: 25,
         dailyCap: null,
+        dailyCapPoints: null,
         isCapExceeded: false
       }
     ]
@@ -133,7 +147,7 @@ afterEach(() => {
   cleanup()
 })
 
-describe('额度统计入口', () => {
+describe('观澜算力入口', () => {
   it.each([{ role: 'employee' }, { role: 'owner', is_boss: true }, { is_superadmin: true }])(
     '允许员工、老板和超管从侧栏进入：%j',
     async (summary) => {
@@ -141,18 +155,18 @@ describe('额度统计入口', () => {
       rpc.mockResolvedValue(makeSummary())
       render(<ManagedSidebarNav />)
       await screen.findByTestId('sidebar-quota-entry')
-      expect(screen.queryByRole('button', { name: '额度统计' })).toBeNull()
+      expect(screen.queryByRole('button', { name: '观澜算力' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: /管理与配置/ }))
-      fireEvent.click(screen.getByRole('button', { name: '额度统计' }))
+      fireEvent.click(screen.getByRole('button', { name: '观澜算力' }))
       expect(appStoreActions.setActiveView).toHaveBeenCalledWith('activity')
     }
   )
 
-  it('运维协管没有入口，直接切到额度视图也只打开参谋页', async () => {
+  it('运维协管没有入口，直接切到算力视图也只打开参谋页', async () => {
     user.mockReturnValue({ role: 'ops_readonly' })
     const sidebar = render(<ManagedSidebarNav />)
     fireEvent.click(screen.getByRole('button', { name: /管理与配置/ }))
-    expect(screen.queryByRole('button', { name: '额度统计' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '观澜算力' })).toBeNull()
     expect(screen.queryByTestId('sidebar-quota-entry')).toBeNull()
     expect(screen.getByRole('button', { name: '平台运维' })).toBeTruthy()
     act(() => setUsageQuotaSummaryForTest(makeSummary()))
@@ -161,70 +175,80 @@ describe('额度统计入口', () => {
     activeView.mockReturnValue('activity')
     render(<ManagedGuanlanShell />)
     expect(await screen.findByText('参谋页')).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: /额度/ })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /观澜算力/ })).toBeNull()
     expect(rpc).not.toHaveBeenCalled()
   })
 
-  it('员工进入额度视图后加载页面', async () => {
+  it('员工进入算力视图后加载页面', async () => {
     rpc.mockResolvedValue(makeSummary(false))
     activeView.mockReturnValue('activity')
     render(<ManagedGuanlanShell />)
-    expect(await screen.findByRole('heading', { name: '我的额度' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '我的观澜算力' })).toBeTruthy()
     expect(rpc).toHaveBeenCalledWith('fengshen.usage.summary', { period: 'today' })
   })
 })
 
-describe('额度统计', () => {
-  it('员工只看到个人额度与公司状态，并在不限量时隐藏进度条', async () => {
+describe('观澜算力', () => {
+  it('员工只看到个人观澜算力与公司状态，并在不限量时隐藏进度条', async () => {
     const response = makeSummary(false)
     rpc.mockResolvedValueOnce(response).mockResolvedValueOnce({
       ...response,
       personal: {
         ...response.personal,
         dailyCap: null,
+        dailyCapPoints: null,
         remainingToday: null,
+        remainingTodayPoints: null,
         capExceededToday: false
       },
-      company: { ...response.company, monthlyQuota: null, remainingMonth: null, usagePercent: null }
+      company: {
+        ...response.company,
+        monthlyQuota: null,
+        monthlyQuotaPoints: null,
+        remainingMonth: null,
+        remainingMonthPoints: null,
+        usagePercent: null
+      }
     })
     render(<UsageQuotaPage />)
-    expect(await screen.findByRole('heading', { name: '我的额度' })).toBeTruthy()
-    for (const name of ['我的今日已用', '我的今日剩余额度', '我的本月累计已用', '本公司额度状态']) {
+    expect(await screen.findByRole('heading', { name: '我的观澜算力' })).toBeTruthy()
+    for (const name of ['我的今日消耗', '我的今日观澜算力', '我的本月累计消耗', '本公司观澜算力状态']) {
       expect(screen.getByRole('heading', { name })).toBeTruthy()
     }
-    expect(screen.getByText('12.5 万额度')).toBeTruthy()
+    expect(screen.getByText('剩余 0 / 200')).toBeTruthy()
+    expect(screen.getByText('625 点')).toBeTruthy()
     expect(screen.getByText('45 次对话')).toBeTruthy()
-    expect(screen.getByText('今日已达上限，可联系管理员调额')).toBeTruthy()
-    expect(screen.getByText('额度充裕')).toBeTruthy()
-    const progress = screen.getByRole('progressbar', { name: '今日个人额度使用占比' })
+    expect(screen.getByText('今日观澜算力已达上限，可联系管理员调整上限')).toBeTruthy()
+    expect(screen.getByText('算力充裕')).toBeTruthy()
+    const progress = screen.getByRole('progressbar', { name: '今日个人观澜算力占比' })
     expect(progress.getAttribute('aria-valuenow')).toBe('100')
     expect(progress.firstElementChild?.className).toContain('bg-red-500')
-    expect(screen.queryByRole('heading', { name: /团队成员排行|参谋模式消耗占比/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /调额|本月/ })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /团队观澜算力排行|各模式观澜算力消耗/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /调整上限|本月/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
-    expect(await screen.findByText('公司没有设置每月额度上限。')).toBeTruthy()
+    expect(await screen.findByText('公司暂未设置每月观澜算力上限。')).toBeTruthy()
     expect(screen.getAllByText('不限量').length).toBeGreaterThan(0)
     expect(screen.queryByRole('progressbar')).toBeNull()
     expect(rpc).toHaveBeenCalledTimes(2)
   })
 
   it.each([
-    [60, 400000, false, '额度充裕', 'bg-emerald-500'],
-    [70, 300000, false, '额度充裕', 'bg-[#EA580C]'],
-    [90, 100000, false, '额度紧张', 'bg-red-500'],
+    [60, 800, false, '算力充裕', 'bg-emerald-500'],
+    [70, 600, false, '算力充裕', 'bg-[#EA580C]'],
+    [90, 200, false, '算力紧张', 'bg-red-500'],
     [100, 0, false, '当月已用尽', 'bg-red-500'],
-    [60, 400000, true, '当月已用尽', 'bg-red-500']
+    [60, 800, true, '当月已用尽', 'bg-red-500']
   ] as const)(
     '公司占比 %s%%、余量 %s、已超额 %s 时显示 %s',
-    async (usagePercent, remainingMonth, quotaExceededMonth, label, color) => {
+    async (usagePercent, remainingMonthPoints, quotaExceededMonth, label, color) => {
       const summary = makeSummary()
       rpc.mockResolvedValue({
         ...summary,
-        company: { ...summary.company, usagePercent, remainingMonth, quotaExceededMonth }
+        company: { ...summary.company, usagePercent, remainingMonthPoints, quotaExceededMonth }
       })
       render(<UsageQuotaPage />)
       expect(await screen.findByText(label)).toBeTruthy()
-      const progress = screen.getByRole('progressbar', { name: '本月额度使用占比' })
+      const progress = screen.getByRole('progressbar', { name: '本月观澜算力使用占比' })
       expect(progress.getAttribute('aria-valuenow')).toBe(String(usagePercent))
       expect(progress.firstElementChild?.className).toContain(color)
     }
@@ -236,32 +260,40 @@ describe('额度统计', () => {
       .mockResolvedValueOnce(makeSummary())
       .mockResolvedValueOnce({
         ...month,
-        company: { ...month.company, monthlyQuota: null, remainingMonth: null, usagePercent: null },
-        tierBreakdown: { simple: 0, pro: 0, ultra: 0, other: 9000 }
+        company: {
+          ...month.company,
+          monthlyQuota: null,
+          monthlyQuotaPoints: null,
+          remainingMonth: null,
+          remainingMonthPoints: null,
+          usagePercent: null
+        },
+        tierBreakdownPoints: { simple: 0, pro: 0, ultra: 0, other: 12 }
       })
-      .mockResolvedValueOnce({ ...month, tierBreakdown: null, leaderboard: [] })
+      .mockResolvedValueOnce({ ...month, tierBreakdown: null, tierBreakdownPoints: null, leaderboard: [] })
     render(<UsageQuotaPage />)
-    expect(screen.getByRole('heading', { name: '额度统计' })).toBeTruthy()
-    const heroHeading = await screen.findByRole('heading', { name: '公司本月剩余额度' })
+    expect(screen.getByRole('heading', { name: '观澜算力' })).toBeTruthy()
+    const heroHeading = await screen.findByRole('heading', { name: '公司本月观澜算力' })
     const hero = within(heroHeading.closest('section') ?? heroHeading)
-    expect(hero.getByText('20 万额度')).toBeTruthy()
-    for (const metric of ['今日团队已用', '本月累计已用', '12 次对话', '240 次对话']) {
+    expect(hero.getByText('剩余 1,680 / 2,000')).toBeTruthy()
+    for (const metric of ['今日团队消耗', '本月累计消耗', '12 次对话', '240 次对话']) {
       expect(hero.getByText(metric)).toBeTruthy()
     }
-    expect(screen.getByRole('heading', { name: '参谋模式消耗占比' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: '各模式观澜算力消耗' })).toBeTruthy()
     for (const name of ['观澜 · 简单', '观澜 · 高级', '观澜 · 旗舰']) {
       expect(screen.getByText(name)).toBeTruthy()
     }
     expect(screen.queryByText('其他')).toBeNull()
     expect(screen.queryByRole('table')).toBeNull()
-    const list = within(screen.getByRole('region', { name: '团队成员排行' }))
+    const list = within(screen.getByRole('region', { name: '团队观澜算力排行' }))
     expect(list.getByText('1').className).toContain('bg-[#FFF4ED]')
     expect(list.getByText('成员 1')).toBeTruthy()
     expect(list.getByText('王小红')).toBeTruthy()
     expect(list.getByText('5 次对话')).toBeTruthy()
+    expect(list.getByText('消耗算力 80 点')).toBeTruthy()
     expect(list.getByText('每日不限量')).toBeTruthy()
     expect(list.getByText('今日已达上限').className).toContain('bg-[#FFF4ED]')
-    expect(list.getAllByRole('button', { name: '调额' })).toHaveLength(2)
+    expect(list.getAllByRole('button', { name: '调整上限' })).toHaveLength(2)
     expectPlainLanguage()
 
     fireEvent.click(screen.getByRole('button', { name: '本月' }))
@@ -277,7 +309,7 @@ describe('额度统计', () => {
     expect(rpc).toHaveBeenLastCalledWith('fengshen.usage.summary', { period: 'month' })
   })
 
-  it('快捷档位和整数校验，保存失败不泄露信息，成功刷新并同步同屏侧栏', async () => {
+  it('快捷档位和算力校验，保存失败不泄露信息，成功刷新并同步同屏侧栏', async () => {
     const response = makeSummary()
     const [member] = response.leaderboard ?? []
     if (!member) {
@@ -291,77 +323,79 @@ describe('额度统计', () => {
       </>
     )
     const entry = await screen.findByTestId('sidebar-quota-entry')
-    expect(entry.textContent).toContain('本月余 20 万')
-    const [edit] = screen.getAllByRole('button', { name: '调额' })
+    expect(entry.textContent).toContain('剩余 1,680 / 2,000')
+    const [edit] = screen.getAllByRole('button', { name: '调整上限' })
     if (!edit) {
-      throw new Error('缺少调额按钮')
+      throw new Error('缺少调整上限按钮')
     }
     fireEvent.click(edit)
-    const dialog = screen.getByRole('dialog', { name: '调整每日限额' })
+    const dialog = screen.getByRole('dialog', { name: '调整每日观澜算力上限' })
     const modal = within(dialog)
     expect(dialog.className.split(' ')).toEqual(
       expect.arrayContaining(['fixed', 'inset-0', 'm-auto', 'rounded-2xl'])
     )
     expect(modal.getByText('成员：成员 1')).toBeTruthy()
-    const presets = within(modal.getByRole('group', { name: '快捷限额' }))
+    const presets = within(modal.getByRole('group', { name: '快捷上限' }))
     expect(presets.getAllByRole('button').map((button) => button.textContent)).toEqual([
       '不限量',
-      '5 万',
-      '10 万',
-      '20 万',
-      '50 万'
+      '50 点',
+      '100 点',
+      '200 点',
+      '500 点'
     ])
-    const input = modal.getByRole<HTMLInputElement>('textbox', { name: '自定义限额（整数额度）' })
+    const input = modal.getByRole<HTMLInputElement>('textbox', { name: '自定义每日上限（点）' })
     const save = modal.getByRole('button', { name: '保存' })
     expect(save.className).toContain('bg-[#EA580C]')
     rpc.mockClear()
-    for (const value of ['1.5', '9007199254740992']) {
+    for (const value of ['0', '9007199254740992']) {
       fireEvent.change(input, { target: { value } })
       fireEvent.click(save)
-      expect(modal.getByRole('alert').textContent).toBe('请输入有效的整数额度，或选择不限量。')
+      expect(modal.getByRole('alert').textContent).toBe(
+        '请输入有效的每日观澜算力上限（1 以上正数），或选择不限量。'
+      )
     }
     expect(rpc).not.toHaveBeenCalled()
-    const preset = presets.getByRole('button', { name: '20 万' })
+    const preset = presets.getByRole('button', { name: '200 点' })
     fireEvent.click(preset)
     expect(preset.getAttribute('aria-pressed')).toBe('true')
     expect(preset.className).toContain('bg-[#FFF4ED]')
-    expect(input.value).toBe('200000')
+    expect(input.value).toBe('200')
     rpc.mockRejectedValueOnce(new Error(technicalDetails))
     fireEvent.click(save)
-    expect((await modal.findByRole('alert')).textContent).toBe('每日限额暂时未能保存，请重试。')
+    expect((await modal.findByRole('alert')).textContent).toBe('每日上限暂时未能保存，请重试。')
     expect(rpc).toHaveBeenNthCalledWith(1, 'fengshen.usage.setEmployeeDailyCap', {
       targetUserId: 42,
-      dailyCap: 200000
+      dailyCapPoints: 200
     })
     expectPlainLanguage()
 
     rpc.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({
       ...response,
-      company: { ...response.company, remainingMonth: 125000, usagePercent: 87.5 },
-      leaderboard: [{ ...member, dailyCap: 123456, isCapExceeded: false }]
+      company: { ...response.company, remainingMonthPoints: 1500, usagePercent: 25 },
+      leaderboard: [{ ...member, dailyCapPoints: 350, isCapExceeded: false }]
     })
-    fireEvent.change(input, { target: { value: '123456' } })
+    fireEvent.change(input, { target: { value: '350' } })
     fireEvent.click(save)
-    expect(await screen.findByText('日限 12.3456 万额度')).toBeTruthy()
+    expect(await screen.findByText('每日上限 350 点')).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(rpc).toHaveBeenNthCalledWith(2, 'fengshen.usage.setEmployeeDailyCap', {
       targetUserId: 42,
-      dailyCap: 123456
+      dailyCapPoints: 350
     })
     expect(rpc).toHaveBeenNthCalledWith(3, 'fengshen.usage.summary', { period: 'today' })
-    expect(within(entry).getByText('本月余 12.5 万')).toBeTruthy()
-    expect(within(entry).getByText('87.5%')).toBeTruthy()
+    expect(within(entry).getByText('剩余 1,500 / 2,000')).toBeTruthy()
+    expect(within(entry).getByText('25%')).toBeTruthy()
   })
 
   it('读取失败只显示中文提示，刷新可以恢复', async () => {
     rpc.mockRejectedValueOnce(new Error(technicalDetails)).mockResolvedValueOnce(makeSummary())
     render(<UsageQuotaPage />)
     expect((await screen.findByRole('alert')).textContent).toBe(
-      '额度统计暂时无法读取，请点击刷新重试。'
+      '观澜算力暂时无法读取，请点击刷新重试。'
     )
     expectPlainLanguage()
     fireEvent.click(screen.getByRole('button', { name: '刷新' }))
-    expect(await screen.findByText('额度充裕')).toBeTruthy()
+    expect(await screen.findByText('算力充裕')).toBeTruthy()
     expect(screen.queryByRole('alert')).toBeNull()
   })
 })

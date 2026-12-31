@@ -229,7 +229,9 @@ describe('AI gateway failover', () => {
       'candidate-a',
       'candidate-b'
     ])
-    expect(recordUsage.mock.calls).toEqual([[user, 17]])
+    expect(recordUsage.mock.calls).toEqual([
+      [user, 17, expect.any(Date), 'other', expect.any(Number)]
+    ])
     expect(proxy.getUpstreamHealth()).toEqual({
       hasFallback: false,
       activeGateway: 'primary',
@@ -264,7 +266,9 @@ describe('AI gateway failover', () => {
       },
       body: primary?.body
     })
-    expect(recordUsage.mock.calls).toEqual([[user, 17]])
+    expect(recordUsage.mock.calls).toEqual([
+      [user, 17, expect.any(Date), 'other', expect.any(Number)]
+    ])
     expect(proxy.getUpstreamHealth()).toMatchObject({
       primaryConsecutiveFailures: 1,
       failoverSwitchCount: 1,
@@ -314,7 +318,9 @@ describe('AI gateway failover', () => {
       stream_options: { include_usage: true }
     })
     expect(forward).toHaveBeenCalledTimes(2)
-    expect(recordUsage.mock.calls).toEqual([[user, 17]])
+    expect(recordUsage.mock.calls).toEqual([
+      [user, 17, expect.any(Date), 'other', expect.any(Number)]
+    ])
     expect(proxy.getUpstreamHealth().failoverSwitchCount).toBe(1)
   })
 
@@ -350,7 +356,10 @@ describe('AI gateway failover', () => {
       `${PRIMARY_URL}/chat/completions?test=1`,
       `${FALLBACK_URL}chat/completions?test=1`
     ])
-    expect(recordUsage.mock.calls).toEqual([[user, 17], [user, 17]])
+    expect(recordUsage.mock.calls).toEqual([
+      [user, 17, expect.any(Date), 'other', expect.any(Number)],
+      [user, 17, expect.any(Date), 'other', expect.any(Number)]
+    ])
   })
 
   it('returns the original friendly 402 without replaying or charging', async () => {
@@ -398,7 +407,9 @@ describe('AI gateway failover', () => {
     }
     expect(await reader.read()).toEqual({ value: undefined, done: true })
     expect(forward).toHaveBeenCalledTimes(1)
-    expect(recordUsage.mock.calls).toEqual([[user, 17]])
+    expect(recordUsage.mock.calls).toEqual([
+      [user, 17, expect.any(Date), 'other', expect.any(Number)]
+    ])
     expect(proxy.getUpstreamHealth().failoverSwitchCount).toBe(0)
   })
 

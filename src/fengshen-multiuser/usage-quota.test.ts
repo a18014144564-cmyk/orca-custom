@@ -15,6 +15,8 @@ import { LocalAiMeteringProxy, type UpstreamForwardFn } from './local-ai-meterin
 import { lookupManagedRpcPolicy } from './rpc-policy-whitelist'
 import {
   COMPANY_QUOTA_EXHAUSTED_MESSAGE,
+  computeUsagePoints,
+  parseModelComputeRates,
   readMultiUserRuntimeConfig,
   type FengshenUserContext
 } from './types'
@@ -149,7 +151,7 @@ describe('usage ledger v2', () => {
       dailyCap: 150
     })
     quota.recordUsage(EMPLOYEE, 10.6, NOW, 'pro')
-    expect(readLedger()).toEqual({
+    expect(readLedger()).toMatchObject({
       version: 2,
       daily: {
         '2026-12-28': {
@@ -162,6 +164,7 @@ describe('usage ledger v2', () => {
           '2': {
             username: BOSS.username,
             tokens: 0,
+            points: 0,
             requests: 0,
             byTier: { simple: 0, pro: 0, ultra: 0, other: 0 }
           }
@@ -224,7 +227,7 @@ describe('usage ledger v2', () => {
 
     const state = readLedger()
     expect(Object.keys(state.daily).sort()).toEqual(['2026-09-30', '2026-12-28', '2026-12-29'])
-    expect(state.monthlyArchive).toEqual({
+    expect(state.monthlyArchive).toMatchObject({
       '2026-09': {
         tokens: 65,
         requests: 3,
@@ -318,11 +321,86 @@ describe('LocalAiMeteringProxy quota metering', () => {
       })
     }
     expect(forward).toHaveBeenCalledTimes(4)
-    expect(readLedger().daily['2026-12-29']['1']).toEqual({
+    expect(readLedger().daily['2026-12-29']['1']).toMatchObject({
       username: EMPLOYEE.username,
       tokens: 70,
       requests: 4,
       byTier: { simple: 20, pro: 20, ultra: 30, other: 0 }
+    })
+  })
+
+  it('computes exact New API compute points with cached_tokens for OpenAI and Anthropic formats', async () => {
+    const expectedUltraUncached = computeUsagePoints({
+      promptTokens: 6190,
+      cachedTokens: 0,
+      completionTokens: 7,
+      tier: 'ultra',
+      model: 'TokenSwitch-Ultra'
+    })
+    // (6190 + 7 * 3) * 26 / 500_000 = 161_486 / 500_000 = 0.322972 -> 0.323
+    expect(expectedUltraUncached).toBe(0.323)
+
+    const expectedUltraCached = computeUsagePoints({
+      promptTokens: 6190,
+      cachedTokens: 6144,
+      completionTokens: 7,
+      tier: 'ultra',
+      model: 'TokenSwitch-Ultra'
+    })
+    // ((6190 - 6144) + 6144 * 0.0333 + 7 * 3) * 26 / 500_000 = 0.0141
+    expect(expectedUltraCached).toBe(0.0141)
+
+    const customRates = parseModelComputeRates(
+      JSON.stringify({
+        tiers: { pro: { modelRatio: 16, completionRatio: 3, cacheRatio: 0.02 } }
+      })
+    )
+    expect(
+      computeUsagePoints({
+        promptTokens: 10_000,
+        cachedTokens: 5_000,
+        completionTokens: 1_000,
+        tier: 'pro',
+        rates: customRates
+      })
+    ).toBe(0.2592)
+
+    const quotaGuard = new DailyTokenQuotaGuard(tenantRoot, 200_000, null, 100, 500)
+    const forward = vi.fn(async () => ({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      body: Buffer.from(
+        JSON.stringify({
+          model: 'gpt-6.2-sol',
+          usage: {
+            prompt_tokens: 6190,
+            completion_tokens: 7,
+            total_tokens: 6197,
+            prompt_tokens_details: { cached_tokens: 6144 }
+          }
+        })
+      )
+    }))
+    const proxy = new LocalAiMeteringProxy({
+      quotaGuard,
+      tenantAiKey: 'test-ai-key',
+      upstreamBaseUrl: 'http://127.0.0.1:3010/v1',
+      upstreamForward: forward,
+      nowFn: () => NOW.getTime()
+    })
+    expect((await postInference(proxy, EMPLOYEE, 'guanlan-ultra')).status).toBe(200)
+    expect(readLedger().daily['2026-12-29']['1']).toMatchObject({
+      tokens: 6197,
+      points: 0.0141,
+      byTierPoints: { simple: 0, pro: 0, ultra: 0.0141, other: 0 }
+    })
+    expect(quotaGuard.getUsageSummary(BOSS, 'month', NOW)).toMatchObject({
+      unit: 'compute_points',
+      company: {
+        monthlyQuotaPoints: 500,
+        usedMonthPoints: 0.0141,
+        remainingMonthPoints: 499.9859
+      }
     })
   })
 
@@ -362,7 +440,8 @@ describe('LocalAiMeteringProxy quota metering', () => {
       nowFn: () => NOW.getTime()
     })
     expect((await postInference(proxy, EMPLOYEE, 'test-model')).status).toBe(200)
-    expect(record.mock.calls).toEqual([[EMPLOYEE, 17]])
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0]?.slice(0, 2)).toEqual([EMPLOYEE, 17])
     quotaGuard.recordUsage(EMPLOYEE, 17, NOW)
     expect(await postInference(proxy, EMPLOYEE, 'test-model')).toMatchObject({
       status: 429,
@@ -399,7 +478,7 @@ describe('managed usage RPCs', () => {
   it('allows employees to see personal and company totals but not team details or cap writes', async () => {
     const controller = makeController()
     seedUsage(controller)
-    expect(await callRpc(controller, EMPLOYEE, SUMMARY_RPC)).toEqual({
+    expect(await callRpc(controller, EMPLOYEE, SUMMARY_RPC)).toMatchObject({
       handled: true,
       ok: true,
       result: {

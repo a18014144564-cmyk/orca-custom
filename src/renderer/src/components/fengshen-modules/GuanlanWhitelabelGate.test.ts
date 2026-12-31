@@ -77,7 +77,7 @@ describe('UI error sanitization', () => {
   it.each([
     '财务那边暂未提供',
     '当前账号密码不正确。',
-    '本公司当月参谋对话额度已用尽（模板广场常用报表仍可正常查询），请联系企业管理员补充额度'
+    '本公司当月观澜算力已用尽（常用数据看板仍可正常查询），请联系企业管理员补充算力'
   ])('preserves business copy: %s', (message) => {
     expect(sanitizeUiErrorMessage(message)).toBe(message)
   })

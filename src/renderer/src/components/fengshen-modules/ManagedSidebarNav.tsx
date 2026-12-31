@@ -687,7 +687,7 @@ export function ManagedSidebarNav({
   ]
   if (adminTier !== 'ops_readonly') {
     adminNavItems.push({
-      label: '额度统计',
+      label: '观澜算力',
       icon: Gauge,
       prefetchView: 'activity',
       selected: activeView === 'activity',

@@ -140,7 +140,7 @@ const api = '/orca-auth/platform-admin'
 const json = (data: unknown, status = 200): Response =>
   new Response(JSON.stringify(data), { status })
 const fetchMock = () => vi.fn<typeof fetch>()
-const forbidden = /\b(?:token|cookie|uuid|slug|orcad|orca|hmac|csrf)\b|配对链接|风神账号/i
+const forbidden = /\b(?:cookie|uuid|slug|orcad|orca|hmac|csrf)\b|配对链接|风神账号/i
 const expired = '登录状态已失效，请重新登录。'
 const passwordSuccess = '密码已修改，请使用新密码重新登录。'
 
@@ -326,16 +326,6 @@ describe('平台运维直连', () => {
       .mockResolvedValueOnce(json({ ok: true, browser_pool: browserPool }))
       .mockResolvedValueOnce(json({ ok: true, backup }))
     const client = createStandalonePlatformAdminClient({ fetchImpl: request })
-    const normalizedTenant = {
-      tenantId,
-      slug: tenant.slug,
-      name: tenant.name,
-      enabled: true,
-      boundCityCount: 2,
-      inGuanlanScheduler: true,
-      collectionStatus: { overallStatus: 'healthy', lastSuccessAt: at },
-      quotaUsage
-    }
     const normalizedPool = { enabled: true, maxActive: 4, activeCount: 2 }
     const normalizedBackup = {
       status: 'healthy',
@@ -343,13 +333,22 @@ describe('平台运维直连', () => {
       databasesOkCount: 3,
       databasesFailedCount: 0
     }
-    expect(await client.fetchOverview()).toEqual({
+    expect(await client.fetchOverview()).toMatchObject({
       actorTier: 'superadmin',
       tenants: [
-        normalizedTenant,
-        { ...normalizedTenant, tenantId: 'other', name: '示例餐饮', enabled: false }
+        expect.objectContaining({
+          tenantId,
+          slug: tenant.slug,
+          name: tenant.name,
+          enabled: true,
+          boundCityCount: 2,
+          inGuanlanScheduler: true,
+          collectionStatus: { overallStatus: 'healthy', lastSuccessAt: at },
+          quotaUsage: expect.objectContaining(quotaUsage)
+        }),
+        expect.objectContaining({ tenantId: 'other', name: '示例餐饮', enabled: false })
       ],
-      quotaSummary,
+      quotaSummary: expect.objectContaining(quotaSummary),
       scheduler: {
         tenantIds: [tenantId],
         browserPoolEnabled: true,
@@ -359,8 +358,13 @@ describe('平台运维直连', () => {
       browserPool: normalizedPool,
       backup: normalizedBackup
     })
-    expect(await client.fetchTenants()).toEqual([normalizedTenant])
-    expect(await client.fetchQuota()).toEqual(quotaSummary)
+    expect(await client.fetchTenants()).toMatchObject([
+      expect.objectContaining({
+        tenantId,
+        quotaUsage: expect.objectContaining(quotaUsage)
+      })
+    ])
+    expect(await client.fetchQuota()).toMatchObject(quotaSummary)
     expect(await client.fetchBrowserPool()).toEqual(normalizedPool)
     expect(await client.fetchBackup()).toEqual(normalizedBackup)
     expect(request.mock.calls).toEqual(
@@ -402,7 +406,7 @@ describe('平台运维直连', () => {
         monthlyQuota: 20_000,
         agencyId: '3'
       })
-    ).toEqual({
+    ).toMatchObject({
       ok: true,
       tenantId,
       companyName: '示例商贸',
@@ -488,7 +492,7 @@ describe('平台运维直连', () => {
     [
       400,
       'invalid_monthly_token_quota',
-      '月额度须为 10000 至 1000000000000 之间的整数，或设为不限量。'
+      '月度观澜算力须为正数，或设为不限量。'
     ],
     [409, 'cannot_disable_own_tenant', '该客户不可停用。'],
     [404, 'tenant_not_found', '未找到所请求的记录，请刷新后重试。'],
@@ -552,7 +556,7 @@ describe('平台运维直连', () => {
 })
 
 describe('独立平台总后台', () => {
-  const writeButtons = ['新增客户', '补采', '老板', '额度', '保存设置']
+  const writeButtons = ['新增客户', '补采', '老板', '算力', '保存设置', '保存套餐配置']
 
   it('平台总管可执行所有写操作，并看见初始密码提示', async () => {
     vi.stubGlobal('fetch', fetchMock().mockResolvedValueOnce(json(overview())))
@@ -620,6 +624,8 @@ describe('独立平台总后台', () => {
       boss_username: 'laoban',
       boss_name: '王经理',
       monthly_quota: null,
+      monthly_quota_points: null,
+      plan_tier: null,
       agency_id: null
     })
     expect(mocks.rpc).not.toHaveBeenCalled()

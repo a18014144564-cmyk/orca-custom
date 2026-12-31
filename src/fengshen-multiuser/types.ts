@@ -56,6 +56,9 @@ export type MultiUserRuntimeConfig = {
   cronHourlyMaxJitterSec: number
   dailyTokenSoftCap: number
   monthlyTokenQuota?: number | null
+  dailyComputeSoftCap: number | null
+  monthlyComputeQuota?: number | null
+  modelComputeRates: ModelComputeRateConfig
   subprocessTimeoutMs: number
   agentTaskTimeoutMs: number
   subprocessMemLimitKb: number
@@ -74,7 +77,200 @@ export type MultiUserRuntimeConfig = {
 }
 
 export const COMPANY_QUOTA_EXHAUSTED_MESSAGE =
-  '本公司当月参谋对话额度已用尽（模板广场常用报表仍可正常查询），请联系企业管理员补充额度'
+  '本公司当月观澜算力已用尽（常用数据看板仍可正常查询），请联系企业管理员补充算力'
+
+export const QUOTA_PER_COMPUTE_POINT = 500_000
+
+export type ComputeRateTier = 'simple' | 'pro' | 'ultra' | 'other'
+
+export type ModelComputeRate = {
+  modelRatio: number
+  completionRatio: number
+  cacheRatio: number
+}
+
+export type ModelComputeRateConfig = {
+  tiers: Record<ComputeRateTier, ModelComputeRate>
+  models: Record<string, ModelComputeRate>
+}
+
+export const DEFAULT_TIER_COMPUTE_RATES: Readonly<
+  Record<ComputeRateTier, Readonly<ModelComputeRate>>
+> = {
+  simple: { modelRatio: 1.2, completionRatio: 4.0, cacheRatio: 0.02 },
+  pro: { modelRatio: 16.0, completionRatio: 3.0, cacheRatio: 0.0333 },
+  ultra: { modelRatio: 26.0, completionRatio: 3.0, cacheRatio: 0.0333 },
+  other: { modelRatio: 1.2, completionRatio: 4.0, cacheRatio: 0.02 }
+}
+
+export function cloneDefaultModelComputeRates(): ModelComputeRateConfig {
+  return {
+    tiers: {
+      simple: { ...DEFAULT_TIER_COMPUTE_RATES.simple },
+      pro: { ...DEFAULT_TIER_COMPUTE_RATES.pro },
+      ultra: { ...DEFAULT_TIER_COMPUTE_RATES.ultra },
+      other: { ...DEFAULT_TIER_COMPUTE_RATES.other }
+    },
+    models: {}
+  }
+}
+
+function parseSingleComputeRate(
+  raw: unknown,
+  fallback: Readonly<ModelComputeRate>
+): ModelComputeRate | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return null
+  }
+  const obj = raw as Record<string, unknown>
+  const readPos = (value: unknown, def: number): number | null => {
+    if (value === undefined || value === null) {
+      return def
+    }
+    const n = Number(value)
+    return Number.isFinite(n) && n >= 0 && n <= 10_000 ? n : null
+  }
+  const modelRatio = readPos(obj.modelRatio ?? obj.model_ratio, fallback.modelRatio)
+  const completionRatio = readPos(
+    obj.completionRatio ?? obj.completion_ratio,
+    fallback.completionRatio
+  )
+  const cacheRatio = readPos(obj.cacheRatio ?? obj.cache_ratio, fallback.cacheRatio)
+  if (
+    modelRatio === null ||
+    modelRatio <= 0 ||
+    completionRatio === null ||
+    cacheRatio === null
+  ) {
+    return null
+  }
+  return { modelRatio, completionRatio, cacheRatio }
+}
+
+const TIER_RATE_ALIASES: Record<string, ComputeRateTier> = {
+  simple: 'simple',
+  'guanlan-simple': 'simple',
+  pro: 'pro',
+  'guanlan-pro': 'pro',
+  ultra: 'ultra',
+  'guanlan-ultra': 'ultra',
+  other: 'other'
+}
+
+export function parseModelComputeRates(raw: string | undefined): ModelComputeRateConfig {
+  const base = cloneDefaultModelComputeRates()
+  if (!raw || raw.trim().length === 0) {
+    return base
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw.trim())
+  } catch {
+    return base
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return base
+  }
+  const root = parsed as Record<string, unknown>
+  const tierSource =
+    root.tiers && typeof root.tiers === 'object' && !Array.isArray(root.tiers)
+      ? (root.tiers as Record<string, unknown>)
+      : root
+  for (const [key, value] of Object.entries(tierSource)) {
+    const tier = TIER_RATE_ALIASES[key.trim().toLowerCase()]
+    if (!tier) {
+      continue
+    }
+    const rate = parseSingleComputeRate(value, DEFAULT_TIER_COMPUTE_RATES[tier])
+    if (rate) {
+      base.tiers[tier] = rate
+    }
+  }
+  const modelSource =
+    root.models && typeof root.models === 'object' && !Array.isArray(root.models)
+      ? (root.models as Record<string, unknown>)
+      : root
+  for (const [key, value] of Object.entries(modelSource)) {
+    const trimmed = key.trim()
+    if (!trimmed || trimmed === 'tiers' || trimmed === 'models') {
+      continue
+    }
+    if (TIER_RATE_ALIASES[trimmed.toLowerCase()]) {
+      continue
+    }
+    const rate = parseSingleComputeRate(value, DEFAULT_TIER_COMPUTE_RATES.other)
+    if (rate) {
+      base.models[trimmed] = rate
+    }
+  }
+  return base
+}
+
+export function resolveModelComputeRate(
+  tier: ComputeRateTier,
+  model?: string,
+  rates: ModelComputeRateConfig = cloneDefaultModelComputeRates()
+): ModelComputeRate {
+  const trimmed = model?.trim()
+  if (trimmed) {
+    const exact = rates.models[trimmed]
+    if (exact) {
+      return exact
+    }
+    const lower = trimmed.toLowerCase()
+    for (const [k, v] of Object.entries(rates.models)) {
+      if (k.toLowerCase() === lower) {
+        return v
+      }
+    }
+  }
+  return rates.tiers[tier] ?? DEFAULT_TIER_COMPUTE_RATES[tier] ?? DEFAULT_TIER_COMPUTE_RATES.other
+}
+
+export function roundComputePoints(points: number): number {
+  if (!Number.isFinite(points) || points <= 0) {
+    return 0
+  }
+  return Math.round(points * 10_000) / 10_000
+}
+
+export function computeUsagePoints(args: {
+  promptTokens: number
+  cachedTokens?: number
+  completionTokens: number
+  tier: ComputeRateTier
+  model?: string
+  rates?: ModelComputeRateConfig
+}): number {
+  const prompt = Number.isFinite(args.promptTokens) && args.promptTokens > 0 ? args.promptTokens : 0
+  const cached =
+    Number.isFinite(args.cachedTokens) && (args.cachedTokens ?? 0) > 0
+      ? Math.min(prompt, args.cachedTokens ?? 0)
+      : 0
+  const completion =
+    Number.isFinite(args.completionTokens) && args.completionTokens > 0 ? args.completionTokens : 0
+  if (prompt === 0 && completion === 0) {
+    return 0
+  }
+  const rate = resolveModelComputeRate(args.tier, args.model, args.rates)
+  const nonCachedPrompt = Math.max(0, prompt - cached)
+  const quota =
+    (nonCachedPrompt + cached * rate.cacheRatio + completion * rate.completionRatio) *
+    rate.modelRatio
+  return roundComputePoints(quota / QUOTA_PER_COMPUTE_POINT)
+}
+
+export function estimateComputePointsFromTokens(
+  tokens: number,
+  tier: ComputeRateTier,
+  rates?: ModelComputeRateConfig
+): number {
+  if (!Number.isFinite(tokens) || tokens <= 0) {
+    return 0
+  }
+  const rate = resolveModelComputeRate(tier, undefined, rates)
+  return roundComputePoints((tokens * rate.modelRatio) / QUOTA_PER_COMPUTE_POINT)
+}
 
 export const SANDBOX_AI_PORT = 18080
 export const SANDBOX_EGRESS_PORT = 18081
@@ -92,8 +288,21 @@ export const DEFAULT_EGRESS_ALLOWLIST_HOSTS = [
 ]
 
 export const DEFAULT_MODEL_TIER_ROUTES: Readonly<Record<string, readonly string[]>> = {
-  'guanlan-simple': ['Deepseek-V4.1-Flash-1214', 'Deepseek-v4.1-flash-1017'],
-  'guanlan-pro': ['Qwen4-Max', 'DeepSeek-V4-Pro'],
+  'guanlan-simple': [
+    'Deepseek-V4.1-Flash-1214',
+    'Deepseek-v4.1-flash-1017',
+    'Qwen3.8-Flash',
+    'Ling-3.1-flash',
+    'Ling-3.2-air',
+    'TokenSwitch-Standard'
+  ],
+  'guanlan-pro': [
+    'Qwen4-Max',
+    'Kimi-K3.1-Pro',
+    'TokenSwitch-Confidential',
+    'MiniMax-M4',
+    'Step-5'
+  ],
   'guanlan-ultra': ['TokenSwitch-Ultra']
 }
 
@@ -197,6 +406,14 @@ export function readMultiUserRuntimeConfig(
 
   const rawMonthlyQuota = env.ORCA_MONTHLY_TOKEN_QUOTA?.trim() ?? ''
   const monthlyQuota = /^\d+$/.test(rawMonthlyQuota) ? Number(rawMonthlyQuota) : 0
+  const rawMonthlyCompute = env.ORCA_MONTHLY_COMPUTE_QUOTA?.trim() ?? ''
+  const parsedMonthlyCompute = /^\d+(?:\.\d{1,2})?$/.test(rawMonthlyCompute)
+    ? Number(rawMonthlyCompute)
+    : 0
+  const rawDailyCompute = env.ORCA_DAILY_COMPUTE_SOFT_CAP?.trim() ?? ''
+  const parsedDailyCompute = /^\d+(?:\.\d{1,2})?$/.test(rawDailyCompute)
+    ? Number(rawDailyCompute)
+    : 0
   const sandboxBridgeDir = (env.ORCA_SANDBOX_BRIDGE_DIR || '/opt/orca-runtime/sandbox').trim()
 
   return {
@@ -235,6 +452,19 @@ export function readMultiUserRuntimeConfig(
     dailyTokenSoftCap: parseIntEnv(env.ORCA_DAILY_TOKEN_SOFT_CAP, 200_000, 1_000, 100_000_000),
     monthlyTokenQuota:
       monthlyQuota > 0 ? Math.max(10_000, Math.min(1_000_000_000_000, monthlyQuota)) : null,
+    dailyComputeSoftCap:
+      parsedDailyCompute > 0
+        ? Math.max(1, Math.min(10_000_000, Math.round(parsedDailyCompute * 100) / 100))
+        : !env.ORCA_DAILY_TOKEN_SOFT_CAP && !env.ORCA_MONTHLY_TOKEN_QUOTA
+          ? 200
+          : parsedMonthlyCompute > 0
+            ? 200
+            : null,
+    monthlyComputeQuota:
+      parsedMonthlyCompute > 0
+        ? Math.max(1, Math.min(100_000_000, Math.round(parsedMonthlyCompute * 100) / 100))
+        : null,
+    modelComputeRates: parseModelComputeRates(env.ORCA_MODEL_COMPUTE_RATES),
     subprocessTimeoutMs: parseIntEnv(env.ORCA_SUBPROCESS_TIMEOUT_MS, 180_000, 5_000, 600_000),
     agentTaskTimeoutMs: parseIntEnv(env.ORCA_AGENT_TASK_TIMEOUT_MS, 900_000, 30_000, 3_600_000),
     subprocessMemLimitKb: parseMemoryLimitEnv(

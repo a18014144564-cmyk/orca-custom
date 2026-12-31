@@ -8,33 +8,45 @@ export type UsageMember = {
   displayName: string
   requests: number
   used: number
+  usedPoints?: number
   sharePercent: number
   dailyCap: number | null
+  dailyCapPoints?: number | null
   isCapExceeded: boolean
 }
 export type UsageSummary = {
   period: UsagePeriod
   canManageTeam: boolean
+  unit?: 'compute_points' | 'tokens'
   personal: {
     usedToday: number
     usedMonth: number
+    usedTodayPoints?: number
+    usedMonthPoints?: number
     requestsToday: number
     requestsMonth: number
     dailyCap: number | null
+    dailyCapPoints?: number | null
     remainingToday: number | null
+    remainingTodayPoints?: number | null
     capExceededToday: boolean
   }
   company: {
     monthlyQuota: number | null
+    monthlyQuotaPoints?: number | null
     usedToday: number
     usedMonth: number
+    usedTodayPoints?: number
+    usedMonthPoints?: number
     requestsToday: number
     requestsMonth: number
     remainingMonth: number | null
+    remainingMonthPoints?: number | null
     usagePercent: number | null
     quotaExceededMonth: boolean
   }
   tierBreakdown: { simple: number; pro: number; ultra: number; other: number } | null
+  tierBreakdownPoints?: { simple: number; pro: number; ultra: number; other: number } | null
   leaderboard: UsageMember[] | null
 }
 export type UsageQuotaStoreState = {
@@ -46,27 +58,80 @@ export type UsageQuotaStoreState = {
 }
 
 const wholeNumber = new Intl.NumberFormat('zh-CN')
-const tenThousands = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 })
-const compactTenThousands = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
+const pointsNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
+const finePointsNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+const compactPercent = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
+
+export function formatComputePoints(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) {
+    return '0'
+  }
+  if (value > 0 && value < 0.1) {
+    return finePointsNumber.format(Math.max(0.01, Math.round(value * 100) / 100))
+  }
+  return pointsNumber.format(Math.round(value * 10) / 10)
+}
+
+export function formatRemainingCompute(remaining: number, total: number): string {
+  return `剩余 ${formatComputePoints(remaining)} / ${formatComputePoints(total)}`
+}
 
 export function formatQuota(value: number): string {
-  return value >= 10_000
-    ? `${tenThousands.format(value / 10_000)} 万额度`
-    : `${wholeNumber.format(value)} 额度`
+  return formatComputePoints(value)
 }
 
 export function formatCompactQuota(value: number): string {
-  return value >= 10_000
-    ? `${compactTenThousands.format(value / 10_000)} 万`
-    : wholeNumber.format(value)
+  return formatComputePoints(value)
 }
 
 export function formatLimit(value: number | null): string {
-  return value === null ? '不限量' : formatQuota(value)
+  return value === null ? '不限量' : formatComputePoints(value)
 }
 
 export function formatPercent(value: number): string {
-  return `${compactTenThousands.format(value)}%`
+  return `${compactPercent.format(value)}%`
+}
+
+export function resolveSummaryComputeValues(summary: UsageSummary) {
+  const { personal, company } = summary
+  const usePoints =
+    summary.unit === 'compute_points' ||
+    company.monthlyQuotaPoints !== undefined ||
+    company.usedMonthPoints !== undefined ||
+    personal.usedTodayPoints !== undefined
+  const companyTotal = usePoints ? (company.monthlyQuotaPoints ?? null) : company.monthlyQuota
+  const companyUsedToday = usePoints ? (company.usedTodayPoints ?? 0) : company.usedToday
+  const companyUsedMonth = usePoints ? (company.usedMonthPoints ?? 0) : company.usedMonth
+  const companyRemaining =
+    companyTotal === null
+      ? null
+      : usePoints
+        ? (company.remainingMonthPoints ?? Math.max(0, companyTotal - companyUsedMonth))
+        : (company.remainingMonth ?? Math.max(0, companyTotal - companyUsedMonth))
+  const personalCap = usePoints ? (personal.dailyCapPoints ?? null) : personal.dailyCap
+  const personalUsedToday = usePoints ? (personal.usedTodayPoints ?? 0) : personal.usedToday
+  const personalUsedMonth = usePoints ? (personal.usedMonthPoints ?? 0) : personal.usedMonth
+  const personalRemainingToday =
+    personalCap === null
+      ? null
+      : usePoints
+        ? (personal.remainingTodayPoints ?? Math.max(0, personalCap - personalUsedToday))
+        : (personal.remainingToday ?? Math.max(0, personalCap - personalUsedToday))
+  const tierBreakdown = usePoints
+    ? (summary.tierBreakdownPoints ?? summary.tierBreakdown)
+    : summary.tierBreakdown
+  return {
+    usePoints,
+    companyTotal,
+    companyUsedToday,
+    companyUsedMonth,
+    companyRemaining,
+    personalCap,
+    personalUsedToday,
+    personalUsedMonth,
+    personalRemainingToday,
+    tierBreakdown
+  }
 }
 
 export function safeMemberName(name: string, rank: number): string {
@@ -92,24 +157,28 @@ export function computeDailyUsagePercent(used: number, cap: number | null): numb
 }
 
 export function resolveCompanyStatusBadge(company: UsageSummary['company']) {
-  if (company.monthlyQuota === null) {
-    return { label: '不限量', tone: 'neutral', detail: '公司没有设置每月额度上限。' } as const
+  const total =
+    company.monthlyQuotaPoints !== undefined ? company.monthlyQuotaPoints : company.monthlyQuota
+  const remaining =
+    company.monthlyQuotaPoints !== undefined ? company.remainingMonthPoints : company.remainingMonth
+  if (total === null) {
+    return { label: '不限量', tone: 'neutral', detail: '公司暂未设置每月观澜算力上限。' } as const
   }
-  if (company.quotaExceededMonth || company.remainingMonth === 0) {
+  if (company.quotaExceededMonth || remaining === 0) {
     return {
       label: '当月已用尽',
       tone: 'danger',
-      detail: '公司本月额度已用完，可联系管理员。'
+      detail: '本公司当月观澜算力已用尽，请联系企业管理员补充算力。'
     } as const
   }
   if ((company.usagePercent ?? 0) >= 90) {
     return {
-      label: '额度紧张',
+      label: '算力紧张',
       tone: 'warning',
-      detail: '公司本月额度快用完了，请按需使用。'
+      detail: '公司本月观澜算力余量偏紧，请按需使用。'
     } as const
   }
-  return { label: '额度充裕', tone: 'healthy', detail: '公司本月还有额度，可以继续使用。' } as const
+  return { label: '算力充裕', tone: 'healthy', detail: '公司本月观澜算力充裕，可正常使用。' } as const
 }
 
 type SidebarQuotaView =
@@ -124,26 +193,28 @@ type SidebarQuotaView =
 
 export function resolveSidebarQuotaView(summary: UsageSummary): SidebarQuotaView {
   const { canManageTeam, company, personal } = summary
-  const prefix = canManageTeam ? '本月' : '今日'
-  const cap = canManageTeam ? company.monthlyQuota : personal.dailyCap
+  const values = resolveSummaryComputeValues(summary)
+  const cap = canManageTeam ? values.companyTotal : values.personalCap
   if (cap === null) {
     return {
       unlimited: true,
-      label: `${prefix}不限量 · 充裕`,
+      label: '观澜算力 · 不限量',
       percentText: null,
       barPercent: null,
       tone: 'healthy'
     }
   }
-  const remaining = (canManageTeam ? company.remainingMonth : personal.remainingToday) ?? 0
+  const remaining = (canManageTeam ? values.companyRemaining : values.personalRemainingToday) ?? 0
   const rawPercent =
-    (canManageTeam ? company.usagePercent : computeDailyUsagePercent(personal.usedToday, cap)) ?? 0
+    (canManageTeam
+      ? company.usagePercent
+      : computeDailyUsagePercent(values.personalUsedToday, cap)) ?? 0
   const pct = Number.isFinite(rawPercent) ? rawPercent : 0
   const exceeded = canManageTeam ? company.quotaExceededMonth : personal.capExceededToday
   const exhausted = exceeded || remaining <= 0 || pct >= 100
   return {
     unlimited: false,
-    label: `${prefix}余 ${formatCompactQuota(remaining)}`,
+    label: formatRemainingCompute(remaining, cap),
     percentText: formatPercent(pct),
     barPercent: clampUsagePercent(pct),
     tone: exhausted ? 'danger' : pct >= 80 ? 'warning' : 'healthy'

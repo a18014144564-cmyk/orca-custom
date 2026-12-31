@@ -8,12 +8,13 @@ import {
 } from './UsageQuotaDialogAndList'
 import {
   clampUsagePercent,
-  formatLimit,
+  formatComputePoints,
   formatPercent,
-  formatQuota,
+  formatRemainingCompute,
   refreshUsageQuota,
   resolveCompanyStatusBadge,
   resolveSidebarQuotaView,
+  resolveSummaryComputeValues,
   useUsageQuotaStore
 } from './usage-quota-store'
 import type { UsageMember, UsagePeriod, UsageSummary } from './usage-quota-store'
@@ -35,29 +36,27 @@ type QuotaTone = keyof typeof badgeColors
 
 function QuotaBalance({
   title,
-  value,
+  primaryText,
   label,
   tone,
-  limit
+  subtext
 }: {
   title: string
-  value: number | null
+  primaryText: string
   label: string
   tone: QuotaTone
-  limit: string | null
+  subtext: string | null
 }): React.JSX.Element {
   return (
     <div className="min-w-0">
       <h2 className="text-sm font-medium text-[#555555]">{title}</h2>
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="min-w-0 break-words text-3xl font-semibold tabular-nums">
-          {formatLimit(value)}
-        </p>
+        <p className="min-w-0 break-words text-3xl font-semibold tabular-nums">{primaryText}</p>
         <span className={cn('rounded-full px-2 py-0.5 text-xs font-medium', badgeColors[tone])}>
           {label}
         </span>
       </div>
-      {limit === null ? null : <p className="mt-1 text-xs text-[#666666]">{limit}</p>}
+      {subtext === null ? null : <p className="mt-1 text-xs text-[#666666]">{subtext}</p>}
     </div>
   )
 }
@@ -74,7 +73,9 @@ function UsageMetric({
   return (
     <div className="min-w-0">
       <h3 className="text-sm text-[#555555]">{title}</h3>
-      <p className="mt-1 break-words text-lg font-semibold tabular-nums">{formatQuota(used)}</p>
+      <p className="mt-1 break-words text-lg font-semibold tabular-nums">
+        {formatComputePoints(used)} 点
+      </p>
       <p className="text-xs text-[#666666]">{wholeNumber.format(requests)} 次对话</p>
     </div>
   )
@@ -112,36 +113,46 @@ function QuotaProgress({
   )
 }
 
-function CompanyOverview({ company }: { company: UsageSummary['company'] }): React.JSX.Element {
+function CompanyOverview({ summary }: { summary: UsageSummary }): React.JSX.Element {
+  const { company } = summary
+  const values = resolveSummaryComputeValues(summary)
   const badge = resolveCompanyStatusBadge(company)
-  const limited = company.monthlyQuota !== null
+  const limited = values.companyTotal !== null
   const percent = company.usagePercent ?? 0
   return (
     <section className={cn(cardClass, 'sm:p-5')}>
       <div className="grid gap-4 md:grid-cols-2 md:items-center">
         <QuotaBalance
-          title="公司本月剩余额度"
-          value={limited ? (company.remainingMonth ?? 0) : null}
+          title="公司本月观澜算力"
+          primaryText={
+            limited
+              ? formatRemainingCompute(values.companyRemaining ?? 0, values.companyTotal!)
+              : '不限量'
+          }
           label={badge.label}
           tone={badge.tone}
-          limit={limited ? `月总额度：${formatLimit(company.monthlyQuota)}` : null}
+          subtext={
+            limited
+              ? `本月已用 ${formatComputePoints(values.companyUsedMonth)} · 占比 ${formatPercent(percent)}`
+              : `本月累计消耗 ${formatComputePoints(values.companyUsedMonth)} 点`
+          }
         />
         <div className="grid grid-cols-2 gap-3">
           <UsageMetric
-            title="今日团队已用"
-            used={company.usedToday}
+            title="今日团队消耗"
+            used={values.companyUsedToday}
             requests={company.requestsToday}
           />
           <UsageMetric
-            title="本月累计已用"
-            used={company.usedMonth}
+            title="本月累计消耗"
+            used={values.companyUsedMonth}
             requests={company.requestsMonth}
           />
         </div>
       </div>
       {limited ? (
         <QuotaProgress
-          label="本月额度使用占比"
+          label="本月观澜算力使用占比"
           percent={percent}
           exhausted={badge.tone === 'danger'}
         />
@@ -152,6 +163,7 @@ function CompanyOverview({ company }: { company: UsageSummary['company'] }): Rea
 
 function PersonalOverview({ summary }: { summary: UsageSummary }): React.JSX.Element {
   const { personal, company } = summary
+  const values = resolveSummaryComputeValues(summary)
   const quota = resolveSidebarQuotaView(summary)
   const badge = resolveCompanyStatusBadge(company)
   const exhausted = quota.tone === 'danger'
@@ -160,46 +172,54 @@ function PersonalOverview({ summary }: { summary: UsageSummary }): React.JSX.Ele
     : exhausted
       ? '今日已达上限'
       : quota.tone === 'warning'
-        ? '今日额度紧张'
+        ? '今日算力紧张'
         : '今日充裕'
   return (
     <>
       <section className={cn(cardClass, 'sm:p-5')}>
         <div className="grid gap-4 sm:grid-cols-2 sm:items-center">
           <QuotaBalance
-            title="我的今日剩余额度"
-            value={quota.unlimited ? null : (personal.remainingToday ?? 0)}
+            title="我的今日观澜算力"
+            primaryText={
+              quota.unlimited
+                ? '不限量'
+                : formatRemainingCompute(values.personalRemainingToday ?? 0, values.personalCap!)
+            }
             label={label}
             tone={quota.unlimited ? 'neutral' : quota.tone}
-            limit={quota.unlimited ? null : `今日限额：${formatLimit(personal.dailyCap)}`}
+            subtext={
+              quota.unlimited
+                ? `今日已用 ${formatComputePoints(values.personalUsedToday)} 点`
+                : `今日已用 ${formatComputePoints(values.personalUsedToday)} · 占比 ${quota.percentText}`
+            }
           />
           <UsageMetric
-            title="我的今日已用"
-            used={personal.usedToday}
+            title="我的今日消耗"
+            used={values.personalUsedToday}
             requests={personal.requestsToday}
           />
         </div>
         {quota.unlimited ? null : (
           <QuotaProgress
-            label="今日个人额度使用占比"
+            label="今日个人观澜算力占比"
             percent={quota.barPercent}
             exhausted={exhausted}
           />
         )}
         {exhausted ? (
-          <p className="mt-2 text-xs font-medium text-[#C2410C]">今日已达上限，可联系管理员调额</p>
+          <p className="mt-2 text-xs font-medium text-[#C2410C]">今日观澜算力已达上限，可联系管理员调整上限</p>
         ) : null}
       </section>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <section className={cardClass}>
           <UsageMetric
-            title="我的本月累计已用"
-            used={personal.usedMonth}
+            title="我的本月累计消耗"
+            used={values.personalUsedMonth}
             requests={personal.requestsMonth}
           />
         </section>
         <section className={cardClass}>
-          <h3 className="text-sm text-[#555555]">本公司额度状态</h3>
+          <h3 className="text-sm text-[#555555]">本公司观澜算力状态</h3>
           <p className="mt-1 text-lg font-semibold">{badge.label}</p>
           <p className="text-xs leading-5 text-[#666666]">{badge.detail}</p>
         </section>
@@ -229,13 +249,13 @@ export default function UsageQuotaPage(): React.JSX.Element {
       <div className="mx-auto flex max-w-6xl flex-col gap-4">
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold">{personal ? '我的额度' : '额度统计'}</h1>
+            <h1 className="text-xl font-semibold">{personal ? '我的观澜算力' : '观澜算力'}</h1>
             <p className="mt-1 text-sm text-[#666666]">
               {canManageTeam
-                ? '查看公司月度余量、参谋模式消耗与成员日限'
+                ? '查看公司本月观澜算力余量、各模式消耗与成员每日上限'
                 : personal
-                  ? '查看个人每日限额与本月使用进度'
-                  : '查看额度余量与使用进度'}
+                  ? '查看个人每日观澜算力上限与本月使用进度'
+                  : '查看观澜算力余量与使用进度'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -274,20 +294,26 @@ export default function UsageQuotaPage(): React.JSX.Element {
         </header>
         {loading ? (
           <p role="status" className="text-sm text-[#666666]">
-            正在读取额度统计…
+            正在读取观澜算力…
           </p>
         ) : null}
         {error ? (
           <p role="alert" className="text-sm text-red-700">
-            额度统计暂时无法读取，请点击刷新重试。
+            观澜算力暂时无法读取，请点击刷新重试。
           </p>
         ) : null}
         {visibleSummary ? (
           visibleSummary.canManageTeam ? (
             <>
-              <CompanyOverview company={visibleSummary.company} />
-              <UsageTierBreakdownCard breakdown={visibleSummary.tierBreakdown} />
-              <UsageLeaderboardCard members={visibleSummary.leaderboard} onEdit={setEditing} />
+              <CompanyOverview summary={visibleSummary} />
+              <UsageTierBreakdownCard
+                breakdown={resolveSummaryComputeValues(visibleSummary).tierBreakdown}
+              />
+              <UsageLeaderboardCard
+                members={visibleSummary.leaderboard}
+                usePoints={resolveSummaryComputeValues(visibleSummary).usePoints}
+                onEdit={setEditing}
+              />
             </>
           ) : (
             <PersonalOverview summary={visibleSummary} />

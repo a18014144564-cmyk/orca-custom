@@ -4,9 +4,8 @@ import { cn } from '@/lib/class-names'
 import { callFengshenRpc } from './fengshen-rpc-client'
 import {
   clampUsagePercent,
-  formatLimit,
+  formatComputePoints,
   formatPercent,
-  formatQuota,
   safeMemberName
 } from './usage-quota-store'
 import type { UsageMember, UsageSummary } from './usage-quota-store'
@@ -39,7 +38,7 @@ export function UsageTierBreakdownCard({
 
   return (
     <section className={cardClass}>
-      <h2 className="text-sm font-semibold">参谋模式消耗占比</h2>
+      <h2 className="text-sm font-semibold">各模式观澜算力消耗</h2>
       {total > 0 ? (
         <>
           <div aria-hidden className="my-3 flex h-3 overflow-hidden rounded-full bg-black/[0.05]">
@@ -57,7 +56,7 @@ export function UsageTierBreakdownCard({
                 <dd className="mt-1 break-words text-sm font-semibold tabular-nums">
                   {formatPercent(percent)}
                 </dd>
-                <dd className="break-words text-xs text-[#666666]">{formatQuota(used)}</dd>
+                <dd className="break-words text-xs text-[#666666]">{formatComputePoints(used)} 点</dd>
               </div>
             ))}
           </dl>
@@ -71,92 +70,103 @@ export function UsageTierBreakdownCard({
 
 export function UsageLeaderboardCard({
   members,
+  usePoints = true,
   onEdit
 }: {
   members: UsageMember[] | null
+  usePoints?: boolean
   onEdit: (member: UsageMember) => void
 }): React.JSX.Element {
   const titleId = useId()
   return (
     <section aria-labelledby={titleId} className={cardClass}>
-      <h2 id={titleId} className="text-sm font-semibold">
-        团队成员排行
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={titleId} className="text-sm font-semibold">
+          团队观澜算力排行
+        </h2>
+        <span className="text-xs text-[#666666]">消耗算力 · 占比 · 对话次数 · 每日上限（点）</span>
+      </div>
       {members?.length ? (
         <ul className="mt-2 divide-y divide-black/[0.06]">
-          {members.map((member) => (
-            <li
-              key={member.userId}
-              className="grid min-w-0 grid-cols-2 items-center gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <span
-                  className={cn(
-                    'flex min-w-7 shrink-0 items-center justify-center rounded-md px-1 py-1 text-xs font-semibold tabular-nums',
-                    member.rank === 1
-                      ? `border ${apricotClass}`
-                      : member.rank <= 3
-                        ? 'bg-black/[0.06] text-[#333333]'
-                        : 'bg-black/[0.03] text-[#666666]'
-                  )}
-                >
-                  {wholeNumber.format(member.rank)}
-                </span>
-                <div className="min-w-0">
-                  <p className="break-words text-sm font-medium">
-                    {safeMemberName(member.displayName, member.rank)}
-                  </p>
-                  <p className="text-xs text-[#666666]">
-                    {wholeNumber.format(member.requests)} 次对话
-                  </p>
-                </div>
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-2 break-words text-xs tabular-nums">
-                  <span className="min-w-0 font-medium">{formatQuota(member.used)}</span>
-                  <span className="text-[#666666]">{formatPercent(member.sharePercent)}</span>
-                </div>
-                <div
-                  aria-hidden
-                  className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/[0.06]"
-                >
-                  <div
+          {members.map((member) => {
+            const usedVal = usePoints ? (member.usedPoints ?? member.used) : member.used
+            const capVal = usePoints
+              ? (member.dailyCapPoints !== undefined ? member.dailyCapPoints : member.dailyCap)
+              : member.dailyCap
+            return (
+              <li
+                key={member.userId}
+                className="grid min-w-0 grid-cols-2 items-center gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <span
                     className={cn(
-                      'h-full rounded-full',
-                      member.rank === 1 ? 'bg-[#EA580C]' : 'bg-[#18181B]'
+                      'flex min-w-7 shrink-0 items-center justify-center rounded-md px-1 py-1 text-xs font-semibold tabular-nums',
+                      member.rank === 1
+                        ? `border ${apricotClass}`
+                        : member.rank <= 3
+                          ? 'bg-black/[0.06] text-[#333333]'
+                          : 'bg-black/[0.03] text-[#666666]'
                     )}
-                    style={{ width: `${clampUsagePercent(member.sharePercent)}%` }}
-                  />
-                </div>
-              </div>
-              <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-2 sm:col-span-1 sm:justify-end">
-                <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[#666666] sm:justify-end">
-                  <span className="min-w-0 break-words">
-                    {member.dailyCap === null
-                      ? '每日不限量'
-                      : `日限 ${formatLimit(member.dailyCap)}`}
+                  >
+                    {wholeNumber.format(member.rank)}
                   </span>
-                  {member.isCapExceeded ? (
-                    <span
-                      className={cn(
-                        'rounded-full border px-2 py-0.5 text-xs font-medium',
-                        apricotClass
-                      )}
-                    >
-                      今日已达上限
-                    </span>
-                  ) : null}
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-medium">
+                      {safeMemberName(member.displayName, member.rank)}
+                    </p>
+                    <p className="text-xs text-[#666666]">
+                      {wholeNumber.format(member.requests)} 次对话
+                    </p>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  className={cn(buttonClass, 'shrink-0')}
-                  onClick={() => onEdit(member)}
-                >
-                  调额
-                </button>
-              </div>
-            </li>
-          ))}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 break-words text-xs tabular-nums">
+                    <span className="min-w-0 font-medium">
+                      消耗算力 {formatComputePoints(usedVal)} 点
+                    </span>
+                    <span className="text-[#666666]">{formatPercent(member.sharePercent)}</span>
+                  </div>
+                  <div
+                    aria-hidden
+                    className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-black/[0.06]"
+                  >
+                    <div
+                      className={cn(
+                        'h-full rounded-full',
+                        member.rank === 1 ? 'bg-[#EA580C]' : 'bg-[#18181B]'
+                      )}
+                      style={{ width: `${clampUsagePercent(member.sharePercent)}%` }}
+                    />
+                  </div>
+                </div>
+                <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-2 sm:col-span-1 sm:justify-end">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-[#666666] sm:justify-end">
+                    <span className="min-w-0 break-words">
+                      {capVal === null ? '每日不限量' : `每日上限 ${formatComputePoints(capVal)} 点`}
+                    </span>
+                    {member.isCapExceeded ? (
+                      <span
+                        className={cn(
+                          'rounded-full border px-2 py-0.5 text-xs font-medium',
+                          apricotClass
+                        )}
+                      >
+                        今日已达上限
+                      </span>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className={cn(buttonClass, 'shrink-0')}
+                    onClick={() => onEdit(member)}
+                  >
+                    调整上限
+                  </button>
+                </div>
+              </li>
+            )
+          })}
         </ul>
       ) : (
         <p className="mt-2 text-sm text-[#666666]">本周期暂无成员使用记录</p>
@@ -167,10 +177,10 @@ export function UsageLeaderboardCard({
 
 const capPresets = [
   [null, '不限量'],
-  ['50000', '5 万'],
-  ['100000', '10 万'],
-  ['200000', '20 万'],
-  ['500000', '50 万']
+  ['50', '50 点'],
+  ['100', '100 点'],
+  ['200', '200 点'],
+  ['500', '500 点']
 ] as const
 
 export function DailyCapDialog({
@@ -185,7 +195,9 @@ export function DailyCapDialog({
   const dialogRef = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const inputId = useId()
-  const [draft, setDraft] = useState(member.dailyCap === null ? null : String(member.dailyCap))
+  const initialCap =
+    member.dailyCapPoints !== undefined ? member.dailyCapPoints : member.dailyCap
+  const [draft, setDraft] = useState(initialCap === null ? null : String(initialCap))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -205,9 +217,16 @@ export function DailyCapDialog({
     if (busy) {
       return
     }
-    const dailyCap = draft === null ? null : Number(draft)
-    if (draft !== null && (!/^\d+$/.test(draft) || !Number.isSafeInteger(dailyCap))) {
-      setError('请输入有效的整数额度，或选择不限量。')
+    const dailyCapPoints = draft === null ? null : Number(draft)
+    if (
+      draft !== null &&
+      (!/^\d+(?:\.\d{1,2})?$/.test(draft) ||
+        !Number.isFinite(dailyCapPoints) ||
+        dailyCapPoints === null ||
+        dailyCapPoints < 1 ||
+        dailyCapPoints > 10_000_000)
+    ) {
+      setError('请输入有效的每日观澜算力上限（1 以上正数），或选择不限量。')
       return
     }
     setBusy(true)
@@ -215,10 +234,10 @@ export function DailyCapDialog({
     try {
       await callFengshenRpc<{ ok: true }>('fengshen.usage.setEmployeeDailyCap', {
         targetUserId: member.userId,
-        dailyCap
+        dailyCapPoints
       })
     } catch {
-      setError('每日限额暂时未能保存，请重试。')
+      setError('每日上限暂时未能保存，请重试。')
       setBusy(false)
       return
     }
@@ -241,12 +260,12 @@ export function DailyCapDialog({
     >
       <form onSubmit={(event) => void save(event)}>
         <h2 id={titleId} className="text-lg font-semibold">
-          调整每日限额
+          调整每日观澜算力上限
         </h2>
         <p className="mt-1 text-sm text-[#666666]">
           成员：{safeMemberName(member.displayName, member.rank)}
         </p>
-        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="快捷限额">
+        <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="快捷上限">
           {capPresets.map(([value, label]) => (
             <button
               key={label}
@@ -264,23 +283,23 @@ export function DailyCapDialog({
           ))}
         </div>
         <label htmlFor={inputId} className="mt-4 block text-sm">
-          自定义限额（整数额度）
+          自定义每日上限（点）
         </label>
         <input
           id={inputId}
           type="text"
-          inputMode="numeric"
+          inputMode="decimal"
           autoComplete="off"
           disabled={busy}
           value={draft ?? ''}
-          placeholder={draft === null ? '不限量，可输入额度修改' : '请输入整数额度'}
+          placeholder={draft === null ? '不限量，可输入算力点数修改' : '请输入每日算力点数'}
           onChange={(event) => {
             const value = event.target.value
-            if (/^\d*$/.test(value)) {
+            if (/^\d*(?:\.\d{0,2})?$/.test(value)) {
               changeDraft(value)
             } else {
               setDraft('')
-              setError('请输入有效的整数额度，或选择不限量。')
+              setError('请输入有效的每日观澜算力上限（正数），或选择不限量。')
             }
           }}
           className="mt-1 w-full rounded-lg border border-black/15 px-3 py-2 text-sm"
