@@ -56,10 +56,9 @@ type CronBoardListProps = {
   jobs: ManagedCronJob[]
   channels?: UiBroadcastChannelSummary[]
   filter: CronBoardFilter
-  quotaRemaining: number
   runningNow: boolean
   onFilterChange: (filter: CronBoardFilter) => void
-  onOpenDingTalk: () => void
+  onOpenChannels?: () => void
   onCreate: () => void
   onRunNow: (job: ManagedCronJob) => Promise<void>
   onOpenDetail: (jobId: string) => void
@@ -92,10 +91,9 @@ export function CronBoardList({
   jobs,
   channels = EMPTY_CHANNELS,
   filter,
-  quotaRemaining,
   runningNow,
   onFilterChange,
-  onOpenDingTalk,
+  onOpenChannels,
   onCreate,
   onRunNow,
   onOpenDetail,
@@ -107,9 +105,9 @@ export function CronBoardList({
   const visibleJobs = jobsByFilter[filter]
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-5 sm:px-6">
+    <div className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="筛选播报任务" className="flex rounded-full bg-[#F5F5F5] p-1">
+        <div role="group" aria-label="筛选播报任务" className="inline-flex rounded-full bg-[#F5F5F5] p-1">
           {filters.map(({ key, label }) => (
             <button
               key={key}
@@ -117,7 +115,7 @@ export function CronBoardList({
               aria-pressed={filter === key}
               onClick={() => onFilterChange(key)}
               className={cn(
-                'rounded-full px-3 py-1.5 text-xs',
+                'rounded-full px-3 py-1 text-xs transition-colors',
                 filter === key
                   ? 'bg-white font-medium text-[#0D0D0D] shadow-xs'
                   : 'text-[#666666] hover:text-[#0D0D0D]'
@@ -127,33 +125,53 @@ export function CronBoardList({
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+
+        {channels.length === 0 && onOpenChannels ? (
           <button
             type="button"
-            onClick={onOpenDingTalk}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#BBE5CE] bg-[#F3FBF6] px-3 py-1.5 text-xs font-medium text-[#047857] transition-colors hover:bg-[#E7F8EE]"
+            onClick={onOpenChannels}
+            className="inline-flex items-center gap-1 rounded-full border border-[#F5C5A6] bg-[#FFF8F4] px-3 py-1 text-xs font-medium text-[#C2410C] transition-colors hover:bg-[#FFF0E8]"
           >
-            <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-[#059669]" />
-            钉钉本月免费余量 {quotaRemaining.toLocaleString('zh-CN')} 次
+            尚未配置播报群，去添加一个 →
           </button>
-          <button
-            type="button"
-            onClick={onCreate}
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#EA580C] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#C2410C]"
-          >
-            <Plus aria-hidden className="size-3.5" />
-            新建播报任务
-          </button>
-        </div>
+        ) : (
+          <span className="text-[11px] text-[#8E8E8E]">定时生成经营简报并自动推送到勾选群</span>
+        )}
       </div>
 
       <section aria-label="播报任务列表" className="flex flex-col gap-3">
         {visibleJobs.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-black/[0.12] bg-white px-4 py-10 text-center text-xs text-[#666666]">
-            {jobs.length === 0
-              ? '暂无播报任务，点击「新建播报任务」开始。'
-              : '当前筛选下暂无播报任务。'}
-          </p>
+          jobs.length === 0 ? (
+            <div className="space-y-2.5 rounded-2xl border border-dashed border-black/[0.12] bg-[#FAFAFA] px-6 py-12 text-center">
+              <p className="text-sm font-medium text-[#0D0D0D]">暂无播报任务</p>
+              <p className="text-xs text-[#666666]">
+                先在「播报群管理」配好钉钉群，再新建定时播报任务，即可每日定时把经营简报推到群里。
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={onCreate}
+                  className="inline-flex h-8 items-center gap-1 rounded-full bg-[#EA580C] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#C2410C]"
+                >
+                  <Plus aria-hidden className="size-3.5" />
+                  新建播报任务
+                </button>
+                {channels.length === 0 && onOpenChannels ? (
+                  <button
+                    type="button"
+                    onClick={onOpenChannels}
+                    className="inline-flex h-8 items-center rounded-full border border-black/[0.1] bg-white px-3.5 text-xs font-medium text-[#444444] transition-colors hover:bg-[#F5F5F5]"
+                  >
+                    先去配置播报群
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <p className="rounded-2xl border border-dashed border-black/[0.12] bg-white px-4 py-10 text-center text-xs text-[#666666]">
+              当前筛选下暂无播报任务。
+            </p>
+          )
         ) : (
           visibleJobs.map((job) => {
             const isReport = job.mode === 'zero_token'
@@ -170,7 +188,7 @@ export function CronBoardList({
                   <div
                     aria-hidden
                     className={cn(
-                      'flex size-9 shrink-0 items-center justify-center rounded-xl border',
+                      'flex size-10 shrink-0 items-center justify-center rounded-xl border',
                       isReport
                         ? 'border-[#F5C5A6]/60 bg-[#FFF8F4] text-[#EA580C]'
                         : 'border-[#99F6E4]/80 bg-[#F0FDFA] text-[#0D9488]'
@@ -199,7 +217,7 @@ export function CronBoardList({
                         className={cn(
                           'rounded-full px-2 py-0.5 text-[10px] font-medium',
                           job.enabled
-                            ? 'bg-[#E7F8EE] text-[#047857]'
+                            ? 'bg-[#ECFDF5] text-[#047857]'
                             : 'bg-[#F5F5F5] text-[#666666]'
                         )}
                       >

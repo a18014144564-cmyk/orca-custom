@@ -532,18 +532,25 @@ describe('机器人播报', () => {
       render(<FengshenCronPage />)
     })
   })
-  it('工具栏显示双标签页、筛选、免费余量与新建，启停后计数和空态同步更新', () => {
-    expect(screen.queryByRole('heading')).toBeNull()
-    expect(screen.queryByText(/定时任务|定时早报|钉钉协同|接口|观澜 · /)).toBeNull()
+  it('统一概览主卡显示双标签页、筛选与新建，去掉个人钉钉免费余量，启停后计数和空态同步更新', () => {
+    expect(screen.getByRole('heading', { name: '机器人播报' })).toBeTruthy()
+    expect(screen.getByText('群机器人独立推送 · 免绑个人钉钉')).toBeTruthy()
+    expect(screen.queryByText(/定时任务|定时早报|钉钉协同|钉钉本月免费余量|接口|观澜 · /)).toBeNull()
     const tablist = within(screen.getByRole('tablist', { name: '机器人播报' }))
-    expect(tablist.getByRole('tab', { name: '播报任务' }).getAttribute('aria-selected')).toBe('true')
-    expect(tablist.getByRole('tab', { name: '播报群管理' }).getAttribute('aria-selected')).toBe('false')
+    expect(tablist.getByRole('tab', { name: /播报任务/ }).getAttribute('aria-selected')).toBe(
+      'true'
+    )
+    expect(tablist.getByRole('tab', { name: /播报群管理/ }).getAttribute('aria-selected')).toBe(
+      'false'
+    )
     for (const name of ['定时报表', '钉钉推送']) {
       expect(screen.getByText(name)).toBeTruthy()
     }
     expect(button('新建播报任务').className).toContain('bg-[#EA580C]')
-    click('钉钉本月免费余量 1,234 次')
-    expect(appStoreActions.openPluginsPage).toHaveBeenCalledOnce()
+    fireEvent.click(tablist.getByRole('tab', { name: /播报群管理/ }))
+    expect(screen.getByRole('heading', { name: '机器人播报' })).toBeTruthy()
+    expect(button('新增播报群').className).toContain('bg-[#EA580C]')
+    fireEvent.click(tablist.getByRole('tab', { name: /播报任务/ }))
     const filters = within(screen.getByRole('group', { name: '筛选播报任务' }))
     expect(filters.getByRole('button', { name: '全部 2' }).getAttribute('aria-pressed')).toBe(
       'true'
@@ -606,7 +613,7 @@ describe('机器人播报', () => {
   })
   it('钉钉试跑刷新余量，提示可关闭，编辑和删除仍可返回列表', async () => {
     await act(async () => click(`立即试跑 ${PUSH_JOB.name}`))
-    expect(refreshDingTalkQuota).toHaveBeenCalledTimes(2)
+    expect(refreshDingTalkQuota).toHaveBeenCalledOnce()
     expect(screen.getByTestId('cron-floating-toast').textContent).toContain('免费余量核验')
     click('关闭提示')
     expect(screen.queryByTestId('cron-floating-toast')).toBeNull()
