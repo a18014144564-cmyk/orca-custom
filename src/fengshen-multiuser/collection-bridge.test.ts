@@ -185,9 +185,9 @@ describe('collection loopback', () => {
     expect(result.accounts).toEqual([
       {
         accountId: 'hangzhou-1', agencyName: '杭州代理商', status: 'normal', statusLabel: '运行正常',
-        lastSuccessAt: '2026-05-03T01:00:00.000Z', enabledTaskCount: 2, succeededTaskCount: 2, attentionTaskCount: 0,
+        lastSuccessAt: '2026-05-03T09:00:00+08:00', enabledTaskCount: 2, succeededTaskCount: 2, attentionTaskCount: 0,
         tasks: [
-          { taskKey: 'roster', taskLabel: '人员名单', status: 'success', statusLabel: '已同步', lastSuccessAt: '2026-05-03T01:00:00.000Z' },
+          { taskKey: 'roster', taskLabel: '人员名单', status: 'success', statusLabel: '已同步', lastSuccessAt: '2026-05-03T09:00:00+08:00' },
           { taskKey: 'ka', taskLabel: '门店达标', status: 'success', statusLabel: '已同步', lastSuccessAt: null }
         ]
       },
@@ -203,6 +203,32 @@ describe('collection loopback', () => {
       { taskKey: 'schedule', name: '' }
     ])
     expect(Object.keys(result.tasks[2]!)).toEqual(['taskKey', 'name', 'status', 'lastSuccessAt', 'failureSummary'])
+  })
+
+  it('formats UTC, +08:00, and naive timestamps consistently as Asia/Shanghai +08:00 ISO strings', async () => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+      jsonResponse({
+        data: {
+          overallStatus: 'normal',
+          mode: 'cloud',
+          lastSuccessAt: '2026-12-31T14:05:00.000Z',
+          canManage: true,
+          diagnosis: { reason: null, suggestion: null, suggestedAction: 'none' },
+          tasks: [
+            { taskKey: 'realtime', name: '实时运营', status: 'success', lastSuccessAt: '2026-12-31T16:30:00Z' },
+            { taskKey: 'attendance', name: '实时考勤', status: 'success', lastSuccessAt: '2026-12-31T22:01:00+08:00' },
+            { taskKey: 'schedule', name: '排班计划', status: 'success', lastSuccessAt: '2026-12-31 17:30:00' }
+          ]
+        }
+      })
+    )
+    const result = await fetchCollectionStatusLoopback({ ...options, fetchImpl })
+    expect(result.lastSuccessAt).toBe('2026-12-31T22:05:00+08:00')
+    expect(result.tasks.map((task) => task.lastSuccessAt)).toEqual([
+      '2027-01-01T00:30:00+08:00',
+      '2026-12-31T22:01:00+08:00',
+      '2026-12-31T17:30:00+08:00'
+    ])
   })
 
   it('preserves legacy diagnosis fields and sanitizes optional city and task details', async () => {

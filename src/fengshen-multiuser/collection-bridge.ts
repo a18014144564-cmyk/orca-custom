@@ -164,10 +164,33 @@ function safeMessage(value: unknown, maxLength = 180): string | null {
     ? text
     : null
 }
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000
+const NAIVE_ISO_DATETIME_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?$/
+
+function formatBeijingIsoTime(epochMs: number): string {
+  const shifted = new Date(epochMs + BEIJING_OFFSET_MS)
+  const yyyy = shifted.getUTCFullYear()
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(shifted.getUTCDate()).padStart(2, '0')
+  const hh = String(shifted.getUTCHours()).padStart(2, '0')
+  const mi = String(shifted.getUTCMinutes()).padStart(2, '0')
+  const ss = String(shifted.getUTCSeconds()).padStart(2, '0')
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}:${ss}+08:00`
+}
+
 function readTime(value: unknown): string | null {
-  return typeof value === 'string' && Number.isFinite(Date.parse(value))
-    ? new Date(value).toISOString()
-    : null
+  if (typeof value !== 'string') {
+    return null
+  }
+  const trimmed = value.trim()
+  if (!trimmed) {
+    return null
+  }
+  const candidate = NAIVE_ISO_DATETIME_RE.test(trimmed)
+    ? `${trimmed.replace(' ', 'T')}+08:00`
+    : trimmed
+  const parsed = Date.parse(candidate)
+  return Number.isFinite(parsed) ? formatBeijingIsoTime(parsed) : null
 }
 function nonNegativeInteger(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
