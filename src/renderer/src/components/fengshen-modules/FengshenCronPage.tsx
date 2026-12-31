@@ -550,47 +550,42 @@ export default function FengshenCronPage(): React.JSX.Element {
           onCreateChannel={() => setCreateChannelOpen(true)}
         />
 
-        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
-          <div className="xl:col-span-8">
-            {activeTab === 'tasks' ? (
-              <CronBoardList
-                jobs={displayJobs}
-                channels={broadcastStore.channels}
-                filter={filter}
-                runningNow={runningNow}
-                onFilterChange={setFilter}
-                onOpenChannels={() => setActiveTab('channels')}
-                onCreate={() => {
-                  clearNotice()
-                  setEditorError(null)
-                  setRoute({ view: 'create' })
-                }}
-                onRunNow={handleRunNow}
-                onOpenDetail={(jobId) => {
-                  clearNotice()
-                  setRoute({ view: 'detail', jobId })
-                }}
-                onToggle={toggleManagedCronJob}
-              />
-            ) : (
-              <RobotBroadcastChannelsTab
-                isBoss={isBoss}
-                channels={broadcastStore.channels}
-                logs={broadcastStore.logs}
-                loading={broadcastStore.loading}
-                error={broadcastStore.error}
-                jobs={displayJobs}
-                hideHeaderActions
-                hideLogs
-                createTrigger={createChannelTrigger}
-                onNotify={(message) => setNotice({ message })}
-              />
-            )}
-          </div>
-          <div className="xl:col-span-4">
-            <RobotBroadcastLogsCard logs={broadcastStore.logs} />
-          </div>
-        </div>
+        {activeTab === 'tasks' ? (
+          <CronBoardList
+            jobs={displayJobs}
+            channels={broadcastStore.channels}
+            filter={filter}
+            runningNow={runningNow}
+            onFilterChange={setFilter}
+            onOpenChannels={() => setActiveTab('channels')}
+            onCreate={() => {
+              clearNotice()
+              setEditorError(null)
+              setRoute({ view: 'create' })
+            }}
+            onRunNow={handleRunNow}
+            onOpenDetail={(jobId) => {
+              clearNotice()
+              setRoute({ view: 'detail', jobId })
+            }}
+            onToggle={toggleManagedCronJob}
+          />
+        ) : (
+          <RobotBroadcastChannelsTab
+            isBoss={isBoss}
+            channels={broadcastStore.channels}
+            logs={broadcastStore.logs}
+            loading={broadcastStore.loading}
+            error={broadcastStore.error}
+            jobs={displayJobs}
+            hideHeaderActions
+            hideLogs
+            createTrigger={createChannelTrigger}
+            onNotify={(message) => setNotice({ message })}
+          />
+        )}
+
+        <RobotBroadcastLogsCard logs={broadcastStore.logs} />
       </div>
       {toast}
     </div>
