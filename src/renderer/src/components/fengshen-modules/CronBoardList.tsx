@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { Plus, X, Zap } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import { DingTalkIcon } from './DingTalkIcon'
-import { formatScheduleLabel, type ManagedCronJob } from './types'
+import { formatScheduleLabel, type ManagedCronJob, type UiBroadcastChannelSummary } from './types'
 
 export type CronBoardFilter = 'all' | 'enabled' | 'paused'
 
@@ -54,6 +54,7 @@ export function CronFloatingToast({
 
 type CronBoardListProps = {
   jobs: ManagedCronJob[]
+  channels?: UiBroadcastChannelSummary[]
   filter: CronBoardFilter
   quotaRemaining: number
   runningNow: boolean
@@ -65,8 +66,31 @@ type CronBoardListProps = {
   onToggle: (jobId: string) => void
 }
 
+function resolveBroadcastTargetLabels(
+  channelIds: readonly string[] | undefined,
+  channels: readonly UiBroadcastChannelSummary[]
+): { label: string; isGroup: boolean }[] {
+  if (!channelIds || channelIds.length === 0) {
+    return [{ label: '仅在观澜内查看', isGroup: false }]
+  }
+  const byId = new Map(channels.map((ch) => [ch.id, ch]))
+  return channelIds.map((id) => {
+    const ch = byId.get(id)
+    if (!ch) {
+      return { label: '钉钉群（已移除）', isGroup: true }
+    }
+    return {
+      label: ch.enabled ? `推群：${ch.name}` : `推群：${ch.name}（已停用）`,
+      isGroup: true
+    }
+  })
+}
+
+const EMPTY_CHANNELS: UiBroadcastChannelSummary[] = []
+
 export function CronBoardList({
   jobs,
+  channels = EMPTY_CHANNELS,
   filter,
   quotaRemaining,
   runningNow,
@@ -85,7 +109,7 @@ export function CronBoardList({
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-5 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="筛选定时早报" className="flex rounded-full bg-[#F5F5F5] p-1">
+        <div role="group" aria-label="筛选播报任务" className="flex rounded-full bg-[#F5F5F5] p-1">
           {filters.map(({ key, label }) => (
             <button
               key={key}
@@ -118,23 +142,24 @@ export function CronBoardList({
             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#EA580C] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#C2410C]"
           >
             <Plus aria-hidden className="size-3.5" />
-            新建定时早报
+            新建播报任务
           </button>
         </div>
       </div>
 
-      <section aria-label="定时早报列表" className="flex flex-col gap-3">
+      <section aria-label="播报任务列表" className="flex flex-col gap-3">
         {visibleJobs.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-black/[0.12] bg-white px-4 py-10 text-center text-xs text-[#666666]">
             {jobs.length === 0
-              ? '暂无定时早报，点击「新建定时早报」开始。'
-              : '当前筛选下暂无定时早报。'}
+              ? '暂无播报任务，点击「新建播报任务」开始。'
+              : '当前筛选下暂无播报任务。'}
           </p>
         ) : (
           visibleJobs.map((job) => {
             const isReport = job.mode === 'zero_token'
             const Icon = isReport ? Zap : DingTalkIcon
             const latestRun = job.runs[0]
+            const targetTags = resolveBroadcastTargetLabels(job.broadcastChannelIds, channels)
             return (
               <article
                 key={job.id}
@@ -180,10 +205,25 @@ export function CronBoardList({
                       >
                         {job.enabled ? '已启用' : '已暂停'}
                       </span>
+                      {targetTags.map((tag, idx) => (
+                        <span
+                          key={`${job.id}_target_${idx}`}
+                          className={cn(
+                            'rounded-full px-2 py-0.5 text-[10px] font-medium',
+                            tag.isGroup
+                              ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                              : 'bg-[#F5F5F5] text-[#666666]'
+                          )}
+                        >
+                          {tag.label}
+                        </span>
+                      ))}
                     </div>
                     <p className="truncate text-xs text-[#666666]">
                       {formatScheduleLabel(job.preset)} · {job.moduleTitle} ·{' '}
-                      {latestRun ? `最近：${latestRun.summary}` : '尚未试跑'}
+                      {latestRun
+                        ? `最近：${latestRun.summary}${latestRun.broadcastSummary ? ` · ${latestRun.broadcastSummary}` : ''}`
+                        : '尚未试跑'}
                     </p>
                   </div>
                 </div>

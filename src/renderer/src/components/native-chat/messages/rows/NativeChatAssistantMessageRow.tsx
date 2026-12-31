@@ -30,6 +30,7 @@ import {
   GuanlanRowAvatarSuppressedContext,
   GuanlanTurnAnalysisContext
 } from '../../../fengshen-modules/GuanlanAnalysisProgressCard'
+import { ManagedChatBroadcastAction } from '../../../fengshen-modules/ChatBroadcastDialog'
 import { sanitizeManagedAssistantText } from '../../managed-web-whitelabel'
 
 function messageIsStreaming(
@@ -162,7 +163,16 @@ export function NativeChatAssistantMessageRow({
           messageId={message.role === 'assistant' ? message.id : undefined}
           timestamp={message.timestamp}
           onScrollToTop={scrollToTop}
-          action={fork ? <NativeChatForkAction itemId={message.id} fork={fork} /> : null}
+          action={
+            fork || (managed && message.role === 'assistant' && shownWords.length > 0) ? (
+              <>
+                {fork ? <NativeChatForkAction itemId={message.id} fork={fork} /> : null}
+                {managed && message.role === 'assistant' && shownWords.length > 0 ? (
+                  <ManagedChatBroadcastAction markdown={shownWords} />
+                ) : null}
+              </>
+            ) : null
+          }
           className={cn(
             'mt-2 w-fit select-none',
             !latestResponse &&

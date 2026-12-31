@@ -524,7 +524,7 @@ describe('观澜侧边栏', () => {
   })
 })
 
-describe('定时早报', () => {
+describe('机器人播报', () => {
   beforeEach(async () => {
     upsertManagedCronJob(REPORT_JOB)
     upsertManagedCronJob(PUSH_JOB)
@@ -532,16 +532,19 @@ describe('定时早报', () => {
       render(<FengshenCronPage />)
     })
   })
-  it('工具栏显示筛选、免费余量与新建，启停后计数和空态同步更新', () => {
+  it('工具栏显示双标签页、筛选、免费余量与新建，启停后计数和空态同步更新', () => {
     expect(screen.queryByRole('heading')).toBeNull()
-    expect(screen.queryByText(/定时任务|钉钉协同|接口|观澜 · /)).toBeNull()
+    expect(screen.queryByText(/定时任务|定时早报|钉钉协同|接口|观澜 · /)).toBeNull()
+    const tablist = within(screen.getByRole('tablist', { name: '机器人播报' }))
+    expect(tablist.getByRole('tab', { name: '播报任务' }).getAttribute('aria-selected')).toBe('true')
+    expect(tablist.getByRole('tab', { name: '播报群管理' }).getAttribute('aria-selected')).toBe('false')
     for (const name of ['定时报表', '钉钉推送']) {
       expect(screen.getByText(name)).toBeTruthy()
     }
-    expect(button('新建定时早报').className).toContain('bg-[#EA580C]')
+    expect(button('新建播报任务').className).toContain('bg-[#EA580C]')
     click('钉钉本月免费余量 1,234 次')
     expect(appStoreActions.openPluginsPage).toHaveBeenCalledOnce()
-    const filters = within(screen.getByRole('group', { name: '筛选定时早报' }))
+    const filters = within(screen.getByRole('group', { name: '筛选播报任务' }))
     expect(filters.getByRole('button', { name: '全部 2' }).getAttribute('aria-pressed')).toBe(
       'true'
     )
@@ -551,16 +554,16 @@ describe('定时早报', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(toggle)
     expect(filters.getByRole('button', { name: '已暂停 0' })).toBeTruthy()
-    expect(screen.getByText('当前筛选下暂无定时早报。')).toBeTruthy()
+    expect(screen.getByText('当前筛选下暂无播报任务。')).toBeTruthy()
     click('已启用 2')
     expect(screen.getAllByRole('article')).toHaveLength(2)
     expect(
       screen.getByRole('switch', { name: `启用 ${PUSH_JOB.name}` }).getAttribute('aria-checked')
     ).toBe('true')
-    click('新建定时早报')
+    click('新建播报任务')
     expect(screen.getByRole('heading', { name: '选择早报内容' })).toBeTruthy()
     click('返回')
-    expect(button('新建定时早报')).toBeTruthy()
+    expect(button('新建播报任务')).toBeTruthy()
   })
   it('立即试跑报表，浮层自动关闭，详情可看报表并带入对话', async () => {
     vi.useFakeTimers()
@@ -592,12 +595,12 @@ describe('定时早报', () => {
     expect(screen.getByRole('heading', { name: '经营早报详情' })).toBeTruthy()
     click('查看报表')
     expect(screen.getByRole('heading', { name: '汇总报表' })).toBeTruthy()
-    expect(screen.getByText(/早报记录 · /)).toBeTruthy()
+    expect(screen.getByText(/播报记录 · /)).toBeTruthy()
     click('带入对话')
     expect(startNewManagedAdvisorChat).toHaveBeenCalledWith(
       expect.objectContaining({ title: '汇总报表' })
     )
-    click('返回早报详情')
+    click('返回任务详情')
     click('返回列表')
     expect(button('全部 2')).toBeTruthy()
   })

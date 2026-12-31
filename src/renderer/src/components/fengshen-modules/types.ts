@@ -287,6 +287,7 @@ export type ManagedCronRunRecord = {
   ranAt: string
   ok: boolean
   summary: string
+  broadcastSummary?: string
   reportModuleId?: string
   reportScope?: UiModuleScope
   reportTitle?: string
@@ -302,7 +303,57 @@ export type ManagedCronJob = {
   moduleId?: string
   moduleScope?: UiModuleScope
   moduleTitle: string
+  broadcastChannelIds?: string[]
   enabled: boolean
   lastStatus: 'idle' | 'ok' | 'error'
   runs: ManagedCronRunRecord[]
+}
+
+export type UiBroadcastChannelSummary = {
+  id: string
+  name: string
+  remark: string
+  enabled: boolean
+  webhookMasked: string
+  hasSecret: boolean
+  createdAt: string
+  updatedAt: string
+  lastSentAt: string | null
+  lastStatus: 'idle' | 'ok' | 'error'
+  lastError: string | null
+}
+
+export type UiBroadcastAuditLogEntry = {
+  id: string
+  sentAt: string
+  source: 'cron' | 'manual' | 'test'
+  triggerLabel: string
+  channelId: string
+  channelName: string
+  ok: boolean
+  errorMessage: string | null
+}
+
+export type UiBroadcastSendOutcome = {
+  ok: boolean
+  channelId: string
+  channelName: string
+  sentAt: string
+  message: string
+  errorCode?: string
+}
+
+export type UiCronBroadcastChannelResult = {
+  channelId: string
+  channelName: string
+  status: 'sent' | 'failed' | 'skipped'
+  message: string
+}
+
+export type UiCronBroadcastSummary = {
+  attempted: number
+  succeeded: number
+  failed: number
+  skipped: number
+  results: UiCronBroadcastChannelResult[]
 }

@@ -55,7 +55,7 @@ const quickPrompts = Object.entries({
 
 const scenePages = [
   { label: '查看模板广场常用报表', open: () => appStoreActions.setActiveView('skills') },
-  { label: '配置定时经营早报', open: () => appStoreActions.openAutomationsPage() },
+  { label: '配置机器人播报', open: () => appStoreActions.openAutomationsPage() },
   { label: '查看钉钉连接', open: () => appStoreActions.openPluginsPage() }
 ]
 const sceneItemProps = {

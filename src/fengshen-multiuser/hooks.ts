@@ -45,6 +45,12 @@ import {
   isOpsReadonlyUser
 } from './concurrency-and-quota'
 import {
+  DingTalkBroadcastError,
+  DingTalkBroadcastService,
+  type CronBroadcastSummary,
+  type DingTalkRobotFetchFn
+} from './dingtalk-broadcast'
+import {
   DingTalkQuotaTracker,
   cancelUserDingTalkDeviceBind,
   disconnectUserDingTalkWorkspace,
@@ -225,6 +231,7 @@ export class FengshenMultiUserController {
   readonly warmStandbyPool: WarmStandbyPool
   readonly moduleEngine: ThreeTierModuleEngine
   readonly dingtalkQuota: DingTalkQuotaTracker
+  readonly dingtalkBroadcast: DingTalkBroadcastService
   readonly cronGuard: ManagedCronJobGuard
   readonly revalidator: UserActiveRevalidator
   readonly aiMeteringProxy: LocalAiMeteringProxy
@@ -251,6 +258,7 @@ export class FengshenMultiUserController {
       nowFn?: () => number
       platformAdminFetch?: typeof fetch
       teamMembersFetch?: typeof fetch
+      dingtalkBroadcastFetch?: DingTalkRobotFetchFn
     }
   ) {
     this.config = config
@@ -274,6 +282,10 @@ export class FengshenMultiUserController {
     this.warmStandbyPool = new WarmStandbyPool(config, this.globalSemaphore)
     this.moduleEngine = new ThreeTierModuleEngine({ tenantRoot: config.tenantRoot })
     this.dingtalkQuota = new DingTalkQuotaTracker(config.tenantRoot)
+    this.dingtalkBroadcast = new DingTalkBroadcastService(config.tenantRoot, {
+      fetchFn: options?.dingtalkBroadcastFetch,
+      nowFn: options?.nowFn
+    })
     this.cronGuard = new ManagedCronJobGuard(config.tenantRoot)
 
     const defaultFetcher: LiveStatusFetcher | null =
@@ -1051,6 +1063,31 @@ export class FengshenMultiUserController {
     return computeOnTheHourJitterMs(jobId, cronExpr, this.config.cronHourlyMaxJitterSec)
   }
 
+  /**
+   * Executes the fault-isolated Cron auto-broadcast hook after a scheduled task finishes.
+   * Resolves `broadcastChannelIds` from explicit input or persisted `ManagedCronJobGuard` state.
+   */
+  async dispatchCronBroadcast(args: {
+    jobId?: string
+    jobName: string
+    rawContent: string
+    title?: string
+    broadcastChannelIds?: readonly string[]
+  }): Promise<CronBroadcastSummary> {
+    const channelIds =
+      args.broadcastChannelIds !== undefined
+        ? args.broadcastChannelIds
+        : args.jobId
+          ? this.cronGuard.getJob(args.jobId)?.broadcastChannelIds
+          : undefined
+    return this.dingtalkBroadcast.executeCronBroadcastHook({
+      jobName: args.jobName,
+      rawContent: args.rawContent,
+      title: args.title,
+      broadcastChannelIds: channelIds
+    })
+  }
+
   private async requireActiveCollectionUser(user: FengshenUserContext): Promise<void> {
     const active = await this.revalidator.ensureActive(user)
     if (!active.active) {
@@ -1686,6 +1723,9 @@ export class FengshenMultiUserController {
         })
         return { handled: true, ok: true, result: res }
       }
+      if (request.method.startsWith('fengshen.dingtalkBroadcast.')) {
+        return await this.handleDingTalkBroadcastRpc(request.method, p, user)
+      }
       if (request.method === 'fengshen.cron.validateInterval') {
         validateEmployeeDwsInterval(Number(p.intervalSeconds), user.isBoss)
         return {
@@ -1766,6 +1806,17 @@ export class FengshenMultiUserController {
           message: '数据采集暂时无法查看，请稍后重试。'
         }
       }
+      if (error instanceof DingTalkBroadcastError) {
+        return { handled: true, ok: false, code: error.code, message: error.message }
+      }
+      if (request.method.startsWith('fengshen.dingtalkBroadcast.')) {
+        return {
+          handled: true,
+          ok: false,
+          code: 'dingtalk_broadcast_unavailable',
+          message: '钉钉播报服务暂不可用，请稍后重试。'
+        }
+      }
       if (error instanceof ModulePolicyError || error instanceof PersonaValidationError) {
         return { handled: true, ok: false, code: error.code, message: error.message }
       }
@@ -1783,6 +1834,99 @@ export class FengshenMultiUserController {
         code: 'operation_failed',
         message: error instanceof Error ? error.message : '操作暂未完成，请稍后重试。'
       }
+    }
+  }
+
+  private async handleDingTalkBroadcastRpc(
+    method: string,
+    p: Record<string, unknown>,
+    user: FengshenUserContext
+  ): Promise<
+    | { handled: true; ok: true; result: unknown }
+    | { handled: true; ok: false; code: string; message: string }
+  > {
+    const active = await this.revalidator.ensureActive(user)
+    if (!active.active) {
+      return { handled: true, ok: false, ...revalidationFailureError(active.reason) }
+    }
+    switch (method) {
+      case 'fengshen.dingtalkBroadcast.list':
+        return { handled: true, ok: true, result: this.dingtalkBroadcast.listChannels() }
+      case 'fengshen.dingtalkBroadcast.logs': {
+        const limit = typeof p.limit === 'number' && Number.isFinite(p.limit) ? p.limit : 50
+        return { handled: true, ok: true, result: this.dingtalkBroadcast.listLogs(limit) }
+      }
+      case 'fengshen.dingtalkBroadcast.create':
+        return {
+          handled: true,
+          ok: true,
+          result: this.dingtalkBroadcast.createChannel(user, {
+            name: p.name,
+            webhookUrl: p.webhookUrl,
+            secret: p.secret,
+            remark: p.remark,
+            enabled: p.enabled
+          })
+        }
+      case 'fengshen.dingtalkBroadcast.update':
+        return {
+          handled: true,
+          ok: true,
+          result: this.dingtalkBroadcast.updateChannel(user, {
+            id: p.id,
+            name: p.name,
+            webhookUrl: p.webhookUrl,
+            secret: p.secret,
+            remark: p.remark,
+            enabled: p.enabled
+          })
+        }
+      case 'fengshen.dingtalkBroadcast.delete':
+        return {
+          handled: true,
+          ok: true,
+          result: this.dingtalkBroadcast.deleteChannel(user, p.id)
+        }
+      case 'fengshen.dingtalkBroadcast.test':
+        return {
+          handled: true,
+          ok: true,
+          result: await this.dingtalkBroadcast.testChannel(user, p.id)
+        }
+      case 'fengshen.dingtalkBroadcast.send':
+        return {
+          handled: true,
+          ok: true,
+          result: await this.dingtalkBroadcast.sendManualBroadcast(user, {
+            channelId: p.channelId,
+            title: p.title,
+            content: p.content,
+            confirmed: p.confirmed
+          })
+        }
+      case 'fengshen.dingtalkBroadcast.dispatchCron': {
+        if (isOpsReadonlyUser(user)) {
+          return {
+            handled: true,
+            ok: false,
+            code: 'ops_readonly_forbidden',
+            message: '运维巡检账号无权触发客户钉钉群播报。'
+          }
+        }
+        const broadcastChannelIds = Array.isArray(p.broadcastChannelIds)
+          ? p.broadcastChannelIds.filter((id): id is string => typeof id === 'string')
+          : undefined
+        const summary = await this.dispatchCronBroadcast({
+          jobId: typeof p.jobId === 'string' ? p.jobId : undefined,
+          jobName: typeof p.jobName === 'string' ? p.jobName : '定时播报任务',
+          title: typeof p.title === 'string' ? p.title : undefined,
+          rawContent: typeof p.content === 'string' ? p.content : '',
+          broadcastChannelIds
+        })
+        return { handled: true, ok: true, result: summary }
+      }
+      default:
+        return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
     }
   }
 }

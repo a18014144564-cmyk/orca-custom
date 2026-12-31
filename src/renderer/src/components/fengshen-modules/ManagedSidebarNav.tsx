@@ -660,7 +660,7 @@ export function ManagedSidebarNav({
       action: () => appStoreActions.setActiveView('skills')
     },
     {
-      label: '定时早报',
+      label: '机器人播报',
       icon: CalendarClock,
       prefetchView: 'automations',
       selected: activeView === 'automations',

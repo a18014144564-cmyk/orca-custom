@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { cn } from '@/lib/class-names'
 import { appStoreActions } from '@/store/actions'
 import { CronBoardList, CronFloatingToast, type CronBoardFilter } from './CronBoardList'
 import { CronDetailPage } from './CronDetailPage'
@@ -10,10 +11,18 @@ import {
   upsertManagedCronJob,
   useManagedCronJobs
 } from './cron-jobs-store'
+import {
+  consumeRequestedRobotBroadcastTab,
+  dispatchCronDingTalkBroadcast,
+  refreshDingTalkBroadcastData,
+  useDingTalkBroadcastState,
+  type RobotBroadcastTabKey
+} from './dingtalk-broadcast-store'
 import { refreshDingTalkQuota, useDingTalkStore } from './dingtalk-status-store'
 import { callFengshenRpc } from './fengshen-rpc-client'
 import { startNewManagedAdvisorChat } from './managed-chat-store'
 import { ModuleReportPage } from './ModuleReportPage'
+import { RobotBroadcastChannelsTab } from './RobotBroadcastChannelsTab'
 import {
   readStoredManagedUserSummary,
   type ManagedCronJob,
@@ -57,13 +66,202 @@ function nowDateTimeLabel(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`
 }
 
+function formatReportBroadcastBody(
+  job: ManagedCronJob,
+  result: UiZeroTokenRunResult
+): string {
+  const lines: string[] = [
+    `### ${result.title || job.moduleTitle}`,
+    `- 播报任务：${job.name}`,
+    `- 生成记录：共 ${result.rowCount} 条汇总数据`
+  ]
+  const sampleRows = Array.isArray(result.rows) ? result.rows.slice(0, 5) : []
+  if (sampleRows.length > 0) {
+    const labels = result.columnLabels ?? {}
+    lines.push('', '**核心摘要（前 5 条）：**')
+    for (const row of sampleRows) {
+      const pairs = Object.entries(row)
+        .filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '')
+        .slice(0, 4)
+        .map(([key, value]) => `${labels[key] || key}：${String(value)}`)
+      if (pairs.length > 0) {
+        lines.push(`- ${pairs.join('｜')}`)
+      }
+    }
+  }
+  return lines.join('\n')
+}
+
+function summarizeBroadcastResult(summary: {
+  succeeded: number
+  failed: number
+  skipped: number
+}): string {
+  if (summary.succeeded > 0 && summary.failed === 0) {
+    return `已推送 ${summary.succeeded} 个钉钉群`
+  }
+  if (summary.succeeded > 0 && summary.failed > 0) {
+    return `推群成功 ${summary.succeeded} 个、失败 ${summary.failed} 个`
+  }
+  if (summary.failed > 0) {
+    return `推群失败 ${summary.failed} 个`
+  }
+  return '目标播报群均已停用，未外发'
+}
+
+async function runOptionalCronBroadcast(
+  job: ManagedCronJob,
+  title: string,
+  content: string
+): Promise<string | undefined> {
+  const channelIds = (job.broadcastChannelIds ?? []).filter(Boolean)
+  if (channelIds.length === 0) {
+    return undefined
+  }
+  try {
+    const summary = await dispatchCronDingTalkBroadcast({
+      jobId: job.id,
+      jobName: job.name,
+      title,
+      content,
+      broadcastChannelIds: channelIds
+    })
+    return summarizeBroadcastResult(summary)
+  } catch {
+    return '推群异常（任务结果已留存）'
+  }
+}
+
+async function executeManagedCronJobNow(job: ManagedCronJob): Promise<string> {
+  try {
+    if (job.mode === 'zero_token' && job.moduleId) {
+      const result = await callFengshenRpc<UiZeroTokenRunResult>(
+        'fengshen.modules.runZeroToken',
+        { scope: job.moduleScope ?? 'official', moduleId: job.moduleId, params: {} },
+        30_000
+      )
+      const reportTitle = result.title || job.moduleTitle
+      const broadcastSummary = await runOptionalCronBroadcast(
+        job,
+        `${job.name}｜${reportTitle}`,
+        formatReportBroadcastBody(job, result)
+      )
+      appendManagedCronRun(job.id, {
+        id: `run_${Date.now()}`,
+        ranAt: nowDateTimeLabel(),
+        ok: true,
+        summary: `执行成功 · 生成 ${result.rowCount} 条汇总记录`,
+        broadcastSummary,
+        reportModuleId: job.moduleId,
+        reportScope: job.moduleScope ?? 'official',
+        reportTitle,
+        runResult: result
+      })
+      return broadcastSummary
+        ? `试跑完成：共生成 ${result.rowCount} 条记录，${broadcastSummary}。`
+        : `试跑完成：共生成 ${result.rowCount} 条记录，可到详情中查看报表。`
+    }
+    if (job.mode === 'dws_poll') {
+      await refreshDingTalkQuota()
+      const broadcastSummary = await runOptionalCronBroadcast(
+        job,
+        `${job.name}｜钉钉状态播报`,
+        `### ${job.name}\n- ${dingtalkRunSummary}\n- 关联内容：${job.moduleTitle}`
+      )
+      appendManagedCronRun(job.id, {
+        id: `run_${Date.now()}`,
+        ranAt: nowDateTimeLabel(),
+        ok: true,
+        summary: dingtalkRunSummary,
+        broadcastSummary
+      })
+      return broadcastSummary
+        ? `已完成一次钉钉连接状态与免费余量核验，${broadcastSummary}。`
+        : '已完成一次钉钉连接状态与免费余量核验。'
+    }
+    appendManagedCronRun(job.id, {
+      id: `run_${Date.now()}`,
+      ranAt: nowDateTimeLabel(),
+      ok: true,
+      summary: noReportSummary
+    })
+    return '还没有选择报表，请到「编辑设置」中选择。'
+  } catch {
+    const message = '试跑未完成，请稍后重试。'
+    appendManagedCronRun(job.id, {
+      id: `run_${Date.now()}`,
+      ranAt: nowDateTimeLabel(),
+      ok: false,
+      summary: message
+    })
+    return message
+  }
+}
+
+function RobotBroadcastTabBar({
+  activeTab,
+  channelCount,
+  onSelect
+}: {
+  activeTab: RobotBroadcastTabKey
+  channelCount: number
+  onSelect: (tab: RobotBroadcastTabKey) => void
+}): React.JSX.Element {
+  return (
+    <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 border-b border-black/[0.06] px-4 pt-4 sm:px-6">
+      <div role="tablist" aria-label="机器人播报" className="flex items-center gap-5">
+        {(
+          [
+            { key: 'tasks', label: '播报任务' },
+            { key: 'channels', label: '播报群管理' }
+          ] as const
+        ).map(({ key, label }) => {
+          const selected = activeTab === key
+          return (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => onSelect(key)}
+              className={cn(
+                'relative pb-3 text-sm transition-colors',
+                selected
+                  ? 'font-semibold text-[#0D0D0D]'
+                  : 'font-medium text-[#666666] hover:text-[#0D0D0D]'
+              )}
+            >
+              {label}
+              {key === 'channels' && channelCount > 0 ? (
+                <span className="ml-1.5 rounded-full bg-[#F5F5F5] px-1.5 py-0.5 text-[10px] font-medium text-[#666666]">
+                  {channelCount}
+                </span>
+              ) : null}
+              {selected ? (
+                <span
+                  aria-hidden
+                  className="absolute right-0 bottom-0 left-0 h-0.5 rounded-full bg-[#EA580C]"
+                />
+              ) : null}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export default function FengshenCronPage(): React.JSX.Element {
   const user = useMemo(() => readStoredManagedUserSummary(), [])
   const isBoss = Boolean(user.is_boss) || user.role === 'owner'
   const jobs = useManagedCronJobs()
   const displayJobs = useMemo(() => jobs.map(toDisplayJob), [jobs])
   const dingtalkStore = useDingTalkStore()
+  const broadcastStore = useDingTalkBroadcastState()
 
+  const [activeTab, setActiveTab] = useState<RobotBroadcastTabKey>(
+    () => consumeRequestedRobotBroadcastTab() ?? 'tasks'
+  )
   const [route, setRoute] = useState<CronSubRoute>({ view: 'board' })
   const [filter, setFilter] = useState<CronBoardFilter>('all')
   const [availableModules, setAvailableModules] = useState<UiModuleItem[]>([])
@@ -74,7 +272,16 @@ export default function FengshenCronPage(): React.JSX.Element {
   const clearNotice = useCallback(() => setNotice(null), [])
 
   useEffect(() => {
+    const requested = consumeRequestedRobotBroadcastTab()
+    if (requested) {
+      setActiveTab(requested)
+      setRoute({ view: 'board' })
+    }
+  }, [broadcastStore])
+
+  useEffect(() => {
     void refreshDingTalkQuota()
+    void refreshDingTalkBroadcastData()
     void callFengshenRpc<{
       official?: UiModuleItem[]
       company?: UiModuleItem[]
@@ -112,10 +319,11 @@ export default function FengshenCronPage(): React.JSX.Element {
         )
       }
       upsertManagedCronJob(job)
-      setNotice({ message: `已保存定时早报：${job.name}` })
+      setNotice({ message: `已保存播报任务：${job.name}` })
       if (route.view === 'create') {
         setFilter('all')
       }
+      setActiveTab('tasks')
       setRoute({ view: 'board' })
     } catch {
       setEditorError('暂时无法保存，请检查执行间隔与时段后重试。')
@@ -128,49 +336,7 @@ export default function FengshenCronPage(): React.JSX.Element {
     setRunningNow(true)
     clearNotice()
     try {
-      if (job.mode === 'zero_token' && job.moduleId) {
-        const result = await callFengshenRpc<UiZeroTokenRunResult>(
-          'fengshen.modules.runZeroToken',
-          { scope: job.moduleScope ?? 'official', moduleId: job.moduleId, params: {} },
-          30_000
-        )
-        appendManagedCronRun(job.id, {
-          id: `run_${Date.now()}`,
-          ranAt: nowDateTimeLabel(),
-          ok: true,
-          summary: `执行成功 · 生成 ${result.rowCount} 条汇总记录`,
-          reportModuleId: job.moduleId,
-          reportScope: job.moduleScope ?? 'official',
-          reportTitle: result.title || job.moduleTitle,
-          runResult: result
-        })
-        setNotice({ message: `试跑完成：共生成 ${result.rowCount} 条记录，可到详情中查看报表。` })
-      } else if (job.mode === 'dws_poll') {
-        await refreshDingTalkQuota()
-        appendManagedCronRun(job.id, {
-          id: `run_${Date.now()}`,
-          ranAt: nowDateTimeLabel(),
-          ok: true,
-          summary: dingtalkRunSummary
-        })
-        setNotice({ message: '已完成一次钉钉连接状态与免费余量核验。' })
-      } else {
-        appendManagedCronRun(job.id, {
-          id: `run_${Date.now()}`,
-          ranAt: nowDateTimeLabel(),
-          ok: true,
-          summary: noReportSummary
-        })
-        setNotice({ message: '还没有选择报表，请到「编辑设置」中选择。' })
-      }
-    } catch {
-      const message = '试跑未完成，请稍后重试。'
-      appendManagedCronRun(job.id, {
-        id: `run_${Date.now()}`,
-        ranAt: nowDateTimeLabel(),
-        ok: false,
-        summary: message
-      })
+      const message = await executeManagedCronJobNow(job)
       setNotice({ message })
     } finally {
       setRunningNow(false)
@@ -182,16 +348,16 @@ export default function FengshenCronPage(): React.JSX.Element {
     return (
       <ModuleReportPage
         title={title}
-        badgeLabel={`早报记录 · ${route.record.ranAt}`}
+        badgeLabel={`播报记录 · ${route.record.ranAt}`}
         result={route.record.runResult ?? null}
         loading={false}
         error={null}
-        backLabel="返回早报详情"
+        backLabel="返回任务详情"
         onBack={() => setRoute({ view: 'detail', jobId: route.jobId })}
         onBringToChat={() =>
           void startNewManagedAdvisorChat({
             title,
-            prompt: `【已带入早报 · ${route.record.ranAt}】${title}\n请结合本次 ${route.record.runResult?.rowCount ?? 0} 条站点汇总数据，分析主要波动与改进建议。`
+            prompt: `【已带入播报 · ${route.record.ranAt}】${title}\n请结合本次 ${route.record.runResult?.rowCount ?? 0} 条站点汇总数据，分析主要波动与改进建议。`
           })
         }
       />
@@ -205,12 +371,18 @@ export default function FengshenCronPage(): React.JSX.Element {
       <CronEditorPage
         initialJob={editingJob}
         availableModules={availableModules}
+        channels={broadcastStore.channels}
         isBoss={isBoss}
         submitting={submitting}
         error={editorError}
         onBack={() => {
           setEditorError(null)
           setRoute(editingJob ? { view: 'detail', jobId: editingJob.id } : { view: 'board' })
+        }}
+        onManageChannels={() => {
+          setEditorError(null)
+          setActiveTab('channels')
+          setRoute({ view: 'board' })
         }}
         onSubmit={handleSaveJob}
       />
@@ -225,6 +397,7 @@ export default function FengshenCronPage(): React.JSX.Element {
         <>
           <CronDetailPage
             job={job}
+            channels={broadcastStore.channels}
             runningNow={runningNow}
             notice={null}
             onBack={() => {
@@ -240,7 +413,7 @@ export default function FengshenCronPage(): React.JSX.Element {
             onToggleEnabled={() => toggleManagedCronJob(job.id)}
             onDelete={() => {
               deleteManagedCronJob(job.id)
-              setNotice({ message: `已删除定时早报：${job.name}` })
+              setNotice({ message: `已删除播报任务：${job.name}` })
               setRoute({ view: 'board' })
             }}
             onViewRunReport={(record) => {
@@ -256,25 +429,43 @@ export default function FengshenCronPage(): React.JSX.Element {
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-[#FFFFFF] text-[#0D0D0D]">
-      <CronBoardList
-        jobs={displayJobs}
-        filter={filter}
-        quotaRemaining={quotaRemaining}
-        runningNow={runningNow}
-        onFilterChange={setFilter}
-        onOpenDingTalk={() => appStoreActions.openPluginsPage()}
-        onCreate={() => {
-          clearNotice()
-          setEditorError(null)
-          setRoute({ view: 'create' })
-        }}
-        onRunNow={handleRunNow}
-        onOpenDetail={(jobId) => {
-          clearNotice()
-          setRoute({ view: 'detail', jobId })
-        }}
-        onToggle={toggleManagedCronJob}
+      <RobotBroadcastTabBar
+        activeTab={activeTab}
+        channelCount={broadcastStore.channels.length}
+        onSelect={setActiveTab}
       />
+
+      {activeTab === 'tasks' ? (
+        <CronBoardList
+          jobs={displayJobs}
+          channels={broadcastStore.channels}
+          filter={filter}
+          quotaRemaining={quotaRemaining}
+          runningNow={runningNow}
+          onFilterChange={setFilter}
+          onOpenDingTalk={() => appStoreActions.openPluginsPage()}
+          onCreate={() => {
+            clearNotice()
+            setEditorError(null)
+            setRoute({ view: 'create' })
+          }}
+          onRunNow={handleRunNow}
+          onOpenDetail={(jobId) => {
+            clearNotice()
+            setRoute({ view: 'detail', jobId })
+          }}
+          onToggle={toggleManagedCronJob}
+        />
+      ) : (
+        <RobotBroadcastChannelsTab
+          isBoss={isBoss}
+          channels={broadcastStore.channels}
+          logs={broadcastStore.logs}
+          loading={broadcastStore.loading}
+          error={broadcastStore.error}
+          onNotify={(message) => setNotice({ message })}
+        />
+      )}
       {toast}
     </div>
   )
