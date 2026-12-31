@@ -24,7 +24,7 @@ import {
   refreshManagedProjects,
   useManagedProjectsStore
 } from './managed-projects-store'
-import { refreshGlobalCollectionStatus } from './collection-status-store'
+import { useCollectionStatusAutoRefresh } from './use-collection-status-auto-refresh'
 import * as fengshenRpc from './fengshen-rpc-client'
 import { readStoredManagedUserSummary, type ManagedUserSummary } from './types'
 import { subscribeManagedUserSummary, writeStoredManagedUserSummary } from './types-helpers'
@@ -246,9 +246,7 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
     }
   }
 
-  useEffect(() => {
-    void refreshGlobalCollectionStatus()
-  }, [])
+  useCollectionStatusAutoRefresh()
 
   useEffect(() => {
     if (focusAfterToggle.current) {
