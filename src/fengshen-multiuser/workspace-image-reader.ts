@@ -4,6 +4,7 @@ import {
   fstatSync,
   lstatSync,
   openSync,
+  read,
   readSync,
   realpathSync
 } from 'node:fs'
@@ -184,13 +185,29 @@ function matchesImageMagic(header: Buffer, bytesRead: number, mimeType: string):
   return false
 }
 
-function readRegularImageChunk(
+function readFdAsync(
+  fd: number,
+  buffer: Buffer,
+  bufferOffset: number,
+  length: number,
+  position: number
+): Promise<number> {
+  return new Promise<number>((resolveRead, rejectRead) => {
+    read(fd, buffer, bufferOffset, length, position, (error, bytesRead) => {
+      if (error) {
+        rejectRead(error)
+      } else {
+        resolveRead(bytesRead)
+      }
+    })
+  })
+}
+
+function openVerifiedRegularImageFd(
   filePath: string,
   canonicalWorkspaceDir: string,
-  parsed: { normalizedPath: string; fileName: string; mimeType: string },
-  offset: number,
-  length: number
-): WorkspaceImageReadResult {
+  offset: number
+): { fd: number; totalSize: number } {
   const expected = lstatSafe(filePath)
   if (!expected) {
     throw new WorkspaceImageReadError('not_found', '图片文件不存在或已被清理。')
@@ -244,7 +261,22 @@ function readRegularImageChunk(
     if (offset > totalSize) {
       throw new WorkspaceImageReadError('invalid_params', '图片读取范围无效。')
     }
+    return { fd, totalSize }
+  } catch (error) {
+    closeSync(fd)
+    throw error
+  }
+}
 
+function readRegularImageChunk(
+  filePath: string,
+  canonicalWorkspaceDir: string,
+  parsed: { normalizedPath: string; fileName: string; mimeType: string },
+  offset: number,
+  length: number
+): WorkspaceImageReadResult {
+  const { fd, totalSize } = openVerifiedRegularImageFd(filePath, canonicalWorkspaceDir, offset)
+  try {
     const header = Buffer.alloc(12)
     const headerBytes = readSync(fd, header, 0, header.length, 0)
     if (!matchesImageMagic(header, headerBytes, parsed.mimeType)) {
@@ -256,6 +288,46 @@ function readRegularImageChunk(
     let bytesRead = 0
     while (bytesRead < toRead) {
       const count = readSync(fd, data, bytesRead, toRead - bytesRead, offset + bytesRead)
+      if (count <= 0) {
+        break
+      }
+      bytesRead += count
+    }
+
+    return {
+      path: parsed.normalizedPath,
+      name: parsed.fileName,
+      mimeType: parsed.mimeType,
+      totalSize,
+      offset,
+      bytesRead,
+      eof: offset + bytesRead >= totalSize,
+      contentBase64: data.subarray(0, bytesRead).toString('base64')
+    }
+  } finally {
+    closeSync(fd)
+  }
+}
+
+async function readOpenedImageChunkAsync(
+  fd: number,
+  totalSize: number,
+  parsed: { normalizedPath: string; fileName: string; mimeType: string },
+  offset: number,
+  length: number
+): Promise<WorkspaceImageReadResult> {
+  try {
+    const header = Buffer.alloc(12)
+    const headerBytes = await readFdAsync(fd, header, 0, header.length, 0)
+    if (!matchesImageMagic(header, headerBytes, parsed.mimeType)) {
+      throw new WorkspaceImageReadError('invalid_image', '文件内容与图片格式不匹配，无法预览。')
+    }
+
+    const toRead = Math.min(length, totalSize - offset)
+    const data = Buffer.alloc(toRead)
+    let bytesRead = 0
+    while (bytesRead < toRead) {
+      const count = await readFdAsync(fd, data, bytesRead, toRead - bytesRead, offset + bytesRead)
       if (count <= 0) {
         break
       }
@@ -319,4 +391,50 @@ export function readUserWorkspaceImageChunk(
       )
     )
   )
+}
+
+export async function readUserWorkspaceImageChunkAsync(
+  tenantRoot: string,
+  userId: number,
+  input: { path?: unknown; offset?: unknown; length?: unknown }
+): Promise<WorkspaceImageReadResult> {
+  const parsed = parseWorkspaceImagePath(input.path)
+  const offset = input.offset === undefined ? 0 : input.offset
+  const length = input.length === undefined ? DEFAULT_WORKSPACE_IMAGE_CHUNK_BYTES : input.length
+  if (
+    !safeIntegerInRange(offset, 0, MAX_WORKSPACE_IMAGE_BYTES) ||
+    !safeIntegerInRange(length, 1, MAX_WORKSPACE_IMAGE_CHUNK_BYTES)
+  ) {
+    throw new WorkspaceImageReadError('invalid_params', '图片读取偏移量或分片大小无效。')
+  }
+
+  const layout = userDirectoryLayout(tenantRoot, userId)
+  const resolvedRoot = resolve(tenantRoot)
+  const missing = (): never => {
+    throw new WorkspaceImageReadError('not_found', '图片文件不存在或已被清理。')
+  }
+
+  const opened = withVerifiedDirectory(resolvedRoot, missing, (tenantDir) =>
+    withVerifiedDirectory(join(tenantDir, 'users'), missing, (usersDir) =>
+      withVerifiedDirectory(join(usersDir, `u_${userId}`), missing, (userDir) =>
+        withVerifiedDirectory(join(userDir, 'workspace'), missing, (workspaceDir) => {
+          const canonicalWorkspaceDir = realpathSync.native(layout.workspaceDir)
+          const walk = (currentDir: string, index: number): { fd: number; totalSize: number } => {
+            const segment = parsed.segments[index]
+            if (!segment) {
+              throw new WorkspaceImageReadError('forbidden_path', '图片路径格式无效或不允许访问。')
+            }
+            const nextPath = join(currentDir, segment)
+            if (index + 1 < parsed.segments.length) {
+              return withVerifiedDirectory(nextPath, missing, (childDir) => walk(childDir, index + 1))
+            }
+            return openVerifiedRegularImageFd(nextPath, canonicalWorkspaceDir, offset)
+          }
+          return walk(workspaceDir, 0)
+        })
+      )
+    )
+  )
+
+  return await readOpenedImageChunkAsync(opened.fd, opened.totalSize, parsed, offset, length)
 }

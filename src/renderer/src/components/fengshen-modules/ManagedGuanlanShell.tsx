@@ -279,6 +279,16 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
     if (import.meta.env.VITE_ORCA_MANAGED !== '1') {
       return
     }
+    const connection =
+      typeof navigator !== 'undefined' && 'connection' in navigator ? navigator.connection : null
+    if (
+      connection &&
+      typeof connection === 'object' &&
+      'saveData' in connection &&
+      connection.saveData === true
+    ) {
+      return
+    }
     const run = (): void => {
       prefetchManagedSidebarView('skills')
       prefetchManagedSidebarView('automations')
@@ -294,12 +304,20 @@ export default function ManagedGuanlanShell(): React.JSX.Element {
         prefetchManagedSidebarView('settings')
       }
     }
-    if (typeof window.requestIdleCallback === 'function') {
-      const idleId = window.requestIdleCallback(run, { timeout: 600 })
-      return () => window.cancelIdleCallback?.(idleId)
+    let idleId: number | undefined
+    const timerId = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(run, { timeout: 4000 })
+      } else {
+        run()
+      }
+    }, 8000)
+    return () => {
+      window.clearTimeout(timerId)
+      if (idleId !== undefined) {
+        window.cancelIdleCallback?.(idleId)
+      }
     }
-    const timerId = window.setTimeout(run, 200)
-    return () => window.clearTimeout(timerId)
   }, [adminTier, canManageTeam])
 
   let page = <ManagedAdvisorChatSurface />

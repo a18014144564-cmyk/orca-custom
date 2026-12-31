@@ -25,6 +25,42 @@ type LoadState =
   | { status: 'ready'; asset: LoadedWorkspaceImage }
   | { status: 'error'; message: string }
 
+function useNearViewport(
+  placeholderRef: React.RefObject<HTMLSpanElement | null>,
+  immediate: boolean
+): boolean {
+  const [nearViewport, setNearViewport] = useState(
+    () => immediate || typeof IntersectionObserver !== 'function'
+  )
+
+  useEffect(() => {
+    if (nearViewport) {
+      return
+    }
+    const element = placeholderRef.current
+    if (!element || typeof IntersectionObserver !== 'function') {
+      setNearViewport(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearViewport(true)
+          observer.disconnect()
+        }
+      },
+      {
+        root: element.closest('[data-native-chat-scroll]') ?? null,
+        rootMargin: '300px 0px'
+      }
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [nearViewport, placeholderRef])
+
+  return nearViewport
+}
+
 export function ManagedWorkspaceImageCard({
   workspacePath,
   alt
@@ -33,7 +69,12 @@ export function ManagedWorkspaceImageCard({
   const caption = sanitizeWorkspaceImageCaption(alt)
   const [reloadNonce, setReloadNonce] = useState(0)
   const [lightboxOpen, setLightboxOpen] = useState(false)
+  const placeholderRef = useRef<HTMLSpanElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const nearViewport = useNearViewport(
+    placeholderRef,
+    !normalizedPath || getCachedWorkspaceImageAsset(normalizedPath) !== null
+  )
   const [loadState, setLoadState] = useState<LoadState>(() => {
     if (!normalizedPath) {
       return { status: 'error', message: '当前图片格式暂不支持预览。' }
@@ -47,6 +88,10 @@ export function ManagedWorkspaceImageCard({
       setLoadState({ status: 'error', message: '当前图片格式暂不支持预览。' })
       return
     }
+    if (!nearViewport) {
+      return
+    }
+    const controller = new AbortController()
     let cancelled = false
     let retained = false
     const forceRefresh = reloadNonce > 0
@@ -63,7 +108,7 @@ export function ManagedWorkspaceImageCard({
     }
 
     setLoadState({ status: 'loading' })
-    void loadWorkspaceImageAsset(normalizedPath, { forceRefresh })
+    void loadWorkspaceImageAsset(normalizedPath, { forceRefresh, signal: controller.signal })
       .then((asset) => {
         if (cancelled) {
           return
@@ -73,7 +118,7 @@ export function ManagedWorkspaceImageCard({
         setLoadState({ status: 'ready', asset })
       })
       .catch((error: unknown) => {
-        if (cancelled) {
+        if (cancelled || (error instanceof Error && error.name === 'AbortError')) {
           return
         }
         setLoadState({ status: 'error', message: describeWorkspaceImageError(error) })
@@ -81,11 +126,12 @@ export function ManagedWorkspaceImageCard({
 
     return () => {
       cancelled = true
+      controller.abort()
       if (retained) {
         releaseWorkspaceImageAsset(normalizedPath)
       }
     }
-  }, [normalizedPath, reloadNonce])
+  }, [nearViewport, normalizedPath, reloadNonce])
 
   const handleCloseLightbox = useCallback(() => {
     setLightboxOpen(false)
@@ -102,6 +148,7 @@ export function ManagedWorkspaceImageCard({
   if (loadState.status === 'loading') {
     return (
       <span
+        ref={placeholderRef}
         role="status"
         aria-label="正在加载图片"
         data-guanlan-workspace-image-state="loading"
@@ -155,6 +202,8 @@ export function ManagedWorkspaceImageCard({
         <img
           src={asset.objectUrl}
           alt={caption}
+          loading="lazy"
+          decoding="async"
           className="block max-h-[28rem] max-w-full object-contain"
           onError={() =>
             setLoadState({ status: 'error', message: '图片渲染失败，请点击重新加载。' })
