@@ -286,6 +286,66 @@ describe('inferManagedNextReplyFallback', () => {
       '好的，按你建议处理'
     )
   })
+
+  it('confirms the live 08:44 colloquial offer without residue', () => {
+    const live =
+      '如果你想立刻拿到当月最新薪资数据，不用等到明早，我可以马上手动触发一次补采，要吗？'
+    const prediction = inferManagedNextReplyFallback(live)
+    expect(prediction).not.toBeNull()
+    expect(prediction?.startsWith('好的，')).toBe(true)
+    expect(prediction).toContain('补采')
+    expect(prediction).not.toContain('要吗')
+    expect(prediction).not.toContain('吗')
+    expect(prediction).not.toContain('？')
+    expect([...(prediction ?? '')].length).toBeLessThanOrEqual(28)
+    expect(/[\u4e00-\u9fff]/.test(prediction ?? '')).toBe(true)
+  })
+
+  it('covers colloquial offer probes and broadened 要不要 asks', () => {
+    expect(inferManagedNextReplyFallback('我可以马上手动触发一次补采，要吗？')).toBe(
+      '好的，帮我马上手动触发一次补采'
+    )
+    expect(inferManagedNextReplyFallback('我可以帮你整理报表，要不要？')).toBe('好的，帮我整理报表')
+    expect(inferManagedNextReplyFallback('要不要把薪资任务先打开？')).toBe('好的，把薪资任务先打开')
+    expect(inferManagedNextReplyFallback('要不要先核对明细？')).toBe('好的，先核对明细')
+    expect(inferManagedNextReplyFallback('要不要补采一次？')).toBe('好的，补采一次')
+    expect(inferManagedNextReplyFallback('我先核对各站出勤明细，行吗？')).toBe(
+      '好的，帮我核对各站出勤明细'
+    )
+    expect(inferManagedNextReplyFallback('我现在就导出一份对比表，好吗？')).toBe(
+      '好的，帮我导出一份对比表'
+    )
+    expect(inferManagedNextReplyFallback('我可以顺便检查排班状态，可以吗？')).toBe(
+      '好的，帮我顺便检查排班状态'
+    )
+    expect(inferManagedNextReplyFallback('我可以马上重新补采一次，需要吗？')).toBe(
+      '好的，帮我马上重新补采一次'
+    )
+    expect(inferManagedNextReplyFallback('我马上重新补采一次，可以吗？')).toBe(
+      '好的，帮我重新补采一次'
+    )
+    expect(inferManagedNextReplyFallback('也可以帮你导出明细，要吗？')).toBe('好的，帮我导出明细')
+  })
+
+  it('keeps the negative guardrails for negated offers, statements, and plain questions', () => {
+    expect(inferManagedNextReplyFallback('不用我手动触发，要吗？')).toBeNull()
+    expect(inferManagedNextReplyFallback('暂不需要补采')).toBeNull()
+    expect(inferManagedNextReplyFallback('暂不建议现在补采。')).toBeNull()
+    expect(inferManagedNextReplyFallback('不需要补采，数据已齐。')).toBeNull()
+    expect(inferManagedNextReplyFallback('不用手动触发，系统会自动采集。')).toBeNull()
+    expect(inferManagedNextReplyFallback('昨日各站单量已统计完成，整体平稳。')).toBeNull()
+    expect(inferManagedNextReplyFallback('已经帮您完成补采了。')).toBeNull()
+    expect(inferManagedNextReplyFallback('已经帮您补采完成了。')).toBeNull()
+    expect(inferManagedNextReplyFallback('下一次自动采集时间是明天 09:30。')).toBeNull()
+    expect(inferManagedNextReplyFallback('昨天各站单量正常吗？')).toBeNull()
+    expect(inferManagedNextReplyFallback('这个数据口径对吗？')).toBeNull()
+    expect(inferManagedNextReplyFallback('这个结果您看正常吗？')).toBeNull()
+  })
+
+  it('ignores declarative 要不要 statements and negated immediate-trigger probes', () => {
+    expect(inferManagedNextReplyFallback('您可以自行决定要不要调整排班。')).toBeNull()
+    expect(inferManagedNextReplyFallback('目前不可以马上手动触发补采，好吗？')).toBeNull()
+  })
 })
 
 describe('deriveManagedNextReply', () => {
@@ -364,6 +424,46 @@ describe('deriveManagedNextReply', () => {
     expect(roundOne?.messageId).toBe('m1')
     expect(roundTwo?.messageId).toBe('m2')
     expect(roundOne?.messageId).not.toBe(roundTwo?.messageId)
+  })
+
+  it('skips trailing reasoning, system, and tool-call-only rows within the same round', () => {
+    const ask = chatMessage('m1', 'assistant', '要不要我帮你导出明细？')
+    const reasoning: ManagedNextReplyMessage = {
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: trailing non-assistant rows are tolerated by deriveManagedNextReply at runtime; the shared message role union is narrower than the live transcript
+      role: 'reasoning' as ManagedNextReplyMessage['role'],
+      id: 'r1',
+      blocks: [{ type: 'text', text: '思考中' }]
+    }
+    const system: ManagedNextReplyMessage = {
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: trailing non-assistant rows are tolerated by deriveManagedNextReply at runtime; the shared message role union is narrower than the live transcript
+      role: 'system' as ManagedNextReplyMessage['role'],
+      id: 's1',
+      blocks: [{ type: 'text', text: '系统提示' }]
+    }
+    const toolOnly: ManagedNextReplyMessage = {
+      id: 't1',
+      role: 'assistant',
+      blocks: [{ type: 'tool-call' }]
+    }
+    const expected = { messageId: 'm1', text: '好的，帮我导出明细' }
+    expect(deriveManagedNextReply([ask, reasoning], false)).toEqual(expected)
+    expect(deriveManagedNextReply([ask, toolOnly], false)).toEqual(expected)
+    expect(deriveManagedNextReply([ask, system], false)).toEqual(expected)
+    expect(deriveManagedNextReply([ask, reasoning, toolOnly, system], false)).toEqual(expected)
+  })
+
+  it('never reuses the previous round when a user message closes the transcript', () => {
+    const ask = chatMessage('m1', 'assistant', '要不要我帮你导出明细？')
+    const reasoning: ManagedNextReplyMessage = {
+      // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: trailing non-assistant rows are tolerated by deriveManagedNextReply at runtime; the shared message role union is narrower than the live transcript
+      role: 'reasoning' as ManagedNextReplyMessage['role'],
+      id: 'r1',
+      blocks: [{ type: 'text', text: '思考中' }]
+    }
+    const user = chatMessage('u1', 'user', '好的')
+    expect(deriveManagedNextReply([ask, user], false)).toBeNull()
+    expect(deriveManagedNextReply([ask, reasoning, user], false)).toBeNull()
+    expect(deriveManagedNextReply([ask, user, reasoning], false)).toBeNull()
   })
 })
 
