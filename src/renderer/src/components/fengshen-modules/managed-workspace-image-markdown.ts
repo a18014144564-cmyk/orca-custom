@@ -43,13 +43,13 @@ function extractNodeText(node: MarkdownNode): string {
 
 function resolveCandidateUrl(
   node: MarkdownNode,
-  definitions: Map<string, string>
+  getDefinitions: () => Map<string, string>
 ): string | undefined {
   const rawUrl =
     (node.type === 'imageReference' || node.type === 'linkReference') && node.identifier
-      ? definitions.get(node.identifier.toUpperCase())
+      ? getDefinitions().get(node.identifier.toUpperCase())
       : node.url
-  if (!rawUrl) {
+  if (!rawUrl || !rawUrl.includes('workspace')) {
     return undefined
   }
   const route = routeNativeChatHref(rawUrl)
@@ -60,6 +60,9 @@ function resolveCandidateUrl(
 }
 
 function splitTextWithWorkspaceImages(value: string): MarkdownNode[] | null {
+  if (!value.includes('/workspace/')) {
+    return null
+  }
   TEXT_WORKSPACE_IMAGE_RE.lastIndex = 0
   let match = TEXT_WORKSPACE_IMAGE_RE.exec(value)
   if (!match) {
@@ -100,7 +103,7 @@ function splitTextWithWorkspaceImages(value: string): MarkdownNode[] | null {
 
 function transformChildren(
   node: MarkdownNode,
-  definitions: Map<string, string>
+  getDefinitions: () => Map<string, string>
 ): void {
   const originalChildren = node.children
   if (!originalChildren || node.type === 'code') {
@@ -115,7 +118,7 @@ function transformChildren(
     }
     let replacement: MarkdownNode[] | null = null
     if (child.type === 'image' || child.type === 'imageReference') {
-      const candidate = resolveCandidateUrl(child, definitions)
+      const candidate = resolveCandidateUrl(child, getDefinitions)
       const normalized = normalizeManagedWorkspaceImagePath(candidate)
       if (normalized) {
         replacement = [createWorkspaceImageNode(normalized, child.alt)]
@@ -124,20 +127,22 @@ function transformChildren(
         replacement = [createWorkspaceImageNode(candidate.trim(), child.alt)]
       }
     } else if (child.type === 'link' || child.type === 'linkReference') {
-      const candidate = resolveCandidateUrl(child, definitions)
+      const candidate = resolveCandidateUrl(child, getDefinitions)
       const normalized = normalizeManagedWorkspaceImagePath(candidate)
       if (normalized) {
         replacement = [createWorkspaceImageNode(normalized, extractNodeText(child))]
       }
     } else if (child.type === 'inlineCode' && typeof child.value === 'string') {
-      const normalized = normalizeManagedWorkspaceImagePath(child.value)
-      if (normalized) {
-        replacement = [createWorkspaceImageNode(normalized)]
+      if (child.value.includes('/workspace/')) {
+        const normalized = normalizeManagedWorkspaceImagePath(child.value)
+        if (normalized) {
+          replacement = [createWorkspaceImageNode(normalized)]
+        }
       }
     } else if (child.type === 'text' && typeof child.value === 'string') {
       replacement = splitTextWithWorkspaceImages(child.value)
     } else {
-      transformChildren(child, definitions)
+      transformChildren(child, getDefinitions)
     }
 
     if (replacement) {
@@ -157,19 +162,27 @@ function transformChildren(
 
 export function remarkManagedWorkspaceImages(): (tree: MarkdownNode) => void {
   return (tree) => {
-    const definitions = new Map<string, string>()
-    const collectDefinitions = (node: MarkdownNode): void => {
-      if (node.type === 'definition' && node.identifier && node.url) {
-        const key = node.identifier.toUpperCase()
-        if (!definitions.has(key)) {
-          definitions.set(key, node.url)
+    let definitions: Map<string, string> | null = null
+    const getDefinitions = (): Map<string, string> => {
+      if (definitions) {
+        return definitions
+      }
+      const collected = new Map<string, string>()
+      const collectDefinitions = (node: MarkdownNode): void => {
+        if (node.type === 'definition' && node.identifier && node.url) {
+          const key = node.identifier.toUpperCase()
+          if (!collected.has(key)) {
+            collected.set(key, node.url)
+          }
+        }
+        for (const child of node.children ?? []) {
+          collectDefinitions(child)
         }
       }
-      for (const child of node.children ?? []) {
-        collectDefinitions(child)
-      }
+      collectDefinitions(tree)
+      definitions = collected
+      return collected
     }
-    collectDefinitions(tree)
-    transformChildren(tree, definitions)
+    transformChildren(tree, getDefinitions)
   }
 }

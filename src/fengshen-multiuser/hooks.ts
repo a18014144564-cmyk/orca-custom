@@ -87,7 +87,7 @@ import {
 } from './module-engine'
 import { PersonaValidationError, readEmployeePersona, updateEmployeePersona } from './persona-store'
 import * as projectStore from './project-store'
-import { WorkspaceImageReadError, readUserWorkspaceImageChunk } from './workspace-image-reader'
+import { WorkspaceImageReadError, readUserWorkspaceImageChunkAsync } from './workspace-image-reader'
 import {
   PlatformAdminBridgeError,
   createPlatformAdminTenantBossLoopback,
@@ -1955,7 +1955,7 @@ export class FengshenMultiUserController {
         message: '运维巡检账号无权读取员工工作区图片。'
       }
     }
-    const result = readUserWorkspaceImageChunk(this.config.tenantRoot, user.userId, {
+    const result = await readUserWorkspaceImageChunkAsync(this.config.tenantRoot, user.userId, {
       path: p.path,
       offset: p.offset,
       length: p.length

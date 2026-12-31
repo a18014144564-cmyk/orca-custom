@@ -29,9 +29,43 @@ function makeChunkResponse(path: string, name: string, mimeType = 'image/png') {
   }
 }
 
+function installImmediateIntersectionObserver(): void {
+  class ImmediateIntersectionObserver implements IntersectionObserver {
+    readonly root = null
+    readonly rootMargin = '300px 0px'
+    readonly scrollMargin = '0px'
+    readonly thresholds = [0]
+    constructor(private readonly cb: IntersectionObserverCallback) {}
+    observe(element: Element): void {
+      const rect = new DOMRect()
+      this.cb(
+        [
+          {
+            boundingClientRect: rect,
+            intersectionRatio: 1,
+            intersectionRect: rect,
+            isIntersecting: true,
+            rootBounds: null,
+            target: element,
+            time: 0
+          }
+        ],
+        this
+      )
+    }
+    unobserve(): void {}
+    disconnect(): void {}
+    takeRecords(): IntersectionObserverEntry[] {
+      return []
+    }
+  }
+  vi.stubGlobal('IntersectionObserver', ImmediateIntersectionObserver)
+}
+
 beforeEach(() => {
   vi.stubEnv('VITE_ORCA_MANAGED', '1')
   blobUrlSeq = 0
+  installImmediateIntersectionObserver()
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:guanlan-test-${++blobUrlSeq}`)
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
   readChunkMock.mockReset()
@@ -41,6 +75,7 @@ afterEach(() => {
   clearWorkspaceImageCacheForTest()
   cleanup()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
 
@@ -223,5 +258,155 @@ describe('Managed chat workspace image preview', () => {
     )
     expect(readChunkMock).not.toHaveBeenCalled()
     expect(screen.getByText('/workspace/pretty-report-output/desktop-only.png')).toBeTruthy()
+  })
+
+  it('defers RPC loading until IntersectionObserver reports near viewport and caps concurrent fetches to 2', async () => {
+    const triggerAll: (() => void)[] = []
+    class FakeIntersectionObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = '300px 0px'
+      readonly scrollMargin = '0px'
+      readonly thresholds = [0]
+      private target: Element | null = null
+      constructor(private readonly cb: IntersectionObserverCallback) {
+        triggerAll.push(() => {
+          const rect = new DOMRect()
+          const entry: IntersectionObserverEntry = {
+            boundingClientRect: rect,
+            intersectionRatio: 1,
+            intersectionRect: rect,
+            isIntersecting: true,
+            rootBounds: null,
+            target: this.target ?? document.body,
+            time: 0
+          }
+          this.cb([entry], this)
+        })
+      }
+      observe(element: Element): void {
+        this.target = element
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return []
+      }
+    }
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+
+    const resolvers = new Map<string, () => void>()
+    readChunkMock.mockImplementation(({ path }) => {
+      const name = path.split('/').at(-1) ?? 'image.png'
+      return new Promise((resolve) => {
+        resolvers.set(path, () => resolve(makeChunkResponse(path, name)))
+      })
+    })
+
+    const paths = [
+      '/workspace/charts/lazy-1.png',
+      '/workspace/charts/lazy-2.png',
+      '/workspace/charts/lazy-3.png'
+    ]
+    render(
+      <NativeChatMarkdown
+        variant="document"
+        content={paths.map((p, i) => `![图${i + 1}](${p})`).join('\n\n')}
+      />
+    )
+
+    expect(readChunkMock).not.toHaveBeenCalled()
+    expect(triggerAll).toHaveLength(3)
+
+    act(() => {
+      for (const trigger of triggerAll) {
+        trigger()
+      }
+    })
+
+    await waitFor(() => {
+      expect(readChunkMock).toHaveBeenCalledTimes(2)
+    })
+    expect(readChunkMock.mock.calls.map(([arg]) => arg.path)).toEqual([paths[0], paths[1]])
+
+    act(() => {
+      resolvers.get(paths[0])?.()
+    })
+    await waitFor(() => {
+      expect(readChunkMock).toHaveBeenCalledTimes(3)
+    })
+    expect(readChunkMock.mock.calls[2]?.[0].path).toBe(paths[2])
+
+    act(() => {
+      resolvers.get(paths[1])?.()
+      resolvers.get(paths[2])?.()
+    })
+    await waitFor(() => {
+      expect(screen.getAllByRole('img')).toHaveLength(3)
+    })
+  })
+
+  it('keeps shared in-flight fetch alive when one duplicate image card unmounts and cancels only when all callers abort', async () => {
+    const sharedPath = '/workspace/charts/shared-report.png'
+    let resolveShared: (() => void) | null = null
+    readChunkMock.mockImplementation(({ path }) => {
+      const name = path.split('/').at(-1) ?? 'image.png'
+      return new Promise((resolve) => {
+        if (path === sharedPath) {
+          resolveShared = () => resolve(makeChunkResponse(path, name))
+        }
+      })
+    })
+
+    const first = render(<NativeChatMarkdown variant="document" content={`![副本A](${sharedPath})`} />)
+    const second = render(<NativeChatMarkdown variant="document" content={`![副本B](${sharedPath})`} />)
+
+    await waitFor(() => {
+      expect(readChunkMock).toHaveBeenCalledTimes(1)
+    })
+
+    first.unmount()
+
+    act(() => {
+      resolveShared?.()
+    })
+
+    const imgB = await within(second.container).findByRole('img', { name: '副本B' })
+    expect(imgB.getAttribute('src')).toBe('blob:guanlan-test-1')
+    expect(readChunkMock).toHaveBeenCalledTimes(1)
+    second.unmount()
+
+    // Verify a queued fetch IS cancelled before making an RPC when all callers unmount.
+    const blockers: (() => void)[] = []
+    readChunkMock.mockReset()
+    readChunkMock.mockImplementation(({ path }) => {
+      const name = path.split('/').at(-1) ?? 'image.png'
+      return new Promise((resolve) => {
+        blockers.push(() => resolve(makeChunkResponse(path, name)))
+      })
+    })
+
+    const hold1 = render(<NativeChatMarkdown variant="document" content="![占位1](/workspace/charts/hold-1.png)" />)
+    const hold2 = render(<NativeChatMarkdown variant="document" content="![占位2](/workspace/charts/hold-2.png)" />)
+    const queued = render(<NativeChatMarkdown variant="document" content="![排队图](/workspace/charts/queued-cancel.png)" />)
+
+    await waitFor(() => {
+      expect(readChunkMock).toHaveBeenCalledTimes(2)
+    })
+
+    queued.unmount()
+
+    act(() => {
+      for (const unblock of blockers) {
+        unblock()
+      }
+    })
+    await waitFor(() => {
+      expect(within(hold1.container).getByRole('img', { name: '占位1' })).toBeTruthy()
+      expect(within(hold2.container).getByRole('img', { name: '占位2' })).toBeTruthy()
+    })
+    expect(readChunkMock).toHaveBeenCalledTimes(2)
+    expect(readChunkMock.mock.calls.map(([arg]) => arg.path)).not.toContain(
+      '/workspace/charts/queued-cancel.png'
+    )
   })
 })

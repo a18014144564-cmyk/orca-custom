@@ -13,6 +13,7 @@ const ALLOWED_EXTENSION_RE = /\.(?:png|jpe?g|webp)$/i
 const CONTROL_CHAR_RE = /[\p{Cc}\p{Cf}\u2028\u2029]/u
 const WORKSPACE_PREFIX_RE = /^(?:file:\/\/|sandbox:)?\/workspace\//i
 const MAX_CACHE_ENTRIES = 24
+const MAX_CONCURRENT_IMAGE_FETCHES = 2
 const DEFAULT_IMAGE_CAPTION = '经营报表图片'
 const DEFAULT_DOWNLOAD_NAME = '观澜图片.png'
 
@@ -29,8 +30,73 @@ type CacheEntry = {
   refs: number
 }
 
+type QueueWaiter = {
+  resolve: () => void
+  reject: (reason: unknown) => void
+  signal?: AbortSignal
+  onAbort?: () => void
+}
+
+type InFlightEntry = {
+  promise: Promise<LoadedWorkspaceImage>
+  controller: AbortController
+  subscribers: number
+}
+
 const imageCache = new Map<string, CacheEntry>()
-const inFlightLoads = new Map<string, Promise<LoadedWorkspaceImage>>()
+const inFlightLoads = new Map<string, InFlightEntry>()
+let activeFetches = 0
+const fetchQueue: QueueWaiter[] = []
+
+function createAbortError(): Error {
+  const error = new Error('图片加载已取消。')
+  error.name = 'AbortError'
+  return error
+}
+
+function acquireFetchSlot(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError())
+  }
+  if (activeFetches < MAX_CONCURRENT_IMAGE_FETCHES) {
+    activeFetches += 1
+    return Promise.resolve()
+  }
+  return new Promise<void>((resolve, reject) => {
+    const waiter: QueueWaiter = { resolve, reject, signal }
+    if (signal) {
+      const onAbort = (): void => {
+        const index = fetchQueue.indexOf(waiter)
+        if (index !== -1) {
+          fetchQueue.splice(index, 1)
+          reject(createAbortError())
+        }
+      }
+      waiter.onAbort = onAbort
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+    fetchQueue.push(waiter)
+  })
+}
+
+function releaseFetchSlot(): void {
+  activeFetches = Math.max(0, activeFetches - 1)
+  while (activeFetches < MAX_CONCURRENT_IMAGE_FETCHES && fetchQueue.length > 0) {
+    const next = fetchQueue.shift()
+    if (!next) {
+      break
+    }
+    if (next.signal && next.onAbort) {
+      next.signal.removeEventListener('abort', next.onAbort)
+    }
+    if (next.signal?.aborted) {
+      next.reject(createAbortError())
+      continue
+    }
+    activeFetches += 1
+    next.resolve()
+  }
+}
 
 function stripWorkspaceScheme(raw: string): string {
   const trimmed = raw.trim()
@@ -137,7 +203,16 @@ function evictOverflowCache(): void {
   }
 }
 
+function hasNativeFromBase64(
+  ctor: Uint8ArrayConstructor
+): ctor is Uint8ArrayConstructor & { fromBase64: (input: string) => Uint8Array<ArrayBuffer> } {
+  return 'fromBase64' in ctor && typeof ctor.fromBase64 === 'function'
+}
+
 function decodeBase64Chunk(base64: string): Uint8Array<ArrayBuffer> {
+  if (hasNativeFromBase64(Uint8Array)) {
+    return Uint8Array.fromBase64(base64)
+  }
   const binary = atob(base64)
   const buffer = new ArrayBuffer(binary.length)
   const bytes = new Uint8Array(buffer)
@@ -156,64 +231,75 @@ function safeDownloadFileName(rawName: string | undefined): string {
   return leaf
 }
 
-async function fetchWorkspaceImageAsset(workspacePath: string): Promise<LoadedWorkspaceImage> {
+async function fetchWorkspaceImageAsset(
+  workspacePath: string,
+  signal?: AbortSignal
+): Promise<LoadedWorkspaceImage> {
   const normalized = normalizeManagedWorkspaceImagePath(workspacePath)
   if (!normalized) {
     throw new Error('当前图片路径不受支持，无法预览。')
   }
-  const chunks: Uint8Array<ArrayBuffer>[] = []
-  let offset = 0
-  let mimeType = ''
-  let fileName = ''
-  let expectedTotalSize = -1
+  await acquireFetchSlot(signal)
+  try {
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    let offset = 0
+    let mimeType = ''
+    let fileName = ''
+    let expectedTotalSize = -1
 
-  while (true) {
-    const chunk = await readFengshenWorkspaceImageChunk({
+    while (true) {
+      if (signal?.aborted) {
+        throw createAbortError()
+      }
+      const chunk = await readFengshenWorkspaceImageChunk({
+        path: normalized,
+        offset,
+        length: WORKSPACE_IMAGE_CHUNK_BYTES
+      })
+      if (!ALLOWED_WORKSPACE_IMAGE_MIME_TYPES.has(chunk.mimeType)) {
+        throw new Error('当前仅支持预览 PNG、JPG、JPEG、WEBP 格式图片。')
+      }
+      if (
+        !Number.isSafeInteger(chunk.totalSize) ||
+        chunk.totalSize <= 0 ||
+        chunk.totalSize > WORKSPACE_IMAGE_MAX_BYTES
+      ) {
+        throw new Error('图片体积超过 20 MB 上限，无法预览。')
+      }
+      if (expectedTotalSize === -1) {
+        expectedTotalSize = chunk.totalSize
+        mimeType = chunk.mimeType
+        fileName = safeDownloadFileName(chunk.name)
+      } else if (chunk.totalSize !== expectedTotalSize || chunk.mimeType !== mimeType) {
+        throw new Error('图片内容发生变化，请重新加载。')
+      }
+      const bytes = decodeBase64Chunk(chunk.contentBase64)
+      if (
+        chunk.offset !== offset ||
+        bytes.byteLength !== chunk.bytesRead ||
+        offset + bytes.byteLength > expectedTotalSize ||
+        (chunk.eof ? offset + bytes.byteLength !== expectedTotalSize : bytes.byteLength === 0)
+      ) {
+        throw new Error('图片数据不完整，请重新加载。')
+      }
+      chunks.push(bytes)
+      offset += bytes.byteLength
+      if (chunk.eof) {
+        break
+      }
+    }
+
+    const blob = new Blob(chunks, { type: mimeType })
+    const objectUrl = URL.createObjectURL(blob)
+    return {
       path: normalized,
-      offset,
-      length: WORKSPACE_IMAGE_CHUNK_BYTES
-    })
-    if (!ALLOWED_WORKSPACE_IMAGE_MIME_TYPES.has(chunk.mimeType)) {
-      throw new Error('当前仅支持预览 PNG、JPG、JPEG、WEBP 格式图片。')
+      objectUrl,
+      mimeType,
+      fileName: fileName || DEFAULT_DOWNLOAD_NAME,
+      totalSize: expectedTotalSize
     }
-    if (
-      !Number.isSafeInteger(chunk.totalSize) ||
-      chunk.totalSize <= 0 ||
-      chunk.totalSize > WORKSPACE_IMAGE_MAX_BYTES
-    ) {
-      throw new Error('图片体积超过 20 MB 上限，无法预览。')
-    }
-    if (expectedTotalSize === -1) {
-      expectedTotalSize = chunk.totalSize
-      mimeType = chunk.mimeType
-      fileName = safeDownloadFileName(chunk.name)
-    } else if (chunk.totalSize !== expectedTotalSize || chunk.mimeType !== mimeType) {
-      throw new Error('图片内容发生变化，请重新加载。')
-    }
-    const bytes = decodeBase64Chunk(chunk.contentBase64)
-    if (
-      chunk.offset !== offset ||
-      bytes.byteLength !== chunk.bytesRead ||
-      offset + bytes.byteLength > expectedTotalSize ||
-      (chunk.eof ? offset + bytes.byteLength !== expectedTotalSize : bytes.byteLength === 0)
-    ) {
-      throw new Error('图片数据不完整，请重新加载。')
-    }
-    chunks.push(bytes)
-    offset += bytes.byteLength
-    if (chunk.eof) {
-      break
-    }
-  }
-
-  const blob = new Blob(chunks, { type: mimeType })
-  const objectUrl = URL.createObjectURL(blob)
-  return {
-    path: normalized,
-    objectUrl,
-    mimeType,
-    fileName: fileName || DEFAULT_DOWNLOAD_NAME,
-    totalSize: expectedTotalSize
+  } finally {
+    releaseFetchSlot()
   }
 }
 
@@ -255,13 +341,63 @@ export function releaseWorkspaceImageAsset(workspacePath: string): void {
   }
 }
 
+function subscribeInFlightEntry(
+  entry: InFlightEntry,
+  signal?: AbortSignal
+): Promise<LoadedWorkspaceImage> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError())
+  }
+  entry.subscribers += 1
+  return new Promise<LoadedWorkspaceImage>((resolve, reject) => {
+    let settled = false
+    const detach = (): void => {
+      if (settled) {
+        return
+      }
+      settled = true
+      if (signal) {
+        signal.removeEventListener('abort', onAbort)
+      }
+      entry.subscribers = Math.max(0, entry.subscribers - 1)
+    }
+    const onAbort = (): void => {
+      detach()
+      if (entry.subscribers === 0) {
+        entry.controller.abort()
+      }
+      reject(createAbortError())
+    }
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+    entry.promise.then(
+      (asset) => {
+        if (!settled) {
+          detach()
+          resolve(asset)
+        }
+      },
+      (error: unknown) => {
+        if (!settled) {
+          detach()
+          reject(error)
+        }
+      }
+    )
+  })
+}
+
 export async function loadWorkspaceImageAsset(
   workspacePath: string,
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; signal?: AbortSignal }
 ): Promise<LoadedWorkspaceImage> {
   const normalized = normalizeManagedWorkspaceImagePath(workspacePath)
   if (!normalized) {
     throw new Error('当前图片路径不受支持，无法预览。')
+  }
+  if (options?.signal?.aborted) {
+    throw createAbortError()
   }
   if (options?.forceRefresh) {
     const existing = imageCache.get(normalized)
@@ -276,12 +412,24 @@ export async function loadWorkspaceImageAsset(
     }
   }
 
-  const pending = inFlightLoads.get(normalized)
-  if (pending) {
-    return pending
+  const existingInFlight = inFlightLoads.get(normalized)
+  if (existingInFlight && !existingInFlight.controller.signal.aborted) {
+    return subscribeInFlightEntry(existingInFlight, options?.signal)
   }
 
-  const request = fetchWorkspaceImageAsset(normalized)
+  const controller = new AbortController()
+  const entry: InFlightEntry = {
+    controller,
+    subscribers: 0,
+    promise: Promise.resolve({
+      path: normalized,
+      objectUrl: '',
+      mimeType: '',
+      fileName: DEFAULT_DOWNLOAD_NAME,
+      totalSize: 0
+    })
+  }
+  entry.promise = fetchWorkspaceImageAsset(normalized, controller.signal)
     .then((asset) => {
       const previous = imageCache.get(normalized)
       if (previous && previous.refs <= 0) {
@@ -292,11 +440,15 @@ export async function loadWorkspaceImageAsset(
       return asset
     })
     .finally(() => {
-      inFlightLoads.delete(normalized)
+      if (inFlightLoads.get(normalized) === entry) {
+        inFlightLoads.delete(normalized)
+      }
     })
+  // Prevent unhandled rejection if all subscribers abort and cancel the shared fetch.
+  entry.promise.catch(() => {})
 
-  inFlightLoads.set(normalized, request)
-  return request
+  inFlightLoads.set(normalized, entry)
+  return subscribeInFlightEntry(entry, options?.signal)
 }
 
 export function downloadWorkspaceImageFile(objectUrl: string, fileName: string): void {
@@ -318,5 +470,15 @@ export function clearWorkspaceImageCacheForTest(): void {
     URL.revokeObjectURL(entry.asset.objectUrl)
   }
   imageCache.clear()
+  for (const entry of inFlightLoads.values()) {
+    entry.controller.abort()
+  }
   inFlightLoads.clear()
+  activeFetches = 0
+  while (fetchQueue.length > 0) {
+    const waiter = fetchQueue.shift()
+    if (waiter?.signal && waiter.onAbort) {
+      waiter.signal.removeEventListener('abort', waiter.onAbort)
+    }
+  }
 }

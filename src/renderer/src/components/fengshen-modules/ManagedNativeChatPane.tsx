@@ -1,11 +1,11 @@
 import { useEffect } from 'react'
-import { useIpcEvents } from '@/hooks/useIpcEvents'
 import { useRemoteRuntimeRecoveryTriggers } from '@/runtime/hosts/connections/use-remote-runtime-recovery-triggers'
 import { useLocalStructuredSessionTabsSync } from '@/runtime/local-structured-session-tabs-sync/use-local-structured-session-tabs-sync'
 import { useHostStructuredAgentsSync } from '@/runtime/native-chat/agent-catalogs/host-structured-agents-sync'
 import { useHostModelCatalogSnapshotsSync } from '@/runtime/native-chat/model-catalogs/host-model-catalog-snapshots-sync'
 import { useAppStore } from '@/store/index'
 import type { RuntimeClientTarget } from '../../../../shared/remote-runtime/host-catalog/runtime-client-target'
+import type { RuntimeHostStatusSnapshot } from '../../../../shared/remote-runtime/host-status/runtime-host-status'
 import { ConfirmationDialogProvider } from '../dismiss/confirmation/confirmation-dialog'
 import { LinkRoutingPreferenceDialogProvider } from '../link-actions/link-routing-preference-dialog'
 import { NativeChatComposerEditorOwner } from '../native-chat/composer/editor/native-chat-composer-editor-owner'
@@ -28,6 +28,34 @@ export type ManagedNativeChatPaneProps = {
 
 let hydrated = false
 
+function useManagedRuntimeHostStatusSync(): void {
+  useEffect(() => {
+    const statusApi = window.api?.runtimeEnvironments
+    if (!statusApi?.onStatusChanged) {
+      return
+    }
+    let stopped = false
+    const apply = (snapshot: RuntimeHostStatusSnapshot): void => {
+      if (!stopped) {
+        useAppStore.getState().applyRuntimeHostStatusSnapshot(snapshot)
+      }
+    }
+    const unsubscribe = statusApi.onStatusChanged(apply)
+    void statusApi
+      .getStatusSnapshots?.()
+      .then((snapshots) => {
+        if (!stopped && Array.isArray(snapshots)) {
+          snapshots.forEach(apply)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      stopped = true
+      unsubscribe?.()
+    }
+  }, [])
+}
+
 function useManagedChatRuntimeBootstrap(): void {
   useEffect(() => {
     if (hydrated) {
@@ -47,7 +75,7 @@ function useManagedChatRuntimeBootstrap(): void {
     state.setTerminalStartupRestorationReady?.(true)
   }, [])
 
-  useIpcEvents()
+  useManagedRuntimeHostStatusSync()
   useLocalStructuredSessionTabsSync()
   useHostStructuredAgentsSync()
   useHostModelCatalogSnapshotsSync()
