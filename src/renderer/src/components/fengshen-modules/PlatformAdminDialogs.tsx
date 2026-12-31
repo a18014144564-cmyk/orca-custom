@@ -5,11 +5,15 @@ import {
   adminButtonClass,
   adminInputClass,
   adminPrimaryClass,
-  formatQuotaAmount,
-  quotaPresets,
+  formatAdminComputePoints,
   type QuotaEdit,
   type StatusChange
 } from './PlatformAdminSections'
+import {
+  DEFAULT_PLATFORM_PLAN_PRESETS,
+  type PlatformAdminPlanPreset,
+  type PlatformAdminPlanTierKey
+} from './standalonePlatformAdminClient'
 
 export function ConfirmTenantStatus({
   change,
@@ -98,12 +102,16 @@ export function ConfirmTenantStatus({
 
 export function EditTenantQuotaDialog({
   edit,
+  planPresets = DEFAULT_PLATFORM_PLAN_PRESETS,
+  returnFocusRef,
   onCancel,
   onSave
 }: {
   edit: QuotaEdit
+  planPresets?: readonly PlatformAdminPlanPreset[]
+  returnFocusRef?: React.RefObject<HTMLButtonElement | null>
   onCancel: () => void
-  onSave: (monthlyQuota: number | null) => void
+  onSave: (monthlyQuotaPoints: number | null, planTier: PlatformAdminPlanTierKey | 'custom' | null) => void
 }): React.JSX.Element {
   const headingId = useId()
   const descriptionId = useId()
@@ -111,13 +119,27 @@ export function EditTenantQuotaDialog({
   const errorId = useId()
   const dialogRef = useRef<HTMLFormElement>(null)
   const firstRef = useRef<HTMLInputElement>(null)
-  const [unlimited, setUnlimited] = useState(edit.monthlyQuota === null)
-  const [value, setValue] = useState(String(edit.monthlyQuota ?? ''))
+  const [unlimited, setUnlimited] = useState(edit.monthlyQuotaPoints === null)
+  const [value, setValue] = useState(
+    edit.monthlyQuotaPoints === null ? '' : String(edit.monthlyQuotaPoints)
+  )
+  const [planTier, setPlanTier] = useState<PlatformAdminPlanTierKey | 'custom' | null>(
+    edit.planTier ?? null
+  )
   const [invalid, setInvalid] = useState(false)
 
   useEffect(() => {
+    const previousFocus = document.activeElement
+    const fallbackFocus = returnFocusRef?.current ?? null
     firstRef.current?.focus()
-  }, [])
+    return () => {
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+        previousFocus.focus()
+      } else if (fallbackFocus?.isConnected) {
+        fallbackFocus.focus()
+      }
+    }
+  }, [returnFocusRef])
 
   return createPortal(
     <div
@@ -157,22 +179,23 @@ export function EditTenantQuotaDialog({
         }}
         onSubmit={(event) => {
           event.preventDefault()
-          const amount = Number(value)
+          const trimmed = value.trim()
+          const amount = Number(trimmed)
           const validAmount =
-            /^\d+$/.test(value) &&
-            Number.isSafeInteger(amount) &&
-            amount >= 10_000 &&
-            amount <= 1_000_000_000_000
+            /^\d+(?:\.\d{1,2})?$/.test(trimmed) &&
+            Number.isFinite(amount) &&
+            amount >= 1 &&
+            amount <= 100_000_000
           if (!unlimited && !validAmount) {
             setInvalid(true)
             return
           }
-          onSave(unlimited ? null : amount)
+          onSave(unlimited ? null : Math.round(amount * 100) / 100, unlimited ? null : planTier)
         }}
       >
         <div className="flex items-center justify-between gap-3">
           <h2 id={headingId} className="text-base font-semibold">
-            调整月额度
+            调整月度观澜算力
           </h2>
           <button
             type="button"
@@ -184,7 +207,7 @@ export function EditTenantQuotaDialog({
           </button>
         </div>
         <p id={descriptionId} className="mt-1 break-words text-xs text-[#8C857B]">
-          客户：{edit.label} · 本月已用 {formatQuotaAmount(edit.usedMonth)}
+          客户：{edit.label} · 本月已用 {formatAdminComputePoints(edit.usedMonthPoints)} 点
         </p>
         <label className="mt-4 flex cursor-pointer items-center gap-2 text-sm text-[#27272A]">
           <input
@@ -194,48 +217,67 @@ export function EditTenantQuotaDialog({
             className="accent-[#A6472C]"
             onChange={(event) => {
               setUnlimited(event.target.checked)
+              if (event.target.checked) {
+                setPlanTier(null)
+              }
               setInvalid(false)
             }}
           />
           不限量
         </label>
+        <div className="mt-3">
+          <span className="block text-xs text-[#57534E]">快速选用套餐</span>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {planPresets.map((preset) => {
+              const selected =
+                !unlimited &&
+                planTier === preset.key &&
+                value.trim() === String(preset.monthlyQuotaPoints)
+              return (
+                <button
+                  key={preset.key}
+                  type="button"
+                  aria-pressed={selected}
+                  className={`rounded-lg border px-2.5 py-1 text-xs transition ${
+                    selected
+                      ? 'border-[#A6472C] bg-[#FFF4ED] font-medium text-[#A6472C]'
+                      : 'border-[#E2DDD4] bg-white text-[#44403C] hover:bg-[#FAF8F4]'
+                  }`}
+                  onClick={() => {
+                    setUnlimited(false)
+                    setPlanTier(preset.key)
+                    setValue(String(preset.monthlyQuotaPoints))
+                    setInvalid(false)
+                  }}
+                >
+                  {preset.label} · {formatAdminComputePoints(preset.monthlyQuotaPoints)}
+                </button>
+              )
+            })}
+          </div>
+        </div>
         <label htmlFor={quotaId} className="mt-3 block text-xs text-[#57534E]">
-          月额度
+          月度观澜算力（点）
         </label>
         <input
           id={quotaId}
           type="text"
-          inputMode="numeric"
+          inputMode="decimal"
           value={value}
           disabled={unlimited}
-          placeholder="请输入 10000 以上的整数"
+          placeholder="请输入 1 至 100000000 之间的正数"
           aria-invalid={invalid}
           aria-describedby={invalid ? errorId : undefined}
           onChange={(event) => {
             setValue(event.target.value)
+            setPlanTier('custom')
             setInvalid(false)
           }}
           className={adminInputClass}
         />
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {quotaPresets.map((preset) => (
-            <button
-              key={preset.value}
-              type="button"
-              className="rounded-lg border border-[#E2DDD4] bg-white px-2.5 py-1 text-xs text-[#44403C] transition hover:bg-[#FAF8F4]"
-              onClick={() => {
-                setUnlimited(false)
-                setValue(preset.value)
-                setInvalid(false)
-              }}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
         {invalid && (
           <p id={errorId} role="alert" className="mt-2 text-xs text-red-700">
-            请输入 10000 至 1000000000000 之间的整数，或勾选不限量。
+            请输入 1 至 100000000 之间的正数，或勾选不限量。
           </p>
         )}
         <div className="mt-5 flex justify-end gap-2">
@@ -243,7 +285,7 @@ export function EditTenantQuotaDialog({
             取消
           </button>
           <button type="submit" className={adminPrimaryClass}>
-            保存月额度
+            保存观澜算力
           </button>
         </div>
       </form>

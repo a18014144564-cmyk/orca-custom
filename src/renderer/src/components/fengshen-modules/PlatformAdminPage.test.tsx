@@ -70,21 +70,33 @@ const otherId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12'
 const disabledId = 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a13'
 const internalDetails = `tenant_id ${otherId} slug fs_db_test HMAC ORCA_CONFIG SQL PG 密码 密钥 ¥123.45 Token gpt-4 claude deepseek gemini qwen glm-4 kimi /opt/fengshen`
 const forbiddenText =
-  /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|fs_db_|hmac|orca|opencode|tenant_id|\b(?:sql|pg|slug|uuid|token|ai)\b|gpt-|claude|deepseek|gemini|qwen|glm-|kimi|llama|mistral|grok|\/opt\/fengshen|密钥|¥123\.45/i
+  /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|fs_db_|hmac|orca|opencode|tenant_id|\b(?:sql|pg|slug|uuid|ai)\b|gpt-|claude|deepseek|gemini|qwen|glm-|kimi|llama|mistral|grok|\/opt\/fengshen|密钥|¥123\.45/i
 const legacyForbiddenText = new RegExp(`${forbiddenText.source}|密码`, forbiddenText.flags)
 
 function makeQuotaUsage(
-  monthlyQuota: number | null,
-  usedMonth: number,
-  warningLevel: 'normal' | 'warning' | 'exhausted'
+  monthlyQuotaPoints: number | null,
+  usedMonthPoints: number,
+  warningLevel: 'normal' | 'warning' | 'exhausted',
+  usedMonthTokens = usedMonthPoints * 1000
 ) {
   return {
-    monthlyQuota,
+    monthlyQuota: null,
+    monthlyQuotaPoints,
+    planTier: null as 'solo' | 'small_team' | 'large_team' | 'custom' | null,
     usedToday: 1000,
-    usedMonth,
+    usedMonth: usedMonthTokens,
+    usedTodayTokens: 1000,
+    usedMonthTokens,
+    usedTodayPoints: 10,
+    usedMonthPoints,
     requestsMonth: 20,
-    remainingMonth: monthlyQuota === null ? null : Math.max(0, monthlyQuota - usedMonth),
-    usagePercent: monthlyQuota === null ? null : Math.min(100, (usedMonth / monthlyQuota) * 100),
+    remainingMonth: null,
+    remainingMonthPoints:
+      monthlyQuotaPoints === null ? null : Math.max(0, monthlyQuotaPoints - usedMonthPoints),
+    usagePercent:
+      monthlyQuotaPoints === null
+        ? null
+        : Math.min(100, (usedMonthPoints / monthlyQuotaPoints) * 100),
     warningLevel
   }
 }
@@ -112,7 +124,7 @@ function makeOverview(actorTier: 'superadmin' | 'ops_readonly') {
       enabled: true,
       boundCityCount: 2,
       inGuanlanScheduler: true,
-      quotaUsage: makeQuotaUsage(100_000, 25_000, 'normal'),
+      quotaUsage: makeQuotaUsage(2000, 500, 'normal', 25_000),
       collectionStatus: {
         overallStatus: 'healthy',
         alertSummary: '',
@@ -127,7 +139,7 @@ function makeOverview(actorTier: 'superadmin' | 'ops_readonly') {
       enabled: true,
       boundCityCount: 1,
       inGuanlanScheduler: false,
-      quotaUsage: makeQuotaUsage(100_000, 85_000, 'warning'),
+      quotaUsage: makeQuotaUsage(2000, 1700, 'warning', 85_000),
       collectionStatus: {
         overallStatus: 'warning',
         alertSummary: internalDetails,
@@ -142,7 +154,7 @@ function makeOverview(actorTier: 'superadmin' | 'ops_readonly') {
       enabled: false,
       boundCityCount: 0,
       inGuanlanScheduler: false,
-      quotaUsage: makeQuotaUsage(100_000, 100_000, 'exhausted'),
+      quotaUsage: makeQuotaUsage(2000, 2000, 'exhausted', 100_000),
       collectionStatus: {
         overallStatus: 'unknown',
         alertSummary: '',
@@ -162,8 +174,17 @@ function makeOverview(actorTier: 'superadmin' | 'ops_readonly') {
       exhaustedTenantCount: 1,
       totalUsedToday: 3000,
       totalUsedMonth: 210_000,
+      totalUsedTodayPoints: 30,
+      totalUsedMonthPoints: 4200,
+      totalUsedTodayTokens: 3000,
+      totalUsedMonthTokens: 210_000,
       totalRequestsMonth: 60
     },
+    planPresets: [
+      { key: 'solo' as const, label: '单人版', monthlyQuotaPoints: 500, recommendedSeats: 1 },
+      { key: 'small_team' as const, label: '小团队版', monthlyQuotaPoints: 2000, recommendedSeats: 5 },
+      { key: 'large_team' as const, label: '大团队版', monthlyQuotaPoints: 6000, recommendedSeats: 20 }
+    ],
     scheduler: {
       tenantIds: [ownId],
       browserPoolEnabled: true,
@@ -264,40 +285,45 @@ describe('平台运维面板', () => {
           tenantId: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a14',
           slug: 'unlimited-company',
           name: '不限额企业',
-          quotaUsage: makeQuotaUsage(null, 1234, 'normal')
+          quotaUsage: makeQuotaUsage(null, 123, 'normal', 1234)
         }))
     )
     overview.quotaSummary.totalUsedMonth += 1234
+    overview.quotaSummary.totalUsedMonthTokens += 1234
+    overview.quotaSummary.totalUsedMonthPoints += 123
     overview.quotaSummary.totalUsedToday += 1000
+    overview.quotaSummary.totalUsedTodayTokens += 1000
+    overview.quotaSummary.totalUsedTodayPoints += 10
     overview.quotaSummary.totalRequestsMonth += 20
     mocks.rpc.mockResolvedValue(overview)
     render(<PlatformAdminPage />)
 
-    expect(await screen.findByRole('heading', { name: '平台参谋额度' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '平台观澜算力' })).toBeTruthy()
     const summary = within(screen.getByRole('region', { name: '运行总览' }))
-    expect(summary.getByText('本月已用 21.1 万')).toBeTruthy()
-    expect(summary.getByText('今日已用 4,000 · 已设上限 3 家')).toBeTruthy()
+    expect(summary.getByText('本月已用 4,323 点')).toBeTruthy()
+    expect(summary.getByText('今日 40 点 · Token 21.1 万')).toBeTruthy()
     expect(
-      summary.getByText('临近预警 1 家 · 已用尽 1 家').classList.contains('text-red-700')
+      summary.getByText('已设上限 3 家 · 预警 1 家 · 用尽 1 家').classList.contains('text-red-700')
     ).toBe(true)
-    expect(screen.getByRole('columnheader', { name: '本月额度' })).toBeTruthy()
-    expect(screen.getAllByRole('columnheader')).toHaveLength(6)
+    expect(screen.getByRole('columnheader', { name: '观澜算力' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: '原始 Token' })).toBeTruthy()
+    expect(screen.getAllByRole('columnheader')).toHaveLength(7)
     for (const [name, percent, status, color] of [
       ['本部企业', '25', '25%', 'bg-[#D97757]'],
       ['外部企业', '85', '临近上限', 'bg-amber-500'],
       ['待启用企业', '100', '已用尽', 'bg-red-500']
     ] as const) {
       const row = tenantRow(name)
-      const bar = row.getByRole('progressbar', { name: `${name}本月额度占比` })
+      const bar = row.getByRole('progressbar', { name: `${name}本月观澜算力占比` })
       expect(bar.getAttribute('aria-valuenow')).toBe(percent)
       expect(bar.getAttribute('aria-valuemin')).toBe('0')
       expect(bar.getAttribute('aria-valuemax')).toBe('100')
       expect(bar.firstElementChild?.classList.contains(color)).toBe(true)
       expect(row.getByText(status)).toBeTruthy()
     }
-    expect(tenantRow('外部企业').getByText('8.5 万 / 10 万')).toBeTruthy()
+    expect(tenantRow('外部企业').getByText('剩余 300 / 2,000')).toBeTruthy()
     const unlimited = tenantRow('不限额企业')
-    expect(unlimited.getByText('本月已用 1,234')).toBeTruthy()
+    expect(unlimited.getByText('本月已用 123 点')).toBeTruthy()
     expect(unlimited.getByText('不限量')).toBeTruthy()
     expect(unlimited.queryByRole('progressbar')).toBeNull()
   })
@@ -314,35 +340,54 @@ describe('平台运维面板', () => {
       tenants: tenants.map((tenant) => ({ ...tenant, quotaUsage: undefined }))
     })
     render(<PlatformAdminPage />)
-    expect(await screen.findByRole('heading', { name: '平台参谋额度' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '平台观澜算力' })).toBeTruthy()
     const summary = within(screen.getByRole('region', { name: '运行总览' }))
-    expect(summary.getByText('本月已用 0')).toBeTruthy()
-    expect(summary.getByText('临近预警 0 家 · 已用尽 0 家')).toBeTruthy()
+    expect(summary.getByText('本月已用 0 点')).toBeTruthy()
+    expect(summary.getByText('已设上限 0 家 · 预警 0 家 · 用尽 0 家')).toBeTruthy()
     expect(tenantRow('外部企业').getByText('不限量')).toBeTruthy()
     expect(screen.queryByRole('progressbar')).toBeNull()
   })
 
-  it('最高总管可校验并保存月额度，保存后刷新总览', async () => {
+  it('最高总管可编辑保存三档套餐算力配置并校验保存客户月度观澜算力', async () => {
     mocks.user = { is_superadmin: true }
     const overview = makeOverview('superadmin')
     const updated = {
       ...overview,
       tenants: overview.tenants.map((tenant) =>
         tenant.tenantId === otherId
-          ? { ...tenant, quotaUsage: makeQuotaUsage(500_000, 85_000, 'normal') }
+          ? { ...tenant, quotaUsage: makeQuotaUsage(6000, 1700, 'normal', 85_000) }
           : tenant
       ),
       quotaSummary: { ...overview.quotaSummary, warningTenantCount: 0 }
     }
     mocks.rpc
       .mockResolvedValueOnce(overview)
+      .mockResolvedValueOnce({ ok: true, planPresets: overview.planPresets })
+      .mockResolvedValueOnce(overview)
       .mockResolvedValueOnce({ ok: true })
       .mockResolvedValueOnce(updated)
     const { container } = render(<PlatformAdminPage />)
     expect(await screen.findByText('最高总管')).toBeTruthy()
-    const trigger = tenantRow('外部企业').getByRole('button', { name: '额度' })
+
+    const planSection = within(screen.getByRole('region', { name: '三档套餐算力配置' }))
+    const savePlanBtn = planSection.getByRole('button', { name: '保存套餐配置' }) as HTMLButtonElement
+    expect(savePlanBtn.disabled).toBe(true)
+    const pointsInputs = planSection.getAllByLabelText('观澜算力额度（点/月）') as HTMLInputElement[]
+    fireEvent.change(pointsInputs[1]!, { target: { value: '2500' } })
+    expect(savePlanBtn.disabled).toBe(false)
+    fireEvent.click(savePlanBtn)
+    expect(await screen.findByText('三档套餐算力配置已保存。')).toBeTruthy()
+    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}updatePlanPresets`, {
+      presets: [
+        { key: 'solo', monthlyQuotaPoints: 500, recommendedSeats: 1 },
+        { key: 'small_team', monthlyQuotaPoints: 2500, recommendedSeats: 5 },
+        { key: 'large_team', monthlyQuotaPoints: 6000, recommendedSeats: 20 }
+      ]
+    })
+
+    const trigger = tenantRow('外部企业').getByRole('button', { name: '算力' })
     fireEvent.click(trigger)
-    const dialog = screen.getByRole('dialog', { name: '调整月额度' })
+    const dialog = screen.getByRole('dialog', { name: '调整月度观澜算力' })
     const form = within(dialog)
     expect(dialog.getAttribute('aria-modal')).toBe('true')
     expect(dialog.parentElement?.parentElement).toBe(document.body)
@@ -350,28 +395,30 @@ describe('平台运维面板', () => {
     expect(container.firstElementChild?.hasAttribute('inert')).toBe(true)
     expect(form.getByText(/客户：外部企业/)).toBeTruthy()
     expect(document.activeElement).toBe(form.getByRole('checkbox', { name: '不限量' }))
-    const input = form.getByRole('textbox', { name: '月额度' }) as HTMLInputElement
-    const save = form.getByRole('button', { name: '保存月额度' })
-    expect(input.value).toBe('100000')
-    for (const value of ['9999', 'abc', '1000000000001', '1e5']) {
+    const input = form.getByRole('textbox', { name: '月度观澜算力（点）' }) as HTMLInputElement
+    const save = form.getByRole('button', { name: '保存观澜算力' })
+    expect(input.value).toBe('2000')
+    for (const value of ['0', 'abc', '100000001', '1e5']) {
       fireEvent.change(input, { target: { value } })
       fireEvent.click(save)
       expect(form.getByRole('alert').textContent).toBe(
-        '请输入 10000 至 1000000000000 之间的整数，或勾选不限量。'
+        '请输入 1 至 100000000 之间的正数，或勾选不限量。'
       )
-      expect(mocks.rpc).toHaveBeenCalledTimes(1)
+      expect(mocks.rpc).toHaveBeenCalledTimes(3)
     }
-    fireEvent.change(input, { target: { value: '500000' } })
+    fireEvent.click(form.getByRole('button', { name: /大团队版/ }))
+    expect(input.value).toBe('6000')
     fireEvent.click(save)
-    expect(await screen.findByText('月额度已更新。')).toBeTruthy()
-    expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}setTenantQuota`, {
+    expect(await screen.findByText('月度观澜算力已更新。')).toBeTruthy()
+    expect(mocks.rpc).toHaveBeenNthCalledWith(4, `${prefix}setTenantQuota`, {
       tenantId: otherId,
-      monthlyQuota: 500000
+      monthlyQuotaPoints: 6000,
+      planTier: 'large_team'
     })
-    expect(mocks.rpc).toHaveBeenNthCalledWith(3, `${prefix}overview`, {})
+    expect(mocks.rpc).toHaveBeenNthCalledWith(5, `${prefix}overview`, {})
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(trigger)
-    expect(tenantRow('外部企业').getByText('8.5 万 / 50 万')).toBeTruthy()
+    expect(tenantRow('外部企业').getByText('剩余 4,300 / 6,000')).toBeTruthy()
   })
 
   it('最高总管可保存不限量，刷新后回显并可按退出键关闭', async () => {
@@ -381,7 +428,7 @@ describe('平台运维面板', () => {
       ...overview,
       tenants: overview.tenants.map((tenant) =>
         tenant.tenantId === otherId
-          ? { ...tenant, quotaUsage: makeQuotaUsage(null, 85_000, 'normal') }
+          ? { ...tenant, quotaUsage: makeQuotaUsage(null, 1700, 'normal', 85_000) }
           : tenant
       ),
       quotaSummary: {
@@ -396,25 +443,26 @@ describe('平台运维面板', () => {
       .mockResolvedValueOnce(updated)
     render(<PlatformAdminPage />)
     expect(await screen.findByText('最高总管')).toBeTruthy()
-    const trigger = tenantRow('外部企业').getByRole('button', { name: '额度' })
+    const trigger = tenantRow('外部企业').getByRole('button', { name: '算力' })
     fireEvent.click(trigger)
-    const form = within(screen.getByRole('dialog', { name: '调整月额度' }))
+    const form = within(screen.getByRole('dialog', { name: '调整月度观澜算力' }))
     fireEvent.click(form.getByRole('checkbox', { name: '不限量' }))
-    expect(form.getByRole('textbox', { name: '月额度' })).toHaveProperty('disabled', true)
-    fireEvent.click(form.getByRole('button', { name: '保存月额度' }))
-    expect(await screen.findByText('月额度已更新。')).toBeTruthy()
+    expect(form.getByRole('textbox', { name: '月度观澜算力（点）' })).toHaveProperty('disabled', true)
+    fireEvent.click(form.getByRole('button', { name: '保存观澜算力' }))
+    expect(await screen.findByText('月度观澜算力已更新。')).toBeTruthy()
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}setTenantQuota`, {
       tenantId: otherId,
-      monthlyQuota: null
+      monthlyQuotaPoints: null,
+      planTier: null
     })
     expect(mocks.rpc).toHaveBeenNthCalledWith(3, `${prefix}overview`, {})
     expect(tenantRow('外部企业').getByText('不限量')).toBeTruthy()
 
     fireEvent.click(trigger)
-    const dialog = screen.getByRole('dialog', { name: '调整月额度' })
+    const dialog = screen.getByRole('dialog', { name: '调整月度观澜算力' })
     const checkbox = within(dialog).getByRole('checkbox', { name: '不限量' })
     expect(checkbox).toHaveProperty('checked', true)
-    expect(within(dialog).getByRole('textbox', { name: '月额度' })).toHaveProperty('disabled', true)
+    expect(within(dialog).getByRole('textbox', { name: '月度观澜算力（点）' })).toHaveProperty('disabled', true)
     fireEvent.keyDown(checkbox, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(document.activeElement).toBe(trigger)
@@ -435,7 +483,7 @@ describe('平台运维面板', () => {
       '云端采集浏览器',
       '每日全量备份',
       '参谋对话通道',
-      '平台参谋额度'
+      '平台观澜算力'
     ]) {
       expect(screen.getByRole('heading', { name })).toBeTruthy()
     }
@@ -449,17 +497,18 @@ describe('平台运维面板', () => {
     ]) {
       expect(screen.getByText(value)).toBeTruthy()
     }
-    expect(screen.getByText('本月已用 21 万')).toBeTruthy()
-    expect(screen.getByText('临近预警 1 家 · 已用尽 1 家')).toBeTruthy()
+    expect(screen.getByText('本月已用 4,200 点')).toBeTruthy()
+    expect(screen.getByText('已设上限 3 家 · 预警 1 家 · 用尽 1 家')).toBeTruthy()
     expect(tenantRow('外部企业').getByText('临近上限')).toBeTruthy()
     expect(tenantRow('待启用企业').getByText('已用尽')).toBeTruthy()
-    for (const name of ['老板', '额度', '新增客户']) {
+    for (const name of ['老板', '算力', '新增客户']) {
       expect(screen.queryByRole('button', { name })).toBeNull()
     }
     expect(screen.queryByRole('button', { name: /更多操作/ })).toBeNull()
-    expect(screen.queryByRole('dialog', { name: '调整月额度' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: '调整月度观澜算力' })).toBeNull()
     expect(screen.queryByRole('dialog', { name: '新增客户' })).toBeNull()
     expect(screen.queryByRole('heading', { name: '采集与运行策略' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: '三档套餐算力配置' })).toBeNull()
     fireEvent.click(tenantRow('外部企业').getByRole('button', { name: '补采' }))
     expect(mocks.rpc).toHaveBeenCalledWith(`${prefix}triggerCollection`, { tenantId: otherId })
     expect(await screen.findByText('补采已排队。')).toBeTruthy()
@@ -470,11 +519,11 @@ describe('平台运维面板', () => {
     mocks.rpc.mockResolvedValue(makeOverview('superadmin'))
     render(<PlatformAdminPage />)
     expect(await screen.findByText('运维协管·只读')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: '额度' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '算力' })).toBeNull()
     expect(screen.queryByRole('button', { name: '新增客户' })).toBeNull()
     expect(screen.queryByRole('button', { name: '老板' })).toBeNull()
     expect(screen.queryByRole('button', { name: /更多操作/ })).toBeNull()
-    expect(screen.queryByRole('dialog', { name: '调整月额度' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: '调整月度观澜算力' })).toBeNull()
     expect(screen.queryByRole('dialog', { name: '新增客户' })).toBeNull()
     expect(screen.queryByRole('heading', { name: '采集与运行策略' })).toBeNull()
   })
@@ -635,17 +684,17 @@ describe('平台运维面板', () => {
     mocks.rpc.mockResolvedValueOnce(overview).mockRejectedValueOnce(new Error(internalDetails))
     render(<PlatformAdminPage />)
     expect(await screen.findByText('最高总管')).toBeTruthy()
-    fireEvent.click(tenantRow('客户 2').getByRole('button', { name: '额度' }))
-    const dialog = screen.getByRole('dialog', { name: '调整月额度' })
+    fireEvent.click(tenantRow('客户 2').getByRole('button', { name: '算力' }))
+    const dialog = screen.getByRole('dialog', { name: '调整月度观澜算力' })
     expect(within(dialog).getByText(/客户：客户 2/)).toBeTruthy()
     for (const text of [dialog.textContent, document.body.textContent]) {
       expect(text).not.toMatch(legacyForbiddenText)
       expect(text).not.toContain('other-company')
     }
-    fireEvent.click(within(dialog).getByRole('button', { name: '保存月额度' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存观澜算力' }))
     expect(await screen.findByRole('alert')).toHaveProperty(
       'textContent',
-      '未能保存月额度，请稍后重试。'
+      '未能保存月度观澜算力，请稍后重试。'
     )
     expect(document.body.textContent).not.toMatch(legacyForbiddenText)
     expect(mocks.rpc).toHaveBeenCalledTimes(2)
@@ -679,7 +728,9 @@ const onboardResult = {
   companyName: '海港商贸',
   bossUsername: 'Harbor.boss-1',
   tempPassword: 'm7#Token!v89',
-  monthlyQuota: 50_000,
+  monthlyQuota: null,
+  monthlyQuotaPoints: 2000,
+  planTier: 'small_team' as const,
   browserReady: true,
   schedulerAdded: true
 }
@@ -721,7 +772,7 @@ describe('新增客户', () => {
     const last = form.getByRole('button', { name: '开通客户空间' })
     expect(document.activeElement).toBe(first)
     expect(form.getByRole('checkbox', { name: '不限量' })).toHaveProperty('checked', true)
-    expect(form.getByRole('textbox', { name: '初始月度额度' })).toHaveProperty('disabled', true)
+    expect(form.getByRole('textbox', { name: '初始月度观澜算力（点）' })).toHaveProperty('disabled', true)
     expect(document.body.textContent).not.toMatch(forbiddenText)
     fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })
     expect(document.activeElement).toBe(last)
@@ -742,13 +793,13 @@ describe('新增客户', () => {
     { field: '专属短码（选填）', value: 'harbor_u1', message: '专属短码不合要求或已被系统保留' },
     { field: '老板登录账号', value: '12老板', message: '老板登录账号格式不正确' },
     { field: '老板登录账号', value: 'boss..name', message: '老板登录账号格式不正确' },
-    { field: '初始月度额度', value: '9999', message: '初始月度额度须为' },
+    { field: '初始月度观澜算力（点）', value: '0', message: '初始月度观澜算力须为' },
     { field: '代理商编号（选填）', value: '12a', message: '代理商编号只能填写 1 至 32 位数字' }
   ])('拦截无效的$field（$value），不发出开户请求', async ({ field, value, message }) => {
     mocks.rpc.mockResolvedValueOnce(makeOverview('superadmin'))
     const { form } = await openOnboardDialog()
     fillOnboardForm(form)
-    if (field === '初始月度额度') {
+    if (field === '初始月度观澜算力（点）') {
       fireEvent.click(form.getByRole('checkbox', { name: '不限量' }))
     }
     fireEvent.change(form.getByRole('textbox', { name: field }), { target: { value } })
@@ -781,6 +832,8 @@ describe('新增客户', () => {
       bossUsername: onboardResult.bossUsername,
       bossName: expected,
       monthlyQuota: null,
+      monthlyQuotaPoints: null,
+      planTier: null,
       agencyId: null
     })
 
@@ -856,8 +909,8 @@ describe('新增客户', () => {
     const { container, trigger, dialog, form } = await openOnboardDialog()
     fillOnboardForm(form)
     fireEvent.click(form.getByRole('checkbox', { name: '不限量' }))
-    fireEvent.change(form.getByRole('textbox', { name: '初始月度额度' }), {
-      target: { value: '50000' }
+    fireEvent.change(form.getByRole('textbox', { name: '初始月度观澜算力（点）' }), {
+      target: { value: '2000' }
     })
     fireEvent.change(form.getByRole('textbox', { name: '代理商编号（选填）' }), {
       target: { value: '000123' }
@@ -868,7 +921,9 @@ describe('新增客户', () => {
       slug: onboardResult.slug,
       bossUsername: onboardResult.bossUsername,
       bossName: '',
-      monthlyQuota: 50_000,
+      monthlyQuota: null,
+      monthlyQuotaPoints: 2000,
+      planTier: 'custom',
       agencyId: '000123'
     })
     const submitting = form.getByRole('button', { name: '正在开通独立空间，请稍候…' })
@@ -899,7 +954,7 @@ describe('新增客户', () => {
       expect(delivery.getByText(text)).toBeTruthy()
     }
     expect(delivery.getByText(/初始密码仅显示这一次，关闭后无法再次查看/)).toBeTruthy()
-    expect(card.textContent).toContain('月额度：5 万')
+    expect(card.textContent).toContain('月度观澜算力：2,000 点（小团队版）')
     expect(card.textContent).toContain('定时采集已接入')
     expect(card.textContent).toContain('托管浏览器已就绪')
     expect(container.textContent).not.toMatch(forbiddenText)
@@ -963,6 +1018,8 @@ describe('新增客户', () => {
       bossUsername: onboardResult.bossUsername,
       bossName: '',
       monthlyQuota: null,
+      monthlyQuotaPoints: null,
+      planTier: null,
       agencyId: null
     })
     const input = form.getByRole('textbox', { name: '客户名称' })
@@ -1018,6 +1075,8 @@ describe('新增客户', () => {
       bossUsername: '13142841002',
       bossName: '',
       monthlyQuota: null,
+      monthlyQuotaPoints: null,
+      planTier: null,
       agencyId: null
     })
     const delivery = within(await screen.findByRole('dialog', { name: '客户空间已开通' }))
@@ -1053,26 +1112,28 @@ describe('新增客户', () => {
       bossUsername: onboardResult.bossUsername,
       bossName: '',
       monthlyQuota: null,
+      monthlyQuotaPoints: null,
+      planTier: null,
       agencyId: null
     })
     expect(await screen.findByRole('dialog', { name: '客户空间已开通' })).toBeTruthy()
   })
 
-  it('快捷档位一键填入额度并展示中文换算，不限量可随时切回', async () => {
+  it('三档套餐一键填入观澜算力，不限量可随时切回', async () => {
     const overview = makeOverview('superadmin')
     mocks.rpc
       .mockResolvedValueOnce(overview)
-      .mockResolvedValueOnce({ ...onboardResult, monthlyQuota: 5_000_000 })
+      .mockResolvedValueOnce({ ...onboardResult, monthlyQuotaPoints: 2000, planTier: 'small_team' })
       .mockResolvedValueOnce(overview)
     const { form } = await openOnboardDialog()
     fillOnboardForm(form)
-    const quota = form.getByRole('textbox', { name: '初始月度额度' })
+    const quota = form.getByRole('textbox', { name: '初始月度观澜算力（点）' })
     const unlimited = form.getByRole('checkbox', { name: '不限量' })
     expect(unlimited).toHaveProperty('checked', true)
     for (const [label, value, hint] of [
-      ['100万', '1000000', '当前约 100 万'],
-      ['500万', '5000000', '当前约 500 万'],
-      ['1000万', '10000000', '当前约 1000 万']
+      ['单人版 · 500', '500', '已设 500 点/月'],
+      ['小团队版 · 2,000', '2000', '已设 2,000 点/月'],
+      ['大团队版 · 6,000', '6000', '已设 6,000 点/月']
     ] as const) {
       fireEvent.click(form.getByRole('button', { name: label }))
       expect(unlimited).toHaveProperty('checked', false)
@@ -1083,15 +1144,17 @@ describe('新增客户', () => {
     fireEvent.click(unlimited)
     expect(unlimited).toHaveProperty('checked', true)
     expect(quota).toHaveProperty('disabled', true)
-    expect(form.queryByText('当前约 1000 万')).toBeNull()
-    fireEvent.click(form.getByRole('button', { name: '500万' }))
+    expect(form.queryByText('已设 6,000 点/月')).toBeNull()
+    fireEvent.click(form.getByRole('button', { name: '小团队版 · 2,000' }))
     fireEvent.click(form.getByRole('button', { name: '开通客户空间' }))
     expect(mocks.rpc).toHaveBeenNthCalledWith(2, `${prefix}onboardTenant`, {
       companyName: onboardResult.companyName,
       slug: onboardResult.slug,
       bossUsername: onboardResult.bossUsername,
       bossName: '',
-      monthlyQuota: 5_000_000,
+      monthlyQuota: null,
+      monthlyQuotaPoints: 2000,
+      planTier: 'small_team',
       agencyId: null
     })
     expect(await screen.findByRole('dialog', { name: '客户空间已开通' })).toBeTruthy()

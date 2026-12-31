@@ -8,12 +8,34 @@ export type StandalonePlatformAdminUser = {
   mustChangePassword: boolean
 }
 
+export type PlatformAdminPlanTierKey = 'solo' | 'small_team' | 'large_team'
+
+export type PlatformAdminPlanPreset = {
+  key: PlatformAdminPlanTierKey
+  label: string
+  monthlyQuotaPoints: number
+  recommendedSeats: number
+}
+
+export const DEFAULT_PLATFORM_PLAN_PRESETS: readonly PlatformAdminPlanPreset[] = [
+  { key: 'solo', label: '单人版', monthlyQuotaPoints: 500, recommendedSeats: 1 },
+  { key: 'small_team', label: '小团队版', monthlyQuotaPoints: 2000, recommendedSeats: 5 },
+  { key: 'large_team', label: '大团队版', monthlyQuotaPoints: 6000, recommendedSeats: 20 }
+]
+
 export type PlatformAdminQuotaUsage = {
   monthlyQuota: number | null
+  monthlyQuotaPoints?: number | null
+  planTier?: PlatformAdminPlanTierKey | 'custom' | null
   usedToday: number
   usedMonth: number
+  usedTodayPoints?: number
+  usedMonthPoints?: number
+  usedTodayTokens?: number
+  usedMonthTokens?: number
   requestsMonth: number
   remainingMonth: number | null
+  remainingMonthPoints?: number | null
   usagePercent: number | null
   warningLevel: 'normal' | 'warning' | 'exhausted'
 }
@@ -39,12 +61,17 @@ export type PlatformAdminScheduler = {
 export type PlatformAdminOverview = {
   actorTier: StandalonePlatformRole
   tenants: PlatformAdminTenant[]
+  planPresets?: PlatformAdminPlanPreset[]
   quotaSummary?: {
     quotaConfiguredTenantCount: number
     warningTenantCount: number
     exhaustedTenantCount: number
     totalUsedToday: number
     totalUsedMonth: number
+    totalUsedTodayPoints?: number
+    totalUsedMonthPoints?: number
+    totalUsedTodayTokens?: number
+    totalUsedMonthTokens?: number
     totalRequestsMonth: number
   }
   scheduler: PlatformAdminScheduler
@@ -67,6 +94,8 @@ export type PlatformAdminOnboardResult = {
   bossName?: string
   tempPassword: string
   monthlyQuota: number | null
+  monthlyQuotaPoints?: number | null
+  planTier?: PlatformAdminPlanTierKey | 'custom' | null
   browserReady: boolean
   schedulerAdded: boolean
 }
@@ -98,7 +127,19 @@ export interface PlatformAdminTransport {
   triggerCollection(input: { tenantId: string }): Promise<{ queued?: boolean }>
   syncTenantSeats(input: { tenantId: string }): Promise<{ syncedCount: number; failedCount: number }>
   setTenantStatus(input: { tenantId: string; enabled: boolean }): Promise<void>
-  setTenantQuota(input: { tenantId: string; monthlyQuota: number | null }): Promise<void>
+  setTenantQuota(input: {
+    tenantId: string
+    monthlyQuota?: number | null
+    monthlyQuotaPoints?: number | null
+    planTier?: PlatformAdminPlanTierKey | 'custom' | null
+  }): Promise<void>
+  updatePlanPresets?(input: {
+    presets: Array<{
+      key: PlatformAdminPlanTierKey
+      monthlyQuotaPoints: number
+      recommendedSeats: number
+    }>
+  }): Promise<{ planPresets: PlatformAdminPlanPreset[] } | void>
   listTenantBosses(input: { tenantId: string }): Promise<{ bosses: PlatformAdminTenantBoss[] }>
   createTenantBoss(input: {
     tenantId: string
@@ -119,7 +160,9 @@ export interface PlatformAdminTransport {
     slug?: string | null
     bossUsername: string
     bossName: string
-    monthlyQuota: number | null
+    monthlyQuota?: number | null
+    monthlyQuotaPoints?: number | null
+    planTier?: PlatformAdminPlanTierKey | 'custom' | null
     agencyId: string | null
   }): Promise<PlatformAdminOnboardResult>
 }
@@ -315,8 +358,11 @@ function errorMessage(status: number, code: string, fallback: string, changingPa
       return '初始密码长度须为 6～128 位，且不能包含换行或控制字符。'
     }
   }
+  if (status === 400 && /plan_presets/.test(code)) {
+    return '套餐观澜算力或建议席位数设置不合法，请检查后重试。'
+  }
   if (status === 400 && /quota/.test(code)) {
-    return '月额度须为 10000 至 1000000000000 之间的整数，或设为不限量。'
+    return '月度观澜算力须为正数，或设为不限量。'
   }
   if (/(?:disable|deactivate)/.test(code)) return '该客户不可停用。'
   if (changingPassword && status === 400 && /password/.test(code)) {
@@ -371,11 +417,47 @@ function dataOf(payload: JsonRecord): JsonRecord {
   return record(payload.data ?? payload.result ?? payload)
 }
 
+function normalizePlanTier(value: unknown): PlatformAdminPlanTierKey | 'custom' | null {
+  return value === 'solo' || value === 'small_team' || value === 'large_team' || value === 'custom'
+    ? value
+    : null
+}
+
+function normalizePlanPresets(value: unknown): PlatformAdminPlanPreset[] {
+  const byKey = new Map<PlatformAdminPlanTierKey, PlatformAdminPlanPreset>(
+    DEFAULT_PLATFORM_PLAN_PRESETS.map((item) => [item.key, { ...item }])
+  )
+  if (Array.isArray(value)) {
+    for (const raw of value) {
+      const item = record(raw)
+      const key = item.key
+      if (key !== 'solo' && key !== 'small_team' && key !== 'large_team') {
+        continue
+      }
+      const fallback = byKey.get(key)!
+      const pts = nullableNumber(item.monthlyQuotaPoints ?? item.monthly_quota_points)
+      const seats = nullableNumber(item.recommendedSeats ?? item.recommended_seats)
+      byKey.set(key, {
+        key,
+        label: fallback.label,
+        monthlyQuotaPoints: pts !== null && pts >= 1 ? pts : fallback.monthlyQuotaPoints,
+        recommendedSeats:
+          seats !== null && Number.isSafeInteger(seats) && seats >= 1
+            ? seats
+            : fallback.recommendedSeats
+      })
+    }
+  }
+  return ['solo', 'small_team', 'large_team'].map((k) => byKey.get(k as PlatformAdminPlanTierKey)!)
+}
+
 function normalizeTenant(value: unknown): PlatformAdminTenant {
   const tenant = record(value)
   const collection = record(tenant.collection_status)
   const usage = record(tenant.quotaUsage ?? tenant.quota_usage)
   const warning = usage.warningLevel ?? usage.warning_level
+  const usedToday = count(usage.usedToday ?? usage.used_today)
+  const usedMonth = count(usage.usedMonth ?? usage.used_month)
   return {
     tenantId: text(tenant.tenant_id),
     slug: text(tenant.slug),
@@ -389,10 +471,19 @@ function normalizeTenant(value: unknown): PlatformAdminTenant {
     },
     ...(Object.keys(usage).length > 0 ? { quotaUsage: {
       monthlyQuota: nullableNumber(usage.monthlyQuota ?? usage.monthly_quota),
-      usedToday: count(usage.usedToday ?? usage.used_today),
-      usedMonth: count(usage.usedMonth ?? usage.used_month),
+      monthlyQuotaPoints: nullableNumber(usage.monthlyQuotaPoints ?? usage.monthly_quota_points),
+      planTier: normalizePlanTier(usage.planTier ?? usage.plan_tier),
+      usedToday,
+      usedMonth,
+      usedTodayPoints: count(usage.usedTodayPoints ?? usage.used_today_points),
+      usedMonthPoints: count(usage.usedMonthPoints ?? usage.used_month_points),
+      usedTodayTokens: count(usage.usedTodayTokens ?? usage.used_today_tokens ?? usedToday),
+      usedMonthTokens: count(usage.usedMonthTokens ?? usage.used_month_tokens ?? usedMonth),
       requestsMonth: count(usage.requestsMonth ?? usage.requests_month),
       remainingMonth: nullableNumber(usage.remainingMonth ?? usage.remaining_month),
+      remainingMonthPoints: nullableNumber(
+        usage.remainingMonthPoints ?? usage.remaining_month_points ?? usage.remainingPoints ?? usage.remaining_points
+      ),
       usagePercent: nullableNumber(usage.usagePercent ?? usage.usage_percent),
       warningLevel: warning === 'warning' || warning === 'exhausted' ? warning : 'normal'
     } } : {})
@@ -401,12 +492,18 @@ function normalizeTenant(value: unknown): PlatformAdminTenant {
 
 function normalizeQuota(value: unknown): NonNullable<PlatformAdminOverview['quotaSummary']> {
   const quota = record(value)
+  const totalUsedToday = count(quota.totalUsedToday ?? quota.total_used_today)
+  const totalUsedMonth = count(quota.totalUsedMonth ?? quota.total_used_month)
   return {
     quotaConfiguredTenantCount: count(quota.quotaConfiguredTenantCount ?? quota.quota_configured_tenant_count),
     warningTenantCount: count(quota.warningTenantCount ?? quota.warning_tenant_count),
     exhaustedTenantCount: count(quota.exhaustedTenantCount ?? quota.exhausted_tenant_count),
-    totalUsedToday: count(quota.totalUsedToday ?? quota.total_used_today),
-    totalUsedMonth: count(quota.totalUsedMonth ?? quota.total_used_month),
+    totalUsedToday,
+    totalUsedMonth,
+    totalUsedTodayPoints: count(quota.totalUsedTodayPoints ?? quota.total_used_today_points),
+    totalUsedMonthPoints: count(quota.totalUsedMonthPoints ?? quota.total_used_month_points),
+    totalUsedTodayTokens: count(quota.totalUsedTodayTokens ?? quota.total_used_today_tokens ?? totalUsedToday),
+    totalUsedMonthTokens: count(quota.totalUsedMonthTokens ?? quota.total_used_month_tokens ?? totalUsedMonth),
     totalRequestsMonth: count(quota.totalRequestsMonth ?? quota.total_requests_month)
   }
 }
@@ -467,11 +564,13 @@ export function createStandalonePlatformAdminClient(options: RequestOptions = {}
       }
       const scheduler = record(overview.scheduler)
       const quota = overview.quotaSummary ?? overview.quota_summary
+      const rawPresets = overview.planPresets ?? overview.plan_presets
       const gateway = record(overview.ai_gateway_health ?? overview.aiGatewayHealth)
       const activeGateway = gateway.active_gateway ?? gateway.activeGateway
       return {
         actorTier,
         tenants: normalizeTenants(overview.tenants),
+        ...(rawPresets !== undefined ? { planPresets: normalizePlanPresets(rawPresets) } : {}),
         ...(quota == null ? {} : { quotaSummary: normalizeQuota(quota) }),
         scheduler: {
           tenantIds: Array.isArray(scheduler.tenant_ids)
@@ -510,7 +609,11 @@ export function createStandalonePlatformAdminClient(options: RequestOptions = {}
         slug,
         boss_username: input.bossUsername,
         boss_name: input.bossName,
-        monthly_quota: input.monthlyQuota,
+        monthly_quota: input.monthlyQuota ?? null,
+        ...(input.monthlyQuotaPoints !== undefined
+          ? { monthly_quota_points: input.monthlyQuotaPoints }
+          : {}),
+        ...(input.planTier !== undefined ? { plan_tier: input.planTier } : {}),
         agency_id: input.agencyId
       })
       return {
@@ -522,9 +625,15 @@ export function createStandalonePlatformAdminClient(options: RequestOptions = {}
         bossName: text(result.boss_name),
         tempPassword: text(result.temp_password),
         monthlyQuota: nullableNumber(result.monthly_quota),
+        monthlyQuotaPoints: nullableNumber(result.monthly_quota_points ?? result.monthlyQuotaPoints),
+        planTier: normalizePlanTier(result.plan_tier ?? result.planTier),
         browserReady: result.browser_ready === true,
         schedulerAdded: result.scheduler_added === true
       }
+    },
+    async updatePlanPresets({ presets }) {
+      const result = await post('/plan-presets', { presets })
+      return { planPresets: normalizePlanPresets(result.planPresets ?? result.plan_presets) }
     },
     async updateSchedulerConfig({ config }) {
       await post('/scheduler-config', { config })
@@ -532,8 +641,15 @@ export function createStandalonePlatformAdminClient(options: RequestOptions = {}
     async setTenantStatus({ tenantId, enabled }) {
       await post(`${tenantPath(tenantId)}/status`, { enabled })
     },
-    async setTenantQuota({ tenantId, monthlyQuota }) {
-      await post(`${tenantPath(tenantId)}/quota`, { monthly_token_quota: monthlyQuota })
+    async setTenantQuota({ tenantId, monthlyQuota, monthlyQuotaPoints, planTier }) {
+      const body: Record<string, unknown> = {}
+      if (monthlyQuotaPoints !== undefined) {
+        body.monthly_quota_points = monthlyQuotaPoints
+        body.plan_tier = planTier ?? null
+      } else {
+        body.monthly_token_quota = monthlyQuota ?? null
+      }
+      await post(`${tenantPath(tenantId)}/quota`, body)
     },
     async triggerCollection({ tenantId }) {
       const result = await post(`${tenantPath(tenantId)}/trigger-collection`, { task_key: 'all' })

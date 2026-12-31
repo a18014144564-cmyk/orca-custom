@@ -92,10 +92,13 @@ import {
   setPlatformAdminTenantStatusLoopback,
   syncPlatformAdminTenantSeatsLoopback,
   triggerPlatformAdminCollectionLoopback,
+  updatePlatformAdminPlanPresetsLoopback,
   updatePlatformAdminSchedulerConfigLoopback,
   type PlatformAdminCreateTenantBossInput,
   type PlatformAdminLoopbackOptions,
   type PlatformAdminOnboardTenantInput,
+  type PlatformAdminPlanPreset,
+  type PlatformAdminPlanTierKey,
   type PlatformAdminSchedulerUpdateInput
 } from './platform-admin-bridge'
 import {
@@ -259,7 +262,9 @@ export class FengshenMultiUserController {
     this.quotaGuard = new DailyTokenQuotaGuard(
       config.tenantRoot,
       config.dailyTokenSoftCap,
-      config.monthlyTokenQuota ?? null
+      config.monthlyTokenQuota ?? null,
+      config.dailyComputeSoftCap,
+      config.monthlyComputeQuota ?? null
     )
     this.heavyQueue = new HeavyProcessQueue(config.maxHeavyConcurrency)
     this.globalSemaphore = new GlobalSlotSemaphore({
@@ -302,6 +307,7 @@ export class FengshenMultiUserController {
       quotaGuard: this.quotaGuard,
       nowFn: this.nowFn,
       modelTierRoutes: config.modelTierRoutes,
+      modelComputeRates: config.modelComputeRates,
       checkUserActive: async (user) => {
         const res = await this.revalidator.ensureActive(user)
         return res.active ? { active: true } : { active: false, reason: res.reason }
@@ -1358,7 +1364,32 @@ export class FengshenMultiUserController {
               message: '仅企业管理员可调整成员每日额度上限。'
             }
           }
-          const { targetUserId, dailyCap } = p
+          const { targetUserId, dailyCap, dailyCapPoints } = p
+          if (dailyCapPoints !== undefined) {
+            if (
+              typeof targetUserId !== 'number' ||
+              !Number.isSafeInteger(targetUserId) ||
+              targetUserId <= 0 ||
+              (dailyCapPoints !== null &&
+                (typeof dailyCapPoints !== 'number' ||
+                  !Number.isFinite(dailyCapPoints) ||
+                  dailyCapPoints < 1 ||
+                  dailyCapPoints > 10_000_000))
+            ) {
+              return {
+                handled: true,
+                ok: false,
+                code: 'invalid_params',
+                message: '员工 ID 必须为正安全整数，每日观澜算力上限必须为 1 至 10000000 的正数或 null。'
+              }
+            }
+            this.quotaGuard.setUserDailyComputeCap(user, targetUserId, dailyCapPoints)
+            return {
+              handled: true,
+              ok: true,
+              result: { ok: true, targetUserId, dailyCapPoints }
+            }
+          }
           if (
             typeof targetUserId !== 'number' ||
             !Number.isSafeInteger(targetUserId) ||
@@ -1385,6 +1416,7 @@ export class FengshenMultiUserController {
         case 'fengshen.platformAdmin.setTenantQuota':
         case 'fengshen.platformAdmin.onboardTenant':
         case 'fengshen.platformAdmin.updateSchedulerConfig':
+        case 'fengshen.platformAdmin.updatePlanPresets':
         case 'fengshen.platformAdmin.syncTenantSeats':
         case 'fengshen.platformAdmin.listTenantBosses':
         case 'fengshen.platformAdmin.createTenantBoss': {
@@ -1424,7 +1456,9 @@ export class FengshenMultiUserController {
               result = await setPlatformAdminTenantQuotaLoopback({
                 ...options,
                 tenantId,
-                monthlyQuota: p.monthlyQuota as number | null
+                monthlyQuota: p.monthlyQuota as number | null | undefined,
+                monthlyQuotaPoints: p.monthlyQuotaPoints as number | null | undefined,
+                planTier: p.planTier as PlatformAdminPlanTierKey | 'custom' | null | undefined
               })
               break
             case 'fengshen.platformAdmin.onboardTenant': {
@@ -1435,11 +1469,19 @@ export class FengshenMultiUserController {
                 bossName: p.bossName as string | null | undefined,
                 boss_name: p.boss_name as string | null | undefined,
                 monthlyQuota: p.monthlyQuota as number | null | undefined,
+                monthlyQuotaPoints: p.monthlyQuotaPoints as number | null | undefined,
+                planTier: p.planTier as PlatformAdminPlanTierKey | 'custom' | null | undefined,
                 agencyId: p.agencyId as string | null | undefined
               }
               result = await onboardPlatformAdminTenantLoopback({ ...options, input })
               break
             }
+            case 'fengshen.platformAdmin.updatePlanPresets':
+              result = await updatePlatformAdminPlanPresetsLoopback({
+                ...options,
+                presets: p.presets as PlatformAdminPlanPreset[]
+              })
+              break
             case 'fengshen.platformAdmin.updateSchedulerConfig':
               result = await updatePlatformAdminSchedulerConfigLoopback({
                 ...options,

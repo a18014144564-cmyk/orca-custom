@@ -2,6 +2,7 @@ import type { ManagedUserSummary } from './types'
 import type { UiPlatformAdminTier } from './ManagedSidebarNav'
 import type {
   PlatformAdminOverview,
+  PlatformAdminPlanTierKey,
   PlatformAdminQuotaUsage as QuotaUsage,
   PlatformAdminScheduler as Scheduler,
   PlatformAdminTenant as Tenant,
@@ -17,7 +18,10 @@ export type QuotaEdit = {
   tenantId: string
   label: string
   monthlyQuota: number | null
+  monthlyQuotaPoints: number | null
+  planTier: PlatformAdminPlanTierKey | 'custom' | null
   usedMonth: number
+  usedMonthPoints: number
 }
 export type RowMenuState = {
   tenant: Tenant
@@ -56,6 +60,26 @@ export function formatTime(value: string | null): string {
 
 export function formatCount(value: number): string {
   return Number.isSafeInteger(value) && value >= 0 ? String(value) : '未知'
+}
+
+export const PLAN_TIER_LABELS: Record<PlatformAdminPlanTierKey | 'custom', string> = {
+  solo: '单人版',
+  small_team: '小团队版',
+  large_team: '大团队版',
+  custom: '自定义'
+}
+
+const adminPointsFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
+const adminFinePointsFormat = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+
+export function formatAdminComputePoints(value: number): string {
+  if (!Number.isFinite(value) || value < 0) {
+    return '0'
+  }
+  if (value > 0 && value < 0.1) {
+    return adminFinePointsFormat.format(Math.max(0.01, Math.round(value * 100) / 100))
+  }
+  return adminPointsFormat.format(Math.round(value * 10) / 10)
 }
 
 export function formatQuotaAmount(value: number): string {
@@ -179,10 +203,10 @@ export function SummaryCards({ overview }: { overview: Overview }): React.JSX.El
       detail: gatewayMeta.detail
     },
     {
-      title: '平台参谋额度',
-      value: `本月已用 ${formatQuotaAmount(quotaSummary?.totalUsedMonth ?? 0)}`,
-      detail: `今日已用 ${formatQuotaAmount(quotaSummary?.totalUsedToday ?? 0)} · 已设上限 ${formatCount(quotaSummary?.quotaConfiguredTenantCount ?? 0)} 家`,
-      extra: `临近预警 ${formatCount(warningCount)} 家 · 已用尽 ${formatCount(exhaustedCount)} 家`,
+      title: '平台观澜算力',
+      value: `本月已用 ${formatAdminComputePoints(quotaSummary?.totalUsedMonthPoints ?? 0)} 点`,
+      detail: `今日 ${formatAdminComputePoints(quotaSummary?.totalUsedTodayPoints ?? 0)} 点 · Token ${formatQuotaAmount(quotaSummary?.totalUsedMonthTokens ?? quotaSummary?.totalUsedMonth ?? 0)}`,
+      extra: `已设上限 ${formatCount(quotaSummary?.quotaConfiguredTenantCount ?? 0)} 家 · 预警 ${formatCount(warningCount)} 家 · 用尽 ${formatCount(exhaustedCount)} 家`,
       extraClass:
         exhaustedCount > 0
           ? 'font-medium text-red-700'
@@ -226,7 +250,14 @@ export function TenantQuotaCell({
   label: string
   usage: QuotaUsage | undefined
 }): React.JSX.Element {
-  const { monthlyQuota = null, usedMonth = 0, usagePercent, warningLevel = 'normal' } = usage ?? {}
+  const {
+    monthlyQuotaPoints = null,
+    usedMonthPoints = 0,
+    remainingMonthPoints = null,
+    planTier = null,
+    usagePercent,
+    warningLevel = 'normal'
+  } = usage ?? {}
   const percent =
     typeof usagePercent === 'number' && Number.isFinite(usagePercent)
       ? Math.min(100, Math.max(0, Math.round(usagePercent)))
@@ -236,22 +267,32 @@ export function TenantQuotaCell({
     warning: { bar: 'bg-amber-500', textClass: 'font-medium text-amber-700', text: '临近上限' },
     normal: { bar: 'bg-[#D97757]', textClass: 'text-[#8C857B]', text: `${percent}%` }
   }[warningLevel]
+  const planBadge = planTier ? PLAN_TIER_LABELS[planTier] : null
+  const remaining =
+    monthlyQuotaPoints === null
+      ? null
+      : (remainingMonthPoints ?? Math.max(0, monthlyQuotaPoints - usedMonthPoints))
   return (
     <td className={`${cellClass} whitespace-nowrap`}>
-      {monthlyQuota === null ? (
+      {monthlyQuotaPoints === null ? (
         <div className="flex flex-col items-center">
-          <div className="tabular-nums text-[#18181B]">本月已用 {formatQuotaAmount(usedMonth)}</div>
-          <span className="mt-0.5 text-xs text-[#8C857B]">不限量</span>
+          <div className="tabular-nums text-[#18181B]">
+            本月已用 {formatAdminComputePoints(usedMonthPoints)} 点
+          </div>
+          <span className="mt-0.5 text-xs text-[#8C857B]">
+            不限量{planBadge ? ` · ${planBadge}` : ''}
+          </span>
         </div>
       ) : (
         <div className="flex flex-col items-center">
-          <div className="tabular-nums text-[#18181B]">
-            {formatQuotaAmount(usedMonth)} / {formatQuotaAmount(monthlyQuota)}
+          <div className="tabular-nums font-medium text-[#18181B]">
+            剩余 {formatAdminComputePoints(remaining ?? 0)} /{' '}
+            {formatAdminComputePoints(monthlyQuotaPoints)}
           </div>
-          <div className="mt-1.5 flex items-center justify-center gap-2">
+          <div className="mt-1 flex items-center justify-center gap-2">
             <div
               role="progressbar"
-              aria-label={`${label}本月额度占比`}
+              aria-label={`${label}本月观澜算力占比`}
               aria-valuenow={percent}
               aria-valuemin={0}
               aria-valuemax={100}
@@ -259,10 +300,28 @@ export function TenantQuotaCell({
             >
               <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${percent}%` }} />
             </div>
-            <span className={`text-xs tabular-nums ${tone.textClass}`}>{tone.text}</span>
+            <span className={`text-xs tabular-nums ${tone.textClass}`}>
+              {tone.text}
+              {planBadge ? ` · ${planBadge}` : ''}
+            </span>
           </div>
         </div>
       )}
+    </td>
+  )
+}
+
+export function TenantRawTokenCell({
+  usage
+}: {
+  usage: QuotaUsage | undefined
+}): React.JSX.Element {
+  const monthTokens = usage?.usedMonthTokens ?? usage?.usedMonth ?? 0
+  const todayTokens = usage?.usedTodayTokens ?? usage?.usedToday ?? 0
+  return (
+    <td className={`${cellClass} whitespace-nowrap text-xs tabular-nums text-[#57534E]`}>
+      <div>本月 {formatQuotaAmount(monthTokens)}</div>
+      <div className="mt-0.5 text-[#8C857B]">今日 {formatQuotaAmount(todayTokens)}</div>
     </td>
   )
 }

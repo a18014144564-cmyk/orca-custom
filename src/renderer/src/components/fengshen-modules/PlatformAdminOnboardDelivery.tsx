@@ -1,6 +1,8 @@
 import {
+  PLAN_TIER_LABELS,
   adminButtonClass,
   adminPrimaryClass,
+  formatAdminComputePoints,
   formatQuotaAmount,
   type PageTransport
 } from './PlatformAdminSections'
@@ -29,7 +31,8 @@ export function validateOnboardFields(
   const bossName = fields.bossName.trim()
   const slug = fields.slug.trim().toLowerCase()
   const { bossUsername, agencyId } = fields
-  const amount = Number(fields.monthlyQuota)
+  const trimmedQuota = fields.monthlyQuota.trim()
+  const amount = Number(trimmedQuota)
   const nameLength = Array.from(companyName).length
   if (nameLength < 2 || nameLength > 60 || unsafeCompanyText.test(fields.companyName)) {
     return '请填写 2 至 60 个字符的客户名称，不要使用引号、特殊控制字符或敏感词。'
@@ -58,12 +61,12 @@ export function validateOnboardFields(
   }
   if (
     !unlimited &&
-    (!/^[0-9]+$/.test(fields.monthlyQuota) ||
-      !Number.isSafeInteger(amount) ||
-      amount < 10_000 ||
-      amount > 1_000_000_000_000)
+    (!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(trimmedQuota) ||
+      !Number.isFinite(amount) ||
+      amount < 1 ||
+      amount > 100_000_000)
   ) {
-    return '初始月度额度须为 10000 至 1000000000000 之间的整数，或勾选不限量。'
+    return '初始月度观澜算力须为 1 至 100000000 之间的正数，或勾选不限量。'
   }
   if (agencyId && !/^[0-9]{1,32}$/.test(agencyId)) {
     return '代理商编号只能填写 1 至 32 位数字。'
@@ -140,7 +143,12 @@ export function OnboardDeliveryView({
         <dd className="select-all font-mono font-bold text-[#A6472C]">{result.tempPassword}</dd>
         <dt className="text-[#78716C]">开通状态摘要</dt>
         <dd>
-          月额度：{result.monthlyQuota === null ? '不限量' : formatQuotaAmount(result.monthlyQuota)}
+          月度观澜算力：
+          {result.monthlyQuotaPoints !== undefined && result.monthlyQuotaPoints !== null
+            ? `${formatAdminComputePoints(result.monthlyQuotaPoints)} 点${result.planTier ? `（${PLAN_TIER_LABELS[result.planTier]}）` : ''}`
+            : result.monthlyQuota !== null
+              ? formatQuotaAmount(result.monthlyQuota)
+              : '不限量'}
           <br />
           {result.schedulerAdded ? '定时采集已接入' : '定时采集待接入'}
           <br />

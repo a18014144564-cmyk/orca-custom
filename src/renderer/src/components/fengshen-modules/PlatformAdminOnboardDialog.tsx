@@ -1,6 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
-import type { PlatformAdminOnboardResult as OnboardResult } from './standalonePlatformAdminClient'
+import {
+  DEFAULT_PLATFORM_PLAN_PRESETS,
+  type PlatformAdminOnboardResult as OnboardResult,
+  type PlatformAdminPlanPreset,
+  type PlatformAdminPlanTierKey
+} from './standalonePlatformAdminClient'
 import {
   OnboardDeliveryView,
   submitOnboardRequest,
@@ -11,8 +16,7 @@ import {
   adminButtonClass,
   adminInputClass,
   adminPrimaryClass,
-  formatQuotaAmount,
-  quotaPresets,
+  formatAdminComputePoints,
   type PageTransport
 } from './PlatformAdminSections'
 
@@ -30,8 +34,8 @@ const onboardFields = [
   },
   {
     key: 'monthlyQuota',
-    label: '初始月度额度',
-    hint: '限量时填写 10000 至 1000000000000 之间的整数'
+    label: '初始月度观澜算力（点）',
+    hint: '可一键选用三档套餐，或填写 1 至 100000000 之间的自定义观澜算力'
   },
   {
     key: 'agencyId',
@@ -44,12 +48,14 @@ export function OnboardTenantDialog({
   onClose,
   onOpened,
   transport,
-  standaloneMode
+  standaloneMode,
+  planPresets = DEFAULT_PLATFORM_PLAN_PRESETS
 }: {
   onClose: () => void
   onOpened: () => void
   transport: PageTransport
   standaloneMode: boolean
+  planPresets?: readonly PlatformAdminPlanPreset[]
 }): React.JSX.Element {
   const dialogId = useId()
   const dialogRef = useRef<HTMLFormElement>(null)
@@ -66,18 +72,20 @@ export function OnboardTenantDialog({
     agencyId: ''
   })
   const [unlimited, setUnlimited] = useState(true)
+  const [planTier, setPlanTier] = useState<PlatformAdminPlanTierKey | 'custom' | null>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState<OnboardResult | null>(null)
   const [copyNotice, setCopyNotice] = useState('')
-  const quotaAmount = Number(fields.monthlyQuota)
+  const trimmedQuota = fields.monthlyQuota.trim()
+  const quotaAmount = Number(trimmedQuota)
   const quotaHint =
     !unlimited &&
-    /^[0-9]+$/.test(fields.monthlyQuota) &&
-    Number.isSafeInteger(quotaAmount) &&
+    /^[0-9]+(?:\.[0-9]{1,2})?$/.test(trimmedQuota) &&
+    Number.isFinite(quotaAmount) &&
     quotaAmount > 0
-      ? `当前约 ${formatQuotaAmount(quotaAmount)}`
+      ? `已设 ${formatAdminComputePoints(quotaAmount)} 点/月`
       : ''
   const loginUrl =
     typeof window !== 'undefined' && window.location?.origin
@@ -122,7 +130,9 @@ export function OnboardTenantDialog({
       slug: fields.slug.trim().toLowerCase(),
       bossUsername: fields.bossUsername,
       bossName: fields.bossName.trim(),
-      monthlyQuota: unlimited ? null : Number(fields.monthlyQuota),
+      monthlyQuota: null,
+      monthlyQuotaPoints: unlimited ? null : Math.round(Number(fields.monthlyQuota.trim()) * 100) / 100,
+      planTier: unlimited ? null : planTier,
       agencyId: fields.agencyId || null
     })
     inFlight.current = false
@@ -243,6 +253,9 @@ export function OnboardTenantDialog({
                             className="accent-[#A6472C]"
                             onChange={(event) => {
                               setUnlimited(event.target.checked)
+                              if (event.target.checked) {
+                                setPlanTier(null)
+                              }
                               setError('')
                             }}
                           />
@@ -264,13 +277,20 @@ export function OnboardTenantDialog({
                         key === 'bossUsername' ? '支持手机号或字母开头的登录账号' : undefined
                       }
                       inputMode={
-                        key === 'monthlyQuota' || key === 'agencyId' ? 'numeric' : undefined
+                        key === 'monthlyQuota'
+                          ? 'decimal'
+                          : key === 'agencyId'
+                            ? 'numeric'
+                            : undefined
                       }
                       autoComplete="off"
                       aria-describedby={`${id}-hint`}
                       disabled={submitting || (key === 'monthlyQuota' && unlimited)}
                       onChange={(event) => {
                         setFields({ ...fields, [key]: event.target.value })
+                        if (key === 'monthlyQuota') {
+                          setPlanTier('custom')
+                        }
                         setError('')
                       }}
                       className={adminInputClass}
@@ -280,21 +300,36 @@ export function OnboardTenantDialog({
                     )}
                     {key === 'monthlyQuota' && (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
-                        {quotaPresets.map((preset) => (
-                          <button
-                            key={preset.value}
-                            type="button"
-                            disabled={submitting}
-                            className="rounded-lg border border-[#E2DDD4] bg-white px-2.5 py-1 text-xs text-[#44403C] transition hover:bg-[#FAF8F4] disabled:opacity-50"
-                            onClick={() => {
-                              setUnlimited(false)
-                              setFields({ ...fields, monthlyQuota: preset.value })
-                              setError('')
-                            }}
-                          >
-                            {preset.label}
-                          </button>
-                        ))}
+                        {planPresets.map((preset) => {
+                          const selected =
+                            !unlimited &&
+                            planTier === preset.key &&
+                            fields.monthlyQuota.trim() === String(preset.monthlyQuotaPoints)
+                          return (
+                            <button
+                              key={preset.key}
+                              type="button"
+                              disabled={submitting}
+                              aria-pressed={selected}
+                              className={`rounded-lg border px-2.5 py-1 text-xs transition disabled:opacity-50 ${
+                                selected
+                                  ? 'border-[#A6472C] bg-[#FFF4ED] font-medium text-[#A6472C]'
+                                  : 'border-[#E2DDD4] bg-white text-[#44403C] hover:bg-[#FAF8F4]'
+                              }`}
+                              onClick={() => {
+                                setUnlimited(false)
+                                setPlanTier(preset.key)
+                                setFields({
+                                  ...fields,
+                                  monthlyQuota: String(preset.monthlyQuotaPoints)
+                                })
+                                setError('')
+                              }}
+                            >
+                              {preset.label} · {formatAdminComputePoints(preset.monthlyQuotaPoints)}
+                            </button>
+                          )
+                        })}
                       </div>
                     )}
                     <p id={`${id}-hint`} className="mt-1 text-xs text-[#8C857B]">

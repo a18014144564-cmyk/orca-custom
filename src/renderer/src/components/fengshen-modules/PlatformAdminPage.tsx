@@ -4,6 +4,7 @@ import { callFengshenRpc } from './fengshen-rpc-client'
 import PlatformAdminBossesDialog from './PlatformAdminBossesDialog'
 import { ConfirmTenantStatus, EditTenantQuotaDialog } from './PlatformAdminDialogs'
 import { OnboardTenantDialog } from './PlatformAdminOnboardDialog'
+import { PlatformAdminPlanPresetsSection } from './PlatformAdminPlanPresetsSection'
 import { RowActionsMenu, SchedulerSettings } from './PlatformAdminSchedulerSection'
 import {
   SummaryCards,
@@ -21,11 +22,13 @@ import {
 import { PlatformAdminTenantTable } from './PlatformAdminTenantTable'
 import { readStoredManagedUserSummary } from './types'
 import { resolveUiPlatformAdminTier } from './ManagedSidebarNav'
-import type {
-  PlatformAdminScheduler as Scheduler,
-  PlatformAdminTenant as Tenant,
-  PlatformAdminTransport,
-  StandalonePlatformRole
+import {
+  DEFAULT_PLATFORM_PLAN_PRESETS,
+  type PlatformAdminPlanTierKey,
+  type PlatformAdminScheduler as Scheduler,
+  type PlatformAdminTenant as Tenant,
+  type PlatformAdminTransport,
+  type StandalonePlatformRole
 } from './standalonePlatformAdminClient'
 
 type Notice = { text: string; error?: boolean }
@@ -38,6 +41,7 @@ const rpcTransport: PageTransport = {
   syncTenantSeats: (input) => callFengshenRpc(`${rpcPrefix}syncTenantSeats`, input),
   setTenantStatus: (input) => callFengshenRpc(`${rpcPrefix}setTenantStatus`, input),
   setTenantQuota: (input) => callFengshenRpc(`${rpcPrefix}setTenantQuota`, input),
+  updatePlanPresets: (input) => callFengshenRpc(`${rpcPrefix}updatePlanPresets`, input),
   updateSchedulerConfig: (input) => callFengshenRpc(`${rpcPrefix}updateSchedulerConfig`, input),
   onboardTenant: (input) => callFengshenRpc(`${rpcPrefix}onboardTenant`, input),
   listTenantBosses: (input) => callFengshenRpc(`${rpcPrefix}listTenantBosses`, input),
@@ -253,7 +257,10 @@ export default function PlatformAdminPage({
     })
   }
 
-  function saveTenantQuota(monthlyQuota: number | null): void {
+  function saveTenantQuota(
+    monthlyQuotaPoints: number | null,
+    planTier: PlatformAdminPlanTierKey | 'custom' | null
+  ): void {
     if (!isSuperadmin || !quotaEdit || inFlight.current) {
       return
     }
@@ -261,10 +268,30 @@ export default function PlatformAdminPage({
     setQuotaEdit(null)
     void runOperation({
       perform: async () => {
-        await activeTransport.setTenantQuota({ tenantId, monthlyQuota })
-        return { text: '月额度已更新。' }
+        await activeTransport.setTenantQuota({ tenantId, monthlyQuotaPoints, planTier })
+        return { text: '月度观澜算力已更新。' }
       },
-      failure: '未能保存月额度，请稍后重试。',
+      failure: '未能保存月度观澜算力，请稍后重试。',
+      refresh: true
+    })
+  }
+
+  function savePlanPresets(
+    presets: Array<{
+      key: PlatformAdminPlanTierKey
+      monthlyQuotaPoints: number
+      recommendedSeats: number
+    }>
+  ): void {
+    if (!isSuperadmin || !activeTransport.updatePlanPresets) {
+      return
+    }
+    void runOperation({
+      perform: async () => {
+        await activeTransport.updatePlanPresets!({ presets })
+        return { text: '三档套餐算力配置已保存。' }
+      },
+      failure: '未能保存套餐算力配置，请稍后重试。',
       refresh: true
     })
   }
@@ -393,6 +420,13 @@ export default function PlatformAdminPage({
         {overview && (
           <>
             <SummaryCards overview={overview} />
+            {isSuperadmin && (
+              <PlatformAdminPlanPresetsSection
+                saved={overview.planPresets ?? DEFAULT_PLATFORM_PLAN_PRESETS}
+                busy={busy}
+                onSave={savePlanPresets}
+              />
+            )}
             {isSuperadmin && draft && (
               <SchedulerSettings
                 tenants={overview.tenants}
@@ -417,9 +451,26 @@ export default function PlatformAdminPage({
                 bossTrigger.current = trigger
                 setBossManage({ tenantId, label })
               }}
-              onEditQuota={(tenantId, label, monthlyQuota, usedMonth, trigger) => {
+              onEditQuota={(
+                tenantId,
+                label,
+                monthlyQuota,
+                usedMonth,
+                trigger,
+                monthlyQuotaPoints,
+                usedMonthPoints,
+                planTier
+              ) => {
                 quotaTriggerRef.current = trigger
-                setQuotaEdit({ tenantId, label, monthlyQuota, usedMonth })
+                setQuotaEdit({
+                  tenantId,
+                  label,
+                  monthlyQuota,
+                  monthlyQuotaPoints: monthlyQuotaPoints ?? null,
+                  planTier: planTier ?? null,
+                  usedMonth,
+                  usedMonthPoints: usedMonthPoints ?? 0
+                })
               }}
               onOpenMenu={openRowMenu}
             />
@@ -458,6 +509,8 @@ export default function PlatformAdminPage({
       {isSuperadmin && quotaEdit && (
         <EditTenantQuotaDialog
           edit={quotaEdit}
+          planPresets={overview?.planPresets ?? DEFAULT_PLATFORM_PLAN_PRESETS}
+          returnFocusRef={quotaTriggerRef}
           onCancel={() => setQuotaEdit(null)}
           onSave={saveTenantQuota}
         />
@@ -466,6 +519,7 @@ export default function PlatformAdminPage({
         <OnboardTenantDialog
           transport={activeTransport}
           standaloneMode={standaloneMode}
+          planPresets={overview.planPresets ?? DEFAULT_PLATFORM_PLAN_PRESETS}
           onClose={() => setOnboardOpen(false)}
           onOpened={() => {
             void loadOverview(true).then((refreshed) => {

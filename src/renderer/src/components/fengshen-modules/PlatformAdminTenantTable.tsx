@@ -1,12 +1,16 @@
 import { MoreHorizontal, Search } from 'lucide-react'
 import {
   TenantQuotaCell,
+  TenantRawTokenCell,
   cellClass,
   formatCount,
   formatTime,
   resolveCollectionDisplay
 } from './PlatformAdminSections'
-import type { PlatformAdminTenant as Tenant } from './standalonePlatformAdminClient'
+import type {
+  PlatformAdminPlanTierKey,
+  PlatformAdminTenant as Tenant
+} from './standalonePlatformAdminClient'
 
 const ghostActionClass =
   'rounded-md px-2 py-1 text-xs font-medium text-[#44403C] transition hover:bg-[#F3EFE8] disabled:cursor-not-allowed disabled:opacity-45'
@@ -46,7 +50,10 @@ export function PlatformAdminTenantTable({
     label: string,
     monthlyQuota: number | null,
     usedMonth: number,
-    trigger: HTMLButtonElement
+    trigger: HTMLButtonElement,
+    monthlyQuotaPoints?: number | null,
+    usedMonthPoints?: number,
+    planTier?: PlatformAdminPlanTierKey | 'custom' | null
   ) => void
   onOpenMenu: (
     trigger: HTMLButtonElement,
@@ -81,7 +88,7 @@ export function PlatformAdminTenantTable({
         >
           <thead>
             <tr className="border-b border-[#F0ECE4] text-xs font-normal text-[#8C857B]">
-              {['客户名称', '服务状态', '绑定城市', '自动采集', '本月额度', '操作'].map(
+              {['客户名称', '服务状态', '绑定城市', '自动采集', '观澜算力', '原始 Token', '操作'].map(
                 (heading) => (
                   <th
                     key={heading}
@@ -140,6 +147,7 @@ export function PlatformAdminTenantTable({
                     </div>
                   </td>
                   <TenantQuotaCell label={label} usage={tenant.quotaUsage} />
+                  <TenantRawTokenCell usage={tenant.quotaUsage} />
                   <td className={`${cellClass} whitespace-nowrap`}>
                     <div className="inline-flex items-center justify-center gap-1">
                       {canTriggerCollection ? (
@@ -171,19 +179,22 @@ export function PlatformAdminTenantTable({
                           <button
                             type="button"
                             disabled={busy}
-                            title="调整月额度"
+                            title="调整月度观澜算力"
                             onClick={(event) =>
                               onEditQuota(
                                 tenant.tenantId,
                                 label,
                                 tenant.quotaUsage?.monthlyQuota ?? null,
                                 tenant.quotaUsage?.usedMonth ?? 0,
-                                event.currentTarget
+                                event.currentTarget,
+                                tenant.quotaUsage?.monthlyQuotaPoints ?? null,
+                                tenant.quotaUsage?.usedMonthPoints ?? 0,
+                                tenant.quotaUsage?.planTier ?? null
                               )
                             }
                             className={ghostActionClass}
                           >
-                            额度
+                            算力
                           </button>
                           <button
                             type="button"
@@ -209,7 +220,7 @@ export function PlatformAdminTenantTable({
             })}
             {items.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-xs text-[#8C857B]">
+                <td colSpan={7} className="px-4 py-8 text-center text-xs text-[#8C857B]">
                   {totalCount === 0 ? '暂无客户' : '暂无匹配客户'}
                 </td>
               </tr>

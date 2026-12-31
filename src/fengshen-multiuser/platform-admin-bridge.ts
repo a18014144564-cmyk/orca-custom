@@ -7,6 +7,21 @@ export type PlatformAdminTier = 'superadmin' | 'ops_readonly'
 
 export type PlatformAdminQuotaWarningLevel = 'normal' | 'warning' | 'exhausted'
 
+export type PlatformAdminPlanTierKey = 'solo' | 'small_team' | 'large_team'
+
+export type PlatformAdminPlanPreset = {
+  key: PlatformAdminPlanTierKey
+  label: string
+  monthlyQuotaPoints: number
+  recommendedSeats: number
+}
+
+export const DEFAULT_PLATFORM_PLAN_PRESETS: readonly PlatformAdminPlanPreset[] = [
+  { key: 'solo', label: '单人版', monthlyQuotaPoints: 500, recommendedSeats: 1 },
+  { key: 'small_team', label: '小团队版', monthlyQuotaPoints: 2000, recommendedSeats: 5 },
+  { key: 'large_team', label: '大团队版', monthlyQuotaPoints: 6000, recommendedSeats: 20 }
+]
+
 export type PlatformAdminTenantQuotaUsage = {
   monthlyQuota: number | null
   usedToday: number
@@ -15,6 +30,13 @@ export type PlatformAdminTenantQuotaUsage = {
   remainingMonth: number | null
   usagePercent: number | null
   warningLevel: PlatformAdminQuotaWarningLevel
+  monthlyQuotaPoints?: number | null
+  usedTodayPoints?: number
+  usedMonthPoints?: number
+  remainingMonthPoints?: number | null
+  planTier?: PlatformAdminPlanTierKey | 'custom' | null
+  usedTodayTokens?: number
+  usedMonthTokens?: number
 }
 
 export type PlatformAdminQuotaSummary = {
@@ -24,6 +46,10 @@ export type PlatformAdminQuotaSummary = {
   totalUsedToday: number
   totalUsedMonth: number
   totalRequestsMonth: number
+  totalUsedTodayPoints?: number
+  totalUsedMonthPoints?: number
+  totalUsedTodayTokens?: number
+  totalUsedMonthTokens?: number
 }
 
 export type PlatformAdminLoopbackOptions = {
@@ -42,6 +68,8 @@ export type PlatformAdminOnboardTenantInput = {
   bossName?: string | null
   boss_name?: string | null
   monthlyQuota?: number | null
+  monthlyQuotaPoints?: number | null
+  planTier?: PlatformAdminPlanTierKey | 'custom' | null
   agencyId?: string | null
 }
 
@@ -54,6 +82,8 @@ export type PlatformAdminOnboardTenantResult = {
   bossName: string
   tempPassword: string
   monthlyQuota: number | null
+  monthlyQuotaPoints?: number | null
+  planTier?: PlatformAdminPlanTierKey | 'custom' | null
   browserReady: boolean
   schedulerAdded: boolean
 }
@@ -117,6 +147,8 @@ export function requirePlatformAdminTier(
 
 const MIN_PLATFORM_MONTHLY_QUOTA = 10_000
 const MAX_PLATFORM_MONTHLY_QUOTA = 1_000_000_000_000
+const MIN_PLATFORM_MONTHLY_POINTS = 1
+const MAX_PLATFORM_MONTHLY_POINTS = 100_000_000
 const ADMIN_PATH = '/internal/platform-admin'
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const LOOPBACK = /^http:\/\/127\.0\.0\.1:(\d{1,5})\/?$/
@@ -169,9 +201,67 @@ function nonnegativeInteger(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
 }
 
+function nonnegativeNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+    ? Math.round(value * 10_000) / 10_000
+    : undefined
+}
+
 function isMonthlyQuota(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) &&
     value >= MIN_PLATFORM_MONTHLY_QUOTA && value <= MAX_PLATFORM_MONTHLY_QUOTA
+}
+
+function isMonthlyQuotaPoints(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= MIN_PLATFORM_MONTHLY_POINTS &&
+    value <= MAX_PLATFORM_MONTHLY_POINTS
+  )
+}
+
+function normalizePlanTier(value: unknown): PlatformAdminPlanTierKey | 'custom' | null {
+  if (value === 'solo' || value === 'small_team' || value === 'large_team' || value === 'custom') {
+    return value
+  }
+  return null
+}
+
+function projectPlanPresets(value: unknown): PlatformAdminPlanPreset[] {
+  const byKey = new Map<PlatformAdminPlanTierKey, PlatformAdminPlanPreset>()
+  for (const def of DEFAULT_PLATFORM_PLAN_PRESETS) {
+    byKey.set(def.key, { ...def })
+  }
+  if (Array.isArray(value)) {
+    for (const raw of value) {
+      const item = object(raw)
+      const key = item.key
+      if (key !== 'solo' && key !== 'small_team' && key !== 'large_team') {
+        continue
+      }
+      const fallback = byKey.get(key)!
+      const rawPoints = item.monthlyQuotaPoints ?? item.monthly_quota_points
+      const rawSeats = item.recommendedSeats ?? item.recommended_seats
+      const monthlyQuotaPoints = isMonthlyQuotaPoints(rawPoints)
+        ? Math.round(rawPoints * 100) / 100
+        : fallback.monthlyQuotaPoints
+      const recommendedSeats =
+        typeof rawSeats === 'number' &&
+        Number.isSafeInteger(rawSeats) &&
+        rawSeats >= 1 &&
+        rawSeats <= 10_000
+          ? rawSeats
+          : fallback.recommendedSeats
+      byKey.set(key, {
+        key,
+        label: fallback.label,
+        monthlyQuotaPoints,
+        recommendedSeats
+      })
+    }
+  }
+  return ['solo', 'small_team', 'large_team'].map((k) => byKey.get(k as PlatformAdminPlanTierKey)!)
 }
 
 function retrySeconds(value: unknown): number | undefined {
@@ -387,38 +477,150 @@ function projectQuotaUsage(value: unknown): PlatformAdminTenantQuotaUsage {
   const q = object(value)
   const rawQuota = q.monthlyQuota ?? q.monthly_quota ?? q.monthly_token_quota
   const monthlyQuota = isMonthlyQuota(rawQuota) ? rawQuota : null
+  const rawQuotaPoints = q.monthlyQuotaPoints ?? q.monthly_quota_points
+  const monthlyQuotaPoints = isMonthlyQuotaPoints(rawQuotaPoints)
+    ? Math.round(rawQuotaPoints * 100) / 100
+    : null
   const usedToday = nonnegativeInteger(q.usedToday ?? q.used_today) ?? 0
   const usedMonth = nonnegativeInteger(q.usedMonth ?? q.used_month) ?? 0
+  const usedTodayTokens = nonnegativeInteger(q.usedTodayTokens ?? q.used_today_tokens) ?? usedToday
+  const usedMonthTokens = nonnegativeInteger(q.usedMonthTokens ?? q.used_month_tokens) ?? usedMonth
+  const usedTodayPoints = nonnegativeNumber(q.usedTodayPoints ?? q.used_today_points) ?? 0
+  const usedMonthPoints = nonnegativeNumber(q.usedMonthPoints ?? q.used_month_points) ?? 0
   const requestsMonth = nonnegativeInteger(q.requestsMonth ?? q.requests_month) ?? 0
-  if (monthlyQuota === null) {
+  const planTier = normalizePlanTier(q.planTier ?? q.plan_tier)
+  const hasPointsFields =
+    q.monthlyQuotaPoints !== undefined ||
+    q.monthly_quota_points !== undefined ||
+    q.usedMonthPoints !== undefined ||
+    q.used_month_points !== undefined
+
+  const remainingMonthPoints =
+    monthlyQuotaPoints === null
+      ? null
+      : (nonnegativeNumber(
+          q.remainingMonthPoints ?? q.remaining_month_points ?? q.remainingPoints ?? q.remaining_points
+        ) ?? Math.round(Math.max(0, monthlyQuotaPoints - usedMonthPoints) * 100) / 100)
+
+  const pointsOverlay = hasPointsFields
+    ? {
+        monthlyQuotaPoints,
+        usedTodayPoints,
+        usedMonthPoints,
+        remainingMonthPoints,
+        planTier,
+        usedTodayTokens,
+        usedMonthTokens
+      }
+    : {}
+
+  if (monthlyQuotaPoints !== null) {
+    const remainingMonth =
+      monthlyQuota === null
+        ? null
+        : (nonnegativeInteger(q.remainingMonth ?? q.remaining_month) ??
+          Math.max(0, monthlyQuota - usedMonth))
+    const rawPercent = q.usagePercent ?? q.usage_percent
+    const usagePercent =
+      typeof rawPercent === 'number' && Number.isFinite(rawPercent) && rawPercent >= 0
+        ? Math.round(Math.min(100, rawPercent) * 10) / 10
+        : Math.round((Math.min(usedMonthPoints, monthlyQuotaPoints) / monthlyQuotaPoints) * 1000) /
+          10
+    const rawLevel = q.warningLevel ?? q.warning_level
+    const warningLevel =
+      rawLevel === 'normal' || rawLevel === 'warning' || rawLevel === 'exhausted'
+        ? rawLevel
+        : usedMonthPoints >= monthlyQuotaPoints
+          ? 'exhausted'
+          : usedMonthPoints * 100 >= monthlyQuotaPoints * 80
+            ? 'warning'
+            : 'normal'
     return {
-      monthlyQuota, usedToday, usedMonth, requestsMonth,
-      remainingMonth: null, usagePercent: null, warningLevel: 'normal'
+      monthlyQuota,
+      usedToday,
+      usedMonth,
+      requestsMonth,
+      remainingMonth,
+      usagePercent,
+      warningLevel,
+      ...pointsOverlay
     }
   }
 
-  const remainingMonth = nonnegativeInteger(q.remainingMonth ?? q.remaining_month) ??
+  if (monthlyQuota === null) {
+    return {
+      monthlyQuota,
+      usedToday,
+      usedMonth,
+      requestsMonth,
+      remainingMonth: null,
+      usagePercent: null,
+      warningLevel: 'normal',
+      ...pointsOverlay
+    }
+  }
+
+  const remainingMonth =
+    nonnegativeInteger(q.remainingMonth ?? q.remaining_month) ??
     Math.max(0, monthlyQuota - usedMonth)
   const rawPercent = q.usagePercent ?? q.usage_percent
-  const usagePercent = typeof rawPercent === 'number' && Number.isFinite(rawPercent) && rawPercent >= 0
-    ? Math.round(Math.min(100, rawPercent) * 10) / 10
-    : Math.round((Math.min(usedMonth, monthlyQuota) / monthlyQuota) * 1000) / 10
+  const usagePercent =
+    typeof rawPercent === 'number' && Number.isFinite(rawPercent) && rawPercent >= 0
+      ? Math.round(Math.min(100, rawPercent) * 10) / 10
+      : Math.round((Math.min(usedMonth, monthlyQuota) / monthlyQuota) * 1000) / 10
   const rawLevel = q.warningLevel ?? q.warning_level
-  const warningLevel = rawLevel === 'normal' || rawLevel === 'warning' || rawLevel === 'exhausted'
-    ? rawLevel
-    : usedMonth >= monthlyQuota ? 'exhausted' : usedMonth * 100 >= monthlyQuota * 80 ? 'warning' : 'normal'
-  return { monthlyQuota, usedToday, usedMonth, requestsMonth, remainingMonth, usagePercent, warningLevel }
+  const warningLevel =
+    rawLevel === 'normal' || rawLevel === 'warning' || rawLevel === 'exhausted'
+      ? rawLevel
+      : usedMonth >= monthlyQuota
+        ? 'exhausted'
+        : usedMonth * 100 >= monthlyQuota * 80
+          ? 'warning'
+          : 'normal'
+  return {
+    monthlyQuota,
+    usedToday,
+    usedMonth,
+    requestsMonth,
+    remainingMonth,
+    usagePercent,
+    warningLevel,
+    ...pointsOverlay
+  }
 }
 
 function projectQuotaSummary(value: unknown): PlatformAdminQuotaSummary {
   const q = object(value)
+  const totalUsedToday = nonnegativeInteger(q.totalUsedToday ?? q.total_used_today) ?? 0
+  const totalUsedMonth = nonnegativeInteger(q.totalUsedMonth ?? q.total_used_month) ?? 0
+  const hasPoints =
+    q.totalUsedTodayPoints !== undefined ||
+    q.total_used_today_points !== undefined ||
+    q.totalUsedMonthPoints !== undefined ||
+    q.total_used_month_points !== undefined
   return {
-    quotaConfiguredTenantCount: nonnegativeInteger(q.quotaConfiguredTenantCount ?? q.quota_configured_tenant_count) ?? 0,
+    quotaConfiguredTenantCount:
+      nonnegativeInteger(q.quotaConfiguredTenantCount ?? q.quota_configured_tenant_count) ?? 0,
     warningTenantCount: nonnegativeInteger(q.warningTenantCount ?? q.warning_tenant_count) ?? 0,
-    exhaustedTenantCount: nonnegativeInteger(q.exhaustedTenantCount ?? q.exhausted_tenant_count) ?? 0,
-    totalUsedToday: nonnegativeInteger(q.totalUsedToday ?? q.total_used_today) ?? 0,
-    totalUsedMonth: nonnegativeInteger(q.totalUsedMonth ?? q.total_used_month) ?? 0,
-    totalRequestsMonth: nonnegativeInteger(q.totalRequestsMonth ?? q.total_requests_month) ?? 0
+    exhaustedTenantCount:
+      nonnegativeInteger(q.exhaustedTenantCount ?? q.exhausted_tenant_count) ?? 0,
+    totalUsedToday,
+    totalUsedMonth,
+    totalRequestsMonth: nonnegativeInteger(q.totalRequestsMonth ?? q.total_requests_month) ?? 0,
+    ...(hasPoints
+      ? {
+          totalUsedTodayPoints:
+            nonnegativeNumber(q.totalUsedTodayPoints ?? q.total_used_today_points) ?? 0,
+          totalUsedMonthPoints:
+            nonnegativeNumber(q.totalUsedMonthPoints ?? q.total_used_month_points) ?? 0,
+          totalUsedTodayTokens:
+            nonnegativeInteger(q.totalUsedTodayTokens ?? q.total_used_today_tokens) ??
+            totalUsedToday,
+          totalUsedMonthTokens:
+            nonnegativeInteger(q.totalUsedMonthTokens ?? q.total_used_month_tokens) ??
+            totalUsedMonth
+        }
+      : {})
   }
 }
 
@@ -513,6 +715,7 @@ export type PlatformAdminOverviewResult = {
   actorTier: PlatformAdminTier
   tenants: NonNullable<ReturnType<typeof projectTenant>>[]
   quotaSummary: PlatformAdminQuotaSummary
+  planPresets?: PlatformAdminPlanPreset[]
   scheduler: ReturnType<typeof projectScheduler>
   browserPool: ReturnType<typeof projectBrowserPool>
   backup: ReturnType<typeof projectBackup>
@@ -527,6 +730,7 @@ export async function fetchPlatformAdminOverviewLoopback(
     query: wireQueryActor(options.actor, actorTier)
   })
   const tenants: unknown[] = Array.isArray(result.tenants) ? result.tenants : []
+  const rawPresets = result.planPresets ?? result.plan_presets
   return {
     generatedAt: timestamp(result.generatedAt ?? result.generated_at) ?? null,
     actorTier,
@@ -534,10 +738,69 @@ export async function fetchPlatformAdminOverviewLoopback(
       .map((tenant) => projectTenant(tenant, options.hmacSecret))
       .filter((tenant) => tenant !== null),
     quotaSummary: projectQuotaSummary(result.quotaSummary ?? result.quota_summary),
+    ...(rawPresets !== undefined ? { planPresets: projectPlanPresets(rawPresets) } : {}),
     scheduler: projectScheduler(result.scheduler),
     browserPool: projectBrowserPool(result.browser_pool ?? result.browserPool, options.hmacSecret),
     backup: projectBackup(result.backup),
     ...(options.aiGatewayHealth ? { aiGatewayHealth: projectGatewayHealth(options.aiGatewayHealth) } : {})
+  }
+}
+
+export async function updatePlatformAdminPlanPresetsLoopback(
+  options: PlatformAdminLoopbackOptions & {
+    presets: Array<{
+      key: PlatformAdminPlanTierKey
+      monthlyQuotaPoints: number
+      recommendedSeats: number
+    }>
+  }
+): Promise<{ ok: true; planPresets: PlatformAdminPlanPreset[] }> {
+  const tier = requirePlatformAdminTier(options.actor, true)
+  if (!Array.isArray(options.presets) || options.presets.length === 0) {
+    throw new PlatformAdminBridgeError('invalid_plan_presets', '请提供有效的三档套餐算力配置。')
+  }
+  const seen = new Set<string>()
+  const normalized: Array<{
+    key: PlatformAdminPlanTierKey
+    monthly_quota_points: number
+    recommended_seats: number
+  }> = []
+  for (const item of options.presets) {
+    const rec = object(item)
+    const key = rec.key
+    if (
+      (key !== 'solo' && key !== 'small_team' && key !== 'large_team') ||
+      seen.has(key)
+    ) {
+      throw new PlatformAdminBridgeError('invalid_plan_presets', '套餐档位标识不正确。')
+    }
+    const pts = rec.monthlyQuotaPoints ?? rec.monthly_quota_points
+    const seats = rec.recommendedSeats ?? rec.recommended_seats
+    if (!isMonthlyQuotaPoints(pts)) {
+      throw new PlatformAdminBridgeError(
+        'invalid_plan_presets',
+        '各档套餐的观澜算力额度必须为 1 至 100000000 之间的正数。'
+      )
+    }
+    if (typeof seats !== 'number' || !Number.isSafeInteger(seats) || seats < 1 || seats > 10_000) {
+      throw new PlatformAdminBridgeError(
+        'invalid_plan_presets',
+        '建议席位数必须为 1 至 10000 之间的整数。'
+      )
+    }
+    seen.add(key)
+    normalized.push({
+      key,
+      monthly_quota_points: Math.round(pts * 100) / 100,
+      recommended_seats: seats
+    })
+  }
+  const result = await requestPlatformAdmin(options, `${ADMIN_PATH}/plan-presets`, {
+    body: { actor: wireActor(options.actor, tier), presets: normalized }
+  })
+  return {
+    ok: true,
+    planPresets: projectPlanPresets(result.planPresets ?? result.plan_presets)
   }
 }
 
@@ -584,10 +847,41 @@ export async function setPlatformAdminTenantStatusLoopback(
 }
 
 export async function setPlatformAdminTenantQuotaLoopback(
-  options: PlatformAdminLoopbackOptions & { tenantId: string; monthlyQuota: number | null }
+  options: PlatformAdminLoopbackOptions & {
+    tenantId: string
+    monthlyQuota?: number | null
+    monthlyQuotaPoints?: number | null
+    planTier?: PlatformAdminPlanTierKey | 'custom' | null
+  }
 ) {
   const tier = requirePlatformAdminTier(options.actor, true)
   const tenantId = requireTenantId(options.tenantId)
+  if (options.monthlyQuotaPoints !== undefined) {
+    const monthlyQuotaPoints = options.monthlyQuotaPoints
+    if (monthlyQuotaPoints !== null && !isMonthlyQuotaPoints(monthlyQuotaPoints)) {
+      throw new PlatformAdminBridgeError(
+        'invalid_monthly_quota',
+        '月度观澜算力必须为不限量，或 1 至 100000000 之间的正数。'
+      )
+    }
+    const planTier = normalizePlanTier(options.planTier)
+    const roundedPoints =
+      monthlyQuotaPoints === null ? null : Math.round(monthlyQuotaPoints * 100) / 100
+    await requestPlatformAdmin(options, `${ADMIN_PATH}/tenants/${tenantId}/quota`, {
+      body: {
+        actor: wireActor(options.actor, tier),
+        monthly_quota_points: roundedPoints,
+        ...(planTier !== null ? { plan_tier: planTier } : { plan_tier: null })
+      }
+    })
+    return {
+      ok: true as const,
+      tenantId,
+      monthlyQuota: options.monthlyQuota ?? null,
+      monthlyQuotaPoints: roundedPoints,
+      planTier
+    }
+  }
   const monthlyQuota = options.monthlyQuota
   if (monthlyQuota !== null && !isMonthlyQuota(monthlyQuota)) {
     throw new PlatformAdminBridgeError(
@@ -667,6 +961,19 @@ function normalizeOnboardInput(input: PlatformAdminOnboardTenantInput) {
   if (monthlyQuota !== null && !isMonthlyQuota(monthlyQuota)) {
     throw invalidOnboardInput('invalid_monthly_quota')
   }
+  const rawMonthlyQuotaPoints = source.monthlyQuotaPoints
+  let monthlyQuotaPoints: number | null | undefined = undefined
+  if (rawMonthlyQuotaPoints !== undefined) {
+    if (rawMonthlyQuotaPoints !== null && !isMonthlyQuotaPoints(rawMonthlyQuotaPoints)) {
+      throw new PlatformAdminBridgeError(
+        'invalid_monthly_quota',
+        '初始月度观澜算力必须为不限量，或 1 至 100000000 之间的正数。'
+      )
+    }
+    monthlyQuotaPoints =
+      rawMonthlyQuotaPoints === null ? null : Math.round(rawMonthlyQuotaPoints * 100) / 100
+  }
+  const planTier = normalizePlanTier(source.planTier)
   let agencyId: string | null = null
   if (rawAgencyId !== undefined && rawAgencyId !== null) {
     if (typeof rawAgencyId !== 'string') {
@@ -678,14 +985,23 @@ function normalizeOnboardInput(input: PlatformAdminOnboardTenantInput) {
     }
   }
   const bossName = normalizeBossName(source.bossName === undefined ? source.boss_name : source.bossName)
-  return { companyName, slug, bossUsername, bossName, monthlyQuota, agencyId }
+  return { companyName, slug, bossUsername, bossName, monthlyQuota, monthlyQuotaPoints, planTier, agencyId }
 }
 
 export async function onboardPlatformAdminTenantLoopback(
   options: PlatformAdminLoopbackOptions & { input: PlatformAdminOnboardTenantInput }
 ): Promise<PlatformAdminOnboardTenantResult> {
   const tier = requirePlatformAdminTier(options.actor, true)
-  const { companyName, slug, bossUsername, bossName, monthlyQuota, agencyId } = normalizeOnboardInput(options.input)
+  const {
+    companyName,
+    slug,
+    bossUsername,
+    bossName,
+    monthlyQuota,
+    monthlyQuotaPoints,
+    planTier,
+    agencyId
+  } = normalizeOnboardInput(options.input)
   const result = await requestPlatformAdmin(options, ONBOARD_PATH, {
     body: {
       actor: wireActor(options.actor, tier),
@@ -694,6 +1010,8 @@ export async function onboardPlatformAdminTenantLoopback(
       boss_username: bossUsername,
       boss_name: bossName,
       monthly_quota: monthlyQuota,
+      ...(monthlyQuotaPoints !== undefined ? { monthly_quota_points: monthlyQuotaPoints } : {}),
+      ...(planTier !== null ? { plan_tier: planTier } : {}),
       agency_id: agencyId
     }
   }, 95_000)
@@ -704,6 +1022,9 @@ export async function onboardPlatformAdminTenantLoopback(
   const tempPassword = result.temp_password ?? result.tempPassword
   const returnedBossName = result.boss_name ?? result.bossName ?? ''
   const returnedQuota = result.monthly_quota === undefined ? result.monthlyQuota : result.monthly_quota
+  const returnedQuotaPoints =
+    result.monthly_quota_points === undefined ? result.monthlyQuotaPoints : result.monthly_quota_points
+  const returnedPlanTier = normalizePlanTier(result.plan_tier ?? result.planTier)
   const browserReady = flag(result.browser_ready)
   const browserReadyAlias = flag(result.browserReady)
   const schedulerAdded = flag(result.scheduler_added)
@@ -714,7 +1035,11 @@ export async function onboardPlatformAdminTenantLoopback(
     !tempPassword.trim() || /[\p{Cc}\u2028\u2029]/u.test(tempPassword) || tempPassword.includes(options.hmacSecret) ||
     !isSafeOnboardSlug(returnedSlug) || (slug !== '' && returnedSlug !== slug) ||
     (result.company_name ?? result.companyName) !== companyName ||
-    (result.boss_username ?? result.bossUsername) !== bossUsername || returnedQuota !== monthlyQuota ||
+    (result.boss_username ?? result.bossUsername) !== bossUsername ||
+    (monthlyQuotaPoints === undefined && returnedQuota !== monthlyQuota) ||
+    (monthlyQuotaPoints !== undefined &&
+      returnedQuotaPoints !== undefined &&
+      returnedQuotaPoints !== monthlyQuotaPoints) ||
     typeof returnedBossName !== 'string' || (returnedBossName !== '' && returnedBossName !== bossName) ||
     (browserReady === undefined && browserReadyAlias === undefined) ||
     (schedulerAdded === undefined && schedulerAddedAlias === undefined)
@@ -730,6 +1055,10 @@ export async function onboardPlatformAdminTenantLoopback(
     bossName: returnedBossName,
     tempPassword,
     monthlyQuota,
+    ...(monthlyQuotaPoints !== undefined
+      ? { monthlyQuotaPoints: (returnedQuotaPoints as number | null | undefined) ?? monthlyQuotaPoints }
+      : {}),
+    ...(returnedPlanTier !== null || planTier !== null ? { planTier: returnedPlanTier ?? planTier } : {}),
     browserReady: browserReady === true || browserReadyAlias === true,
     schedulerAdded: schedulerAdded === true || schedulerAddedAlias === true
   }

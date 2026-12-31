@@ -1,12 +1,15 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
 import type { DailyTokenQuotaGuard, UsageModelTier } from './concurrency-and-quota'
 import {
   COMPANY_QUOTA_EXHAUSTED_MESSAGE,
+  cloneDefaultModelComputeRates,
   cloneDefaultModelTierRoutes,
-  type FengshenUserContext
+  computeUsagePoints,
+  type FengshenUserContext,
+  type ModelComputeRateConfig
 } from './types'
 
 export type LocalProxyTokenRecord = {
@@ -268,8 +271,18 @@ function classifyUsageModelTier(
   return tiers.find((tier) => modelTierRoutes[`guanlan-${tier}`]?.includes(model)) ?? 'other'
 }
 
-function injectStreamUsageOption(body: Buffer, contentType: string | undefined): Buffer {
-  if (body.length === 0) {
+function isResponsesEndpoint(normalizedPath: string): boolean {
+  const qIdx = normalizedPath.indexOf('?')
+  const pathOnly = qIdx >= 0 ? normalizedPath.slice(0, qIdx) : normalizedPath
+  return pathOnly === '/v1/responses' || pathOnly === '/responses'
+}
+
+function injectStreamUsageOption(
+  body: Buffer,
+  contentType: string | undefined,
+  normalizedPath: string
+): Buffer {
+  if (body.length === 0 || isResponsesEndpoint(normalizedPath)) {
     return body
   }
   if (contentType && !contentType.toLowerCase().includes('json')) {
@@ -293,24 +306,97 @@ function injectStreamUsageOption(body: Buffer, contentType: string | undefined):
   return body
 }
 
-function extractUsageTokensFromObject(obj: unknown): number {
-  if (!obj || typeof obj !== 'object') {
-    return 0
-  }
-  const usage = (obj as { usage?: unknown }).usage
-  if (!isPlainJsonObject(usage)) {
-    return 0
-  }
-  const total = Number(usage.total_tokens)
-  if (Number.isFinite(total) && total > 0) {
-    return Math.round(total)
-  }
-  const sum = Number(usage.prompt_tokens || 0) + Number(usage.completion_tokens || 0)
-  return Number.isFinite(sum) && sum > 0 ? Math.round(sum) : 0
+export type ParsedUpstreamUsage = {
+  promptTokens: number
+  cachedTokens: number
+  completionTokens: number
+  totalTokens: number
+  responseModel?: string
 }
 
-function extractUsageFromSseFrame(frame: string): number {
-  let found = 0
+function readNonNegativeNumber(value: unknown): number {
+  const n = Number(value)
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0
+}
+
+export function extractDetailedUsageFromObject(obj: unknown): ParsedUpstreamUsage | null {
+  if (!obj || typeof obj !== 'object') {
+    return null
+  }
+  const root = obj as Record<string, unknown>
+  const responseObj = isPlainJsonObject(root.response) ? root.response : null
+  const messageObj = isPlainJsonObject(root.message) ? root.message : null
+  const rawUsage = root.usage ?? responseObj?.usage ?? messageObj?.usage
+  if (!isPlainJsonObject(rawUsage)) {
+    return null
+  }
+  const promptTokens = readNonNegativeNumber(rawUsage.prompt_tokens ?? rawUsage.input_tokens)
+  const completionTokens = readNonNegativeNumber(
+    rawUsage.completion_tokens ?? rawUsage.output_tokens
+  )
+  const promptDetails = isPlainJsonObject(rawUsage.prompt_tokens_details)
+    ? rawUsage.prompt_tokens_details
+    : isPlainJsonObject(rawUsage.input_tokens_details)
+      ? rawUsage.input_tokens_details
+      : null
+  const cachedTokens = readNonNegativeNumber(
+    promptDetails?.cached_tokens ??
+      rawUsage.cache_read_input_tokens ??
+      rawUsage.prompt_cache_hit_tokens ??
+      rawUsage.cacheReadInputTokensCompatible
+  )
+  const rawTotal = readNonNegativeNumber(rawUsage.total_tokens)
+  const totalTokens = rawTotal > 0 ? rawTotal : promptTokens + completionTokens
+  if (totalTokens <= 0 && promptTokens <= 0 && completionTokens <= 0) {
+    return null
+  }
+  const modelVal =
+    typeof root.model === 'string'
+      ? root.model
+      : typeof responseObj?.model === 'string'
+        ? responseObj.model
+        : typeof messageObj?.model === 'string'
+          ? messageObj.model
+          : undefined
+  return {
+    promptTokens: promptTokens > 0 ? promptTokens : completionTokens > 0 ? 0 : totalTokens,
+    cachedTokens,
+    completionTokens,
+    totalTokens,
+    ...(modelVal ? { responseModel: modelVal } : {})
+  }
+}
+
+function mergeDetailedUsage(
+  current: ParsedUpstreamUsage | null,
+  incoming: ParsedUpstreamUsage | null
+): ParsedUpstreamUsage | null {
+  if (!incoming) {
+    return current
+  }
+  if (!current) {
+    return { ...incoming }
+  }
+  const promptTokens = incoming.promptTokens > 0 ? incoming.promptTokens : current.promptTokens
+  const cachedTokens = incoming.cachedTokens > 0 ? incoming.cachedTokens : current.cachedTokens
+  const completionTokens =
+    incoming.completionTokens > 0 ? incoming.completionTokens : current.completionTokens
+  const totalTokens = Math.max(
+    incoming.totalTokens,
+    current.totalTokens,
+    promptTokens + completionTokens
+  )
+  return {
+    promptTokens,
+    cachedTokens,
+    completionTokens,
+    totalTokens,
+    responseModel: incoming.responseModel ?? current.responseModel
+  }
+}
+
+function extractUsageFromSseFrame(frame: string): ParsedUpstreamUsage | null {
+  let found: ParsedUpstreamUsage | null = null
   for (const rawLine of frame.split(/\r?\n/)) {
     const line = rawLine.trim()
     if (!line.startsWith('data:')) {
@@ -322,15 +408,113 @@ function extractUsageFromSseFrame(frame: string): number {
     }
     try {
       const parsed = JSON.parse(payload) as unknown
-      const tokens = extractUsageTokensFromObject(parsed)
-      if (tokens > 0) {
-        found = tokens
-      }
+      found = mergeDetailedUsage(found, extractDetailedUsageFromObject(parsed))
     } catch {
       // Ignore partial/non-JSON SSE lines.
     }
   }
   return found
+}
+
+function sanitizeStickyToken(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 32)
+}
+
+function extractStaticPrefixForCacheKey(parsed: Record<string, unknown>): string {
+  const parts: string[] = []
+  if (typeof parsed.instructions === 'string' && parsed.instructions.trim().length > 0) {
+    parts.push(parsed.instructions.trim().slice(0, 2048))
+  }
+  if (Array.isArray(parsed.messages)) {
+    for (const msg of parsed.messages) {
+      if (!isPlainJsonObject(msg)) {
+        continue
+      }
+      const role = typeof msg.role === 'string' ? msg.role.trim().toLowerCase() : ''
+      if (role !== 'system' && role !== 'developer') {
+        break
+      }
+      const content =
+        typeof msg.content === 'string'
+          ? msg.content
+          : Array.isArray(msg.content)
+            ? JSON.stringify(msg.content)
+            : ''
+      if (content) {
+        parts.push(`${role}:${content.slice(0, 2048)}`)
+      }
+    }
+  }
+  if (Array.isArray(parsed.input)) {
+    for (const item of parsed.input) {
+      if (!isPlainJsonObject(item)) {
+        continue
+      }
+      const role = typeof item.role === 'string' ? item.role.trim().toLowerCase() : ''
+      if (role !== 'system' && role !== 'developer') {
+        break
+      }
+      parts.push(`${role}:${JSON.stringify(item.content ?? '').slice(0, 2048)}`)
+    }
+  }
+  return parts.join('\n')
+}
+
+function isCacheStickyEndpoint(normalizedPath: string): boolean {
+  const qIdx = normalizedPath.indexOf('?')
+  const pathOnly = qIdx >= 0 ? normalizedPath.slice(0, qIdx) : normalizedPath
+  return (
+    pathOnly === '/v1/chat/completions' ||
+    pathOnly === '/chat/completions' ||
+    pathOnly === '/v1/responses' ||
+    pathOnly === '/responses'
+  )
+}
+
+function deriveStickySessionKey(args: {
+  reqHeaders: IncomingMessage['headers']
+  parsedBody: Record<string, unknown> | null
+  user: FengshenUserContext
+  requestedModel?: string
+}): string {
+  const slug = sanitizeStickyToken(args.user.tenantSlug) || 't'
+  const basePrefix = `gl_${slug}_u${args.user.userId}`
+  const headerCandidates = [
+    args.reqHeaders['x-session-id'],
+    args.reqHeaders['x-conversation-id'],
+    args.reqHeaders['x-opencode-session-id'],
+    args.reqHeaders['x-request-session-id']
+  ]
+  for (const raw of headerCandidates) {
+    const val = Array.isArray(raw) ? raw[0] : raw
+    if (typeof val === 'string' && val.trim().length > 0) {
+      const cleaned = sanitizeStickyToken(val.trim())
+      if (cleaned) {
+        return `${basePrefix}_${cleaned}`.slice(0, 64)
+      }
+    }
+  }
+  const body = args.parsedBody
+  if (body) {
+    if (typeof body.prompt_cache_key === 'string' && body.prompt_cache_key.trim().length > 0) {
+      return body.prompt_cache_key.trim().slice(0, 64)
+    }
+    const meta = isPlainJsonObject(body.metadata) ? body.metadata : null
+    const metaSession = meta?.session_id ?? meta?.conversation_id
+    if (typeof metaSession === 'string' && metaSession.trim().length > 0) {
+      const cleaned = sanitizeStickyToken(metaSession.trim())
+      if (cleaned) {
+        return `${basePrefix}_${cleaned}`.slice(0, 64)
+      }
+    }
+    const staticPrefix = extractStaticPrefixForCacheKey(body)
+    const digest = createHash('sha256')
+      .update(`${basePrefix}|${args.requestedModel ?? ''}|${staticPrefix}`, 'utf8')
+      .digest('hex')
+      .slice(0, 16)
+    return `${basePrefix}_${digest}`.slice(0, 64)
+  }
+  return basePrefix.slice(0, 64)
 }
 
 async function defaultUpstreamForward(args: {
@@ -376,6 +560,7 @@ export class LocalAiMeteringProxy {
   private boundSocketPath: string | null = null
   private readonly tokens = new Map<string, LocalProxyTokenRecord>()
   private readonly modelTierRoutes: Record<string, string[]>
+  private readonly modelComputeRates: ModelComputeRateConfig
   private readonly tierRoundRobinIndex = new Map<string, number>()
   private readonly fallbackUpstreamBaseUrl: string
   private readonly failoverCooldownMs: number
@@ -401,9 +586,11 @@ export class LocalAiMeteringProxy {
       tokenTtlMs?: number
       nowFn?: () => number
       modelTierRoutes?: Record<string, string[]>
+      modelComputeRates?: ModelComputeRateConfig
     }
   ) {
     this.modelTierRoutes = normalizeModelTierRoutes(options.modelTierRoutes)
+    this.modelComputeRates = options.modelComputeRates ?? cloneDefaultModelComputeRates()
     this.fallbackUpstreamBaseUrl = options.fallbackUpstreamBaseUrl?.trim() ?? ''
     this.failoverCooldownMs = clampInteger(options.failoverCooldownMs, 60_000, 5_000, 600_000)
     this.connectTimeoutMs = clampInteger(options.connectTimeoutMs, 15_000, 2_000, 120_000)
@@ -576,38 +763,88 @@ export class LocalAiMeteringProxy {
 
   private prepareTierAttempts(
     forwardBody: Buffer,
-    contentType: string | undefined
-  ): { bodies: Buffer[]; tier: UsageModelTier } {
+    contentType: string | undefined,
+    reqHeaders: IncomingMessage['headers'],
+    user: FengshenUserContext,
+    normalizedPath: string
+  ): {
+    attempts: Array<{ body: Buffer; model?: string }>
+    tier: UsageModelTier
+    stickySessionId: string
+  } {
+    const fallbackSticky = deriveStickySessionKey({ reqHeaders, parsedBody: null, user })
     if (forwardBody.length === 0 || (contentType && !contentType.toLowerCase().includes('json'))) {
-      return { bodies: [forwardBody], tier: 'other' }
+      return { attempts: [{ body: forwardBody }], tier: 'other', stickySessionId: fallbackSticky }
     }
     let parsed: unknown
     try {
       parsed = JSON.parse(forwardBody.toString('utf8'))
     } catch {
-      return { bodies: [forwardBody], tier: 'other' }
+      return { attempts: [{ body: forwardBody }], tier: 'other', stickySessionId: fallbackSticky }
     }
     if (!isPlainJsonObject(parsed) || typeof parsed.model !== 'string') {
-      return { bodies: [forwardBody], tier: 'other' }
+      return { attempts: [{ body: forwardBody }], tier: 'other', stickySessionId: fallbackSticky }
     }
     const tierKey = parsed.model.trim()
     const tier = classifyUsageModelTier(tierKey, this.modelTierRoutes)
+    const stickySessionId = deriveStickySessionKey({
+      reqHeaders,
+      parsedBody: parsed,
+      user,
+      requestedModel: tierKey
+    })
+    if (isCacheStickyEndpoint(normalizedPath)) {
+      const slug = sanitizeStickyToken(user.tenantSlug) || 't'
+      const responsesApi = isResponsesEndpoint(normalizedPath)
+      if (!responsesApi && (typeof parsed.user !== 'string' || parsed.user.trim().length === 0)) {
+        parsed.user = `gl_${slug}_u${user.userId}`.slice(0, 64)
+      }
+      if (
+        typeof parsed.prompt_cache_key !== 'string' ||
+        parsed.prompt_cache_key.trim().length === 0
+      ) {
+        parsed.prompt_cache_key = stickySessionId
+      }
+      if (
+        responsesApi &&
+        typeof parsed.instructions === 'string' &&
+        parsed.instructions.trim().length > 0
+      ) {
+        const devMsg = { role: 'developer', content: parsed.instructions }
+        if (Array.isArray(parsed.input)) {
+          parsed.input = [devMsg, ...parsed.input]
+        } else if (typeof parsed.input === 'string' && parsed.input.length > 0) {
+          parsed.input = [devMsg, { role: 'user', content: parsed.input }]
+        } else if (parsed.input === undefined || parsed.input === null) {
+          parsed.input = [devMsg]
+        }
+        delete parsed.instructions
+      }
+    }
     const candidates = this.modelTierRoutes[tierKey]
     if (!candidates || candidates.length === 0) {
-      return { bodies: [forwardBody], tier }
+      return {
+        attempts: [{ body: Buffer.from(JSON.stringify(parsed), 'utf8'), model: tierKey }],
+        tier,
+        stickySessionId
+      }
     }
     const startIdx = this.tierRoundRobinIndex.get(tierKey) ?? 0
     this.tierRoundRobinIndex.set(tierKey, (startIdx + 1) % candidates.length)
-    const bodies: Buffer[] = []
+    const attempts: Array<{ body: Buffer; model?: string }> = []
     for (let i = 0; i < candidates.length; i += 1) {
       const candidate = candidates[(startIdx + i) % candidates.length]
       if (typeof candidate !== 'string') {
         continue
       }
       parsed.model = candidate
-      bodies.push(Buffer.from(JSON.stringify(parsed), 'utf8'))
+      attempts.push({ body: Buffer.from(JSON.stringify(parsed), 'utf8'), model: candidate })
     }
-    return { bodies: bodies.length > 0 ? bodies : [forwardBody], tier }
+    return {
+      attempts: attempts.length > 0 ? attempts : [{ body: forwardBody, model: tierKey }],
+      tier,
+      stickySessionId
+    }
   }
 
   private async authenticateAndPrepareRequest(
@@ -701,7 +938,11 @@ export class LocalAiMeteringProxy {
     upstreamResp: UpstreamForwardResponse,
     upstreamContentType: string,
     abortController: AbortController,
-    meter: { receivedBytes: number; latestUsageTokens: number },
+    meter: {
+      receivedBytes: number
+      latestUsageTokens: number
+      latestUsage: ParsedUpstreamUsage | null
+    },
     recordUsageOnce: (forceEstimate?: boolean) => void
   ): Promise<void> {
     // 2xx SSE streaming path: forward chunk-by-chunk immediately & parse usage frames
@@ -728,17 +969,19 @@ export class LocalAiMeteringProxy {
         const parts = sseBuffer.split(/\r?\n\r?\n/)
         sseBuffer = parts.pop() ?? ''
         for (const frame of parts) {
-          const parsedTokens = extractUsageFromSseFrame(frame)
-          if (parsedTokens > 0) {
-            meter.latestUsageTokens = parsedTokens
+          const parsedUsage = extractUsageFromSseFrame(frame)
+          if (parsedUsage) {
+            meter.latestUsage = mergeDetailedUsage(meter.latestUsage, parsedUsage)
+            meter.latestUsageTokens = meter.latestUsage?.totalTokens ?? meter.latestUsageTokens
           }
         }
       }
       sseBuffer += decoder.decode()
       if (sseBuffer.trim()) {
-        const tailTokens = extractUsageFromSseFrame(sseBuffer)
-        if (tailTokens > 0) {
-          meter.latestUsageTokens = tailTokens
+        const tailUsage = extractUsageFromSseFrame(sseBuffer)
+        if (tailUsage) {
+          meter.latestUsage = mergeDetailedUsage(meter.latestUsage, tailUsage)
+          meter.latestUsageTokens = meter.latestUsage?.totalTokens ?? meter.latestUsageTokens
         }
       }
       if (!res.writableEnded) {
@@ -754,7 +997,11 @@ export class LocalAiMeteringProxy {
     if (upstreamResp.status >= 200 && upstreamResp.status < 300) {
       try {
         const parsed: unknown = JSON.parse(bodyBuf.toString('utf8'))
-        meter.latestUsageTokens = extractUsageTokensFromObject(parsed)
+        const detailed = extractDetailedUsageFromObject(parsed)
+        if (detailed) {
+          meter.latestUsage = mergeDetailedUsage(meter.latestUsage, detailed)
+          meter.latestUsageTokens = meter.latestUsage?.totalTokens ?? 0
+        }
       } catch {
         // Non-JSON 2xx fallback
       }
@@ -782,26 +1029,33 @@ export class LocalAiMeteringProxy {
 
     const contentType =
       typeof req.headers['content-type'] === 'string' ? req.headers['content-type'] : undefined
-    const forwardBody = injectStreamUsageOption(rawBody, contentType)
-    const { bodies: attemptBodies, tier: requestTier } = this.prepareTierAttempts(
-      forwardBody,
-      contentType
-    )
+    const forwardBody = injectStreamUsageOption(rawBody, contentType, normalizedPath)
+    const {
+      attempts: candidateAttempts,
+      tier: requestTier,
+      stickySessionId
+    } = this.prepareTierAttempts(forwardBody, contentType, req.headers, rec.user, normalizedPath)
     let activeForwardBody = forwardBody
+    let activeModelName: string | undefined
 
     const upstreamUrl = buildUpstreamUrl(this.options.upstreamBaseUrl, normalizedPath)
 
     const forwardHeaders: Record<string, string> = {
       Authorization: `Bearer ${this.options.tenantAiKey}`,
       'X-Orca-Tenant-Slug': rec.user.tenantSlug,
-      'X-Orca-User-Id': String(rec.user.userId)
+      'X-Orca-User-Id': String(rec.user.userId),
+      'X-Session-Id': stickySessionId
     }
     if (contentType) {
       forwardHeaders['Content-Type'] = contentType
     }
 
     const abortController = new AbortController()
-    const meter = { receivedBytes: 0, latestUsageTokens: 0 }
+    const meter: {
+      receivedBytes: number
+      latestUsageTokens: number
+      latestUsage: ParsedUpstreamUsage | null
+    } = { receivedBytes: 0, latestUsageTokens: 0, latestUsage: null }
     let usageRecorded = false
 
     const recordUsageOnce = (forceEstimate = false): void => {
@@ -816,11 +1070,26 @@ export class LocalAiMeteringProxy {
             ? Math.max(1, Math.ceil((activeForwardBody.length + meter.receivedBytes) / 4))
             : 0
       if (tokens > 0) {
-        if (requestTier === 'other') {
-          this.options.quotaGuard.recordUsage(rec.user, tokens)
-        } else {
-          this.options.quotaGuard.recordUsage(rec.user, tokens, new Date(this.now()), requestTier)
-        }
+        const detailed = meter.latestUsage
+        const promptTokens = detailed ? detailed.promptTokens : tokens
+        const cachedTokens = detailed ? detailed.cachedTokens : 0
+        const completionTokens = detailed ? detailed.completionTokens : 0
+        const billingModel = activeModelName ?? detailed?.responseModel
+        const points = computeUsagePoints({
+          promptTokens,
+          cachedTokens,
+          completionTokens,
+          tier: requestTier,
+          model: billingModel,
+          rates: this.modelComputeRates
+        })
+        this.options.quotaGuard.recordUsage(
+          rec.user,
+          tokens,
+          new Date(this.now()),
+          requestTier,
+          points
+        )
       }
     }
 
@@ -905,16 +1174,18 @@ export class LocalAiMeteringProxy {
     }
 
     try {
-      for (let attempt = 0; attempt < attemptBodies.length; attempt += 1) {
+      for (let attempt = 0; attempt < candidateAttempts.length; attempt += 1) {
         if (abortController.signal.aborted || res.destroyed) {
           break
         }
-        const candidateBody = attemptBodies[attempt]
-        if (candidateBody === undefined) {
+        const candidate = candidateAttempts[attempt]
+        if (candidate === undefined) {
           break
         }
+        const candidateBody = candidate.body
         activeForwardBody = candidateBody
-        const hasNextCandidate = attempt + 1 < attemptBodies.length
+        activeModelName = candidate.model
+        const hasNextCandidate = attempt + 1 < candidateAttempts.length
         let upstreamResp: UpstreamForwardResponse
         try {
           upstreamResp = await forwardCandidate(candidateBody)
@@ -940,14 +1211,35 @@ export class LocalAiMeteringProxy {
           return
         }
 
-        // 429 / 5xx -> drain the failed response body and auto-switch to the next candidate.
-        if ((upstreamResp.status === 429 || upstreamResp.status >= 500) && hasNextCandidate && canRetry()) {
+        // 404 (unavailable/unmapped model) / 429 / 5xx -> drain and auto-switch to the next candidate.
+        if (
+          (upstreamResp.status === 404 ||
+            upstreamResp.status === 429 ||
+            upstreamResp.status >= 500) &&
+          hasNextCandidate &&
+          canRetry()
+        ) {
           try {
             await collectBody(upstreamResp.body)
           } catch {
             // Best-effort drain before switching candidate.
           }
           continue
+        }
+
+        // Some upstream gateways wrap provider-side tool/model failures (e.g. MPE-001 / upstream_error)
+        // in HTTP 400. Inspect small 400 payloads and fail over to the next candidate when applicable.
+        if (upstreamResp.status === 400 && hasNextCandidate && canRetry()) {
+          const errBuf = await collectBody(upstreamResp.body)
+          const errText = errBuf.toString('utf8')
+          if (
+            errText.includes('"upstream_error"') ||
+            errText.includes('MPE-') ||
+            errText.includes('模型提供方错误')
+          ) {
+            continue
+          }
+          upstreamResp = { ...upstreamResp, body: errBuf }
         }
 
         const upstreamContentType =
