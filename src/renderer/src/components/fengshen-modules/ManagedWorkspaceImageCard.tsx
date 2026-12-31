@@ -118,7 +118,7 @@ export function ManagedWorkspaceImageCard({
         setLoadState({ status: 'ready', asset })
       })
       .catch((error: unknown) => {
-        if (cancelled || (error instanceof Error && error.name === 'AbortError')) {
+        if (cancelled) {
           return
         }
         setLoadState({ status: 'error', message: describeWorkspaceImageError(error) })

@@ -344,4 +344,69 @@ describe('Managed chat workspace image preview', () => {
       expect(screen.getAllByRole('img')).toHaveLength(3)
     })
   })
+
+  it('keeps shared in-flight fetch alive when one duplicate image card unmounts and cancels only when all callers abort', async () => {
+    const sharedPath = '/workspace/charts/shared-report.png'
+    let resolveShared: (() => void) | null = null
+    readChunkMock.mockImplementation(({ path }) => {
+      const name = path.split('/').at(-1) ?? 'image.png'
+      return new Promise((resolve) => {
+        if (path === sharedPath) {
+          resolveShared = () => resolve(makeChunkResponse(path, name))
+        }
+      })
+    })
+
+    const first = render(<NativeChatMarkdown variant="document" content={`![副本A](${sharedPath})`} />)
+    const second = render(<NativeChatMarkdown variant="document" content={`![副本B](${sharedPath})`} />)
+
+    await waitFor(() => {
+      expect(readChunkMock).toHaveBeenCalledTimes(1)
+    })
+
+    first.unmount()
+
+    act(() => {
+      resolveShared?.()
+    })
+
+    const imgB = await within(second.container).findByRole('img', { name: '副本B' })
+    expect(imgB.getAttribute('src')).toBe('blob:guanlan-test-1')
+    expect(readChunkMock).toHaveBeenCalledTimes(1)
+    second.unmount()
+
+    // Verify a queued fetch IS cancelled before making an RPC when all callers unmount.
+    const blockers: (() => void)[] = []
+    readChunkMock.mockReset()
+    readChunkMock.mockImplementation(({ path }) => {
+      const name = path.split('/').at(-1) ?? 'image.png'
+      return new Promise((resolve) => {
+        blockers.push(() => resolve(makeChunkResponse(path, name)))
+      })
+    })
+
+    const hold1 = render(<NativeChatMarkdown variant="document" content="![占位1](/workspace/charts/hold-1.png)" />)
+    const hold2 = render(<NativeChatMarkdown variant="document" content="![占位2](/workspace/charts/hold-2.png)" />)
+    const queued = render(<NativeChatMarkdown variant="document" content="![排队图](/workspace/charts/queued-cancel.png)" />)
+
+    await waitFor(() => {
+      expect(readChunkMock).toHaveBeenCalledTimes(2)
+    })
+
+    queued.unmount()
+
+    act(() => {
+      for (const unblock of blockers) {
+        unblock()
+      }
+    })
+    await waitFor(() => {
+      expect(within(hold1.container).getByRole('img', { name: '占位1' })).toBeTruthy()
+      expect(within(hold2.container).getByRole('img', { name: '占位2' })).toBeTruthy()
+    })
+    expect(readChunkMock).toHaveBeenCalledTimes(2)
+    expect(readChunkMock.mock.calls.map(([arg]) => arg.path)).not.toContain(
+      '/workspace/charts/queued-cancel.png'
+    )
+  })
 })

@@ -37,8 +37,14 @@ type QueueWaiter = {
   onAbort?: () => void
 }
 
+type InFlightEntry = {
+  promise: Promise<LoadedWorkspaceImage>
+  controller: AbortController
+  subscribers: number
+}
+
 const imageCache = new Map<string, CacheEntry>()
-const inFlightLoads = new Map<string, Promise<LoadedWorkspaceImage>>()
+const inFlightLoads = new Map<string, InFlightEntry>()
 let activeFetches = 0
 const fetchQueue: QueueWaiter[] = []
 
@@ -335,6 +341,53 @@ export function releaseWorkspaceImageAsset(workspacePath: string): void {
   }
 }
 
+function subscribeInFlightEntry(
+  entry: InFlightEntry,
+  signal?: AbortSignal
+): Promise<LoadedWorkspaceImage> {
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError())
+  }
+  entry.subscribers += 1
+  return new Promise<LoadedWorkspaceImage>((resolve, reject) => {
+    let settled = false
+    const detach = (): void => {
+      if (settled) {
+        return
+      }
+      settled = true
+      if (signal) {
+        signal.removeEventListener('abort', onAbort)
+      }
+      entry.subscribers = Math.max(0, entry.subscribers - 1)
+    }
+    const onAbort = (): void => {
+      detach()
+      if (entry.subscribers === 0) {
+        entry.controller.abort()
+      }
+      reject(createAbortError())
+    }
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true })
+    }
+    entry.promise.then(
+      (asset) => {
+        if (!settled) {
+          detach()
+          resolve(asset)
+        }
+      },
+      (error: unknown) => {
+        if (!settled) {
+          detach()
+          reject(error)
+        }
+      }
+    )
+  })
+}
+
 export async function loadWorkspaceImageAsset(
   workspacePath: string,
   options?: { forceRefresh?: boolean; signal?: AbortSignal }
@@ -342,6 +395,9 @@ export async function loadWorkspaceImageAsset(
   const normalized = normalizeManagedWorkspaceImagePath(workspacePath)
   if (!normalized) {
     throw new Error('当前图片路径不受支持，无法预览。')
+  }
+  if (options?.signal?.aborted) {
+    throw createAbortError()
   }
   if (options?.forceRefresh) {
     const existing = imageCache.get(normalized)
@@ -356,12 +412,24 @@ export async function loadWorkspaceImageAsset(
     }
   }
 
-  const pending = inFlightLoads.get(normalized)
-  if (pending) {
-    return pending
+  const existingInFlight = inFlightLoads.get(normalized)
+  if (existingInFlight) {
+    return subscribeInFlightEntry(existingInFlight, options?.signal)
   }
 
-  const request = fetchWorkspaceImageAsset(normalized, options?.signal)
+  const controller = new AbortController()
+  const entry: InFlightEntry = {
+    controller,
+    subscribers: 0,
+    promise: Promise.resolve({
+      path: normalized,
+      objectUrl: '',
+      mimeType: '',
+      fileName: DEFAULT_DOWNLOAD_NAME,
+      totalSize: 0
+    })
+  }
+  entry.promise = fetchWorkspaceImageAsset(normalized, controller.signal)
     .then((asset) => {
       const previous = imageCache.get(normalized)
       if (previous && previous.refs <= 0) {
@@ -372,11 +440,15 @@ export async function loadWorkspaceImageAsset(
       return asset
     })
     .finally(() => {
-      inFlightLoads.delete(normalized)
+      if (inFlightLoads.get(normalized) === entry) {
+        inFlightLoads.delete(normalized)
+      }
     })
+  // Prevent unhandled rejection if all subscribers abort and cancel the shared fetch.
+  entry.promise.catch(() => {})
 
-  inFlightLoads.set(normalized, request)
-  return request
+  inFlightLoads.set(normalized, entry)
+  return subscribeInFlightEntry(entry, options?.signal)
 }
 
 export function downloadWorkspaceImageFile(objectUrl: string, fileName: string): void {
@@ -398,6 +470,9 @@ export function clearWorkspaceImageCacheForTest(): void {
     URL.revokeObjectURL(entry.asset.objectUrl)
   }
   imageCache.clear()
+  for (const entry of inFlightLoads.values()) {
+    entry.controller.abort()
+  }
   inFlightLoads.clear()
   activeFetches = 0
   while (fetchQueue.length > 0) {
