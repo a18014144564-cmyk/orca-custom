@@ -10,20 +10,107 @@ import {
   type CronTaskMode,
   type ManagedCronJob,
   type SchedulePreset,
+  type UiBroadcastChannelSummary,
   type UiModuleItem
 } from './types'
 
 export type CronEditorPageProps = {
   initialJob?: ManagedCronJob | null
   availableModules: UiModuleItem[]
+  channels?: UiBroadcastChannelSummary[]
   isBoss: boolean
   submitting: boolean
   error: string | null
   onBack: () => void
+  onManageChannels?: () => void
   onSubmit: (job: ManagedCronJob) => Promise<void>
 }
 
 const REPORT_TIME_OPTIONS = ['07:00', '08:00', '09:00', '10:00', '12:00', '15:00', '18:00', '21:00']
+const EMPTY_CHANNELS: UiBroadcastChannelSummary[] = []
+
+function CronBroadcastTargetsSection({
+  enabledChannels,
+  selectedIds,
+  submitting,
+  onClear,
+  onToggle,
+  onManageChannels
+}: {
+  enabledChannels: UiBroadcastChannelSummary[]
+  selectedIds: string[]
+  submitting: boolean
+  onClear: () => void
+  onToggle: (channelId: string) => void
+  onManageChannels?: () => void
+}): React.JSX.Element {
+  return (
+    <section className="space-y-2.5" aria-label="推送到钉钉群">
+      <p className="text-xs font-bold tracking-wide text-[#c2410c] dark:text-[#fb923c]">
+        第四步：推送到钉钉群（可选）
+      </p>
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted/35 px-3.5 py-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={selectedIds.length === 0}
+            disabled={submitting}
+            onClick={onClear}
+            className={cn(
+              'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+              selectedIds.length === 0
+                ? 'border-[#18181b] bg-[#18181b] text-[#faf8f5] dark:border-[#ea580c] dark:bg-[#ea580c] dark:text-white'
+                : 'border-border bg-background text-muted-foreground hover:text-foreground'
+            )}
+          >
+            仅在观澜内查看
+          </button>
+          {enabledChannels.map((ch) => {
+            const selected = selectedIds.includes(ch.id)
+            return (
+              <label
+                key={ch.id}
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                  selected
+                    ? 'border-[#EA580C] bg-[#FFF8F4] text-[#C2410C]'
+                    : 'border-border bg-background text-foreground hover:border-foreground/30'
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  disabled={submitting}
+                  onChange={() => onToggle(ch.id)}
+                  className="size-3.5 accent-[#EA580C]"
+                />
+                <span>{ch.name}</span>
+              </label>
+            )
+          })}
+        </div>
+        {enabledChannels.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span>尚未配置已启用的钉钉播报群，当前仅在观澜内留存结果。</span>
+            {onManageChannels ? (
+              <button
+                type="button"
+                onClick={onManageChannels}
+                className="font-medium text-[#EA580C] hover:underline"
+              >
+                前往「播报群管理」添加
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-[11px] text-muted-foreground">
+            任务执行完毕后将自动把播报卡片推送至所选钉钉群；单群异常不会影响任务记录保存。
+          </p>
+        )}
+      </div>
+    </section>
+  )
+}
 
 /**
  * C2: 3-step visual cron task wizard — zero raw Cron syntax exposed to customers.
@@ -31,10 +118,12 @@ const REPORT_TIME_OPTIONS = ['07:00', '08:00', '09:00', '10:00', '12:00', '15:00
 export function CronEditorPage({
   initialJob,
   availableModules,
+  channels = EMPTY_CHANNELS,
   isBoss,
   submitting,
   error,
   onBack,
+  onManageChannels,
   onSubmit
 }: CronEditorPageProps): React.JSX.Element {
   const isEditing = Boolean(initialJob)
@@ -42,6 +131,7 @@ export function CronEditorPage({
     () => availableModules.filter((m) => m.tier === 'zero_token'),
     [availableModules]
   )
+  const enabledChannels = useMemo(() => channels.filter((ch) => ch.enabled), [channels])
 
   const [mode, setMode] = useState<CronTaskMode>(initialJob?.mode ?? 'zero_token')
   const [name, setName] = useState(initialJob?.name ?? '')
@@ -56,7 +146,16 @@ export function CronEditorPage({
   const [intervalMinutes, setIntervalMinutes] = useState<number>(
     initialJob?.preset.intervalMinutes ?? 60
   )
+  const [broadcastChannelIds, setBroadcastChannelIds] = useState<string[]>(
+    () => initialJob?.broadcastChannelIds ?? []
+  )
   const [localError, setLocalError] = useState<string | null>(null)
+
+  const toggleBroadcastChannel = (channelId: string): void => {
+    setBroadcastChannelIds((prev) =>
+      prev.includes(channelId) ? prev.filter((id) => id !== channelId) : [...prev, channelId]
+    )
+  }
 
   const intervalOptions = isBoss
     ? [
@@ -75,7 +174,7 @@ export function CronEditorPage({
     event.preventDefault()
     const cleanName = name.trim()
     if (!cleanName) {
-      setLocalError('请输入定时任务名称。')
+      setLocalError('请输入播报任务名称。')
       return
     }
     const safeInterval = mode === 'dws_poll' && !isBoss ? Math.max(30, intervalMinutes) : intervalMinutes
@@ -101,6 +200,7 @@ export function CronEditorPage({
         mode === 'dws_poll'
           ? syncTarget
           : chosenModule?.title || initialJob?.moduleTitle || '站点日运营概览汇总',
+      broadcastChannelIds: broadcastChannelIds.filter(Boolean),
       enabled: initialJob?.enabled ?? true,
       lastStatus: initialJob?.lastStatus ?? 'idle',
       runs: initialJob?.runs ?? []
@@ -123,11 +223,11 @@ export function CronEditorPage({
               onClick={onBack}
             >
               <ArrowLeft className="size-3.5" />
-              <span>返回定时任务</span>
+              <span>返回播报任务</span>
             </Button>
             <span className="text-muted-foreground/50">|</span>
             <h1 className="text-base font-bold tracking-tight">
-              {isEditing ? '编辑定时任务' : '新建定时任务'}
+              {isEditing ? '编辑播报任务' : '新建播报任务'}
             </h1>
           </div>
           <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
@@ -328,6 +428,15 @@ export function CronEditorPage({
               </div>
             )}
           </section>
+
+          <CronBroadcastTargetsSection
+            enabledChannels={enabledChannels}
+            selectedIds={broadcastChannelIds}
+            submitting={submitting}
+            onClear={() => setBroadcastChannelIds([])}
+            onToggle={toggleBroadcastChannel}
+            onManageChannels={onManageChannels}
+          />
 
           {displayError ? (
             <div className="flex items-center gap-1.5 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">

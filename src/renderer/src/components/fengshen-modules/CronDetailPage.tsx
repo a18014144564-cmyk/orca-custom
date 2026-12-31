@@ -5,11 +5,13 @@ import { cn } from '@/lib/class-names'
 import {
   formatScheduleLabel,
   type ManagedCronJob,
-  type ManagedCronRunRecord
+  type ManagedCronRunRecord,
+  type UiBroadcastChannelSummary
 } from './types'
 
 export type CronDetailPageProps = {
   job: ManagedCronJob
+  channels?: UiBroadcastChannelSummary[]
   runningNow: boolean
   notice: string | null
   onBack: () => void
@@ -20,11 +22,14 @@ export type CronDetailPageProps = {
   onViewRunReport: (record: ManagedCronRunRecord) => void
 }
 
+const EMPTY_CHANNELS: UiBroadcastChannelSummary[] = []
+
 /**
  * C3: Task detail & execution history page.
  */
 export function CronDetailPage({
   job,
+  channels = EMPTY_CHANNELS,
   runningNow,
   notice,
   onBack,
@@ -35,6 +40,22 @@ export function CronDetailPage({
   onViewRunReport
 }: CronDetailPageProps): React.JSX.Element {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const targetLabel = (() => {
+    const ids = job.broadcastChannelIds ?? []
+    if (ids.length === 0) {
+      return '仅在观澜内查看'
+    }
+    const byId = new Map(channels.map((ch) => [ch.id, ch]))
+    return ids
+      .map((id) => {
+        const ch = byId.get(id)
+        if (!ch) {
+          return '钉钉群（已移除）'
+        }
+        return ch.enabled ? ch.name : `${ch.name}（已停用）`
+      })
+      .join('、')
+  })()
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-background px-4 py-5 text-foreground sm:px-6">
@@ -49,7 +70,7 @@ export function CronDetailPage({
               onClick={onBack}
             >
               <ArrowLeft className="size-3.5" />
-              <span>返回定时任务</span>
+              <span>返回播报任务</span>
             </Button>
             <span className="text-muted-foreground/50">|</span>
             <h1 className="truncate text-base font-bold tracking-tight">{job.name}</h1>
@@ -73,7 +94,7 @@ export function CronDetailPage({
         ) : null}
 
         <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
-          <div className="grid gap-3 border-b border-border/70 pb-4 text-xs sm:grid-cols-3">
+          <div className="grid gap-3 border-b border-border/70 pb-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <span className="text-muted-foreground">任务类型：</span>
               <strong className="text-foreground">
@@ -87,6 +108,10 @@ export function CronDetailPage({
             <div>
               <span className="text-muted-foreground">关联内容：</span>
               <strong className="text-foreground">{job.moduleTitle}</strong>
+            </div>
+            <div>
+              <span className="text-muted-foreground">推送目标：</span>
+              <strong className="text-foreground">{targetLabel}</strong>
             </div>
           </div>
 
@@ -173,6 +198,11 @@ export function CronDetailPage({
                     <span className={cn(record.ok ? 'text-foreground' : 'text-destructive')}>
                       {record.summary}
                     </span>
+                    {record.broadcastSummary ? (
+                      <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-medium text-[#1D4ED8]">
+                        {record.broadcastSummary}
+                      </span>
+                    ) : null}
                   </div>
                   {record.runResult ? (
                     <Button

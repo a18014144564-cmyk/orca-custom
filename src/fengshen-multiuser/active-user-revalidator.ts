@@ -185,6 +185,7 @@ export type ManagedCronJobState = {
   paused: boolean
   pausedReason?: string
   pausedAt?: number
+  broadcastChannelIds?: string[]
 }
 
 export { UserActiveRevalidator as ActiveUserRevalidator }
@@ -276,12 +277,29 @@ export class ManagedCronJobGuard {
     ownerUserId: number
     tenantId: string
     cronExpr: string
+    broadcastChannelIds?: string[]
   }): ManagedCronJobState {
     const userPaused = this.pausedUsers.get(job.ownerUserId)
+    const normalizedChannelIds = Array.isArray(job.broadcastChannelIds)
+      ? Array.from(
+          new Set(
+            job.broadcastChannelIds
+              .filter((id): id is string => typeof id === 'string')
+              .map((id) => id.trim())
+              .filter((id) => id.length > 0)
+          )
+        )
+      : undefined
     const state: ManagedCronJobState = {
-      ...job,
+      jobId: job.jobId,
+      ownerUserId: job.ownerUserId,
+      tenantId: job.tenantId,
+      cronExpr: job.cronExpr,
       paused: Boolean(userPaused),
-      ...(userPaused ? { pausedReason: userPaused.reason, pausedAt: userPaused.pausedAt } : {})
+      ...(userPaused ? { pausedReason: userPaused.reason, pausedAt: userPaused.pausedAt } : {}),
+      ...(normalizedChannelIds && normalizedChannelIds.length > 0
+        ? { broadcastChannelIds: normalizedChannelIds }
+        : {})
     }
     this.jobs.set(job.jobId, state)
     this.persist()
