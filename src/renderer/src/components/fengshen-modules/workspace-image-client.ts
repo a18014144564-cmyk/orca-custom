@@ -1,0 +1,322 @@
+import { readFengshenWorkspaceImageChunk } from './fengshen-rpc-client'
+import { sanitizeUiErrorMessage } from './types'
+
+export const WORKSPACE_IMAGE_MAX_BYTES = 20 * 1024 * 1024
+export const WORKSPACE_IMAGE_CHUNK_BYTES = 1024 * 1024
+export const ALLOWED_WORKSPACE_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp'
+])
+
+const ALLOWED_EXTENSION_RE = /\.(?:png|jpe?g|webp)$/i
+const CONTROL_CHAR_RE = /[\p{Cc}\p{Cf}\u2028\u2029]/u
+const WORKSPACE_PREFIX_RE = /^(?:file:\/\/|sandbox:)?\/workspace\//i
+const MAX_CACHE_ENTRIES = 24
+const DEFAULT_IMAGE_CAPTION = '经营报表图片'
+const DEFAULT_DOWNLOAD_NAME = '观澜图片.png'
+
+export type LoadedWorkspaceImage = {
+  path: string
+  objectUrl: string
+  mimeType: string
+  fileName: string
+  totalSize: number
+}
+
+type CacheEntry = {
+  asset: LoadedWorkspaceImage
+  refs: number
+}
+
+const imageCache = new Map<string, CacheEntry>()
+const inFlightLoads = new Map<string, Promise<LoadedWorkspaceImage>>()
+
+function stripWorkspaceScheme(raw: string): string {
+  const trimmed = raw.trim()
+  if (/^file:\/\/\/workspace\//i.test(trimmed)) {
+    return trimmed.slice('file://'.length)
+  }
+  if (/^sandbox:\/workspace\//i.test(trimmed)) {
+    return trimmed.slice('sandbox:'.length)
+  }
+  return trimmed
+}
+
+export function isManagedWorkspacePathLike(raw: string | undefined): boolean {
+  if (!raw) {
+    return false
+  }
+  return WORKSPACE_PREFIX_RE.test(raw.trim())
+}
+
+export function normalizeManagedWorkspaceImagePath(raw: string | undefined): string | null {
+  if (!raw) {
+    return null
+  }
+  const candidate = stripWorkspaceScheme(raw)
+  if (
+    !candidate.startsWith('/workspace/') ||
+    candidate.length > 2048 ||
+    candidate.includes('\0') ||
+    candidate.includes('\\') ||
+    candidate.includes('?') ||
+    candidate.includes('#') ||
+    CONTROL_CHAR_RE.test(candidate)
+  ) {
+    return null
+  }
+  const relative = candidate.slice('/workspace/'.length)
+  if (!relative || relative.startsWith('/') || relative.endsWith('/')) {
+    return null
+  }
+  const segments = relative.split('/')
+  if (segments.length > 16) {
+    return null
+  }
+  for (const segment of segments) {
+    if (!segment || segment === '.' || segment === '..' || segment.startsWith('.')) {
+      return null
+    }
+  }
+  const fileName = segments.at(-1)
+  if (!fileName || !ALLOWED_EXTENSION_RE.test(fileName)) {
+    return null
+  }
+  return `/workspace/${segments.join('/')}`
+}
+
+export function sanitizeWorkspaceImageCaption(alt: string | undefined): string {
+  const trimmed = alt?.trim() ?? ''
+  if (!trimmed || trimmed.includes('/workspace/') || isManagedWorkspacePathLike(trimmed)) {
+    return DEFAULT_IMAGE_CAPTION
+  }
+  return trimmed
+}
+
+export function describeWorkspaceImageError(error: unknown): string {
+  const raw =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'string'
+        ? error
+        : ''
+  if (/20\s*MB|file_too_large/i.test(raw)) {
+    return '图片体积超过 20 MB 上限，无法预览。'
+  }
+  if (/PNG、JPG|unsupported_image_type/i.test(raw)) {
+    return '当前仅支持预览 PNG、JPG、JPEG、WEBP 格式图片。'
+  }
+  if (/不存在|已清理|not_found/i.test(raw)) {
+    return '图片文件已过期或不存在，暂无法预览。'
+  }
+  if (/符号链接|forbidden_symlink|forbidden_path|无权/i.test(raw)) {
+    return '当前图片无权预览。'
+  }
+  if (/登录|unauthorized/i.test(raw)) {
+    return '登录状态已过期，请刷新页面重新登录观澜。'
+  }
+  if (/服务正在短暂重启|繁忙/.test(raw)) {
+    return '服务正在短暂重启或繁忙，请稍后重试。'
+  }
+  return sanitizeUiErrorMessage(raw, '图片加载失败，请稍后重试。')
+}
+
+function evictOverflowCache(): void {
+  if (imageCache.size <= MAX_CACHE_ENTRIES) {
+    return
+  }
+  for (const [key, entry] of imageCache.entries()) {
+    if (imageCache.size <= MAX_CACHE_ENTRIES) {
+      break
+    }
+    if (entry.refs <= 0) {
+      URL.revokeObjectURL(entry.asset.objectUrl)
+      imageCache.delete(key)
+    }
+  }
+}
+
+function decodeBase64Chunk(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(base64)
+  const buffer = new ArrayBuffer(binary.length)
+  const bytes = new Uint8Array(buffer)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  return bytes
+}
+
+function safeDownloadFileName(rawName: string | undefined): string {
+  const trimmed = rawName?.trim() ?? ''
+  const leaf = trimmed.split(/[\\/]/).at(-1) ?? ''
+  if (!leaf || leaf.startsWith('.') || !ALLOWED_EXTENSION_RE.test(leaf)) {
+    return DEFAULT_DOWNLOAD_NAME
+  }
+  return leaf
+}
+
+async function fetchWorkspaceImageAsset(workspacePath: string): Promise<LoadedWorkspaceImage> {
+  const normalized = normalizeManagedWorkspaceImagePath(workspacePath)
+  if (!normalized) {
+    throw new Error('当前图片路径不受支持，无法预览。')
+  }
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  let offset = 0
+  let mimeType = ''
+  let fileName = ''
+  let expectedTotalSize = -1
+
+  while (true) {
+    const chunk = await readFengshenWorkspaceImageChunk({
+      path: normalized,
+      offset,
+      length: WORKSPACE_IMAGE_CHUNK_BYTES
+    })
+    if (!ALLOWED_WORKSPACE_IMAGE_MIME_TYPES.has(chunk.mimeType)) {
+      throw new Error('当前仅支持预览 PNG、JPG、JPEG、WEBP 格式图片。')
+    }
+    if (
+      !Number.isSafeInteger(chunk.totalSize) ||
+      chunk.totalSize <= 0 ||
+      chunk.totalSize > WORKSPACE_IMAGE_MAX_BYTES
+    ) {
+      throw new Error('图片体积超过 20 MB 上限，无法预览。')
+    }
+    if (expectedTotalSize === -1) {
+      expectedTotalSize = chunk.totalSize
+      mimeType = chunk.mimeType
+      fileName = safeDownloadFileName(chunk.name)
+    } else if (chunk.totalSize !== expectedTotalSize || chunk.mimeType !== mimeType) {
+      throw new Error('图片内容发生变化，请重新加载。')
+    }
+    const bytes = decodeBase64Chunk(chunk.contentBase64)
+    if (
+      chunk.offset !== offset ||
+      bytes.byteLength !== chunk.bytesRead ||
+      offset + bytes.byteLength > expectedTotalSize ||
+      (chunk.eof ? offset + bytes.byteLength !== expectedTotalSize : bytes.byteLength === 0)
+    ) {
+      throw new Error('图片数据不完整，请重新加载。')
+    }
+    chunks.push(bytes)
+    offset += bytes.byteLength
+    if (chunk.eof) {
+      break
+    }
+  }
+
+  const blob = new Blob(chunks, { type: mimeType })
+  const objectUrl = URL.createObjectURL(blob)
+  return {
+    path: normalized,
+    objectUrl,
+    mimeType,
+    fileName: fileName || DEFAULT_DOWNLOAD_NAME,
+    totalSize: expectedTotalSize
+  }
+}
+
+export function getCachedWorkspaceImageAsset(workspacePath: string): LoadedWorkspaceImage | null {
+  const normalized = normalizeManagedWorkspaceImagePath(workspacePath)
+  if (!normalized) {
+    return null
+  }
+  const entry = imageCache.get(normalized)
+  if (!entry) {
+    return null
+  }
+  // Refresh LRU order.
+  imageCache.delete(normalized)
+  imageCache.set(normalized, entry)
+  return entry.asset
+}
+
+export function retainWorkspaceImageAsset(workspacePath: string): void {
+  const normalized = normalizeManagedWorkspaceImagePath(workspacePath)
+  if (!normalized) {
+    return
+  }
+  const entry = imageCache.get(normalized)
+  if (entry) {
+    entry.refs += 1
+  }
+}
+
+export function releaseWorkspaceImageAsset(workspacePath: string): void {
+  const normalized = normalizeManagedWorkspaceImagePath(workspacePath)
+  if (!normalized) {
+    return
+  }
+  const entry = imageCache.get(normalized)
+  if (entry && entry.refs > 0) {
+    entry.refs -= 1
+    evictOverflowCache()
+  }
+}
+
+export async function loadWorkspaceImageAsset(
+  workspacePath: string,
+  options?: { forceRefresh?: boolean }
+): Promise<LoadedWorkspaceImage> {
+  const normalized = normalizeManagedWorkspaceImagePath(workspacePath)
+  if (!normalized) {
+    throw new Error('当前图片路径不受支持，无法预览。')
+  }
+  if (options?.forceRefresh) {
+    const existing = imageCache.get(normalized)
+    if (existing && existing.refs <= 0) {
+      URL.revokeObjectURL(existing.asset.objectUrl)
+      imageCache.delete(normalized)
+    }
+  } else {
+    const cached = getCachedWorkspaceImageAsset(normalized)
+    if (cached) {
+      return cached
+    }
+  }
+
+  const pending = inFlightLoads.get(normalized)
+  if (pending) {
+    return pending
+  }
+
+  const request = fetchWorkspaceImageAsset(normalized)
+    .then((asset) => {
+      const previous = imageCache.get(normalized)
+      if (previous && previous.refs <= 0) {
+        URL.revokeObjectURL(previous.asset.objectUrl)
+      }
+      imageCache.set(normalized, { asset, refs: previous?.refs ?? 0 })
+      evictOverflowCache()
+      return asset
+    })
+    .finally(() => {
+      inFlightLoads.delete(normalized)
+    })
+
+  inFlightLoads.set(normalized, request)
+  return request
+}
+
+export function downloadWorkspaceImageFile(objectUrl: string, fileName: string): void {
+  const anchor = document.createElement('a')
+  anchor.href = objectUrl
+  anchor.download = safeDownloadFileName(fileName)
+  anchor.rel = 'noopener noreferrer'
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  try {
+    anchor.click()
+  } finally {
+    anchor.remove()
+  }
+}
+
+export function clearWorkspaceImageCacheForTest(): void {
+  for (const entry of imageCache.values()) {
+    URL.revokeObjectURL(entry.asset.objectUrl)
+  }
+  imageCache.clear()
+  inFlightLoads.clear()
+}

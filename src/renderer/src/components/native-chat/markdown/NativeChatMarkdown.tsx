@@ -58,6 +58,13 @@ import type { SlackPeople } from '../../../../../shared/connectors/slack-message
 import { NativeChatLinkPeekContext } from '../links/previews/native-chat-link-peek-context'
 import { useNativeChatLinkClick } from '../links/actions/native-chat-link-click-context'
 import { renderNativeChatFindDrawnSource } from '../viewport/find/NativeChatFindDrawnSource'
+import { isManagedWebClient } from '../../fengshen-modules/guanlan-analysis-steps'
+import {
+  WORKSPACE_IMAGE_ALT_ATTR,
+  WORKSPACE_IMAGE_PATH_ATTR,
+  remarkManagedWorkspaceImages
+} from '../../fengshen-modules/managed-workspace-image-markdown'
+import { ManagedWorkspaceImageCard } from '../../fengshen-modules/ManagedWorkspaceImageCard'
 import './native-chat-markdown.css'
 
 /** Existing words stay opaque when a reply first starts growing. */
@@ -269,17 +276,52 @@ function createNativeChatImageExtension(
     slackPeople
   )
   const base = documentVariant ? withInsightCallouts(chat) : chat
+  const managedWorkspaceImages = isManagedWebClient() && renderImages
+  const BaseSpan = base.components.span
+  const workspaceImageSpan: CommentMarkdownExtension['components']['span'] | undefined =
+    managedWorkspaceImages
+      ? (props) => {
+          const workspacePath = props.node?.properties?.[WORKSPACE_IMAGE_PATH_ATTR]
+          if (typeof workspacePath === 'string' && workspacePath.length > 0) {
+            const rawAlt = props.node?.properties?.[WORKSPACE_IMAGE_ALT_ATTR]
+            return (
+              <ManagedWorkspaceImageCard
+                workspacePath={workspacePath}
+                alt={typeof rawAlt === 'string' ? rawAlt : undefined}
+              />
+            )
+          }
+          if (BaseSpan && typeof BaseSpan !== 'string') {
+            return <BaseSpan {...props} />
+          }
+          const { node: _node, ...rest } = props
+          return <span {...rest} />
+        }
+      : undefined
   return {
     ...base,
-    ...(documentVariant
-      ? {
-          remarkPlugins: [...base.remarkPlugins, remarkNativeChatListItemNumbers],
-          sanitizeAttributes: { ...base.sanitizeAttributes, li: ['value'] }
-        }
-      : {}),
+    remarkPlugins: [
+      ...(managedWorkspaceImages ? [remarkManagedWorkspaceImages] : []),
+      ...base.remarkPlugins,
+      ...(documentVariant ? [remarkNativeChatListItemNumbers] : [])
+    ],
+    sanitizeAttributes: {
+      ...base.sanitizeAttributes,
+      ...(documentVariant ? { li: ['value'] } : {}),
+      ...(managedWorkspaceImages
+        ? {
+            span: [
+              ...(base.sanitizeAttributes.span ?? []),
+              WORKSPACE_IMAGE_PATH_ATTR,
+              WORKSPACE_IMAGE_ALT_ATTR
+            ]
+          }
+        : {})
+    },
     components: {
       ...(documentVariant ? NATIVE_CHAT_TEXT_BLOCK_COMPONENTS : {}),
       ...base.components,
+      ...(workspaceImageSpan ? { span: workspaceImageSpan } : {}),
       img: ({ src, alt }) =>
         renderImages ? (
           <NativeChatDeferredMarkdownImage src={src} alt={alt} />

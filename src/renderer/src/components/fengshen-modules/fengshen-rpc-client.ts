@@ -449,6 +449,25 @@ export function deleteFengshenProjectFile(projectId: string, relativePath: strin
   return callProject('files.delete', { projectId, relativePath })
 }
 
+export type UiWorkspaceImageChunkResult = {
+  path: string
+  name: string
+  mimeType: string
+  totalSize: number
+  offset: number
+  bytesRead: number
+  eof: boolean
+  contentBase64: string
+}
+
+export function readFengshenWorkspaceImageChunk(input: {
+  path: string
+  offset?: number
+  length?: number
+}): Promise<UiWorkspaceImageChunkResult> {
+  return callFengshenRpc('fengshen.workspace.readImage', input, 30_000)
+}
+
 export function logoutManagedWebSession(notice?: string): void {
   try {
     removeActiveRuntimeEnvironment()
