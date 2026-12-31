@@ -9,9 +9,7 @@ import {
   Users
 } from 'lucide-react'
 import { cn } from '@/lib/class-names'
-import { appStoreActions } from '@/store/actions'
 import { DingTalkIcon } from './DingTalkIcon'
-import { requestRobotBroadcastTab } from './dingtalk-broadcast-store'
 import { DingTalkQrBindPage } from './DingTalkQrBindPage'
 import {
   disconnectDingTalkWorkspace,
@@ -188,7 +186,7 @@ export default function FengshenDingTalkPage(): React.JSX.Element {
             <span>
               {isConnected
                 ? '当前连接正常，所有协同能力可直接调用'
-                : '授权后可在对话与机器人播报中查人、发群报、建待办'}
+                : '授权后可在观澜对话中查人、建待办、调阅审批与读写钉钉表格'}
             </span>
             <div className="flex flex-wrap items-center gap-1">
               <span>最近核验：{store.connection.checkedAt}</span>
@@ -204,20 +202,6 @@ export default function FengshenDingTalkPage(): React.JSX.Element {
             </div>
           </div>
         </section>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ECECEC] bg-[#FAFAFA] px-4 py-2.5 text-xs text-[#555555]">
-          <span>群机器人播报配置请前往左侧「机器人播报」</span>
-          <button
-            type="button"
-            onClick={() => {
-              requestRobotBroadcastTab('channels')
-              appStoreActions.openAutomationsPage()
-            }}
-            className="font-medium text-[#EA580C] hover:underline"
-          >
-            前往播报群管理 →
-          </button>
-        </div>
 
         <section className="rounded-2xl border border-[#ECECEC] bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">

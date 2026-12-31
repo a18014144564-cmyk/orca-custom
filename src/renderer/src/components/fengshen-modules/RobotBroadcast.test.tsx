@@ -174,7 +174,7 @@ afterEach(() => {
   cleanup()
 })
 
-describe('侧边栏改名与钉钉连接引导', () => {
+describe('侧边栏改名与钉钉连接去机器人化', () => {
   it('侧边栏显示「机器人播报」且无旧「定时早报」字样', () => {
     render(<ManagedSidebarNav />)
     const navBtn = screen.getByRole('button', { name: '机器人播报' })
@@ -184,13 +184,71 @@ describe('侧边栏改名与钉钉连接引导', () => {
     expect(appStoreActions.openAutomationsPage).toHaveBeenCalledOnce()
   })
 
-  it('钉钉连接页保留原有能力并提供前往「播报群管理」轻引导', () => {
+  it('钉钉连接页彻底去机器人化，保留个人工作区连接状态与 5 项个人能力', () => {
     render(<FengshenDingTalkPage />)
     expect(screen.getByText('已连接钉钉工作区')).toBeTruthy()
-    expect(screen.getByText('群机器人播报配置请前往左侧「机器人播报」')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /前往播报群管理/ }))
-    expect(consumeRequestedRobotBroadcastTab()).toBe('channels')
-    expect(appStoreActions.openAutomationsPage).toHaveBeenCalledOnce()
+    expect(screen.queryByText('群机器人播报配置请前往左侧「机器人播报」')).toBeNull()
+    expect(screen.queryByRole('button', { name: /前往播报群管理/ })).toBeNull()
+    expect(screen.queryByText(/早报推送|发群报|机器人播报/)).toBeNull()
+    for (const label of [
+      '个人群聊消息读取',
+      '通讯录与组织查人',
+      '个人待办查询与创建',
+      'OA 待我审批调阅',
+      '钉钉在线表格与云盘读写'
+    ]) {
+      expect(screen.getByText(label)).toBeTruthy()
+    }
+  })
+})
+
+describe('机器人播报统一概览主卡与双标签切换', () => {
+  it('切换「播报任务 ↔ 播报群管理」时顶部暖白概览主卡、指标与右侧记录常驻，右上角按钮自动切换', async () => {
+    await act(async () => {
+      render(<FengshenCronPage />)
+    })
+    const overview = screen.getByRole('region', { name: '机器人播报概览' })
+    expect(within(overview).getByRole('heading', { name: '机器人播报' })).toBeTruthy()
+    expect(within(overview).getByText('群机器人独立推送 · 免绑个人钉钉')).toBeTruthy()
+    expect(within(overview).getByText('启用播报群')).toBeTruthy()
+    expect(within(overview).getByText('运行中任务')).toBeTruthy()
+    expect(within(overview).getByText('近期推送')).toBeTruthy()
+    expect(within(overview).getByRole('button', { name: '新建播报任务' })).toBeTruthy()
+    expect(screen.queryByText(/钉钉本月免费余量/)).toBeNull()
+    expect(screen.getByRole('region', { name: '最近播报记录' })).toBeTruthy()
+
+    const tablist = within(screen.getByRole('tablist', { name: '机器人播报' }))
+    fireEvent.click(tablist.getByRole('tab', { name: /播报群管理/ }))
+
+    expect(within(overview).getByRole('heading', { name: '机器人播报' })).toBeTruthy()
+    expect(within(overview).getByText('启用播报群')).toBeTruthy()
+    expect(within(overview).getByRole('button', { name: '新增播报群' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: '最近播报记录' })).toBeTruthy()
+
+    fireEvent.click(within(overview).getByRole('button', { name: '新增播报群' }))
+    expect(screen.getByRole('dialog', { name: '新增钉钉播报群' })).toBeTruthy()
+  })
+
+  it('老板在播报群空态看到 3 步新手接入引导卡，点击按钮弹出右侧抽屉', () => {
+    render(
+      <RobotBroadcastChannelsTab
+        isBoss
+        channels={[]}
+        logs={[]}
+        loading={false}
+        error={null}
+        onNotify={vi.fn()}
+      />
+    )
+    expect(screen.getByText('3 步接入钉钉群机器人，自动推送经营简报')).toBeTruthy()
+    expect(screen.getByText('钉钉群添加机器人')).toBeTruthy()
+    expect(screen.getByText('勾选「加签」安全设置')).toBeTruthy()
+    expect(screen.getByText('粘贴并测试连通')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '立即添加首个播报群' }))
+    const drawer = screen.getByRole('dialog', { name: '新增钉钉播报群' })
+    expect(drawer.className).toContain('justify-end')
+    expect(within(drawer).getByLabelText('群名称')).toBeTruthy()
   })
 })
 

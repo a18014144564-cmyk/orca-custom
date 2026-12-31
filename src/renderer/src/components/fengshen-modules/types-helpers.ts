@@ -269,7 +269,7 @@ export function subscribeManagedUserSummary(listener: () => void): () => void {
 }
 
 const dingTalkCapabilityCopy: [UiDingTalkCapabilityId, string, string][] = [
-  ['im', '群聊消息阅读与早报推送', '把经营早报与异常提醒直接发到指定工作群'],
+  ['im', '个人群聊消息读取', '按授权范围查阅工作群上下文，辅助复盘与排查'],
   ['contact', '通讯录与组织查人', '按部门或站点快速定位对应负责人'],
   ['todo', '个人待办查询与创建', '把对话里拍板的事项直接记入钉钉待办'],
   ['oa', 'OA 待我审批调阅', '随时汇总待办审批单，不错过关键签批'],

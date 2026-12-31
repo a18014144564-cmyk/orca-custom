@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Plus, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/class-names'
-import { appStoreActions } from '@/store/actions'
 import { CronBoardList, CronFloatingToast, type CronBoardFilter } from './CronBoardList'
 import { CronDetailPage } from './CronDetailPage'
 import { CronEditorPage } from './CronEditorPage'
@@ -18,11 +18,13 @@ import {
   useDingTalkBroadcastState,
   type RobotBroadcastTabKey
 } from './dingtalk-broadcast-store'
-import { refreshDingTalkQuota, useDingTalkStore } from './dingtalk-status-store'
+import { DingTalkIcon } from './DingTalkIcon'
+import { refreshDingTalkQuota } from './dingtalk-status-store'
 import { callFengshenRpc } from './fengshen-rpc-client'
 import { startNewManagedAdvisorChat } from './managed-chat-store'
 import { ModuleReportPage } from './ModuleReportPage'
 import { RobotBroadcastChannelsTab } from './RobotBroadcastChannelsTab'
+import { RobotBroadcastLogsCard } from './RobotBroadcastLogsCard'
 import {
   readStoredManagedUserSummary,
   type ManagedCronJob,
@@ -198,56 +200,147 @@ async function executeManagedCronJobNow(job: ManagedCronJob): Promise<string> {
   }
 }
 
-function RobotBroadcastTabBar({
+function RobotBroadcastOverviewCard({
   activeTab,
+  isBoss,
+  loading,
+  taskCount,
+  enabledTaskCount,
   channelCount,
-  onSelect
+  enabledChannelCount,
+  logCount,
+  onSelectTab,
+  onRefresh,
+  onCreateTask,
+  onCreateChannel
 }: {
   activeTab: RobotBroadcastTabKey
+  isBoss: boolean
+  loading: boolean
+  taskCount: number
+  enabledTaskCount: number
   channelCount: number
-  onSelect: (tab: RobotBroadcastTabKey) => void
+  enabledChannelCount: number
+  logCount: number
+  onSelectTab: (tab: RobotBroadcastTabKey) => void
+  onRefresh: () => void
+  onCreateTask: () => void
+  onCreateChannel: () => void
 }): React.JSX.Element {
+  const isTasks = activeTab === 'tasks'
   return (
-    <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3 border-b border-black/[0.06] px-4 pt-4 sm:px-6">
-      <div role="tablist" aria-label="机器人播报" className="flex items-center gap-5">
-        {(
-          [
-            { key: 'tasks', label: '播报任务' },
-            { key: 'channels', label: '播报群管理' }
-          ] as const
-        ).map(({ key, label }) => {
-          const selected = activeTab === key
-          return (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => onSelect(key)}
-              className={cn(
-                'relative pb-3 text-sm transition-colors',
-                selected
-                  ? 'font-semibold text-[#0D0D0D]'
-                  : 'font-medium text-[#666666] hover:text-[#0D0D0D]'
-              )}
+    <section
+      aria-label="机器人播报概览"
+      className="rounded-2xl border border-[#EAEAE8] bg-gradient-to-br from-white via-[#FFFCF9] to-[#FFF6EE] p-5"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              aria-hidden
+              className="flex size-8 items-center justify-center rounded-xl bg-[#EA580C]/10 text-[#EA580C]"
             >
-              {label}
-              {key === 'channels' && channelCount > 0 ? (
-                <span className="ml-1.5 rounded-full bg-[#F5F5F5] px-1.5 py-0.5 text-[10px] font-medium text-[#666666]">
-                  {channelCount}
-                </span>
-              ) : null}
-              {selected ? (
-                <span
-                  aria-hidden
-                  className="absolute right-0 bottom-0 left-0 h-0.5 rounded-full bg-[#EA580C]"
-                />
-              ) : null}
+              <DingTalkIcon className="size-4" />
+            </span>
+            <h1 className="text-lg font-bold tracking-tight text-[#0D0D0D]">机器人播报</h1>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-medium text-[#047857]">
+              <span aria-hidden className="size-1.5 rounded-full bg-[#10B981]" />
+              群机器人独立推送 · 免绑个人钉钉
+            </span>
+          </div>
+          <p className="text-xs text-[#666666]">
+            通过钉钉群自定义机器人单向推送经营早报与对话简报，加签密钥仅加密保存在服务端。
+            {!isTasks && !isBoss ? '（当前为只读视角，仅企业老板可新增或修改播报群）' : ''}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onRefresh}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full border border-black/[0.09] bg-white px-3.5 text-xs font-medium text-[#444444] transition-colors hover:bg-[#F5F5F5] disabled:opacity-50"
+          >
+            <RefreshCw aria-hidden className={cn('size-3.5', loading && 'animate-spin')} />
+            刷新
+          </button>
+          {isTasks ? (
+            <button
+              type="button"
+              onClick={onCreateTask}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#EA580C] px-4 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#C2410C]"
+            >
+              <Plus aria-hidden className="size-3.5" />
+              新建播报任务
             </button>
-          )
-        })}
+          ) : isBoss ? (
+            <button
+              type="button"
+              onClick={onCreateChannel}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#EA580C] px-4 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#C2410C]"
+            >
+              <Plus aria-hidden className="size-3.5" />
+              新增播报群
+            </button>
+          ) : null}
+        </div>
       </div>
-    </div>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#EFECE7] pt-4">
+        <div
+          role="tablist"
+          aria-label="机器人播报"
+          className="inline-flex rounded-full bg-black/[0.045] p-1"
+        >
+          {(
+            [
+              { key: 'tasks', label: '播报任务', count: taskCount },
+              { key: 'channels', label: '播报群管理', count: channelCount }
+            ] as const
+          ).map(({ key, label, count }) => {
+            const selected = activeTab === key
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => onSelectTab(key)}
+                className={cn(
+                  'rounded-full px-4 py-1.5 text-xs transition-all',
+                  selected
+                    ? 'bg-white font-semibold text-[#0D0D0D] shadow-xs'
+                    : 'font-medium text-[#666666] hover:text-[#0D0D0D]'
+                )}
+              >
+                {label}
+                <span className="ml-1 text-[11px] tabular-nums opacity-70">{count}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        <dl className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex items-center gap-1.5 rounded-full border border-[#EFECE7] bg-white px-3 py-1">
+            <span aria-hidden className="size-1.5 rounded-full bg-[#10B981]" />
+            <dt className="text-[#666666]">启用播报群</dt>
+            <dd className="font-semibold text-[#0D0D0D] tabular-nums">
+              {enabledChannelCount} / {channelCount}
+            </dd>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-full border border-[#EFECE7] bg-white px-3 py-1">
+            <span aria-hidden className="size-1.5 rounded-full bg-[#EA580C]" />
+            <dt className="text-[#666666]">运行中任务</dt>
+            <dd className="font-semibold text-[#0D0D0D] tabular-nums">{enabledTaskCount}</dd>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-full border border-[#EFECE7] bg-white px-3 py-1">
+            <span aria-hidden className="size-1.5 rounded-full bg-[#A8A29E]" />
+            <dt className="text-[#666666]">近期推送</dt>
+            <dd className="font-semibold text-[#0D0D0D] tabular-nums">{logCount} 次</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
   )
 }
 
@@ -256,7 +349,6 @@ export default function FengshenCronPage(): React.JSX.Element {
   const isBoss = Boolean(user.is_boss) || user.role === 'owner'
   const jobs = useManagedCronJobs()
   const displayJobs = useMemo(() => jobs.map(toDisplayJob), [jobs])
-  const dingtalkStore = useDingTalkStore()
   const broadcastStore = useDingTalkBroadcastState()
 
   const [activeTab, setActiveTab] = useState<RobotBroadcastTabKey>(
@@ -267,9 +359,15 @@ export default function FengshenCronPage(): React.JSX.Element {
   const [availableModules, setAvailableModules] = useState<UiModuleItem[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [runningNow, setRunningNow] = useState(false)
+  const [createChannelOpen, setCreateChannelOpen] = useState(false)
   const [editorError, setEditorError] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ message: string } | null>(null)
   const clearNotice = useCallback(() => setNotice(null), [])
+  const closeCreateChannel = useCallback(() => setCreateChannelOpen(false), [])
+  const createChannelTrigger = useMemo(
+    () => ({ open: createChannelOpen, onClose: closeCreateChannel }),
+    [createChannelOpen, closeCreateChannel]
+  )
 
   useEffect(() => {
     const requested = consumeRequestedRobotBroadcastTab()
@@ -280,7 +378,6 @@ export default function FengshenCronPage(): React.JSX.Element {
   }, [broadcastStore])
 
   useEffect(() => {
-    void refreshDingTalkQuota()
     void refreshDingTalkBroadcastData()
     void callFengshenRpc<{
       official?: UiModuleItem[]
@@ -298,10 +395,11 @@ export default function FengshenCronPage(): React.JSX.Element {
       .catch(() => undefined)
   }, [])
 
-  const quota = dingtalkStore.quota
-  const quotaLimit = quota?.monthlyLimit ?? quota?.limit ?? 10000
-  const quotaUsed = quota?.used ?? 0
-  const quotaRemaining = quota?.remaining ?? Math.max(0, quotaLimit - quotaUsed)
+  const visibleChannels = isBoss
+    ? broadcastStore.channels
+    : broadcastStore.channels.filter((ch) => ch.enabled)
+  const enabledChannelCount = visibleChannels.filter((ch) => ch.enabled).length
+  const enabledTaskCount = displayJobs.filter((job) => job.enabled).length
 
   const handleSaveJob = async (job: ManagedCronJob): Promise<void> => {
     setSubmitting(true)
@@ -428,44 +526,72 @@ export default function FengshenCronPage(): React.JSX.Element {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-y-auto bg-[#FFFFFF] text-[#0D0D0D]">
-      <RobotBroadcastTabBar
-        activeTab={activeTab}
-        channelCount={broadcastStore.channels.length}
-        onSelect={setActiveTab}
-      />
-
-      {activeTab === 'tasks' ? (
-        <CronBoardList
-          jobs={displayJobs}
-          channels={broadcastStore.channels}
-          filter={filter}
-          quotaRemaining={quotaRemaining}
-          runningNow={runningNow}
-          onFilterChange={setFilter}
-          onOpenDingTalk={() => appStoreActions.openPluginsPage()}
-          onCreate={() => {
+    <div className="scrollbar-sleek flex h-full min-h-0 flex-col overflow-y-auto bg-[#FFFFFF] text-[#0D0D0D]">
+      <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-5 sm:px-6">
+        <RobotBroadcastOverviewCard
+          activeTab={activeTab}
+          isBoss={isBoss}
+          loading={broadcastStore.loading}
+          taskCount={displayJobs.length}
+          enabledTaskCount={enabledTaskCount}
+          channelCount={visibleChannels.length}
+          enabledChannelCount={enabledChannelCount}
+          logCount={broadcastStore.logs.length}
+          onSelectTab={(tab) => {
+            setCreateChannelOpen(false)
+            setActiveTab(tab)
+          }}
+          onRefresh={() => void refreshDingTalkBroadcastData()}
+          onCreateTask={() => {
             clearNotice()
             setEditorError(null)
             setRoute({ view: 'create' })
           }}
-          onRunNow={handleRunNow}
-          onOpenDetail={(jobId) => {
-            clearNotice()
-            setRoute({ view: 'detail', jobId })
-          }}
-          onToggle={toggleManagedCronJob}
+          onCreateChannel={() => setCreateChannelOpen(true)}
         />
-      ) : (
-        <RobotBroadcastChannelsTab
-          isBoss={isBoss}
-          channels={broadcastStore.channels}
-          logs={broadcastStore.logs}
-          loading={broadcastStore.loading}
-          error={broadcastStore.error}
-          onNotify={(message) => setNotice({ message })}
-        />
-      )}
+
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+          <div className="xl:col-span-8">
+            {activeTab === 'tasks' ? (
+              <CronBoardList
+                jobs={displayJobs}
+                channels={broadcastStore.channels}
+                filter={filter}
+                runningNow={runningNow}
+                onFilterChange={setFilter}
+                onOpenChannels={() => setActiveTab('channels')}
+                onCreate={() => {
+                  clearNotice()
+                  setEditorError(null)
+                  setRoute({ view: 'create' })
+                }}
+                onRunNow={handleRunNow}
+                onOpenDetail={(jobId) => {
+                  clearNotice()
+                  setRoute({ view: 'detail', jobId })
+                }}
+                onToggle={toggleManagedCronJob}
+              />
+            ) : (
+              <RobotBroadcastChannelsTab
+                isBoss={isBoss}
+                channels={broadcastStore.channels}
+                logs={broadcastStore.logs}
+                loading={broadcastStore.loading}
+                error={broadcastStore.error}
+                jobs={displayJobs}
+                hideHeaderActions
+                hideLogs
+                createTrigger={createChannelTrigger}
+                onNotify={(message) => setNotice({ message })}
+              />
+            )}
+          </div>
+          <div className="xl:col-span-4">
+            <RobotBroadcastLogsCard logs={broadcastStore.logs} />
+          </div>
+        </div>
+      </div>
       {toast}
     </div>
   )
