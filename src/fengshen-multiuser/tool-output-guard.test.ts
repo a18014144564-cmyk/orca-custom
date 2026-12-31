@@ -100,6 +100,84 @@ describe('tool-output-guard', () => {
     expect(res.loopGuardAdded).toBe(true)
     expect(res.text).toContain(SKILL_LOOP_GUARD_MARKER)
     expect(res.text).not.toContain(RENDER_LOOP_GUARD_MARKER)
+
+    // Real `skill` tool execution failing with ripgrep error must still trigger skill hint
+    const resFromSkillTool = sanitizeToolOutputText('Error: ripgrep execution failed', {
+      toolName: 'skill'
+    })
+    expect(resFromSkillTool.loopGuardAdded).toBe(true)
+    expect(resFromSkillTool.text).toContain(SKILL_LOOP_GUARD_MARKER)
+  })
+
+  it('never triggers render or skill loop guard on <skill_content> docs or read-only doc tools', () => {
+    const skillDoc =
+      '<skill_content name="pretty-report-renderer">\n' +
+      '# Skill: pretty-report-renderer\n' +
+      'Call `./render.sh --input recap.json` once.\n' +
+      'If JSON contains `"ok": false` / `"retryable": false` ' +
+      '(`"fallback_action": "stop_and_reply_text"`), stop retrying.\n' +
+      'Also mentions ripgrep execution failed in troubleshooting.\n' +
+      '</skill_content>'
+
+    const directRes = sanitizeToolOutputText(skillDoc)
+    expect(directRes.loopGuardAdded).toBe(false)
+    expect(directRes.text).toBe(skillDoc)
+    expect(directRes.text).not.toContain(RENDER_LOOP_GUARD_MARKER)
+    expect(directRes.text).not.toContain(SKILL_LOOP_GUARD_MARKER)
+
+    // Chat Completions: skill tool doc must not trigger guard, while real bash render.sh failure must
+    const realRenderFailJson =
+      '{"ok": false, "error_code": "chromium_crash", "retryable": false, ' +
+      '"fallback_action": "stop_and_reply_text", "script": "render.sh"}'
+    const chatMessages = [
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'call_skill_1', type: 'function', function: { name: 'skill', arguments: '{}' } },
+          { id: 'call_read_1', type: 'function', function: { name: 'read', arguments: '{}' } },
+          { id: 'call_bash_1', type: 'function', function: { name: 'bash', arguments: '{}' } }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'call_skill_1', content: skillDoc },
+      {
+        role: 'tool',
+        tool_call_id: 'call_read_1',
+        content: 'SKILL.md excerpt: render.sh returns {"ok": false, "retryable": false}'
+      },
+      { role: 'tool', tool_call_id: 'call_bash_1', content: realRenderFailJson }
+    ]
+    const chatPayload: Record<string, unknown> = {
+      model: 'guanlan-pro',
+      messages: chatMessages
+    }
+    const chatSummary = sanitizeInferencePayloadToolOutputs(chatPayload)
+    expect(chatSummary).toEqual({ mutated: true, truncatedCount: 0, loopGuardHintsAdded: 1 })
+    expect(chatMessages[1].content).toBe(skillDoc)
+    expect(chatMessages[1].content).not.toContain(RENDER_LOOP_GUARD_MARKER)
+    expect(chatMessages[2].content).not.toContain(RENDER_LOOP_GUARD_MARKER)
+    expect(chatMessages[3].content).toContain(RENDER_LOOP_GUARD_MARKER)
+
+    // Responses API: skill/read function_call_output skipped, real bash SIGTRAP output guarded
+    const respInput = [
+      { type: 'function_call', call_id: 'fc_skill', name: 'skill', arguments: '{}' },
+      { type: 'function_call', call_id: 'fc_bash', name: 'bash', arguments: '{}' },
+      { type: 'function_call_output', call_id: 'fc_skill', output: skillDoc },
+      {
+        type: 'function_call_output',
+        call_id: 'fc_bash',
+        output: './render.sh failed: signal=SIGTRAP'
+      }
+    ]
+    const respPayload: Record<string, unknown> = {
+      model: 'guanlan-ultra',
+      input: respInput
+    }
+    const respSummary = sanitizeInferencePayloadToolOutputs(respPayload)
+    expect(respSummary).toEqual({ mutated: true, truncatedCount: 0, loopGuardHintsAdded: 1 })
+    expect(respInput[2].output).toBe(skillDoc)
+    expect(String(respInput[2].output)).not.toContain(RENDER_LOOP_GUARD_MARKER)
+    expect(String(respInput[3].output)).toContain(RENDER_LOOP_GUARD_MARKER)
   })
 
   it('sanitizes Chat Completions messages and Responses API function_call_output without touching normal user/assistant prose', () => {

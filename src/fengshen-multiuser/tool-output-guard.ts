@@ -27,16 +27,31 @@ const SKILL_LOOP_GUARD_HINT =
 const TRUNCATION_NOTICE_MARKER = '[工具输出已截断'
 
 // Pure ASCII regexes only (required by orcad ASCII regex gate).
+const SKILL_DOC_OPEN_RE = /<skill_content\b/i
 const RENDER_CONTEXT_RE =
   /pretty-report-renderer|render_pretty_report|render\.sh|pretty-report-output|chromium_headless_shell|BrowserType\.launch/i
 const RENDER_FAILURE_RE =
   /signal=SIGTRAP|Trace\/breakpoint trap|"retryable"\s*:\s*false|"fallback_action"\s*:\s*"stop_and_reply_text"|Read-only file system|Target page, context or browser has been closed|"ok"\s*:\s*false/i
 const SKILL_FAILURE_RE = /ripgrep execution failed/i
 
+const READ_ONLY_DOC_TOOL_NAMES = new Set(['skill', 'read', 'read_file', 'view_file', 'load_skill'])
+const RENDER_NON_EXEC_TOOL_NAMES = new Set([
+  'skill',
+  'read',
+  'read_file',
+  'view_file',
+  'load_skill',
+  'grep',
+  'glob',
+  'list',
+  'list_dir'
+])
+
 export type ToolOutputGuardOptions = {
   maxChars?: number
   headChars?: number
   tailChars?: number
+  toolName?: string
 }
 
 export type ToolOutputSanitizeResult = {
@@ -56,7 +71,22 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
 
-function isRenderFailureOutput(text: string): boolean {
+function normalizeToolName(toolName: string | undefined): string {
+  return typeof toolName === 'string' ? toolName.trim().toLowerCase() : ''
+}
+
+function isSkillDocumentOutput(text: string): boolean {
+  return SKILL_DOC_OPEN_RE.test(text)
+}
+
+function isRenderFailureOutput(text: string, toolName?: string): boolean {
+  if (isSkillDocumentOutput(text)) {
+    return false
+  }
+  const normalizedTool = normalizeToolName(toolName)
+  if (normalizedTool && RENDER_NON_EXEC_TOOL_NAMES.has(normalizedTool)) {
+    return false
+  }
   if (!RENDER_FAILURE_RE.test(text)) {
     return false
   }
@@ -68,7 +98,18 @@ function isRenderFailureOutput(text: string): boolean {
   )
 }
 
-function isSkillFailureOutput(text: string): boolean {
+function isSkillFailureOutput(text: string, toolName?: string): boolean {
+  if (isSkillDocumentOutput(text)) {
+    return false
+  }
+  const normalizedTool = normalizeToolName(toolName)
+  if (
+    normalizedTool &&
+    normalizedTool !== 'skill' &&
+    READ_ONLY_DOC_TOOL_NAMES.has(normalizedTool)
+  ) {
+    return false
+  }
   return SKILL_FAILURE_RE.test(text)
 }
 
@@ -93,9 +134,11 @@ export function sanitizeToolOutputText(
   // Check failure signatures against the original full text before truncation so trailing
   // tracebacks or JSON flags are never lost.
   const needsRenderHint =
-    isRenderFailureOutput(rawText) && !rawText.includes(RENDER_LOOP_GUARD_MARKER)
+    isRenderFailureOutput(rawText, options?.toolName) &&
+    !rawText.includes(RENDER_LOOP_GUARD_MARKER)
   const needsSkillHint =
-    isSkillFailureOutput(rawText) && !rawText.includes(SKILL_LOOP_GUARD_MARKER)
+    isSkillFailureOutput(rawText, options?.toolName) &&
+    !rawText.includes(SKILL_LOOP_GUARD_MARKER)
 
   let text = rawText
   let truncated = false
@@ -188,6 +231,77 @@ function sanitizeTextField(
   }
 }
 
+function collectToolNamesFromMessages(messages: unknown[]): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const msg of messages) {
+    if (!isPlainObject(msg)) {
+      continue
+    }
+    const role = typeof msg.role === 'string' ? msg.role.trim().toLowerCase() : ''
+    if (role !== 'assistant') {
+      continue
+    }
+    if (Array.isArray(msg.tool_calls)) {
+      for (const tc of msg.tool_calls) {
+        if (!isPlainObject(tc) || typeof tc.id !== 'string') {
+          continue
+        }
+        const fn = tc.function
+        if (isPlainObject(fn) && typeof fn.name === 'string' && fn.name.trim()) {
+          map.set(tc.id, fn.name.trim())
+        }
+      }
+    }
+    if (Array.isArray(msg.content)) {
+      for (const block of msg.content) {
+        if (
+          isPlainObject(block) &&
+          block.type === 'tool_use' &&
+          typeof block.id === 'string' &&
+          typeof block.name === 'string' &&
+          block.name.trim()
+        ) {
+          map.set(block.id, block.name.trim())
+        }
+      }
+    }
+  }
+  return map
+}
+
+function collectToolNamesFromInput(input: unknown[]): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const item of input) {
+    if (!isPlainObject(item)) {
+      continue
+    }
+    const itemType = typeof item.type === 'string' ? item.type.trim().toLowerCase() : ''
+    if (itemType !== 'function_call' && itemType !== 'tool_use') {
+      continue
+    }
+    const callId =
+      typeof item.call_id === 'string'
+        ? item.call_id
+        : typeof item.id === 'string'
+          ? item.id
+          : ''
+    if (callId && typeof item.name === 'string' && item.name.trim()) {
+      map.set(callId, item.name.trim())
+    }
+  }
+  return map
+}
+
+function withToolName(
+  options: ToolOutputGuardOptions | undefined,
+  toolName: string | undefined
+): ToolOutputGuardOptions | undefined {
+  if (!toolName) {
+    return options
+  }
+  return { ...options, toolName }
+}
+
 /**
  * Sanitizes tool outputs in-place inside OpenAI Chat Completions (`messages`) and
  * Responses API (`input`) JSON payloads before upstream forwarding.
@@ -203,17 +317,23 @@ export function sanitizeInferencePayloadToolOutputs(
   }
 
   if (Array.isArray(payload.messages)) {
+    const toolNames = collectToolNamesFromMessages(payload.messages)
     for (const msg of payload.messages) {
       if (!isPlainObject(msg)) {
         continue
       }
       const role = typeof msg.role === 'string' ? msg.role.trim().toLowerCase() : ''
       if (role === 'tool') {
-        sanitizeTextField(msg, 'content', options, summary)
+        const directName = typeof msg.name === 'string' && msg.name.trim() ? msg.name.trim() : undefined
+        const callId = typeof msg.tool_call_id === 'string' ? msg.tool_call_id : ''
+        const resolvedName = directName ?? (callId ? toolNames.get(callId) : undefined)
+        sanitizeTextField(msg, 'content', withToolName(options, resolvedName), summary)
       } else if (role === 'user' && Array.isArray(msg.content)) {
         for (const block of msg.content) {
           if (isPlainObject(block) && block.type === 'tool_result') {
-            sanitizeTextField(block, 'content', options, summary)
+            const callId = typeof block.tool_use_id === 'string' ? block.tool_use_id : ''
+            const resolvedName = callId ? toolNames.get(callId) : undefined
+            sanitizeTextField(block, 'content', withToolName(options, resolvedName), summary)
           }
         }
       }
@@ -221,13 +341,27 @@ export function sanitizeInferencePayloadToolOutputs(
   }
 
   if (Array.isArray(payload.input)) {
+    const toolNames = collectToolNamesFromInput(payload.input)
     for (const item of payload.input) {
       if (!isPlainObject(item)) {
         continue
       }
       const itemType = typeof item.type === 'string' ? item.type.trim().toLowerCase() : ''
       if (itemType === 'function_call_output' || itemType === 'tool_result') {
-        sanitizeTextField(item, itemType === 'function_call_output' ? 'output' : 'content', options, summary)
+        const directName = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : undefined
+        const callId =
+          typeof item.call_id === 'string'
+            ? item.call_id
+            : typeof item.tool_use_id === 'string'
+              ? item.tool_use_id
+              : ''
+        const resolvedName = directName ?? (callId ? toolNames.get(callId) : undefined)
+        sanitizeTextField(
+          item,
+          itemType === 'function_call_output' ? 'output' : 'content',
+          withToolName(options, resolvedName),
+          summary
+        )
       }
     }
   }
