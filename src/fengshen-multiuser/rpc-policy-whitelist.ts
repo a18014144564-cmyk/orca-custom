@@ -338,6 +338,7 @@ export const MANAGED_RPC_POLICY_TABLE: Readonly<Record<string, ManagedRpcPolicyR
     'fengshen.projects.files.uploadChunk': { kind: 'fengshen_custom' },
     'fengshen.projects.files.downloadChunk': { kind: 'fengshen_custom' },
     'fengshen.projects.files.delete': { kind: 'fengshen_custom' },
+    'fengshen.workspace.readImage': { kind: 'fengshen_custom' },
     'fengshen.auth.me': { kind: 'fengshen_custom' },
     'fengshen.account.changePassword': { kind: 'fengshen_custom' },
     'fengshen.teamMembers.overview': { kind: 'fengshen_custom' },

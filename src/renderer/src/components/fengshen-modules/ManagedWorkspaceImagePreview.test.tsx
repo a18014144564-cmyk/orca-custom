@@ -1,0 +1,227 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NativeChatMarkdown } from '../native-chat/markdown/NativeChatMarkdown'
+import { readFengshenWorkspaceImageChunk } from './fengshen-rpc-client'
+import { clearWorkspaceImageCacheForTest } from './workspace-image-client'
+
+vi.mock('./fengshen-rpc-client', () => ({
+  readFengshenWorkspaceImageChunk: vi.fn()
+}))
+
+const readChunkMock = vi.mocked(readFengshenWorkspaceImageChunk)
+
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+const PNG_BASE64 = btoa(String.fromCharCode(...PNG_BYTES))
+
+let blobUrlSeq = 0
+
+function makeChunkResponse(path: string, name: string, mimeType = 'image/png') {
+  return {
+    path,
+    name,
+    mimeType,
+    totalSize: PNG_BYTES.length,
+    offset: 0,
+    bytesRead: PNG_BYTES.length,
+    eof: true,
+    contentBase64: PNG_BASE64
+  }
+}
+
+beforeEach(() => {
+  vi.stubEnv('VITE_ORCA_MANAGED', '1')
+  blobUrlSeq = 0
+  vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:guanlan-test-${++blobUrlSeq}`)
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  readChunkMock.mockReset()
+})
+
+afterEach(() => {
+  clearWorkspaceImageCacheForTest()
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
+})
+
+describe('Managed chat workspace image preview', () => {
+  it('renders standard markdown workspace images, hides raw /workspace paths, supports zoom lightbox and download', async () => {
+    const path = '/workspace/pretty-report-output/pretty-report-20261231.png'
+    readChunkMock.mockResolvedValue(makeChunkResponse(path, 'pretty-report-20261231.png'))
+
+    const { container } = render(
+      <NativeChatMarkdown
+        variant="document"
+        content={`昨日经营看板已生成：\n\n![昨日经营看板](${path})`}
+      />
+    )
+
+    const img = await screen.findByRole('img', { name: '昨日经营看板' })
+    expect(img.getAttribute('src')).toBe('blob:guanlan-test-1')
+    expect(readChunkMock).toHaveBeenCalledWith({
+      path,
+      offset: 0,
+      length: 1024 * 1024
+    })
+    expect(container.textContent).not.toContain('/workspace/')
+    expect(container.textContent).not.toContain('pretty-report-20261231.png')
+
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    let createdDownloadName: string | null = null
+    let createdDownloadHref: string | null = null
+    anchorClickSpy.mockImplementation(function (this: HTMLAnchorElement) {
+      createdDownloadName = this.download
+      createdDownloadHref = this.getAttribute('href')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '下载图片' }))
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1)
+    expect(createdDownloadName).toBe('pretty-report-20261231.png')
+    expect(createdDownloadHref).toBe('blob:guanlan-test-1')
+
+    fireEvent.click(screen.getByRole('button', { name: '查看大图：昨日经营看板' }))
+    const dialog = await screen.findByRole('dialog', { name: '大图预览：昨日经营看板' })
+    expect(within(dialog).getByRole('img', { name: '昨日经营看板' })).toBeTruthy()
+    expect(dialog.textContent).not.toContain('/workspace/')
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '放大图片' }))
+    expect(dialog.textContent).toContain('125%')
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: '查看大图' }))
+    const reopened = await screen.findByRole('dialog')
+    const backdrop = reopened.querySelector('[data-guanlan-workspace-lightbox-backdrop="true"]')
+    expect(backdrop).toBeTruthy()
+    fireEvent.click(backdrop!)
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull()
+    })
+  })
+
+  it('replaces inline code, plain text, bracketed paths, and markdown links with embedded image cards while skipping fenced code', async () => {
+    const inlinePath = '/workspace/pretty-report-output/pretty-report-inline.png'
+    const textPath = '/workspace/charts/daily-trend.webp'
+    const bracketPath = '/workspace/charts/store-rank.jpg'
+    const linkPath = '/workspace/charts/summary.png'
+
+    readChunkMock.mockImplementation(async ({ path }) => {
+      const name = path.split('/').at(-1) ?? 'image.png'
+      const mimeType = name.endsWith('.webp')
+        ? 'image/webp'
+        : name.endsWith('.jpg')
+          ? 'image/jpeg'
+          : 'image/png'
+      return makeChunkResponse(path, name, mimeType)
+    })
+
+    const markdown = [
+      `行内代码路径：\`${inlinePath}\``,
+      '',
+      `纯文本路径：${textPath}，请查收。`,
+      '',
+      `[${bracketPath}]`,
+      '',
+      `[月度经营汇总](${linkPath})`,
+      '',
+      '```bash',
+      'echo /workspace/charts/ignored-in-code-block.png',
+      '```'
+    ].join('\n')
+
+    const { container } = render(<NativeChatMarkdown variant="document" content={markdown} />)
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('img')).toHaveLength(4)
+    })
+
+    const calledPaths = readChunkMock.mock.calls.map(([arg]) => arg.path)
+    expect(calledPaths).toEqual([inlinePath, textPath, bracketPath, linkPath])
+    expect(calledPaths).not.toContain('/workspace/charts/ignored-in-code-block.png')
+    expect(screen.getByRole('img', { name: '月度经营汇总' })).toBeTruthy()
+    expect(container.textContent).not.toContain(inlinePath)
+    expect(container.textContent).not.toContain(textPath)
+    expect(container.textContent).not.toContain(bracketPath)
+    expect(container.textContent).not.toContain(linkPath)
+    expect(container.textContent).toContain('请查收。')
+  })
+
+  it('reassembles multi-chunk RPC responses into a single preview image', async () => {
+    const path = '/workspace/pretty-report-output/long-report.png'
+    const part1 = PNG_BYTES.slice(0, 6)
+    const part2 = PNG_BYTES.slice(6)
+
+    readChunkMock
+      .mockResolvedValueOnce({
+        path,
+        name: 'long-report.png',
+        mimeType: 'image/png',
+        totalSize: PNG_BYTES.length,
+        offset: 0,
+        bytesRead: part1.length,
+        eof: false,
+        contentBase64: btoa(String.fromCharCode(...part1))
+      })
+      .mockResolvedValueOnce({
+        path,
+        name: 'long-report.png',
+        mimeType: 'image/png',
+        totalSize: PNG_BYTES.length,
+        offset: part1.length,
+        bytesRead: part2.length,
+        eof: true,
+        contentBase64: btoa(String.fromCharCode(...part2))
+      })
+
+    render(<NativeChatMarkdown variant="document" content={`![高清长图](${path})`} />)
+
+    const img = await screen.findByRole('img', { name: '高清长图' })
+    expect(img.getAttribute('src')).toBe('blob:guanlan-test-1')
+    expect(readChunkMock).toHaveBeenCalledTimes(2)
+    expect(readChunkMock).toHaveBeenNthCalledWith(2, {
+      path,
+      offset: 6,
+      length: 1024 * 1024
+    })
+  })
+
+  it('shows polite Chinese fallback on error, blocks svg without RPC call, and supports retry', async () => {
+    const path = '/workspace/pretty-report-output/fail-once.png'
+    readChunkMock
+      .mockRejectedValueOnce(new Error('图片体积超过 20 MB 上限，无法预览。'))
+      .mockResolvedValueOnce(makeChunkResponse(path, 'fail-once.png'))
+
+    const { container } = render(
+      <NativeChatMarkdown
+        variant="document"
+        content={`![超大图](${path})\n\n![矢量图](/workspace/unsafe.svg)`}
+      />
+    )
+
+    expect(await screen.findByText('图片体积超过 20 MB 上限，无法预览。')).toBeTruthy()
+    expect(screen.getByText('当前图片格式暂不支持预览。')).toBeTruthy()
+    expect(container.textContent).not.toContain('/workspace/')
+    expect(readChunkMock).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '重新加载' }))
+    })
+    expect(await screen.findByRole('img', { name: '超大图' })).toBeTruthy()
+    expect(readChunkMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not intercept workspace image paths in standalone desktop mode', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '0')
+    render(
+      <NativeChatMarkdown
+        variant="document"
+        content="`/workspace/pretty-report-output/desktop-only.png`"
+      />
+    )
+    expect(readChunkMock).not.toHaveBeenCalled()
+    expect(screen.getByText('/workspace/pretty-report-output/desktop-only.png')).toBeTruthy()
+  })
+})

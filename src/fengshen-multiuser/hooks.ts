@@ -87,6 +87,7 @@ import {
 } from './module-engine'
 import { PersonaValidationError, readEmployeePersona, updateEmployeePersona } from './persona-store'
 import * as projectStore from './project-store'
+import { WorkspaceImageReadError, readUserWorkspaceImageChunk } from './workspace-image-reader'
 import {
   PlatformAdminBridgeError,
   createPlatformAdminTenantBossLoopback,
@@ -1324,6 +1325,8 @@ export class FengshenMultiUserController {
           }
           return { handled: true, ok: true, result }
         }
+        case 'fengshen.workspace.readImage':
+          return await this.handleWorkspaceReadImageRpc(p, user)
         case 'fengshen.persona.get':
         case 'fengshen.persona.update': {
           if (!user) {
@@ -1755,6 +1758,9 @@ export class FengshenMultiUserController {
       }
       return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
     } catch (error) {
+      if (request.method === 'fengshen.workspace.readImage') {
+        return formatWorkspaceImageRpcError(error)
+      }
       if (request.method.startsWith('fengshen.projects.')) {
         if (error instanceof projectStore.ProjectStoreError || error instanceof MultiUserAccessError) {
           return { handled: true, ok: false, code: error.code, message: error.message }
@@ -1928,6 +1934,53 @@ export class FengshenMultiUserController {
       default:
         return { handled: true, ok: false, code: 'method_not_found', message: '未知托管业务接口。' }
     }
+  }
+
+  private async handleWorkspaceReadImageRpc(
+    p: Record<string, unknown>,
+    user: FengshenUserContext
+  ): Promise<
+    | { handled: true; ok: true; result: unknown }
+    | { handled: true; ok: false; code: string; message: string }
+  > {
+    const active = await this.revalidator.ensureActive(user)
+    if (!active.active) {
+      return { handled: true, ok: false, ...revalidationFailureError(active.reason) }
+    }
+    if (isOpsReadonlyUser(user)) {
+      return {
+        handled: true,
+        ok: false,
+        code: 'ops_readonly_forbidden',
+        message: '运维巡检账号无权读取员工工作区图片。'
+      }
+    }
+    const result = readUserWorkspaceImageChunk(this.config.tenantRoot, user.userId, {
+      path: p.path,
+      offset: p.offset,
+      length: p.length
+    })
+    return { handled: true, ok: true, result }
+  }
+}
+
+function formatWorkspaceImageRpcError(error: unknown): {
+  handled: true
+  ok: false
+  code: string
+  message: string
+} {
+  if (error instanceof WorkspaceImageReadError) {
+    return { handled: true, ok: false, code: error.code, message: error.message }
+  }
+  if (error instanceof MultiUserAccessError) {
+    return { handled: true, ok: false, code: error.code, message: '无权读取该路径的图片文件。' }
+  }
+  return {
+    handled: true,
+    ok: false,
+    code: 'workspace_image_unavailable',
+    message: '暂时无法加载该图片，请稍后重试。'
   }
 }
 
