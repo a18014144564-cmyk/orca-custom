@@ -413,7 +413,7 @@ export async function loadWorkspaceImageAsset(
   }
 
   const existingInFlight = inFlightLoads.get(normalized)
-  if (existingInFlight) {
+  if (existingInFlight && !existingInFlight.controller.signal.aborted) {
     return subscribeInFlightEntry(existingInFlight, options?.signal)
   }
 
