@@ -37,6 +37,8 @@ const confirmationAsks = [
   '确认的话我'
 ]
 
+const bareAskQuestion = /(?<!决定|考虑|不确定|不需要|无需|不用)要不要[^。！？!?\n]*[？?吗呢]\s*$/
+
 const techJargon =
   /api|sql|json|csv|xml|http|url|token|rpc|cli|mcp|sdk|schema|endpoint|webhook|接口|字段|脚本|数据库|正则|回调|枚举|序列化|埋点/i
 
@@ -44,8 +46,13 @@ const invitationSuffix =
   /[，,]?\s*(?:有需要的话|需要的话|需要时)?\s*(?:请|直接|随时)?(?:告诉我|说一声|跟我说|回复我)(?:即可|就行|就好|吧)?$/
 const statementOffer = /(?<![不无需])(?:如果需要|如需|需要我)([^。！？!?\n]*)/
 const helpOffer = /(?<!不)(?:我也|我|也)?可以(?:帮你|为您)([^。！？!?\n]*)/
-const negatedOffer = /(?:不需要|无需|不用)我|不可以(?:帮你|为您)/
+const negatedOffer =
+  /(?:不需要|无需|不用)我|不可以(?:马上|直接|现在|手动|帮你|为您)|(?:不需要|无需|不用)(?:手动触发|补采)|暂不需要|暂不建议/
 const questionOffer = /(?:您看)?(?:要不要|是否要我|要我|是否需要|需要我|需要)([^。！？!?\n]*)/
+const offerProbeSuffix =
+  /[，,]?\s*(?:要不要|可以吗|需要吗|要吗|行吗|好吗|行不行|好不好)[吗呢？?。！!，,\s]*$/
+const offerProbe =
+  /(?<!不)(?:我可以|我先|我现在就|我马上|也可以)([^。！？!?\n]*?)[，,]?\s*(?:要不要|可以吗|需要吗|要吗|行吗|好吗|行不行|好不好)[吗呢？?。！!，,\s]*$/
 
 function cleanManagedPredictionText(raw: string): string | null {
   const text = raw
@@ -107,6 +114,7 @@ function cleanOfferAction(raw: string): string {
       .split(/[，,]\s*或(?:者)?|或者/)[0] ?? ''
   return phrase
     .replace(/^(?:帮你|为您)/, '帮我')
+    .replace(offerProbeSuffix, '')
     .replace(/[吗呢？?。！!，,\s]+$/g, '')
     .trim()
 }
@@ -122,7 +130,12 @@ function extractOfferPhrase(tail: string): string | null {
     const phrase = cleanOfferAction(help[1] ?? '')
     return phrase === '' ? '' : `帮我${phrase}`
   }
-  if (!confirmationAsks.some((ask) => tail.includes(ask))) {
+  const probe = offerProbe.exec(tail)
+  if (probe) {
+    const phrase = cleanOfferAction(probe[1] ?? '')
+    return phrase === '' ? '' : `帮我${phrase}`
+  }
+  if (!confirmationAsks.some((ask) => tail.includes(ask)) && !bareAskQuestion.test(tail)) {
     return null
   }
   return cleanOfferAction(questionOffer.exec(tail)?.[1] ?? '')
@@ -181,15 +194,24 @@ export function deriveManagedNextReply(
   if (isWorking || !messages?.length) {
     return null
   }
-  const last = messages.at(-1)
-  if (!last || last.role !== 'assistant') {
-    return null
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (!message || message.role === 'user') {
+      return null
+    }
+    if (message.role !== 'assistant') {
+      continue
+    }
+    const rawText = managedMessageRawText(message)
+    if (rawText.trim() === '') {
+      continue
+    }
+    const tagged = parseManagedNextReplyTag(rawText)
+    if (tagged !== null) {
+      return { messageId: message.id, text: tagged }
+    }
+    const fallback = inferManagedNextReplyFallback(stripManagedNextReplyProtocol(rawText))
+    return fallback === null ? null : { messageId: message.id, text: fallback }
   }
-  const rawText = managedMessageRawText(last)
-  const tagged = parseManagedNextReplyTag(rawText)
-  if (tagged !== null) {
-    return { messageId: last.id, text: tagged }
-  }
-  const fallback = inferManagedNextReplyFallback(stripManagedNextReplyProtocol(rawText))
-  return fallback === null ? null : { messageId: last.id, text: fallback }
+  return null
 }
