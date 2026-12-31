@@ -229,7 +229,7 @@ describe('机器人播报统一概览主卡与双标签切换', () => {
     expect(screen.getByRole('dialog', { name: '新增钉钉播报群' })).toBeTruthy()
   })
 
-  it('老板在播报群空态看到 3 步新手接入引导卡，点击按钮弹出右侧抽屉', () => {
+  it('老板在播报群空态看到 3 步新手接入引导卡，点击按钮弹出居中二级弹窗', () => {
     render(
       <RobotBroadcastChannelsTab
         isBoss
@@ -246,9 +246,10 @@ describe('机器人播报统一概览主卡与双标签切换', () => {
     expect(screen.getByText('粘贴并测试连通')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: '立即添加首个播报群' }))
-    const drawer = screen.getByRole('dialog', { name: '新增钉钉播报群' })
-    expect(drawer.className).toContain('justify-end')
-    expect(within(drawer).getByLabelText('群名称')).toBeTruthy()
+    const modal = screen.getByRole('dialog', { name: '新增钉钉播报群' })
+    expect(modal.className).toContain('items-center')
+    expect(modal.className).toContain('justify-center')
+    expect(within(modal).getByLabelText('群名称')).toBeTruthy()
   })
 })
 

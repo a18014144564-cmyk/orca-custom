@@ -78,14 +78,14 @@ export function RobotBroadcastChannelDrawer({
       role="dialog"
       aria-modal="true"
       aria-label={editing ? '编辑钉钉播报群' : '新增钉钉播报群'}
-      className="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[1px]"
       onClick={(e) => {
         if (e.target === e.currentTarget && !submitting) {
           onClose()
         }
       }}
     >
-      <div className="flex h-full w-full max-w-md flex-col border-l border-black/[0.08] bg-white text-[#0D0D0D] shadow-2xl">
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white text-[#0D0D0D] shadow-2xl">
         <div className="flex items-center justify-between gap-3 border-b border-black/[0.06] px-5 py-4">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold">{editing ? '编辑钉钉播报群' : '新增钉钉播报群'}</h2>
