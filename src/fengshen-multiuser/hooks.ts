@@ -1194,6 +1194,17 @@ export class FengshenMultiUserController {
       switch (request.method) {
         case 'fengshen.auth.me':
           return { handled: true, ok: true, result: buildAuthMeSummary(user) }
+        case 'fengshen.model.lastAutoRoute': {
+          await this.requireActiveCollectionUser(user)
+          const record = this.aiMeteringProxy.getLastAutoRouteForUser(user.userId)
+          return {
+            handled: true,
+            ok: true,
+            result: record
+              ? { tier: record.tier, updatedAt: record.requestedAt }
+              : { tier: null, updatedAt: null }
+          }
+        }
         case 'fengshen.account.changePassword': {
           const passwords = validateOwnPasswordRpcParams(user, p)
           await this.requireActiveCollectionUser(user)

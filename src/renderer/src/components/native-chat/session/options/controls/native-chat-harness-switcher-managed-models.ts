@@ -2,9 +2,10 @@ import type { AgentPickerEntry } from '../../../../../../../shared/agent-launch/
 import { isManagedWebClient } from '@/app-shell/platform/managed-web-mode'
 
 const MANAGED_WEB_MODEL_ORDER: Readonly<Record<string, number>> = {
-  'tenant/guanlan-simple': 0,
-  'tenant/guanlan-pro': 1,
-  'tenant/guanlan-ultra': 2
+  'tenant/guanlan-auto': 0,
+  'tenant/guanlan-simple': 1,
+  'tenant/guanlan-pro': 2,
+  'tenant/guanlan-ultra': 3
 }
 
 function managedWebModelRank(id: string): number {

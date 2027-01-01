@@ -3,6 +3,7 @@ import { createNonSecureContextUuid } from '../../../../shared/identifiers/non-s
 import { FLOATING_TERMINAL_WORKTREE_ID } from '../../../../shared/workspace/identity/floating-workspace-id'
 import { appStoreActions } from '@/store/actions'
 import { callFengshenRpc, getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
+import { setActiveGuanlanModelTier } from './GuanlanModelTierSelect'
 import {
   bindSessionProjectAction,
   getManagedProjectsStoreSnapshot,
@@ -12,6 +13,7 @@ import {
 } from './managed-projects-store'
 
 export const GUANLAN_MODEL_TIERS = [
+  { value: 'tenant/guanlan-auto', label: '自动' },
   { value: 'tenant/guanlan-simple', label: '简单' },
   { value: 'tenant/guanlan-pro', label: '高级' },
   { value: 'tenant/guanlan-ultra', label: '旗舰' }
@@ -19,7 +21,7 @@ export const GUANLAN_MODEL_TIERS = [
 
 export type GuanlanModelTierValue = (typeof GUANLAN_MODEL_TIERS)[number]['value']
 
-export const DEFAULT_GUANLAN_MODEL_TIER: GuanlanModelTierValue = 'tenant/guanlan-simple'
+export const DEFAULT_GUANLAN_MODEL_TIER: GuanlanModelTierValue = 'tenant/guanlan-auto'
 
 export type ManagedChatSessionEntry = {
   sessionId: string
@@ -273,6 +275,7 @@ export async function startNewManagedAdvisorChat(options?: {
       await import('@/lib/agent-session/launch/structured-agent-session-launch')
     const trimmedPrompt = options?.prompt?.trim()
     const selectedModel = options?.model?.trim() || DEFAULT_GUANLAN_MODEL_TIER
+    setActiveGuanlanModelTier(selectedModel)
     const launch = startStructuredAgentLaunch(worktreeSelector, 'opencode', {
       requestId: createNonSecureContextUuid(),
       executionHostId: binding.executionHostId,

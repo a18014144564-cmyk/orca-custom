@@ -2,6 +2,14 @@ import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, unlinkSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
+import {
+  GUANLAN_RESOLVED_TIER_HEADER,
+  GUANLAN_TIER_DEGRADATION_ORDER,
+  isGuanlanAutoModel,
+  resolveGuanlanAutoModel,
+  tierToModelKey,
+  type GuanlanResolvedTier
+} from './auto-model-router'
 import type { DailyTokenQuotaGuard, UsageModelTier } from './concurrency-and-quota'
 import { sanitizeInferencePayloadToolOutputs } from './tool-output-guard'
 import {
@@ -12,6 +20,14 @@ import {
   type FengshenUserContext,
   type ModelComputeRateConfig
 } from './types'
+
+type TierCandidateAttempt = { body: Buffer; model?: string; tier: UsageModelTier }
+
+export type LastAutoRouteRecord = {
+  tier: GuanlanResolvedTier
+  model?: string
+  requestedAt: number
+}
 
 export type LocalProxyTokenRecord = {
   token: string
@@ -560,6 +576,7 @@ export class LocalAiMeteringProxy {
   private boundPort = 0
   private boundSocketPath: string | null = null
   private readonly tokens = new Map<string, LocalProxyTokenRecord>()
+  private readonly lastAutoRouteByUser = new Map<number, LastAutoRouteRecord>()
   private readonly modelTierRoutes: Record<string, string[]>
   private readonly modelComputeRates: ModelComputeRateConfig
   private readonly tierRoundRobinIndex = new Map<string, number>()
@@ -664,7 +681,13 @@ export class LocalAiMeteringProxy {
     return rec
   }
 
+  getLastAutoRouteForUser(userId: number): LastAutoRouteRecord | null {
+    const record = this.lastAutoRouteByUser.get(userId)
+    return record ? { ...record } : null
+  }
+
   revokeUserTokens(userId: number): number {
+    this.lastAutoRouteByUser.delete(userId)
     let removed = 0
     for (const [token, rec] of this.tokens.entries()) {
       if (rec.user.userId === userId) {
@@ -769,31 +792,45 @@ export class LocalAiMeteringProxy {
     user: FengshenUserContext,
     normalizedPath: string
   ): {
-    attempts: Array<{ body: Buffer; model?: string }>
+    attempts: TierCandidateAttempt[]
     tier: UsageModelTier
     stickySessionId: string
+    autoRouted: boolean
+    resolvedTier?: GuanlanResolvedTier
   } {
-    const fallbackSticky = deriveStickySessionKey({ reqHeaders, parsedBody: null, user })
+    const fallback = {
+      attempts: [{ body: forwardBody, tier: 'other' as const }],
+      tier: 'other' as const,
+      stickySessionId: deriveStickySessionKey({ reqHeaders, parsedBody: null, user }),
+      autoRouted: false
+    }
     if (forwardBody.length === 0 || (contentType && !contentType.toLowerCase().includes('json'))) {
-      return { attempts: [{ body: forwardBody }], tier: 'other', stickySessionId: fallbackSticky }
+      return fallback
     }
     let parsed: unknown
     try {
       parsed = JSON.parse(forwardBody.toString('utf8'))
     } catch {
-      return { attempts: [{ body: forwardBody }], tier: 'other', stickySessionId: fallbackSticky }
+      return fallback
     }
     if (!isPlainJsonObject(parsed) || typeof parsed.model !== 'string') {
-      return { attempts: [{ body: forwardBody }], tier: 'other', stickySessionId: fallbackSticky }
+      return fallback
     }
     const tierKey = parsed.model.trim()
-    const tier = classifyUsageModelTier(tierKey, this.modelTierRoutes)
-    const stickySessionId = deriveStickySessionKey({
+    const decision = isGuanlanAutoModel(tierKey) ? resolveGuanlanAutoModel(parsed) : null
+    const tier = decision?.tier ?? classifyUsageModelTier(tierKey, this.modelTierRoutes)
+    const sessionKey = deriveStickySessionKey({
       reqHeaders,
       parsedBody: parsed,
       user,
-      requestedModel: tierKey
+      requestedModel: decision?.targetModelKey ?? tierKey
     })
+    const stickySessionId = decision
+      ? `gl_${createHash('sha256')
+          .update(JSON.stringify([user.tenantSlug, user.userId, decision.targetModelKey, sessionKey]))
+          .digest('hex')
+          .slice(0, 32)}`
+      : sessionKey
     if (isCacheStickyEndpoint(normalizedPath)) {
       sanitizeInferencePayloadToolOutputs(parsed)
       const slug = sanitizeStickyToken(user.tenantSlug) || 't'
@@ -802,6 +839,7 @@ export class LocalAiMeteringProxy {
         parsed.user = `gl_${slug}_u${user.userId}`.slice(0, 64)
       }
       if (
+        decision ||
         typeof parsed.prompt_cache_key !== 'string' ||
         parsed.prompt_cache_key.trim().length === 0
       ) {
@@ -823,30 +861,38 @@ export class LocalAiMeteringProxy {
         delete parsed.instructions
       }
     }
-    const candidates = this.modelTierRoutes[tierKey]
-    if (!candidates || candidates.length === 0) {
-      return {
-        attempts: [{ body: Buffer.from(JSON.stringify(parsed), 'utf8'), model: tierKey }],
-        tier,
-        stickySessionId
-      }
-    }
-    const startIdx = this.tierRoundRobinIndex.get(tierKey) ?? 0
-    this.tierRoundRobinIndex.set(tierKey, (startIdx + 1) % candidates.length)
-    const attempts: Array<{ body: Buffer; model?: string }> = []
-    for (let i = 0; i < candidates.length; i += 1) {
-      const candidate = candidates[(startIdx + i) % candidates.length]
-      if (typeof candidate !== 'string') {
+    const modelPools = decision
+      ? GUANLAN_TIER_DEGRADATION_ORDER[decision.tier].map((tier) => ({
+          modelKey: tierToModelKey(tier),
+          tier
+        }))
+      : [{ modelKey: tierKey, tier }]
+    const attempts: TierCandidateAttempt[] = []
+    const seenModels = new Set<string>()
+    for (const pool of modelPools) {
+      const candidates = this.modelTierRoutes[pool.modelKey]
+      if (!candidates || candidates.length === 0) {
         continue
       }
-      parsed.model = candidate
-      attempts.push({ body: Buffer.from(JSON.stringify(parsed), 'utf8'), model: candidate })
+      const startIdx = this.tierRoundRobinIndex.get(pool.modelKey) ?? 0
+      this.tierRoundRobinIndex.set(pool.modelKey, (startIdx + 1) % candidates.length)
+      for (let i = 0; i < candidates.length; i += 1) {
+        const model = candidates[(startIdx + i) % candidates.length]
+        if (typeof model !== 'string' || (decision && seenModels.has(model))) {
+          continue
+        }
+        seenModels.add(model)
+        parsed.model = model
+        attempts.push({ body: Buffer.from(JSON.stringify(parsed), 'utf8'), model, tier: pool.tier })
+      }
     }
-    return {
-      attempts: attempts.length > 0 ? attempts : [{ body: forwardBody, model: tierKey }],
-      tier,
-      stickySessionId
+    if (decision) {
+      return { attempts, tier, stickySessionId, autoRouted: true, resolvedTier: decision.tier }
     }
+    if (attempts.length === 0) {
+      attempts.push({ body: Buffer.from(JSON.stringify(parsed), 'utf8'), model: tierKey, tier })
+    }
+    return { attempts, tier, stickySessionId, autoRouted: false }
   }
 
   private async authenticateAndPrepareRequest(
@@ -945,18 +991,17 @@ export class LocalAiMeteringProxy {
       latestUsageTokens: number
       latestUsage: ParsedUpstreamUsage | null
     },
-    recordUsageOnce: (forceEstimate?: boolean) => void
+    recordUsageOnce: (forceEstimate?: boolean) => void,
+    extraHeaders?: Record<string, string>
   ): Promise<void> {
+    const successful = upstreamResp.status >= 200 && upstreamResp.status < 300
     // 2xx SSE streaming path: forward chunk-by-chunk immediately & parse usage frames
-    if (
-      upstreamResp.status >= 200 &&
-      upstreamResp.status < 300 &&
-      upstreamContentType.toLowerCase().includes('text/event-stream')
-    ) {
+    if (successful && upstreamContentType.toLowerCase().includes('text/event-stream')) {
       res.writeHead(upstreamResp.status, {
         'Content-Type': upstreamContentType,
         'Cache-Control': 'no-store',
-        'X-Accel-Buffering': 'no'
+        'X-Accel-Buffering': 'no',
+        ...extraHeaders
       })
       const decoder = new TextDecoder('utf-8')
       let sseBuffer = ''
@@ -996,7 +1041,7 @@ export class LocalAiMeteringProxy {
     // Non-streaming (JSON or non-2xx) path
     const bodyBuf = await collectBody(upstreamResp.body)
     meter.receivedBytes = bodyBuf.byteLength
-    if (upstreamResp.status >= 200 && upstreamResp.status < 300) {
+    if (successful) {
       try {
         const parsed: unknown = JSON.parse(bodyBuf.toString('utf8'))
         const detailed = extractDetailedUsageFromObject(parsed)
@@ -1013,7 +1058,8 @@ export class LocalAiMeteringProxy {
     res.writeHead(upstreamResp.status, {
       'Content-Type': upstreamContentType,
       'Content-Length': String(bodyBuf.length),
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      ...(successful ? extraHeaders : undefined)
     })
     res.end(bodyBuf)
   }
@@ -1035,9 +1081,19 @@ export class LocalAiMeteringProxy {
     const {
       attempts: candidateAttempts,
       tier: requestTier,
-      stickySessionId
+      stickySessionId,
+      autoRouted
     } = this.prepareTierAttempts(forwardBody, contentType, req.headers, rec.user, normalizedPath)
+    if (candidateAttempts.length === 0) {
+      sendJson(res, 503, {
+        ok: false,
+        code: 'auto_model_unavailable',
+        error: '自动路由没有可用的模型。'
+      })
+      return
+    }
     let activeForwardBody = forwardBody
+    let activeTier: UsageModelTier = requestTier
     let activeModelName: string | undefined
 
     const upstreamUrl = buildUpstreamUrl(this.options.upstreamBaseUrl, normalizedPath)
@@ -1081,7 +1137,7 @@ export class LocalAiMeteringProxy {
           promptTokens,
           cachedTokens,
           completionTokens,
-          tier: requestTier,
+          tier: activeTier,
           model: billingModel,
           rates: this.modelComputeRates
         })
@@ -1089,7 +1145,7 @@ export class LocalAiMeteringProxy {
           rec.user,
           tokens,
           new Date(this.now()),
-          requestTier,
+          activeTier,
           points
         )
       }
@@ -1186,6 +1242,7 @@ export class LocalAiMeteringProxy {
         }
         const candidateBody = candidate.body
         activeForwardBody = candidateBody
+        activeTier = candidate.tier
         activeModelName = candidate.model
         const hasNextCandidate = attempt + 1 < candidateAttempts.length
         let upstreamResp: UpstreamForwardResponse
@@ -1249,13 +1306,29 @@ export class LocalAiMeteringProxy {
           upstreamResp.headers['Content-Type'] ||
           'application/json; charset=utf-8'
 
+        let extraHeaders: Record<string, string> | undefined
+        if (
+          upstreamResp.status >= 200 &&
+          upstreamResp.status < 300 &&
+          (activeTier === 'simple' || activeTier === 'pro' || activeTier === 'ultra')
+        ) {
+          extraHeaders = { [GUANLAN_RESOLVED_TIER_HEADER]: activeTier }
+          if (autoRouted && this.tokens.get(rec.token) === rec) {
+            this.lastAutoRouteByUser.set(rec.user.userId, {
+              tier: activeTier,
+              ...(activeModelName ? { model: activeModelName } : {}),
+              requestedAt: this.now()
+            })
+          }
+        }
         await this.streamOrSendUpstreamResponse(
           res,
           upstreamResp,
           upstreamContentType,
           abortController,
           meter,
-          recordUsageOnce
+          recordUsageOnce,
+          extraHeaders
         )
         return
       }

@@ -10,7 +10,15 @@ import type {
 import { NativeChatSessionOptionPickers } from '../native-chat/session/options/controls/NativeChatSessionOptionPickers'
 import { NativeChatTranscriptRow } from '../native-chat/messages/rows/NativeChatTranscriptRow'
 import { NativeChatAssistantMessageRow } from '../native-chat/messages/rows/NativeChatAssistantMessageRow'
-import { resolveGuanlanTierFromOption } from './GuanlanModelTierPicker'
+import { deriveNativeChatRowContent } from '../../../../shared/native-chat/transcript/row-content/native-chat-row-content'
+import {
+  recordGuanlanAutoResolvedTier,
+  resetGuanlanAutoResolvedTierForTest,
+  resolveGuanlanTierFromOption,
+  setActiveGuanlanModelTier
+} from './GuanlanModelTierPicker'
+import { matchTier } from './GuanlanModelTierSelect'
+import { callFengshenRpc, getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
 import {
   GuanlanAnalysisStopProvider,
   GuanlanTurnAnalysisContext,
@@ -74,13 +82,23 @@ vi.mock('../native-chat/chat-display-prefs', () => ({
   useDesktopChatDisplayPrefs: () => ({ showToolDetails: true })
 }))
 
+vi.mock('./fengshen-rpc-client', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  callFengshenRpc: vi.fn(),
+  getActiveManagedRuntimeBinding: vi.fn()
+}))
+
 afterEach(() => {
   cleanup()
+  resetGuanlanAutoResolvedTierForTest()
+  vi.mocked(callFengshenRpc).mockReset()
+  vi.mocked(getActiveManagedRuntimeBinding).mockReset()
   vi.useRealTimers()
   vi.unstubAllEnvs()
 })
 
 const choices = [
+  { value: 'tenant/guanlan-auto', label: '观澜/自动' },
   { value: 'tenant/guanlan-simple', label: '观澜/简单' },
   { value: 'tenant/guanlan-pro', label: '观澜/高级' },
   { value: 'tenant/guanlan-ultra', label: '观澜/旗舰' }
@@ -112,6 +130,22 @@ function modelPicker(currentValue = choices[0].value, models = choices) {
 }
 
 describe('观澜参谋模式', () => {
+  it.each([
+    'tenant/guanlan-auto',
+    'guanlan-auto',
+    '自动',
+    '观澜/自动',
+    '观澜 · 自动',
+    '观澜·自动'
+  ])('归一化自动档 %s', (current) => {
+    expect(matchTier(current)?.value).toBe('tenant/guanlan-auto')
+    expect(resolveGuanlanTierFromOption(current, choices)).toBe('tenant/guanlan-auto')
+  })
+
+  it('未识别档位时回退到自动档', () => {
+    expect(resolveGuanlanTierFromOption('unknown', choices)).toBe('tenant/guanlan-auto')
+  })
+
   it.each(['tenant/guanlan-simple', 'guanlan-simple', '观澜/简单', '简单'])(
     '归一化 %s',
     (current) => {
@@ -132,41 +166,57 @@ describe('观澜参谋模式', () => {
     expect(resolveGuanlanTierFromOption(current, choices)).toBe('tenant/guanlan-ultra')
   })
 
-  it('托管端仅展示三档并提交原始路由', async () => {
+  it('托管端默认选中自动，菜单按顺序展示四档并提交原始路由', async () => {
     vi.stubEnv('VITE_ORCA_MANAGED', '1')
     const { props, setOption, demandModelCatalog } = modelPicker()
     const view = render(<NativeChatSessionOptionPickers {...props} />)
     const trigger = screen.getByRole('button', { name: '选择参谋模式' })
-    expect(trigger.textContent).toContain('观澜 · 简单')
-    expect(screen.queryByText('观澜/简单')).toBeNull()
+    expect(trigger.textContent).toContain('观澜 · 自动')
+    expect(screen.queryByText('观澜/自动')).toBeNull()
     fireEvent.click(trigger)
-    const menu = within(screen.getByRole('menu', { name: '选择参谋模式' }))
+    const menuElement = screen.getByRole('menu', { name: '选择参谋模式' })
+    const menu = within(menuElement)
     expect(demandModelCatalog).toHaveBeenCalledTimes(1)
     expect(menu.getByText('选择参谋模式')).toBeTruthy()
-    expect(menu.getAllByRole('menuitemradio')).toHaveLength(3)
+    const items = menu.getAllByRole('menuitemradio')
+    expect(items).toEqual(
+      [/^自动/, /^简单/, /^高级/, /^旗舰/].map((name) => menu.getByRole('menuitemradio', { name }))
+    )
+    expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false'
+    ])
+    expect(menu.getByText('按问题难易自动匹配简单、高级或旗舰')).toBeTruthy()
     expect(menu.getByText('日常查数、快速汇总与简单问答')).toBeTruthy()
     expect(menu.getByText('盈亏归因、多表对比与常规经营分析')).toBeTruthy()
     expect(menu.getByText('复杂经营诊断、策略推演与深度方案')).toBeTruthy()
+    expect(menuElement.textContent).not.toMatch(/[a-z]/i)
     expect(menu.queryByRole('textbox')).toBeNull()
     expect(menu.queryByRole('combobox')).toBeNull()
     expect(menu.queryByRole('searchbox')).toBeNull()
     expect(menu.queryByRole('slider')).toBeNull()
     expect(menu.queryByText(/智能体/)).toBeNull()
-    await act(async () => fireEvent.click(menu.getByRole('menuitemradio', { name: /^高级/ })))
-    expect(setOption).toHaveBeenNthCalledWith(1, 'model', 'tenant/guanlan-pro')
-    expect(screen.queryByRole('menu')).toBeNull()
 
-    view.rerender(
-      <NativeChatSessionOptionPickers
-        {...props}
-        snapshot={modelPicker(choices[1].value).props.snapshot}
-      />
-    )
-    expect(trigger.textContent).toContain('观澜 · 高级')
-    fireEvent.click(trigger)
-    await act(async () => fireEvent.click(screen.getByRole('menuitemradio', { name: /^旗舰/ })))
-    expect(setOption).toHaveBeenNthCalledWith(2, 'model', 'tenant/guanlan-ultra')
-    expect(screen.queryByRole('menu')).toBeNull()
+    for (const [index, choice] of choices.slice(1).entries()) {
+      const name = choice.label.split('/')[1]
+      if (index > 0) {
+        fireEvent.click(trigger)
+      }
+      await act(async () =>
+        fireEvent.click(screen.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }))
+      )
+      expect(setOption).toHaveBeenNthCalledWith(index + 1, 'model', choice.value)
+      expect(screen.queryByRole('menu')).toBeNull()
+      view.rerender(
+        <NativeChatSessionOptionPickers
+          {...props}
+          snapshot={modelPicker(choice.value).props.snapshot}
+        />
+      )
+      expect(trigger.textContent).toContain(`观澜 · ${name}`)
+    }
   })
 
   it('选择时优先回传目录原值，无对应目录项时回退到标准路由', async () => {
@@ -198,7 +248,7 @@ describe('观澜参谋模式', () => {
 
   it('桌面端保留原生模型按钮和选择浮层', () => {
     vi.stubEnv('VITE_ORCA_MANAGED', '0')
-    const { props, demandModelCatalog } = modelPicker()
+    const { props, demandModelCatalog } = modelPicker(choices[1].value, choices.slice(1))
     render(
       <TooltipProvider>
         <NativeChatSessionOptionPickers {...props} />
@@ -403,6 +453,84 @@ const syncCall = message('sync', [tool('sync', {})])
 const conclusion = message('final', [{ type: 'text', text: '最新经营数据已同步。' }])
 const progressCardId = 'guanlan-analysis-progress-card'
 const avatarId = 'guanlan-agent-avatar'
+
+function assistantReply(isLatest = true): React.JSX.Element {
+  return (
+    <TooltipProvider>
+      <NativeChatAssistantMessageRow
+        props={{
+          message: conclusion,
+          expandSignal: false,
+          onScrollMessageToTop: vi.fn(),
+          latestResponse: isLatest
+        }}
+        content={deriveNativeChatRowContent(conclusion.blocks)}
+        run={undefined}
+        rowRef={{ current: null }}
+        scrollToTop={vi.fn()}
+      />
+    </TooltipProvider>
+  )
+}
+
+describe('自动分档回复提示', () => {
+  const badgeId = 'guanlan-auto-resolved-tier'
+
+  function bindManagedRuntime(): void {
+    vi.mocked(getActiveManagedRuntimeBinding).mockReturnValue({
+      executionHostId: 'host-1',
+      target: { kind: 'remote' }
+    } as unknown as NonNullable<ReturnType<typeof getActiveManagedRuntimeBinding>>)
+  }
+
+  it.each([
+    ['simple', '自动 · 简单'],
+    ['pro', '自动 · 高级'],
+    ['ultra', '自动 · 旗舰']
+  ])('托管端自动回复解析到 %s 时显示对应提示', async (tier, label) => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    setActiveGuanlanModelTier('tenant/guanlan-auto')
+    bindManagedRuntime()
+    vi.mocked(callFengshenRpc).mockResolvedValue({ tier, updatedAt: Date.now() })
+
+    const view = render(assistantReply())
+    expect((await screen.findByTestId(badgeId)).textContent).toBe(label)
+    expect(callFengshenRpc).toHaveBeenCalledWith('fengshen.model.lastAutoRoute')
+    view.unmount()
+
+    setActiveGuanlanModelTier('tenant/guanlan-pro')
+    render(assistantReply(false))
+    expect(screen.getByTestId(badgeId).textContent).toBe(label)
+    expect(callFengshenRpc).toHaveBeenCalledTimes(1)
+  })
+
+  it('托管端手动档回复和无记录的历史回复不查询自动分档', async () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    bindManagedRuntime()
+    setActiveGuanlanModelTier('tenant/guanlan-simple')
+    const view = render(assistantReply())
+    await act(async () => {})
+    expect(screen.queryByTestId(badgeId)).toBeNull()
+    expect(callFengshenRpc).not.toHaveBeenCalled()
+    view.unmount()
+
+    setActiveGuanlanModelTier('tenant/guanlan-auto')
+    render(assistantReply(false))
+    await act(async () => {})
+    expect(screen.queryByTestId(badgeId)).toBeNull()
+    expect(callFengshenRpc).not.toHaveBeenCalled()
+  })
+
+  it('桌面端不查询自动分档，也不展示已记录的徽标', async () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '0')
+    bindManagedRuntime()
+    recordGuanlanAutoResolvedTier(conclusion.id, 'pro')
+    render(assistantReply())
+    await act(async () => {})
+    expect(screen.queryByTestId(badgeId)).toBeNull()
+    expect(callFengshenRpc).not.toHaveBeenCalled()
+  })
+})
 
 function rowSlot(message: NativeChatMessage, overrides: Partial<RowSlot> = {}): RowSlot {
   return { kind: 'message', message, turnKey: 'turn', drawsMessage: true, ...overrides } as RowSlot

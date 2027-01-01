@@ -1,11 +1,20 @@
-import { useEffect, useRef } from 'react'
-import { Check, ChevronDown, Compass, Sparkles, Zap } from 'lucide-react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { Check, ChevronDown, Compass, Sparkles, Wand2, Zap } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/class-names'
 import { GuanlanSealLogo } from './GuanlanBrand'
+import { callFengshenRpc, getActiveManagedRuntimeBinding } from './fengshen-rpc-client'
+import { isManagedWebClient } from './guanlan-analysis-steps'
 import type { GuanlanModelTierValue } from './managed-chat-store'
 
 export const tiers = [
+  {
+    value: 'tenant/guanlan-auto',
+    name: '自动',
+    tag: '智能推荐',
+    description: '按问题难易自动匹配简单、高级或旗舰',
+    Icon: Wand2
+  },
   {
     value: 'tenant/guanlan-simple',
     name: '简单',
@@ -43,6 +52,7 @@ export function matchTier(input: unknown): Tier | undefined {
       value === tier.name ||
       value === `观澜/${tier.name}` ||
       value === `观澜 · ${tier.name}` ||
+      value === `观澜·${tier.name}` ||
       (tier.value === 'tenant/guanlan-ultra' &&
         (value === '超级' || value === '观澜/超级' || value === '观澜 · 超级'))
   )
@@ -58,6 +68,160 @@ export function resolveGuanlanTierFromOption(
 ): GuanlanModelTierValue {
   const currentChoice = choices.find((choice) => choice.value === currentValue)
   return (matchTier(currentValue) ?? (currentChoice && choiceTier(currentChoice)) ?? tiers[0]).value
+}
+
+export type GuanlanResolvedTier = 'simple' | 'pro' | 'ultra'
+
+const resolvedTierLabels: Record<GuanlanResolvedTier, string> = {
+  simple: '简单',
+  pro: '高级',
+  ultra: '旗舰'
+}
+const resolvedTierStorageKey = 'orca.guanlanAutoResolvedTiers'
+const resolvedTierLimit = 80
+const resolvedTierListeners = new Set<() => void>()
+let activeTier: GuanlanModelTierValue = tiers[0].value
+let resolvedTiers: Map<string, GuanlanResolvedTier> | undefined
+
+function isResolvedTier(tier: unknown): tier is GuanlanResolvedTier {
+  return tier === 'simple' || tier === 'pro' || tier === 'ultra'
+}
+
+function getResolvedTiers(): Map<string, GuanlanResolvedTier> {
+  if (resolvedTiers) {
+    return resolvedTiers
+  }
+  const stored = new Map<string, GuanlanResolvedTier>()
+  resolvedTiers = stored
+  try {
+    const raw = window.sessionStorage.getItem(resolvedTierStorageKey)
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed.slice(-resolvedTierLimit)) {
+        if (Array.isArray(entry) && typeof entry[0] === 'string' && isResolvedTier(entry[1])) {
+          stored.set(entry[0], entry[1])
+        }
+      }
+    }
+  } catch {
+    return stored
+  }
+  return stored
+}
+
+function subscribeResolvedTiers(listener: () => void): () => void {
+  resolvedTierListeners.add(listener)
+  return () => {
+    resolvedTierListeners.delete(listener)
+  }
+}
+
+function emitResolvedTiers(): void {
+  for (const listener of resolvedTierListeners) {
+    listener()
+  }
+}
+
+export function formatGuanlanAutoResolvedBadge(tier: GuanlanResolvedTier): string {
+  return `自动 · ${resolvedTierLabels[tier]}`
+}
+
+export function setActiveGuanlanModelTier(tier: string | null | undefined): void {
+  activeTier = (matchTier(tier) ?? tiers[0]).value
+}
+
+export function getActiveGuanlanModelTier(): GuanlanModelTierValue {
+  return activeTier
+}
+
+export function recordGuanlanAutoResolvedTier(messageId: string, tier: GuanlanResolvedTier): void {
+  const entries = getResolvedTiers()
+  entries.delete(messageId)
+  entries.set(messageId, tier)
+  if (entries.size > resolvedTierLimit) {
+    const oldest = entries.keys().next().value
+    if (oldest !== undefined) {
+      entries.delete(oldest)
+    }
+  }
+  emitResolvedTiers()
+  try {
+    window.sessionStorage.setItem(resolvedTierStorageKey, JSON.stringify([...entries]))
+  } catch {
+    /* ignore storage restrictions */
+  }
+}
+
+export function getGuanlanAutoResolvedTier(messageId: string): GuanlanResolvedTier | null {
+  return getResolvedTiers().get(messageId) ?? null
+}
+
+export function resetGuanlanAutoResolvedTierForTest(): void {
+  setActiveGuanlanModelTier(null)
+  resolvedTiers = new Map()
+  emitResolvedTiers()
+  try {
+    window.sessionStorage.removeItem(resolvedTierStorageKey)
+  } catch {
+    /* ignore storage restrictions */
+  }
+}
+
+type AutoResolvedTierBadgeProps = { messageId: string; isLatest: boolean }
+
+export function GuanlanAutoResolvedTierBadge(
+  props: AutoResolvedTierBadgeProps
+): React.JSX.Element | null {
+  return isManagedWebClient() ? <ManagedAutoResolvedTierBadge {...props} /> : null
+}
+
+function ManagedAutoResolvedTierBadge({
+  messageId,
+  isLatest
+}: AutoResolvedTierBadgeProps): React.JSX.Element | null {
+  const resolvedTier = useSyncExternalStore(
+    subscribeResolvedTiers,
+    () => getGuanlanAutoResolvedTier(messageId),
+    () => null
+  )
+
+  useEffect(() => {
+    if (!isLatest || resolvedTier) {
+      return
+    }
+    let cancelled = false
+    void Promise.resolve()
+      .then(async () => {
+        if (
+          cancelled ||
+          getGuanlanAutoResolvedTier(messageId) ||
+          getActiveGuanlanModelTier() !== 'tenant/guanlan-auto' ||
+          !getActiveManagedRuntimeBinding()
+        ) {
+          return
+        }
+        const res = await callFengshenRpc<{
+          tier: GuanlanResolvedTier | null
+          updatedAt: number | null
+        }>('fengshen.model.lastAutoRoute')
+        if (!cancelled && isResolvedTier(res?.tier) && !getGuanlanAutoResolvedTier(messageId)) {
+          recordGuanlanAutoResolvedTier(messageId, res.tier)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isLatest, messageId, resolvedTier])
+
+  return resolvedTier ? (
+    <span
+      data-testid="guanlan-auto-resolved-tier"
+      className="inline-flex h-5 items-center rounded-full border border-black/[0.08] bg-black/[0.025] px-2 text-[11px] font-medium text-[#666666]"
+    >
+      {formatGuanlanAutoResolvedBadge(resolvedTier)}
+    </span>
+  ) : null
 }
 
 export type GuanlanModelTierFocusReturn = {
