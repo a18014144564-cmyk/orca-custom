@@ -16,6 +16,8 @@ import type { FengshenUserContext } from './types'
 
 export const DEFAULT_ACTIVE_REVALIDATE_TTL_MS = 30_000
 
+export const DEFAULT_TRANSIENT_RETRY_DELAY_MS = 400
+
 export function isTransientRevalidationFailureReason(reason?: string): boolean {
   return reason === 'auth_gate_unreachable' || reason === 'auth_gate_unconfigured'
 }
@@ -48,6 +50,8 @@ export class UserActiveRevalidator {
   private readonly fetcher: LiveStatusFetcher | null
   private readonly onDeactivated?: (userId: number, reason: string) => Promise<void> | void
   private readonly nowFn: () => number
+  private readonly retryDelayMs: number
+  private readonly sleepFn: (ms: number) => Promise<void>
   private sweepTimer: ReturnType<typeof setInterval> | null = null
 
   constructor(options?: {
@@ -55,6 +59,8 @@ export class UserActiveRevalidator {
     fetcher?: LiveStatusFetcher | null
     onDeactivated?: (userId: number, reason: string) => Promise<void> | void
     nowFn?: () => number
+    retryDelayMs?: number
+    sleepFn?: (ms: number) => Promise<void>
   }) {
     const requested = options?.ttlMs ?? DEFAULT_ACTIVE_REVALIDATE_TTL_MS
     // R2 hard ceiling: cache TTL must NEVER exceed 30 seconds!
@@ -62,6 +68,10 @@ export class UserActiveRevalidator {
     this.fetcher = options?.fetcher ?? null
     this.onDeactivated = options?.onDeactivated
     this.nowFn = options?.nowFn ?? (() => Date.now())
+    const requestedRetryDelay = options?.retryDelayMs ?? DEFAULT_TRANSIENT_RETRY_DELAY_MS
+    this.retryDelayMs = Math.max(0, Math.min(2_000, requestedRetryDelay))
+    this.sleepFn =
+      options?.sleepFn ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
   }
 
   get maxTtlMs(): number {
@@ -91,9 +101,16 @@ export class UserActiveRevalidator {
       try {
         live = await this.fetcher(user.tenantId, user.userId)
       } catch {
-        // Phase 1 (P1-3) Fail-Closed: when auth-gate is unreachable / times out and there is no
-        // fresh (<=30s) cache entry, NEVER default to active:true.
-        return { active: false, reason: 'auth_gate_unreachable' }
+        try {
+          if (this.retryDelayMs > 0) {
+            await this.sleepFn(this.retryDelayMs)
+          }
+          live = await this.fetcher(user.tenantId, user.userId)
+        } catch {
+          // Phase 1 (P1-3) Fail-Closed: when auth-gate is unreachable / times out and there is no
+          // fresh (<=30s) cache entry, NEVER default to active:true.
+          return { active: false, reason: 'auth_gate_unreachable' }
+        }
       }
       this.cache.set(user.userId, { status: live, checkedAtMs: now })
     }
