@@ -11,6 +11,7 @@ import {
 import {
   DEFAULT_MAX_TOOL_OUTPUT_CHARS,
   RENDER_LOOP_GUARD_MARKER,
+  REPEATED_FAILURE_LOOP_GUARD_MARKER,
   SKILL_LOOP_GUARD_MARKER,
   sanitizeInferencePayloadToolOutputs,
   sanitizeToolOutputText
@@ -193,7 +194,7 @@ describe('tool-output-guard', () => {
     }
     const chatSummary = sanitizeInferencePayloadToolOutputs(chatPayload)
     expect(chatSummary).toEqual({ mutated: true, truncatedCount: 1, loopGuardHintsAdded: 1 })
-    const msgs = chatPayload.messages as Array<{ role: string; content: string }>
+    const msgs = chatPayload.messages as { role: string; content: string }[]
     expect(msgs[0].content).toBe(hugeRow)
     expect(msgs[1].content).toBe(hugeRow)
     expect(msgs[2].content.length).toBeLessThan(DEFAULT_MAX_TOOL_OUTPUT_CHARS)
@@ -214,7 +215,7 @@ describe('tool-output-guard', () => {
     }
     const respSummary = sanitizeInferencePayloadToolOutputs(respPayload)
     expect(respSummary).toEqual({ mutated: true, truncatedCount: 1, loopGuardHintsAdded: 1 })
-    const inputs = respPayload.input as Array<Record<string, unknown>>
+    const inputs = respPayload.input as Record<string, unknown>[]
     expect(inputs[0].content).toBe(hugeRow)
     expect(String(inputs[1].output).length).toBeLessThan(DEFAULT_MAX_TOOL_OUTPUT_CHARS)
     expect(String(inputs[2].output)).toContain(RENDER_LOOP_GUARD_MARKER)
@@ -234,7 +235,7 @@ describe('tool-output-guard', () => {
   it('wires tool output truncation and loop guard end-to-end inside LocalAiMeteringProxy', async () => {
     const root = mkdtempSync(join(tmpdir(), 'orca-tool-guard-'))
     cleanups.push(() => rmSync(root, { recursive: true, force: true }))
-    const forwardedBodies: Array<Record<string, unknown>> = []
+    const forwardedBodies: Record<string, unknown>[] = []
     const forward: UpstreamForwardFn = async (args) => {
       forwardedBodies.push(JSON.parse(args.body.toString('utf8')) as Record<string, unknown>)
       const resp: UpstreamForwardResponse = {
@@ -254,7 +255,7 @@ describe('tool-output-guard', () => {
     cleanups.push(() => proxy.stop())
     const user = makeUser()
     const { token } = proxy.mintUserToken(user)
-    const hugePsql = 'HEADER_LINE\n' + 'row_payload_value_1234567890\n'.repeat(800) + 'TAIL_LINE\n'
+    const hugePsql = `HEADER_LINE\n${'row_payload_value_1234567890\n'.repeat(800)}TAIL_LINE\n`
 
     const resp = await fetch(`${started.baseUrl}/v1/chat/completions`, {
       method: 'POST',
@@ -278,11 +279,90 @@ describe('tool-output-guard', () => {
     })
     expect(resp.status).toBe(200)
     expect(forwardedBodies).toHaveLength(1)
-    const sentMessages = forwardedBodies[0].messages as Array<{ role: string; content: string }>
+    const sentMessages = forwardedBodies[0].messages as { role: string; content: string }[]
     expect(sentMessages[1].content.length).toBeLessThan(DEFAULT_MAX_TOOL_OUTPUT_CHARS)
     expect(sentMessages[1].content).toContain('HEADER_LINE')
     expect(sentMessages[1].content).toContain('TAIL_LINE')
     expect(sentMessages[1].content).toContain('LIMIT')
     expect(sentMessages[2].content).toContain(RENDER_LOOP_GUARD_MARKER)
+  })
+
+  it('guards 3 consecutive identical tool errors or retries without capping distinct deep-dive steps', () => {
+    // 12 distinct SQL queries must pass with zero loop guard hints.
+    const deepDiveMessages: Record<string, unknown>[] = [{ role: 'user', content: '全面经营诊断' }]
+    for (let i = 1; i <= 12; i += 1) {
+      deepDiveMessages.push({
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          {
+            id: `deep_${i}`,
+            type: 'function',
+            function: { name: 'bash', arguments: JSON.stringify({ command: `psql -c "SELECT ${i}"` }) }
+          }
+        ]
+      })
+      deepDiveMessages.push({
+        role: 'tool',
+        tool_call_id: `deep_${i}`,
+        content: `row_count=${i * 10}`
+      })
+    }
+    expect(sanitizeInferencePayloadToolOutputs({ messages: deepDiveMessages })).toEqual({
+      mutated: false,
+      truncatedCount: 0,
+      loopGuardHintsAdded: 0
+    })
+
+    // 3 consecutive identical errors (even with slightly tweaked SQL text) trigger the hint once.
+    const retryMessages: Record<string, unknown>[] = [
+      { role: 'user', content: '查某张表' },
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'e1', type: 'function', function: { name: 'bash', arguments: '{"command":"SELECT * FROM missing_a"}' } },
+          { id: 'e2', type: 'function', function: { name: 'bash', arguments: '{"command":"SELECT * FROM missing_b"}' } },
+          { id: 'e3', type: 'function', function: { name: 'bash', arguments: '{"command":"SELECT * FROM missing_c"}' } }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'e1', content: 'ERROR: permission denied for view secret_x' },
+      { role: 'tool', tool_call_id: 'e2', content: 'ERROR: permission denied for view secret_x' },
+      { role: 'tool', tool_call_id: 'e3', content: 'ERROR: permission denied for view secret_x' }
+    ]
+    expect(sanitizeInferencePayloadToolOutputs({ messages: retryMessages })).toEqual({
+      mutated: true,
+      truncatedCount: 0,
+      loopGuardHintsAdded: 1
+    })
+    expect(String(retryMessages[2].content)).not.toContain(REPEATED_FAILURE_LOOP_GUARD_MARKER)
+    expect(String(retryMessages[3].content)).not.toContain(REPEATED_FAILURE_LOOP_GUARD_MARKER)
+    expect(String(retryMessages[4].content)).toContain(REPEATED_FAILURE_LOOP_GUARD_MARKER)
+
+    // Idempotent on subsequent request replay.
+    expect(sanitizeInferencePayloadToolOutputs({ messages: retryMessages })).toEqual({
+      mutated: false,
+      truncatedCount: 0,
+      loopGuardHintsAdded: 0
+    })
+
+    // Responses API: 3 identical command+output retries in a row trigger the hint on the latest item only.
+    const respInput: Record<string, unknown>[] = [
+      { role: 'user', content: '排查导出' },
+      { type: 'function_call', call_id: 'r1', name: 'bash', arguments: '{"command":"cat missing.csv"}' },
+      { type: 'function_call_output', call_id: 'r1', output: 'empty output' },
+      { type: 'function_call', call_id: 'r2', name: 'bash', arguments: '{"command":"cat missing.csv"}' },
+      { type: 'function_call_output', call_id: 'r2', output: 'empty output' },
+      { type: 'function_call', call_id: 'r3', name: 'bash', arguments: '{"command":"cat missing.csv"}' },
+      { type: 'function_call_output', call_id: 'r3', output: 'empty output' }
+    ]
+    expect(sanitizeInferencePayloadToolOutputs({ input: respInput })).toEqual({
+      mutated: true,
+      truncatedCount: 0,
+      loopGuardHintsAdded: 1
+    })
+    expect(String(respInput[2].output)).not.toContain(REPEATED_FAILURE_LOOP_GUARD_MARKER)
+    expect(String(respInput[4].output)).not.toContain(REPEATED_FAILURE_LOOP_GUARD_MARKER)
+    expect(String(respInput[6].output)).toContain(REPEATED_FAILURE_LOOP_GUARD_MARKER)
   })
 })
