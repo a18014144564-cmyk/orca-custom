@@ -49,12 +49,18 @@ function resolveCandidateUrl(
     (node.type === 'imageReference' || node.type === 'linkReference') && node.identifier
       ? getDefinitions().get(node.identifier.toUpperCase())
       : node.url
-  if (!rawUrl || !rawUrl.includes('workspace')) {
+  if (!rawUrl) {
     return undefined
   }
-  const route = routeNativeChatHref(rawUrl)
-  if (route.kind === 'file') {
-    return route.pathText
+  if (
+    rawUrl.includes('/workspace/') ||
+    rawUrl.startsWith('#orca-native-chat-file=') ||
+    rawUrl.startsWith('#orca-native-chat-file-path=')
+  ) {
+    const route = routeNativeChatHref(rawUrl)
+    if (route.kind === 'file') {
+      return route.pathText
+    }
   }
   return rawUrl
 }
