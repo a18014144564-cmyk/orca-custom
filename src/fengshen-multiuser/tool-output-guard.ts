@@ -6,6 +6,17 @@
  * passes the ASCII regex bundle gate cleanly.
  */
 
+import {
+  REPEATED_FAILURE_LOOP_GUARD_MARKER,
+  buildObservedOutcome,
+  collectToolCallsFromInput,
+  collectToolCallsFromMessages,
+  detectRepeatedFailureLoop,
+  type ObservedToolOutcome
+} from './repeated-tool-loop-guard'
+
+export { REPEATED_FAILURE_LOOP_GUARD_MARKER }
+
 export const DEFAULT_MAX_TOOL_OUTPUT_CHARS = 10_240
 export const DEFAULT_TOOL_OUTPUT_HEAD_CHARS = 6_000
 export const DEFAULT_TOOL_OUTPUT_TAIL_CHARS = 2_500
@@ -14,6 +25,12 @@ export const RENDER_LOOP_GUARD_MARKER =
   '【系统熔断提示：本次长图渲染失败且不可重试】'
 export const SKILL_LOOP_GUARD_MARKER =
   '【系统提示：技能检索工具异常，勿重复调用 skill 工具】'
+
+const ALL_GUARD_MARKERS = [
+  RENDER_LOOP_GUARD_MARKER,
+  SKILL_LOOP_GUARD_MARKER,
+  REPEATED_FAILURE_LOOP_GUARD_MARKER
+] as const
 
 const RENDER_LOOP_GUARD_HINT =
   `\n\n${RENDER_LOOP_GUARD_MARKER}` +
@@ -168,40 +185,22 @@ export function sanitizeToolOutputText(
   return { text, truncated, omittedChars, loopGuardAdded }
 }
 
-function sanitizeContentArray(
-  parts: unknown[],
+function applySanitize(
+  target: Record<string, unknown>,
+  key: 'text' | 'content' | 'output',
   options: ToolOutputGuardOptions | undefined,
   summary: PayloadToolOutputSanitizeSummary
 ): void {
-  for (const part of parts) {
-    if (!isPlainObject(part)) {
-      continue
-    }
-    if (typeof part.text === 'string') {
-      const res = sanitizeToolOutputText(part.text, options)
-      if (res.truncated || res.loopGuardAdded) {
-        part.text = res.text
-        summary.mutated = true
-        if (res.truncated) {
-          summary.truncatedCount += 1
-        }
-        if (res.loopGuardAdded) {
-          summary.loopGuardHintsAdded += 1
-        }
-      }
-    } else if (typeof part.content === 'string') {
-      const res = sanitizeToolOutputText(part.content, options)
-      if (res.truncated || res.loopGuardAdded) {
-        part.content = res.text
-        summary.mutated = true
-        if (res.truncated) {
-          summary.truncatedCount += 1
-        }
-        if (res.loopGuardAdded) {
-          summary.loopGuardHintsAdded += 1
-        }
-      }
-    }
+  const val = target[key]
+  if (typeof val !== 'string') {
+    return
+  }
+  const res = sanitizeToolOutputText(val, options)
+  if (res.truncated || res.loopGuardAdded) {
+    target[key] = res.text
+    summary.mutated = true
+    summary.truncatedCount += res.truncated ? 1 : 0
+    summary.loopGuardHintsAdded += res.loopGuardAdded ? 1 : 0
   }
 }
 
@@ -213,83 +212,22 @@ function sanitizeTextField(
 ): void {
   const val = container[field]
   if (typeof val === 'string') {
-    const res = sanitizeToolOutputText(val, options)
-    if (res.truncated || res.loopGuardAdded) {
-      container[field] = res.text
-      summary.mutated = true
-      if (res.truncated) {
-        summary.truncatedCount += 1
-      }
-      if (res.loopGuardAdded) {
-        summary.loopGuardHintsAdded += 1
-      }
-    }
+    applySanitize(container, field, options, summary)
     return
   }
-  if (Array.isArray(val)) {
-    sanitizeContentArray(val, options, summary)
+  if (!Array.isArray(val)) {
+    return
   }
-}
-
-function collectToolNamesFromMessages(messages: unknown[]): Map<string, string> {
-  const map = new Map<string, string>()
-  for (const msg of messages) {
-    if (!isPlainObject(msg)) {
+  for (const part of val) {
+    if (!isPlainObject(part)) {
       continue
     }
-    const role = typeof msg.role === 'string' ? msg.role.trim().toLowerCase() : ''
-    if (role !== 'assistant') {
-      continue
-    }
-    if (Array.isArray(msg.tool_calls)) {
-      for (const tc of msg.tool_calls) {
-        if (!isPlainObject(tc) || typeof tc.id !== 'string') {
-          continue
-        }
-        const fn = tc.function
-        if (isPlainObject(fn) && typeof fn.name === 'string' && fn.name.trim()) {
-          map.set(tc.id, fn.name.trim())
-        }
-      }
-    }
-    if (Array.isArray(msg.content)) {
-      for (const block of msg.content) {
-        if (
-          isPlainObject(block) &&
-          block.type === 'tool_use' &&
-          typeof block.id === 'string' &&
-          typeof block.name === 'string' &&
-          block.name.trim()
-        ) {
-          map.set(block.id, block.name.trim())
-        }
-      }
+    if (typeof part.text === 'string') {
+      applySanitize(part, 'text', options, summary)
+    } else if (typeof part.content === 'string') {
+      applySanitize(part, 'content', options, summary)
     }
   }
-  return map
-}
-
-function collectToolNamesFromInput(input: unknown[]): Map<string, string> {
-  const map = new Map<string, string>()
-  for (const item of input) {
-    if (!isPlainObject(item)) {
-      continue
-    }
-    const itemType = typeof item.type === 'string' ? item.type.trim().toLowerCase() : ''
-    if (itemType !== 'function_call' && itemType !== 'tool_use') {
-      continue
-    }
-    const callId =
-      typeof item.call_id === 'string'
-        ? item.call_id
-        : typeof item.id === 'string'
-          ? item.id
-          : ''
-    if (callId && typeof item.name === 'string' && item.name.trim()) {
-      map.set(callId, item.name.trim())
-    }
-  }
-  return map
 }
 
 function withToolName(
@@ -306,18 +244,44 @@ function withToolName(
  * Sanitizes tool outputs in-place inside OpenAI Chat Completions (`messages`) and
  * Responses API (`input`) JSON payloads before upstream forwarding.
  */
+function sanitizeAndRecord(
+  container: Record<string, unknown>,
+  field: 'content' | 'output',
+  name: string | undefined,
+  argsKey: string | undefined,
+  options: ToolOutputGuardOptions | undefined,
+  summary: PayloadToolOutputSanitizeSummary,
+  outcomes: ObservedToolOutcome[]
+): void {
+  sanitizeTextField(container, field, withToolName(options, name), summary)
+  outcomes.push(
+    buildObservedOutcome({
+      container,
+      field,
+      name: name ?? '',
+      argsKey: argsKey ?? '',
+      isErrorFlag: container.is_error === true,
+      markers: ALL_GUARD_MARKERS
+    })
+  )
+}
+
+function finalizeOutcomes(outcomes: ObservedToolOutcome[], summary: PayloadToolOutputSanitizeSummary): void {
+  if (detectRepeatedFailureLoop(outcomes)) {
+    summary.mutated = true
+    summary.loopGuardHintsAdded += 1
+  }
+}
+
 export function sanitizeInferencePayloadToolOutputs(
   payload: Record<string, unknown>,
   options?: ToolOutputGuardOptions
 ): PayloadToolOutputSanitizeSummary {
-  const summary: PayloadToolOutputSanitizeSummary = {
-    mutated: false,
-    truncatedCount: 0,
-    loopGuardHintsAdded: 0
-  }
+  const summary: PayloadToolOutputSanitizeSummary = { mutated: false, truncatedCount: 0, loopGuardHintsAdded: 0 }
 
   if (Array.isArray(payload.messages)) {
-    const toolNames = collectToolNamesFromMessages(payload.messages)
+    const toolCalls = collectToolCallsFromMessages(payload.messages)
+    const turnOutcomes: ObservedToolOutcome[] = []
     for (const msg of payload.messages) {
       if (!isPlainObject(msg)) {
         continue
@@ -325,45 +289,48 @@ export function sanitizeInferencePayloadToolOutputs(
       const role = typeof msg.role === 'string' ? msg.role.trim().toLowerCase() : ''
       if (role === 'tool') {
         const directName = typeof msg.name === 'string' && msg.name.trim() ? msg.name.trim() : undefined
-        const callId = typeof msg.tool_call_id === 'string' ? msg.tool_call_id : ''
-        const resolvedName = directName ?? (callId ? toolNames.get(callId) : undefined)
-        sanitizeTextField(msg, 'content', withToolName(options, resolvedName), summary)
+        const meta = typeof msg.tool_call_id === 'string' ? toolCalls.get(msg.tool_call_id) : undefined
+        sanitizeAndRecord(msg, 'content', directName ?? meta?.name, meta?.argsKey, options, summary, turnOutcomes)
       } else if (role === 'user' && Array.isArray(msg.content)) {
+        let hasToolResult = false
         for (const block of msg.content) {
           if (isPlainObject(block) && block.type === 'tool_result') {
-            const callId = typeof block.tool_use_id === 'string' ? block.tool_use_id : ''
-            const resolvedName = callId ? toolNames.get(callId) : undefined
-            sanitizeTextField(block, 'content', withToolName(options, resolvedName), summary)
+            hasToolResult = true
+            const meta = typeof block.tool_use_id === 'string' ? toolCalls.get(block.tool_use_id) : undefined
+            sanitizeAndRecord(block, 'content', meta?.name, meta?.argsKey, options, summary, turnOutcomes)
           }
         }
+        if (!hasToolResult) {
+          turnOutcomes.length = 0
+        }
+      } else if (role === 'user') {
+        turnOutcomes.length = 0
       }
     }
+    finalizeOutcomes(turnOutcomes, summary)
   }
 
   if (Array.isArray(payload.input)) {
-    const toolNames = collectToolNamesFromInput(payload.input)
+    const toolCalls = collectToolCallsFromInput(payload.input)
+    const turnOutcomes: ObservedToolOutcome[] = []
     for (const item of payload.input) {
       if (!isPlainObject(item)) {
         continue
       }
       const itemType = typeof item.type === 'string' ? item.type.trim().toLowerCase() : ''
+      if (typeof item.role === 'string' && item.role.trim().toLowerCase() === 'user' && itemType !== 'tool_result') {
+        turnOutcomes.length = 0
+        continue
+      }
       if (itemType === 'function_call_output' || itemType === 'tool_result') {
         const directName = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : undefined
-        const callId =
-          typeof item.call_id === 'string'
-            ? item.call_id
-            : typeof item.tool_use_id === 'string'
-              ? item.tool_use_id
-              : ''
-        const resolvedName = directName ?? (callId ? toolNames.get(callId) : undefined)
-        sanitizeTextField(
-          item,
-          itemType === 'function_call_output' ? 'output' : 'content',
-          withToolName(options, resolvedName),
-          summary
-        )
+        const callId = typeof item.call_id === 'string' ? item.call_id : typeof item.tool_use_id === 'string' ? item.tool_use_id : ''
+        const meta = callId ? toolCalls.get(callId) : undefined
+        const field = itemType === 'function_call_output' ? 'output' : 'content'
+        sanitizeAndRecord(item, field, directName ?? meta?.name, meta?.argsKey, options, summary, turnOutcomes)
       }
     }
+    finalizeOutcomes(turnOutcomes, summary)
   }
 
   return summary
