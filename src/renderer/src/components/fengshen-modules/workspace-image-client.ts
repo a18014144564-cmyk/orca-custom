@@ -117,31 +117,50 @@ export function isManagedWorkspacePathLike(raw: string | undefined): boolean {
 }
 
 export function normalizeManagedWorkspaceImagePath(raw: string | undefined): string | null {
-  if (!raw) {
+  const trimmed = raw?.trim() ?? ''
+  if (!trimmed || trimmed.length > 2048) {
     return null
   }
-  const candidate = stripWorkspaceScheme(raw)
   if (
-    !candidate.startsWith('/workspace/') ||
-    candidate.length > 2048 ||
-    candidate.includes('\0') ||
-    candidate.includes('\\') ||
-    candidate.includes('?') ||
-    candidate.includes('#') ||
-    CONTROL_CHAR_RE.test(candidate)
+    trimmed.includes('\0') ||
+    trimmed.includes('\\') ||
+    trimmed.includes('?') ||
+    trimmed.includes('#') ||
+    CONTROL_CHAR_RE.test(trimmed) ||
+    /\s/.test(trimmed)
   ) {
     return null
   }
-  const relative = candidate.slice('/workspace/'.length)
-  if (!relative || relative.startsWith('/') || relative.endsWith('/')) {
+  const candidate = stripWorkspaceScheme(trimmed)
+  let relative: string
+  if (candidate.startsWith('/workspace/')) {
+    relative = candidate.slice('/workspace/'.length)
+  } else {
+    if (candidate.startsWith('/') || candidate.includes(':')) {
+      return null
+    }
+    relative = candidate.startsWith('./') ? candidate.slice(2) : candidate
+  }
+  if (
+    !relative ||
+    relative.startsWith('/') ||
+    relative.endsWith('/') ||
+    relative.includes('//')
+  ) {
     return null
   }
   const segments = relative.split('/')
-  if (segments.length > 16) {
+  if (segments.length === 0 || segments.length > 16) {
     return null
   }
   for (const segment of segments) {
-    if (!segment || segment === '.' || segment === '..' || segment.startsWith('.')) {
+    if (
+      !segment ||
+      segment === '.' ||
+      segment === '..' ||
+      segment.startsWith('.') ||
+      segment.includes(':')
+    ) {
       return null
     }
   }
@@ -154,7 +173,12 @@ export function normalizeManagedWorkspaceImagePath(raw: string | undefined): str
 
 export function sanitizeWorkspaceImageCaption(alt: string | undefined): string {
   const trimmed = alt?.trim() ?? ''
-  if (!trimmed || trimmed.includes('/workspace/') || isManagedWorkspacePathLike(trimmed)) {
+  if (
+    !trimmed ||
+    trimmed.includes('/workspace/') ||
+    isManagedWorkspacePathLike(trimmed) ||
+    normalizeManagedWorkspaceImagePath(trimmed) !== null
+  ) {
     return DEFAULT_IMAGE_CAPTION
   }
   return trimmed

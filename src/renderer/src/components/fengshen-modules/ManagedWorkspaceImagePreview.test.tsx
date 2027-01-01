@@ -3,7 +3,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NativeChatMarkdown } from '../native-chat/markdown/NativeChatMarkdown'
 import { readFengshenWorkspaceImageChunk } from './fengshen-rpc-client'
-import { clearWorkspaceImageCacheForTest } from './workspace-image-client'
+import {
+  clearWorkspaceImageCacheForTest,
+  normalizeManagedWorkspaceImagePath,
+  sanitizeWorkspaceImageCaption
+} from './workspace-image-client'
 
 vi.mock('./fengshen-rpc-client', () => ({
   readFengshenWorkspaceImageChunk: vi.fn()
@@ -408,5 +412,181 @@ describe('Managed chat workspace image preview', () => {
     expect(readChunkMock.mock.calls.map(([arg]) => arg.path)).not.toContain(
       '/workspace/charts/queued-cancel.png'
     )
+  })
+
+  it('renders relative workspace image paths and links by normalizing them to /workspace with Chinese captions', async () => {
+    readChunkMock.mockImplementation(async ({ path }) => {
+      const name = path.split('/').at(-1) ?? 'image.png'
+      const mimeType = name.endsWith('.webp')
+        ? 'image/webp'
+        : name.endsWith('.jpg')
+          ? 'image/jpeg'
+          : 'image/png'
+      return makeChunkResponse(path, name, mimeType)
+    })
+
+    const markdown = [
+      '![月度经营诊断长图](pretty-report-output/monthly-diagnosis-20270102.png)',
+      '',
+      '![经营总览](./pretty-report-output/overview.webp)',
+      '',
+      '[查看图表](charts/summary.jpg)'
+    ].join('\n')
+
+    const { container } = render(<NativeChatMarkdown variant="document" content={markdown} />)
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('img')).toHaveLength(3)
+    })
+
+    expect(readChunkMock.mock.calls.map(([arg]) => arg.path)).toEqual([
+      '/workspace/pretty-report-output/monthly-diagnosis-20270102.png',
+      '/workspace/pretty-report-output/overview.webp',
+      '/workspace/charts/summary.jpg'
+    ])
+    expect(
+      screen.getByRole('img', { name: '月度经营诊断长图' }).getAttribute('src')
+    ).toMatch(/^blob:guanlan-test-/)
+    expect(screen.getByRole('img', { name: '经营总览' }).getAttribute('src')).toMatch(
+      /^blob:guanlan-test-/
+    )
+    expect(screen.getByRole('img', { name: '查看图表' }).getAttribute('src')).toMatch(
+      /^blob:guanlan-test-/
+    )
+    expect(container.textContent).not.toContain('/workspace/')
+    expect(container.textContent).not.toContain('pretty-report-output')
+    expect(container.textContent).not.toContain('charts/summary.jpg')
+  })
+
+  it('normalizeManagedWorkspaceImagePath keeps explicit workspace forms and accepts safe relative paths', () => {
+    expect(normalizeManagedWorkspaceImagePath('/workspace/charts/daily.webp')).toBe(
+      '/workspace/charts/daily.webp'
+    )
+    expect(normalizeManagedWorkspaceImagePath('file:///workspace/charts/daily.webp')).toBe(
+      '/workspace/charts/daily.webp'
+    )
+    expect(normalizeManagedWorkspaceImagePath('sandbox:/workspace/charts/daily.webp')).toBe(
+      '/workspace/charts/daily.webp'
+    )
+    expect(
+      normalizeManagedWorkspaceImagePath('pretty-report-output/monthly-diagnosis-20270102.png')
+    ).toBe('/workspace/pretty-report-output/monthly-diagnosis-20270102.png')
+    expect(
+      normalizeManagedWorkspaceImagePath('./pretty-report-output/monthly-diagnosis-20270102.png')
+    ).toBe('/workspace/pretty-report-output/monthly-diagnosis-20270102.png')
+    expect(normalizeManagedWorkspaceImagePath('charts/daily.webp')).toBe('/workspace/charts/daily.webp')
+    expect(normalizeManagedWorkspaceImagePath('report.png')).toBe('/workspace/report.png')
+    expect(normalizeManagedWorkspaceImagePath('REPORT.PNG')).toBe('/workspace/REPORT.PNG')
+  })
+
+  it('normalizeManagedWorkspaceImagePath rejects traversal, schemes, site-root paths and unsafe names', () => {
+    const rejected: (string | undefined)[] = [
+      undefined,
+      '',
+      '   ',
+      '../secret.png',
+      'pretty-report-output/../secret.png',
+      './../a.png',
+      '././a.png',
+      'pretty-report-output\\a.png',
+      '..\\a.png',
+      'https://example.com/a.png',
+      'http://example.com/a.png',
+      'data:image/png;base64,abc.png',
+      'javascript:alert(1).png',
+      'file:///etc/passwd.png',
+      'file://pretty-report-output/a.png',
+      'blob:https://example.com/a.png',
+      'ftp://example.com/a.png',
+      'C:/a.png',
+      '//cdn.example.com/a.png',
+      'pretty-report-output//a.png',
+      '/orca/assets/logo.png',
+      '/etc/passwd.png',
+      'pretty-report-output/a.svg',
+      'pretty-report-output/a.html',
+      'pretty-report-output/a.js',
+      '.hidden/a.png',
+      'pretty-report-output/.secret.png',
+      '.env.png',
+      'pretty-report-output/a.png?token=1',
+      'pretty-report-output/a.png#hash',
+      'pretty-report-output/a\nb.png',
+      'pretty-report-output/a\tb.png',
+      'pretty-report-output/a.png/',
+      './',
+      '/workspace/',
+      '/workspace/../secret.png',
+      `${'a'.repeat(2049)}.png`
+    ]
+    for (const raw of rejected) {
+      expect(normalizeManagedWorkspaceImagePath(raw)).toBeNull()
+    }
+  })
+
+  it('sanitizeWorkspaceImageCaption keeps Chinese alt text but falls back for path-like alts', () => {
+    expect(sanitizeWorkspaceImageCaption('月度经营诊断长图')).toBe('月度经营诊断长图')
+    expect(
+      sanitizeWorkspaceImageCaption('pretty-report-output/monthly-diagnosis-20270102.png')
+    ).toBe('经营报表图片')
+    expect(sanitizeWorkspaceImageCaption('./charts/daily.webp')).toBe('经营报表图片')
+    expect(sanitizeWorkspaceImageCaption('/workspace/charts/daily.webp')).toBe('经营报表图片')
+    expect(sanitizeWorkspaceImageCaption(undefined)).toBe('经营报表图片')
+  })
+
+  it('does not fetch or hijack unsafe relative, site-root or external image targets in markdown', () => {
+    const markdown = [
+      '![越界](../secret.png)',
+      '![嵌套越界](pretty-report-output/../secret.png)',
+      '![前导越界](./../a.png)',
+      '![反斜杠](pretty-report-output\\\\a.png)',
+      '![外链](https://example.com/a.png)',
+      '![协议](file:///etc/passwd.png)',
+      '![双斜杠](//cdn.example.com/a.png)',
+      '![站内双斜杠](pretty-report-output//a.png)',
+      '![站点根](/orca/assets/logo.png)',
+      '![系统路径](/etc/passwd.png)',
+      '![隐藏目录](.hidden/a.png)',
+      '![隐藏文件](pretty-report-output/.secret.png)',
+      '![查询串](pretty-report-output/a.png?token=1)',
+      '![锚点](pretty-report-output/a.png#hash)',
+      '![矢量](pretty-report-output/a.svg)',
+      '![网页](pretty-report-output/a.html)',
+      '[外链链接](https://example.com/a.png)'
+    ].join('\n\n')
+
+    const { container } = render(<NativeChatMarkdown variant="document" content={markdown} />)
+
+    expect(readChunkMock).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '下载图片' })).toBeNull()
+    expect(
+      container.querySelectorAll('a[href="https://example.com/a.png"]').length
+    ).toBeGreaterThan(0)
+  })
+
+  it('keeps plain relative filenames in text and inline code untouched', () => {
+    const { container } = render(
+      <NativeChatMarkdown
+        variant="document"
+        content="正文提到 report.png 与 `charts/daily.webp`，不应变成图片卡片。"
+      />
+    )
+    expect(readChunkMock).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('report.png')
+    expect(container.textContent).toContain('charts/daily.webp')
+  })
+
+  it('does not intercept relative workspace image paths in standalone desktop mode', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '0')
+    const { container } = render(
+      <NativeChatMarkdown
+        variant="document"
+        content="![相对路径图](pretty-report-output/desktop-relative.png)"
+      />
+    )
+    expect(readChunkMock).not.toHaveBeenCalled()
+    expect(container.querySelector('[data-guanlan-workspace-image-card="true"]')).toBeNull()
+    expect(container.querySelector('[data-guanlan-workspace-image-state]')).toBeNull()
+    expect(container.textContent).toContain('相对路径图')
   })
 })
