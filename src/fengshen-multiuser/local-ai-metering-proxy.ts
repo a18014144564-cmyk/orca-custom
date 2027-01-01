@@ -10,6 +10,7 @@ import {
   tierToModelKey,
   type GuanlanResolvedTier
 } from './auto-model-router'
+import { isTransientRevalidationFailureReason } from './active-user-revalidator'
 import type { DailyTokenQuotaGuard, UsageModelTier } from './concurrency-and-quota'
 import { sanitizeInferencePayloadToolOutputs } from './tool-output-guard'
 import {
@@ -926,6 +927,15 @@ export class LocalAiMeteringProxy {
     if (this.options.checkUserActive) {
       const status = await this.options.checkUserActive(rec.user)
       if (!status.active) {
+        if (isTransientRevalidationFailureReason(status.reason)) {
+          sendJson(res, 503, {
+            ok: false,
+            code: 'service_unavailable',
+            reason: status.reason,
+            error: '身份状态核验服务短暂不可用，请稍后重试。'
+          })
+          return null
+        }
         this.revokeUserTokens(rec.user.userId)
         sendJson(res, 403, {
           ok: false,
