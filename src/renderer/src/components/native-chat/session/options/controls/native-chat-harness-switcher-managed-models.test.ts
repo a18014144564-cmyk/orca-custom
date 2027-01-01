@@ -17,10 +17,12 @@ const SHUFFLED_IDS = [
   'openai/gpt-4',
   'tenant/guanlan-ultra',
   'tenant/guanlan-simple',
-  'tenant/custom-extra'
+  'tenant/custom-extra',
+  'tenant/guanlan-auto'
 ] as const
 
 const ORDERED_TENANT_IDS = [
+  'tenant/guanlan-auto',
   'tenant/guanlan-simple',
   'tenant/guanlan-pro',
   'tenant/guanlan-ultra',
@@ -46,14 +48,14 @@ describe('managed web client', () => {
     managedWebClientMock.mockReturnValue(true)
   })
 
-  it('filters non-tenant choices and orders the guanlan tiers simple → pro → ultra', () => {
+  it('filters non-tenant choices and orders the guanlan tiers auto → simple → pro → ultra', () => {
     const choices = choicesWithValues(SHUFFLED_IDS)
     expect(managedWebModelChoices(choices).map((choice) => choice.value)).toEqual(
       ORDERED_TENANT_IDS
     )
   })
 
-  it('filters non-tenant catalog models and orders the guanlan tiers simple → pro → ultra', () => {
+  it('filters non-tenant catalog models and orders the guanlan tiers auto → simple → pro → ultra', () => {
     const entries = [entryWithModelIds(SHUFFLED_IDS)]
     expect(modelIdsOf(managedWebHarnessEntries(entries)[0])).toEqual(ORDERED_TENANT_IDS)
   })

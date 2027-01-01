@@ -68,10 +68,10 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
     resetManagedAdvisorChatPrefetchForTest()
   })
 
-  it('默认选中简单档位，发送提问时透传该档位', async () => {
+  it('默认选中自动档位，发送提问时透传该档位', async () => {
     render(<ManagedAdvisorChatSurface />)
     const trigger = screen.getByRole('button', { name: '选择参谋模式' })
-    expect(trigger.textContent).toContain('观澜 · 简单')
+    expect(trigger.textContent).toContain('观澜 · 自动')
     fireEvent.change(screen.getByLabelText('经营提问'), { target: { value: '今天整体盈亏如何' } })
     fireEvent.click(screen.getByRole('button', { name: '发送提问' }))
     await waitFor(() => expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1))
@@ -80,36 +80,45 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
       'opencode',
       expect.objectContaining({
         prompt: '今天整体盈亏如何',
-        launchOptions: { model: 'tenant/guanlan-simple' }
+        launchOptions: { model: 'tenant/guanlan-auto' }
       })
     )
   })
 
-  it('展开菜单仅显示中文三档，切换为高级后发送透传对应档位', async () => {
+  it.each([
+    ['简单', 'tenant/guanlan-simple'],
+    ['高级', 'tenant/guanlan-pro'],
+    ['旗舰', 'tenant/guanlan-ultra']
+  ])('展开菜单自动档排首位并选中，切换为%s后发送透传所选档位', async (name, model) => {
     render(<ManagedAdvisorChatSurface />)
     const trigger = screen.getByRole('button', { name: '选择参谋模式' })
     fireEvent.click(trigger)
     const items = screen.getAllByRole('menuitemradio')
-    expect(items).toHaveLength(3)
+    expect(items).toEqual(
+      [/^自动/, /^简单/, /^高级/, /^旗舰/].map((pattern) =>
+        screen.getByRole('menuitemradio', { name: pattern })
+      )
+    )
+    expect(items.map((item) => item.getAttribute('aria-checked'))).toEqual([
+      'true',
+      'false',
+      'false',
+      'false'
+    ])
+    expect(screen.getByText('按问题难易自动匹配简单、高级或旗舰')).toBeTruthy()
     expect(screen.getByText('日常查数、快速汇总与简单问答')).toBeTruthy()
     expect(screen.getByText('盈亏归因、多表对比与常规经营分析')).toBeTruthy()
     expect(screen.getByText('复杂经营诊断、策略推演与深度方案')).toBeTruthy()
-    expect(items[0].getAttribute('aria-checked')).toBe('true')
-    expect(items[1].getAttribute('aria-checked')).toBe('false')
-    expect(items[2].getAttribute('aria-checked')).toBe('false')
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /^高级/ }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }))
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(trigger.textContent).toContain('观澜 · 高级')
+    expect(trigger.textContent).toContain(`观澜 · ${name}`)
     fireEvent.change(screen.getByLabelText('经营提问'), { target: { value: '本周成本偏差大吗' } })
     fireEvent.click(screen.getByRole('button', { name: '发送提问' }))
     await waitFor(() => expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(1))
     expect(startStructuredAgentLaunch).toHaveBeenCalledWith(
       FLOATING_TERMINAL_WORKTREE_ID,
       'opencode',
-      expect.objectContaining({
-        prompt: '本周成本偏差大吗',
-        launchOptions: { model: 'tenant/guanlan-pro' }
-      })
+      expect.objectContaining({ prompt: '本周成本偏差大吗', launchOptions: { model } })
     )
   })
 
@@ -156,7 +165,7 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger))
   })
 
-  it('未传档位或档位为空白时均回退到简单档位', async () => {
+  it('未传档位或档位为空白时均回退到自动档位', async () => {
     await startNewManagedAdvisorChat({ prompt: '测试' })
     await startNewManagedAdvisorChat({ prompt: '测试', model: '   ' })
     expect(startStructuredAgentLaunch).toHaveBeenCalledTimes(2)
@@ -164,13 +173,13 @@ describe('ManagedAdvisorChatSurface 模型档位选择', () => {
       1,
       FLOATING_TERMINAL_WORKTREE_ID,
       'opencode',
-      expect.objectContaining({ launchOptions: { model: 'tenant/guanlan-simple' } })
+      expect.objectContaining({ launchOptions: { model: 'tenant/guanlan-auto' } })
     )
     expect(startStructuredAgentLaunch).toHaveBeenNthCalledWith(
       2,
       FLOATING_TERMINAL_WORKTREE_ID,
       'opencode',
-      expect.objectContaining({ launchOptions: { model: 'tenant/guanlan-simple' } })
+      expect.objectContaining({ launchOptions: { model: 'tenant/guanlan-auto' } })
     )
   })
 })

@@ -31,6 +31,7 @@ import {
   GuanlanTurnAnalysisContext
 } from '../../../fengshen-modules/GuanlanAnalysisProgressCard'
 import { ManagedChatBroadcastAction } from '../../../fengshen-modules/ChatBroadcastDialog'
+import { GuanlanAutoResolvedTierBadge } from '../../../fengshen-modules/GuanlanModelTierSelect'
 import { sanitizeManagedAssistantText } from '../../managed-web-whitelabel'
 
 function messageIsStreaming(
@@ -164,11 +165,14 @@ export function NativeChatAssistantMessageRow({
           timestamp={message.timestamp}
           onScrollToTop={scrollToTop}
           action={
-            fork || (managed && message.role === 'assistant' && shownWords.length > 0) ? (
+            fork || (managed && message.role === 'assistant') ? (
               <>
                 {fork ? <NativeChatForkAction itemId={message.id} fork={fork} /> : null}
                 {managed && message.role === 'assistant' && shownWords.length > 0 ? (
                   <ManagedChatBroadcastAction markdown={shownWords} />
+                ) : null}
+                {managed && message.role === 'assistant' ? (
+                  <GuanlanAutoResolvedTierBadge messageId={message.id} isLatest={latestResponse} />
                 ) : null}
               </>
             ) : null

@@ -11,11 +11,20 @@ import {
   GuanlanModelTierPicker,
   resolveGuanlanTierFromOption,
   choiceTier,
-  noChoices
+  noChoices,
+  setActiveGuanlanModelTier
 } from './GuanlanModelTierSelect'
 import { isManagedWebClient } from './guanlan-analysis-steps'
 
-export { GuanlanModelTierPicker, resolveGuanlanTierFromOption } from './GuanlanModelTierSelect'
+export {
+  GuanlanAutoResolvedTierBadge,
+  GuanlanModelTierPicker,
+  formatGuanlanAutoResolvedBadge,
+  recordGuanlanAutoResolvedTier,
+  resetGuanlanAutoResolvedTierForTest,
+  resolveGuanlanTierFromOption,
+  setActiveGuanlanModelTier
+} from './GuanlanModelTierSelect'
 export { isManagedWebClient } from './guanlan-analysis-steps'
 
 type PendingPick = { id: string; value?: SessionOptionValue }
@@ -56,6 +65,13 @@ export function ManagedSessionModelTierPicker({
   const selectedValue = kind.type === 'select' ? kind.currentValue : undefined
   const currentValue =
     (pending.has(model.id) ? selectedValue : model.fallbackModel) ?? selectedValue
+  const resolvedTier = resolveGuanlanTierFromOption(currentValue, choices)
+  useEffect(() => {
+    if (isManagedWebClient()) {
+      setActiveGuanlanModelTier(resolvedTier)
+    }
+  }, [resolvedTier])
+
   const canOpen =
     kind.type === 'select' &&
     model.settable &&
@@ -82,7 +98,7 @@ export function ManagedSessionModelTierPicker({
 
   return (
     <GuanlanModelTierPicker
-      value={resolveGuanlanTierFromOption(currentValue, choices)}
+      value={resolvedTier}
       open={open}
       disabled={!canOpen}
       onOpenChange={setOpen}
@@ -90,6 +106,9 @@ export function ManagedSessionModelTierPicker({
       onSelect={(tier) => {
         if (!canOpen) {
           return
+        }
+        if (isManagedWebClient()) {
+          setActiveGuanlanModelTier(tier)
         }
         const matching = choices.filter((choice) => choiceTier(choice)?.value === tier)
         const value =
