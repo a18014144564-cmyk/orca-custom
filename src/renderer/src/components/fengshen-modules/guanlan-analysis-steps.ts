@@ -11,6 +11,8 @@ export type ManagedAnalysisStep = {
   id: string
   label: string
   status: 'completed' | 'running' | 'pending'
+  kind?: 'plan' | 'tool'
+  count?: number
 }
 
 export function normalizeAnalysisStepLabel(
@@ -209,7 +211,10 @@ export function buildManagedAnalysisSteps(
 ): ManagedAnalysisStep[] {
   const groups: ManagedAnalysisStep[][] = []
   const planGroups = new Map<string, number>()
-  let previousTool: ManagedAnalysisStep | undefined
+  const toolBuckets = new Map<
+    string,
+    { step: ManagedAnalysisStep; running: boolean; completed: boolean }
+  >()
   let reasoning = false
   for (const message of messages) {
     reasoning ||= message.role === 'reasoning'
@@ -235,23 +240,39 @@ export function buildManagedAnalysisSteps(
                   {
                     id: `${plan}:${itemIndex}`,
                     label: sanitizePlanStepLabel(label),
-                    status: planStatus(entry?.status)
+                    status: planStatus(entry?.status),
+                    kind: 'plan' as const
                   }
                 ]
               : []
           })
-          previousTool = undefined
         }
         continue
       }
       const label = translateToolCallToBusinessStep(block)
       const status = toolStatus(block.state, isWorking)
-      if (previousTool?.label === label) {
-        previousTool.status = status === 'pending' ? previousTool.status : status
+      const key = normalizeAnalysisStepLabel(label, 'completed')
+      const bucket = toolBuckets.get(key)
+      if (bucket) {
+        bucket.running ||= status === 'running'
+        bucket.completed ||= status === 'completed'
+        bucket.step.count = (bucket.step.count ?? 1) + 1
+        bucket.step.status = bucket.running ? 'running' : bucket.completed ? 'completed' : 'pending'
+        bucket.step.label = bucket.running ? label : key
       } else if (block.callId != null) {
-        const step = { id: block.callId, label, status }
+        const step: ManagedAnalysisStep = {
+          id: block.callId,
+          label,
+          status,
+          kind: 'tool',
+          count: 1
+        }
+        toolBuckets.set(key, {
+          step,
+          running: status === 'running',
+          completed: status === 'completed'
+        })
         groups.push([step])
-        previousTool = step
       }
     }
   }
