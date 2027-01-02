@@ -699,10 +699,10 @@ describe('对话分析进度卡片', () => {
     const steps = buildManagedAnalysisSteps(interleaved, { isWorking: true })
     expect(steps.filter((s) => s.kind === 'plan')).toHaveLength(3)
     expect(steps.filter((s) => s.kind === 'tool')).toMatchObject([
-      { label: '查询相关经营数据', status: 'completed', count: 2 },
-      { label: '计算并核对指标波动原因', status: 'completed', count: 1 },
-      { label: '正在核对账单与费用明细', status: 'running', count: 3 },
-      { label: '核对最新经营同步状态', status: 'completed', count: 1 }
+      { label: '查询相关经营数据', status: 'completed', count: 2, completedCount: 2 },
+      { label: '计算并核对指标波动原因', status: 'completed', count: 1, completedCount: 1 },
+      { label: '正在核对账单与费用明细', status: 'running', count: 3, completedCount: 2 },
+      { label: '核对最新经营同步状态', status: 'completed', count: 1, completedCount: 1 }
     ])
     const doneSteps = buildManagedAnalysisSteps(
       [
@@ -715,8 +715,24 @@ describe('对话分析进度卡片', () => {
       { isWorking: true }
     )
     expect(doneSteps.filter((s) => s.kind === 'tool')).toMatchObject([
-      { label: '正在核对账单与费用明细', status: 'running', count: 2 }
+      { label: '正在核对账单与费用明细', status: 'running', count: 2, completedCount: 1 }
     ])
+    const mixedMessages = [
+      interleaved[0],
+      message('mixed-calls', [
+        tool('bill', {}, 'completed', 'call_1'),
+        tool('bill', {}, 'completed', 'call_2'),
+        tool('bill', {}, 'running', 'call_3')
+      ])
+    ]
+    const mixedSlot = rowSlot(mixedMessages[0], { status: turnStatus(Date.now()) })
+    render(<TranscriptFixture slots={[mixedSlot]} turnMessages={mixedMessages} />)
+    const card = screen.getByTestId(progressCardId)
+    expect(within(card).getByText('已完成 1 步（共 3 步）· 已核查 2 项')).toBeTruthy()
+    fireEvent.click(within(card).getByRole('button', { name: /正在分析/, expanded: false }))
+    expect(
+      within(card).getByRole('button', { name: '核查明细（1 类 · 3 次）', expanded: false })
+    ).toBeTruthy()
   })
 
   it.each(['interruption', 'cancellation'] as const)('%s 时收起并标明已停止', (verdict) => {

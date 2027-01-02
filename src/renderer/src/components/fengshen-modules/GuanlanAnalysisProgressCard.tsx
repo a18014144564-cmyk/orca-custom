@@ -211,6 +211,15 @@ export function GuanlanAnalysisProgressCard({
     () => toolSteps.reduce((sum, step) => sum + (step.count ?? 1), 0),
     [toolSteps]
   )
+  const completedToolCalls = useMemo(
+    () =>
+      toolSteps.reduce(
+        (sum, step) =>
+          sum + (step.completedCount ?? (step.status === 'completed' ? (step.count ?? 1) : 0)),
+        0
+      ),
+    [toolSteps]
+  )
   const primarySteps = planSteps.length > 0 ? planSteps : steps
   const foldedToolSteps = planSteps.length > 0 ? toolSteps : []
   const completedPlanCount = planSteps.filter((step) => step.status === 'completed').length
@@ -230,12 +239,12 @@ export function GuanlanAnalysisProgressCard({
         ? `已完成分析 · 共 ${settledStepCount} 步 · ${totalToolCalls} 项核查`
         : `已完成分析 · 共 ${settledStepCount} 步`
   const footerText =
-    planSteps.length > 0 && totalToolCalls > 0
-      ? `已完成 ${completedPlanCount} 步（共 ${planSteps.length} 步）· 已核查 ${totalToolCalls} 项`
+    planSteps.length > 0 && completedToolCalls > 0
+      ? `已完成 ${completedPlanCount} 步（共 ${planSteps.length} 步）· 已核查 ${completedToolCalls} 项`
       : planSteps.length > 0
         ? `已完成 ${completedPlanCount} 步（共 ${planSteps.length} 步），请稍候…`
-        : totalToolCalls > 0
-          ? `已核查 ${totalToolCalls} 项，请稍候…`
+        : completedToolCalls > 0
+          ? `已核查 ${completedToolCalls} 项，请稍候…`
           : '正在执行分析步骤，请稍候…'
 
   return (

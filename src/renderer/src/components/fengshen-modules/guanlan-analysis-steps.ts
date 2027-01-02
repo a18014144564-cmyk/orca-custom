@@ -13,6 +13,7 @@ export type ManagedAnalysisStep = {
   status: 'completed' | 'running' | 'pending'
   kind?: 'plan' | 'tool'
   count?: number
+  completedCount?: number
 }
 
 export function normalizeAnalysisStepLabel(
@@ -257,6 +258,9 @@ export function buildManagedAnalysisSteps(
         bucket.running ||= status === 'running'
         bucket.completed ||= status === 'completed'
         bucket.step.count = (bucket.step.count ?? 1) + 1
+        if (status === 'completed') {
+          bucket.step.completedCount = (bucket.step.completedCount ?? 0) + 1
+        }
         bucket.step.status = bucket.running ? 'running' : bucket.completed ? 'completed' : 'pending'
         bucket.step.label = bucket.running ? label : key
       } else if (block.callId != null) {
@@ -265,7 +269,8 @@ export function buildManagedAnalysisSteps(
           label,
           status,
           kind: 'tool',
-          count: 1
+          count: 1,
+          completedCount: status === 'completed' ? 1 : 0
         }
         toolBuckets.set(key, {
           step,
@@ -287,8 +292,11 @@ export function buildManagedAnalysisSteps(
   if (!isWorking) {
     for (const step of steps) {
       if (step.status === 'running') {
-        step.status =
-          verdict === 'interruption' || verdict === 'cancellation' ? 'pending' : 'completed'
+        const interrupted = verdict === 'interruption' || verdict === 'cancellation'
+        step.status = interrupted ? 'pending' : 'completed'
+        if (!interrupted && step.kind === 'tool') {
+          step.completedCount = step.count ?? 1
+        }
       }
     }
   }
