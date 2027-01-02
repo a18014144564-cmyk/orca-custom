@@ -32,7 +32,10 @@ import {
 } from '../../../fengshen-modules/GuanlanAnalysisProgressCard'
 import { ManagedChatBroadcastAction } from '../../../fengshen-modules/ChatBroadcastDialog'
 import { GuanlanAutoResolvedTierBadge } from '../../../fengshen-modules/GuanlanModelTierSelect'
-import { sanitizeManagedAssistantText } from '../../managed-web-whitelabel'
+import {
+  isManagedInternalCompactionSummary,
+  sanitizeManagedAssistantText
+} from '../../managed-web-whitelabel'
 
 function messageIsStreaming(
   message: NativeChatMessage,
@@ -99,6 +102,9 @@ export function NativeChatAssistantMessageRow({
   const shownWords = managed
     ? sanitizeManagedAssistantText(rawShownWords, { streaming })
     : rawShownWords
+  if (managed && message.role === 'assistant' && isManagedInternalCompactionSummary(words)) {
+    return null
+  }
   if (!shownWords && !hasImages && !quiet.nothingToReport && !toolRun) {
     return null
   }

@@ -42,6 +42,7 @@ import { GuanlanCompanyAvatar } from '../../../fengshen-modules/GuanlanCompanyAv
 import { isManagedWebClient } from '../../../fengshen-modules/guanlan-analysis-steps'
 import {
   containsManagedBrandOrTechLeak,
+  isManagedInternalContinuePrompt,
   sanitizeManagedWebNoticeText
 } from '../../managed-web-whitelabel'
 
@@ -151,7 +152,7 @@ export function NativeChatUserMessageRow({
   runtimeContext?: RuntimeFileOperationArgs | null
   rewind?: NativeChatRewindSurface
   deliveryNotice?: NativeChatDeliveryNotice
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const t = useTranslate()
   // Agent-authored input belongs to the turn but uses a left-aligned sender row instead of the person’s bubble.
   const from = message.from
@@ -169,6 +170,9 @@ export function NativeChatUserMessageRow({
   const drawn = message.drawnMarkdown
   if (folded && !unfoldedForFind) {
     return <div ref={rowRef} hidden />
+  }
+  if (isManagedWebClient() && isManagedInternalContinuePrompt(markdown)) {
+    return null
   }
   // The quote a reply carries is for the agent; the user sees it as one compact line. Orca never
   // writes one into a connector asker's words, so text shaped like it there shows as typed.
