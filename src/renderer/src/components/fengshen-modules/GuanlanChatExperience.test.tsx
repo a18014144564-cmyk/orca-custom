@@ -676,27 +676,17 @@ describe('对话分析进度卡片', () => {
 
   it('跨步骤交错的重复工具调用会全局归并并展示次数', () => {
     vi.stubEnv('VITE_ORCA_MANAGED', '1')
-    const interleaved = [
-      message('plan', [
-        tool('todowrite', {
-          todos: [
-            { content: '确认授权范围和各板块数据日期', status: 'completed' },
-            { content: '核对运营、运力、财务和人事', status: 'in_progress' },
-            { content: '汇总现状与优先动作', status: 'pending' }
-          ]
-        })
-      ]),
-      message('calls', [
-        tool('query', {}, 'completed', 'call_1'),
-        tool('calc', {}, 'completed', 'call_2'),
-        tool('bill', {}, 'completed', 'call_3'),
-        tool('query', {}, 'completed', 'call_4'),
-        tool('bill', {}, 'completed', 'call_5'),
-        tool('sync', {}, 'completed', 'call_6'),
-        tool('bill', {}, 'running', 'call_7')
-      ])
+    const planMsg = messages[0]
+    const calls = [
+      tool('query', {}, 'completed', 'c1'),
+      tool('calc', {}, 'completed', 'c2'),
+      tool('bill', {}, 'completed', 'c3'),
+      tool('query', {}, 'completed', 'c4'),
+      tool('bill', {}, 'completed', 'c5'),
+      tool('sync', {}, 'completed', 'c6'),
+      tool('bill', {}, 'running', 'c7')
     ]
-    const steps = buildManagedAnalysisSteps(interleaved, { isWorking: true })
+    const steps = buildManagedAnalysisSteps([planMsg, message('calls', calls)], { isWorking: true })
     expect(steps.filter((s) => s.kind === 'plan')).toHaveLength(3)
     expect(steps.filter((s) => s.kind === 'tool')).toMatchObject([
       { label: '查询相关经营数据', status: 'completed', count: 2, completedCount: 2 },
@@ -704,29 +694,38 @@ describe('对话分析进度卡片', () => {
       { label: '正在核对账单与费用明细', status: 'running', count: 3, completedCount: 2 },
       { label: '核对最新经营同步状态', status: 'completed', count: 1, completedCount: 1 }
     ])
-    const doneSteps = buildManagedAnalysisSteps(
-      [
-        interleaved[0],
-        message('calls-done', [
-          tool('bill', {}, 'running', 'call_a'),
-          tool('bill', {}, 'completed', 'call_b')
-        ])
-      ],
-      { isWorking: true }
-    )
-    expect(doneSteps.filter((s) => s.kind === 'tool')).toMatchObject([
-      { label: '正在核对账单与费用明细', status: 'running', count: 2, completedCount: 1 }
-    ])
-    const mixedMessages = [
-      interleaved[0],
-      message('mixed-calls', [
-        tool('bill', {}, 'completed', 'call_1'),
-        tool('bill', {}, 'completed', 'call_2'),
-        tool('bill', {}, 'running', 'call_3')
+    const noId = {
+      type: 'tool-call',
+      name: 'bill',
+      input: {},
+      state: 'completed'
+    } as unknown as NativeChatToolCallBlock
+    const idRun = tool('bill', {}, 'running', 'id_only')
+    for (const pair of [
+      [noId, idRun],
+      [idRun, noId]
+    ]) {
+      const toolOnly = buildManagedAnalysisSteps([message('p', pair)], { isWorking: true }).filter(
+        (s) => s.kind === 'tool'
+      )
+      expect(toolOnly).toMatchObject([
+        { label: '正在核对账单与费用明细', status: 'running', count: 1, completedCount: 0 }
+      ])
+    }
+    const mixedMsgs = [
+      planMsg,
+      message('m', [
+        tool('bill', {}, 'completed', 'm1'),
+        tool('bill', {}, 'completed', 'm2'),
+        tool('bill', {}, 'running', 'm3')
       ])
     ]
-    const mixedSlot = rowSlot(mixedMessages[0], { status: turnStatus(Date.now()) })
-    render(<TranscriptFixture slots={[mixedSlot]} turnMessages={mixedMessages} />)
+    render(
+      <TranscriptFixture
+        slots={[rowSlot(planMsg, { status: turnStatus(Date.now()) })]}
+        turnMessages={mixedMsgs}
+      />
+    )
     const card = screen.getByTestId(progressCardId)
     expect(within(card).getByText('已完成 1 步（共 3 步）· 已核查 2 项')).toBeTruthy()
     fireEvent.click(within(card).getByRole('button', { name: /正在分析/, expanded: false }))

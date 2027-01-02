@@ -250,6 +250,9 @@ export function buildManagedAnalysisSteps(
         }
         continue
       }
+      if (block.callId == null) {
+        continue
+      }
       const label = translateToolCallToBusinessStep(block)
       const status = toolStatus(block.state, isWorking)
       const key = normalizeAnalysisStepLabel(label, 'completed')
@@ -263,7 +266,7 @@ export function buildManagedAnalysisSteps(
         }
         bucket.step.status = bucket.running ? 'running' : bucket.completed ? 'completed' : 'pending'
         bucket.step.label = bucket.running ? label : key
-      } else if (block.callId != null) {
+      } else {
         const step: ManagedAnalysisStep = {
           id: block.callId,
           label,
