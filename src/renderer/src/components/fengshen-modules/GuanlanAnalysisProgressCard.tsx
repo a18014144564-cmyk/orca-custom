@@ -1,9 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, Minus } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Minus } from 'lucide-react'
 import { cn } from '@/lib/class-names'
 import type { NativeChatMessage } from '../../../../shared/native-chat/native-chat-types'
-import { deriveNativeChatRowContent } from '../../../../shared/native-chat/transcript/row-content/native-chat-row-content'
 import type { NativeChatTranscriptSlot } from '../native-chat/conversation/slots/native-chat-transcript-slots'
+import {
+  buildGuanlanTurnLayout,
+  type GuanlanProgressStatus,
+  type GuanlanTurnAnalysisState
+} from './guanlan-analysis-layout'
 import {
   buildManagedAnalysisSteps,
   formatAnalysisDuration,
@@ -13,150 +17,13 @@ import {
 } from './guanlan-analysis-steps'
 
 export { isManagedWebClient } from './guanlan-analysis-steps'
+export {
+  resolveManagedSlotCard,
+  type GuanlanProgressCardPlacement,
+  type GuanlanTurnAnalysisState
+} from './guanlan-analysis-layout'
 
-type MessageSlot = Extract<NativeChatTranscriptSlot, { kind: 'message' }>
-type Status = NonNullable<MessageSlot['status']>
-
-export type GuanlanProgressCardPlacement = {
-  turnKey: string | undefined
-  position: 'above' | 'below'
-  showAvatar: boolean
-  status: Status
-  fallbackMessages?: readonly NativeChatMessage[]
-  leaving?: 'row' | 'bar'
-}
-
-export type GuanlanTurnAnalysisState = {
-  messagesByTurn: ReadonlyMap<string, NativeChatMessage[]>
-  cardPlacements: ReadonlyMap<string, GuanlanProgressCardPlacement>
-  suppressedAvatarMessageIds: ReadonlySet<string>
-  stopping: boolean
-  hasActiveCard: boolean
-}
-
-function hasVisibleAssistantProse(message: NativeChatMessage): boolean {
-  if (message.role !== 'assistant') {
-    return false
-  }
-  const content = deriveNativeChatRowContent(message.blocks)
-  return content.hasText || content.hasImages
-}
-
-function slotDrawsAssistantProse(slot: MessageSlot): boolean {
-  return (
-    slot.drawsMessage &&
-    !slot.receipt &&
-    !slot.updates &&
-    !slot.needsYou &&
-    !slot.itemNotes &&
-    hasVisibleAssistantProse(slot.message)
-  )
-}
-
-function buildGuanlanTurnLayout(
-  slots: readonly NativeChatTranscriptSlot[],
-  messagesByTurn: GuanlanTurnAnalysisState['messagesByTurn']
-): {
-  cardPlacements: ReadonlyMap<string, GuanlanProgressCardPlacement>
-  suppressedAvatarMessageIds: ReadonlySet<string>
-} {
-  const visibleByTurn = new Map<string, MessageSlot[]>()
-  const visibleUnkeyed = new Set<MessageSlot>()
-  for (const slot of slots) {
-    if (slot.kind !== 'message' || !slotDrawsAssistantProse(slot)) {
-      continue
-    }
-    if (slot.turnKey == null) {
-      visibleUnkeyed.add(slot)
-    } else {
-      const visible = visibleByTurn.get(slot.turnKey)
-      if (visible) {
-        visible.push(slot)
-      } else {
-        visibleByTurn.set(slot.turnKey, [slot])
-      }
-    }
-  }
-
-  const placements = new Map<string, GuanlanProgressCardPlacement>()
-  const suppressedAvatarMessageIds = new Set<string>()
-  const cardAvatarTurns = new Set<string>()
-  for (const slot of slots) {
-    if (slot.kind !== 'message' || slot.status == null) {
-      continue
-    }
-    const { turnKey, status, workRun, leaving, message } = slot
-    const turnMessages = (turnKey != null ? messagesByTurn.get(turnKey) : undefined) ??
-      workRun ?? [message]
-    const firstToolIndex = turnMessages.findIndex((msg) =>
-      msg.blocks.some((block) => block.type === 'tool-call')
-    )
-    const visibleAssistantSlots =
-      turnKey != null ? (visibleByTurn.get(turnKey) ?? []) : visibleUnkeyed.has(slot) ? [slot] : []
-    let openingSlot: MessageSlot | undefined
-    if (firstToolIndex !== -1) {
-      const messageIndices = new Map(turnMessages.map((msg, index) => [msg.id, index]))
-      openingSlot = visibleAssistantSlots.findLast((visible) => {
-        const index = messageIndices.get(visible.message.id)
-        return index !== undefined && index <= firstToolIndex
-      })
-    } else if (status.workedSeconds == null) {
-      openingSlot = visibleAssistantSlots.at(-1)
-    }
-    const hostSlot = openingSlot ?? slot
-    const position: 'above' | 'below' = openingSlot || !slot.statusAbove ? 'below' : 'above'
-    const hostDrawsAssistantBeforeCard = position === 'below' && slotDrawsAssistantProse(hostSlot)
-    const showAvatar = !hostDrawsAssistantBeforeCard
-    if (showAvatar) {
-      if (turnKey != null) {
-        cardAvatarTurns.add(turnKey)
-      }
-      if (hostSlot.message.role === 'assistant') {
-        suppressedAvatarMessageIds.add(hostSlot.message.id)
-      }
-    }
-    placements.set(hostSlot.message.id, {
-      turnKey,
-      position,
-      showAvatar,
-      status,
-      fallbackMessages: workRun,
-      leaving
-    })
-  }
-  for (const [turnKey, visibleSlots] of visibleByTurn) {
-    const suppressed = cardAvatarTurns.has(turnKey) ? visibleSlots : visibleSlots.slice(1)
-    for (const visible of suppressed) {
-      suppressedAvatarMessageIds.add(visible.message.id)
-    }
-  }
-  return { cardPlacements: placements, suppressedAvatarMessageIds }
-}
-
-export function resolveManagedSlotCard(
-  slot: MessageSlot,
-  turn: GuanlanTurnAnalysisState | null
-): GuanlanProgressCardPlacement | undefined {
-  if (turn != null) {
-    return turn.cardPlacements.get(slot.message.id)
-  }
-  const { status, message } = slot
-  if (status == null) {
-    return undefined
-  }
-  const showsOpening =
-    status.workedSeconds == null && slot.drawsMessage && hasVisibleAssistantProse(message)
-  const position: 'above' | 'below' = showsOpening || !slot.statusAbove ? 'below' : 'above'
-  const hostDrawsAssistantBeforeCard = position === 'below' && slotDrawsAssistantProse(slot)
-  return {
-    turnKey: slot.turnKey,
-    position,
-    showAvatar: !hostDrawsAssistantBeforeCard,
-    status,
-    fallbackMessages: slot.workRun,
-    leaving: slot.leaving
-  }
-}
+type Status = GuanlanProgressStatus
 
 export const GuanlanAnalysisStopContext = createContext<(() => void) | undefined>(undefined)
 export const GuanlanTurnAnalysisContext = createContext<GuanlanTurnAnalysisState | null>(null)
@@ -261,7 +128,7 @@ function AnalysisStep({
   step: ManagedAnalysisStep
   index: number
 }): React.JSX.Element {
-  const { status, label } = step
+  const { status, label, count } = step
   const completed = status === 'completed'
   const running = status === 'running'
   return (
@@ -288,6 +155,11 @@ function AnalysisStep({
       >
         {normalizeAnalysisStepLabel(label, status)}
       </span>
+      {count && count > 1 ? (
+        <span className="shrink-0 rounded-full bg-black/[0.05] px-1.5 py-0.5 text-[11px] font-medium text-[#666666] tabular-nums">
+          ×{count}
+        </span>
+      ) : null}
       <span className={cn('shrink-0 text-xs', running ? 'text-[#EA580C]' : 'text-[#8E8E8E]')}>
         {running ? '正在执行' : completed ? '已完成' : '待执行'}
       </span>
@@ -312,11 +184,17 @@ export function GuanlanAnalysisProgressCard({
   const running = workedSeconds == null
   const interrupted = !running && (verdict === 'interruption' || verdict === 'cancellation')
   const phase = running ? 'running' : interrupted ? 'interrupted' : 'settled'
-  const [disclosure, setDisclosure] = useState({ turnKey, phase, expanded: running })
+  const [disclosure, setDisclosure] = useState({
+    turnKey,
+    phase,
+    expanded: false,
+    detailsExpanded: false
+  })
   const samePhase = disclosure.turnKey === turnKey && disclosure.phase === phase
-  const expanded = samePhase ? disclosure.expanded : running
+  const expanded = samePhase ? disclosure.expanded : false
+  const detailsExpanded = samePhase ? disclosure.detailsExpanded : false
   if (!samePhase) {
-    setDisclosure({ turnKey, phase, expanded: running })
+    setDisclosure({ turnKey, phase, expanded: false, detailsExpanded: false })
   }
   const messages =
     (turnKey == null ? undefined : turn?.messagesByTurn.get(turnKey)) ??
@@ -327,13 +205,47 @@ export function GuanlanAnalysisProgressCard({
       buildManagedAnalysisSteps(messages, { isWorking: running, verdict: verdict ?? undefined }),
     [messages, running, verdict]
   )
+  const planSteps = useMemo(() => steps.filter((step) => step.kind === 'plan'), [steps])
+  const toolSteps = useMemo(() => steps.filter((step) => step.kind === 'tool'), [steps])
+  const totalToolCalls = useMemo(
+    () => toolSteps.reduce((sum, step) => sum + (step.count ?? 1), 0),
+    [toolSteps]
+  )
+  const completedToolCalls = useMemo(
+    () =>
+      toolSteps.reduce(
+        (sum, step) =>
+          sum + (step.completedCount ?? (step.status === 'completed' ? (step.count ?? 1) : 0)),
+        0
+      ),
+    [toolSteps]
+  )
+  const primarySteps = planSteps.length > 0 ? planSteps : steps
+  const foldedToolSteps = planSteps.length > 0 ? toolSteps : []
+  const completedPlanCount = planSteps.filter((step) => step.status === 'completed').length
   const elapsed = useNativeChatElapsedSeconds(startedAt, running)
-  const active = steps.find((step) => step.status === 'running' && step.id !== 'warming-up')
+  const active =
+    primarySteps.find((step) => step.status === 'running' && step.id !== 'warming-up') ??
+    steps.find((step) => step.status === 'running' && step.id !== 'warming-up')
+  const settledStepCount =
+    planSteps.length > 0
+      ? completedPlanCount || planSteps.length
+      : steps.filter((step) => step.status === 'completed').length || steps.length
   const headline = running
     ? `正在分析 · ${active?.label.replace(/^正在/, '') ?? '思考下一步'}`
     : interrupted
       ? '已停止分析'
-      : `已完成分析 · 共 ${steps.filter((step) => step.status === 'completed').length || steps.length} 步`
+      : planSteps.length > 0 && totalToolCalls > 0
+        ? `已完成分析 · 共 ${settledStepCount} 步 · ${totalToolCalls} 项核查`
+        : `已完成分析 · 共 ${settledStepCount} 步`
+  const footerText =
+    planSteps.length > 0 && completedToolCalls > 0
+      ? `已完成 ${completedPlanCount} 步（共 ${planSteps.length} 步）· 已核查 ${completedToolCalls} 项`
+      : planSteps.length > 0
+        ? `已完成 ${completedPlanCount} 步（共 ${planSteps.length} 步），请稍候…`
+        : completedToolCalls > 0
+          ? `已核查 ${completedToolCalls} 项，请稍候…`
+          : '正在执行分析步骤，请稍候…'
 
   return (
     <div data-guanlan-progress-wrap="true">
@@ -345,7 +257,7 @@ export function GuanlanAnalysisProgressCard({
         <button
           type="button"
           aria-expanded={expanded}
-          onClick={() => setDisclosure({ turnKey, phase, expanded: !expanded })}
+          onClick={() => setDisclosure({ turnKey, phase, expanded: !expanded, detailsExpanded })}
           className="flex w-full items-center gap-2.5 px-4 py-3 text-left hover:bg-black/[0.025]"
         >
           {running ? (
@@ -359,7 +271,12 @@ export function GuanlanAnalysisProgressCard({
               <Check className="size-3" aria-hidden />
             </span>
           )}
-          <span className="min-w-0 flex-1 text-[13px] font-semibold text-[#0D0D0D]">
+          <span
+            className={cn(
+              'min-w-0 flex-1 text-[13px] font-semibold text-[#0D0D0D]',
+              !expanded && 'truncate'
+            )}
+          >
             {headline}
           </span>
           <span className="shrink-0 text-xs text-[#666666] tabular-nums">
@@ -373,16 +290,53 @@ export function GuanlanAnalysisProgressCard({
             aria-hidden
           />
         </button>
-        {expanded && steps.length > 0 && (
-          <ol className="relative mx-4 pb-2 before:absolute before:top-3 before:bottom-5 before:left-2.5 before:w-px before:bg-black/[0.08]">
-            {steps.map((step, index) => (
-              <AnalysisStep key={step.id} step={step} index={index} />
-            ))}
-          </ol>
+        {expanded && primarySteps.length > 0 && (
+          <div className="max-h-80 overflow-y-auto px-4 pb-2.5">
+            <ol className="relative before:absolute before:top-3 before:bottom-5 before:left-2.5 before:w-px before:bg-black/[0.08]">
+              {primarySteps.map((step, index) => (
+                <AnalysisStep key={step.id} step={step} index={index} />
+              ))}
+            </ol>
+            {foldedToolSteps.length > 0 && (
+              <div className="mt-1 border-t border-black/[0.06] pt-1.5">
+                <button
+                  type="button"
+                  aria-expanded={detailsExpanded}
+                  onClick={() =>
+                    setDisclosure({
+                      turnKey,
+                      phase,
+                      expanded: true,
+                      detailsExpanded: !detailsExpanded
+                    })
+                  }
+                  className="flex w-full items-center gap-1.5 rounded-lg px-1 py-1 text-left text-xs text-[#666666] hover:bg-black/[0.03] hover:text-[#333333]"
+                >
+                  <ChevronRight
+                    className={cn(
+                      'size-3.5 shrink-0 text-[#8E8E8E] transition-transform motion-reduce:transition-none',
+                      detailsExpanded && 'rotate-90'
+                    )}
+                    aria-hidden
+                  />
+                  <span>
+                    核查明细（{foldedToolSteps.length} 类 · {totalToolCalls} 次）
+                  </span>
+                </button>
+                {detailsExpanded && (
+                  <ol className="relative mt-0.5 pl-4 before:absolute before:top-3 before:bottom-5 before:left-[1.625rem] before:w-px before:bg-black/[0.06]">
+                    {foldedToolSteps.map((step, index) => (
+                      <AnalysisStep key={step.id} step={step} index={index} />
+                    ))}
+                  </ol>
+                )}
+              </div>
+            )}
+          </div>
         )}
         {running && (
           <div className="flex items-center justify-between gap-3 border-t border-black/[0.06] bg-[#FAFAFA]/70 px-4 py-2.5">
-            <span className="text-xs text-[#666666]">正在执行分析步骤，请稍候…</span>
+            <span className="min-w-0 truncate text-xs text-[#666666]">{footerText}</span>
             <button
               type="button"
               disabled={turn?.stopping || !onStop}

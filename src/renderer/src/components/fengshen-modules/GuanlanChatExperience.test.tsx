@@ -130,17 +130,13 @@ function modelPicker(currentValue = choices[0].value, models = choices) {
 }
 
 describe('观澜参谋模式', () => {
-  it.each([
-    'tenant/guanlan-auto',
-    'guanlan-auto',
-    '自动',
-    '观澜/自动',
-    '观澜 · 自动',
-    '观澜·自动'
-  ])('归一化自动档 %s', (current) => {
-    expect(matchTier(current)?.value).toBe('tenant/guanlan-auto')
-    expect(resolveGuanlanTierFromOption(current, choices)).toBe('tenant/guanlan-auto')
-  })
+  it.each(['tenant/guanlan-auto', 'guanlan-auto', '自动', '观澜/自动', '观澜 · 自动', '观澜·自动'])(
+    '归一化自动档 %s',
+    (current) => {
+      expect(matchTier(current)?.value).toBe('tenant/guanlan-auto')
+      expect(resolveGuanlanTierFromOption(current, choices)).toBe('tenant/guanlan-auto')
+    }
+  )
 
   it('未识别档位时回退到自动档', () => {
     expect(resolveGuanlanTierFromOption('unknown', choices)).toBe('tenant/guanlan-auto')
@@ -557,8 +553,9 @@ describe('对话分析进度卡片', () => {
     }
     render(<TranscriptFixture slots={slots} turnMessages={slots.map((slot) => slot.message)} />)
     expect(screen.getAllByTestId(progressCardId)).toHaveLength(1)
-    expect(screen.getByRole('button', { name: /正在分析/, expanded: true })).toBeTruthy()
-    expect(screen.getByText('正在核对最新经营同步状态')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /正在分析/, expanded: false })).toBeTruthy()
+    expect(screen.getByText(/正在分析 · 核对最新经营同步状态/)).toBeTruthy()
+    expect(screen.queryByRole('list')).toBeNull()
     expectOrder(...(hasPrompt ? ['msg-user'] : []), 'msg-opening', progressCardId)
   })
 
@@ -619,24 +616,22 @@ describe('对话分析进度卡片', () => {
     expectOrder('msg-user', 'native-working-status', 'msg-opening')
   })
 
-  it('运行中展开、实时计时并支持停止，结算时收起且可再展开', () => {
+  it('运行中默认折叠、实时计时并支持停止，展开后二次折叠核查明细，结算后保持收起', () => {
     vi.stubEnv('VITE_ORCA_MANAGED', '1')
     vi.useFakeTimers()
     const startedAt = Date.now() - 16_000
     const onStop = vi.fn()
     const view = render(transcriptRow(startedAt, onStop))
     const card = screen.getByTestId('guanlan-analysis-progress-card')
-    const head = within(card).getByRole('button', { name: /正在分析/, expanded: true })
+    const head = within(card).getByRole('button', { name: /正在分析/, expanded: false })
     expect(head.querySelector('.animate-spin')).toBeTruthy()
     expect(within(head).getByText('16s')).toBeTruthy()
+    expect(within(card).queryByRole('list')).toBeNull()
     act(() => {
       vi.advanceTimersByTime(1000)
     })
     expect(within(head).getByText('17s')).toBeTruthy()
-    expect(within(card).getAllByRole('listitem')).toHaveLength(4)
-    expect(within(card).getByText('正在执行')).toBeTruthy()
-    expect(within(card).getByText('待执行')).toBeTruthy()
-    expect(within(card).getAllByText('已完成')).toHaveLength(2)
+    expect(within(card).getByText('已完成 1 步（共 3 步）· 已核查 2 项')).toBeTruthy()
     expect(containsAnalysisTechLeak(card.textContent ?? '')).toBe(false)
     fireEvent.click(within(card).getByRole('button', { name: '停止分析' }))
     expect(onStop).toHaveBeenCalledTimes(1)
@@ -644,23 +639,99 @@ describe('对话分析进度卡片', () => {
     expect(within(card).getByRole('button', { name: '正在停止…' }).hasAttribute('disabled')).toBe(
       true
     )
+
+    fireEvent.click(head)
+    expect(within(card).getAllByRole('listitem')).toHaveLength(3)
+    expect(within(card).getByText('正在执行')).toBeTruthy()
+    expect(within(card).getByText('待执行')).toBeTruthy()
+    expect(within(card).getByText('已完成')).toBeTruthy()
+    const detailToggle = within(card).getByRole('button', {
+      name: '核查明细（1 类 · 2 次）',
+      expanded: false
+    })
+    fireEvent.click(detailToggle)
+    expect(within(card).getAllByRole('listitem')).toHaveLength(4)
+    expect(within(card).getByText('×2')).toBeTruthy()
+
     fireEvent.click(head)
     expect(within(card).queryByRole('list')).toBeNull()
-    fireEvent.click(head)
-    expect(within(card).getByRole('list')).toBeTruthy()
 
     view.rerender(transcriptRow(startedAt, onStop, 20))
     const settled = within(card).getByRole('button', {
-      name: /已完成分析 · 共 3 步/,
+      name: /已完成分析 · 共 2 步 · 2 项核查/,
       expanded: false
     })
     expect(within(settled).getByText('20s')).toBeTruthy()
     expect(within(card).queryByRole('list')).toBeNull()
     expect(within(card).queryByRole('button', { name: '停止分析' })).toBeNull()
     fireEvent.click(settled)
-    expect(within(card).getAllByRole('listitem')).toHaveLength(4)
+    expect(within(card).getAllByRole('listitem')).toHaveLength(3)
     expect(within(card).getByText('核对账单与费用明细')).toBeTruthy()
+    fireEvent.click(
+      within(card).getByRole('button', { name: '核查明细（1 类 · 2 次）', expanded: false })
+    )
+    expect(within(card).getAllByRole('listitem')).toHaveLength(4)
     expect(containsAnalysisTechLeak(card.textContent ?? '')).toBe(false)
+  })
+
+  it('跨步骤交错的重复工具调用会全局归并并展示次数', () => {
+    vi.stubEnv('VITE_ORCA_MANAGED', '1')
+    const planMsg = messages[0]
+    const calls = [
+      tool('query', {}, 'completed', 'c1'),
+      tool('calc', {}, 'completed', 'c2'),
+      tool('bill', {}, 'completed', 'c3'),
+      tool('query', {}, 'completed', 'c4'),
+      tool('bill', {}, 'completed', 'c5'),
+      tool('sync', {}, 'completed', 'c6'),
+      tool('bill', {}, 'running', 'c7')
+    ]
+    const steps = buildManagedAnalysisSteps([planMsg, message('calls', calls)], { isWorking: true })
+    expect(steps.filter((s) => s.kind === 'plan')).toHaveLength(3)
+    expect(steps.filter((s) => s.kind === 'tool')).toMatchObject([
+      { label: '查询相关经营数据', status: 'completed', count: 2, completedCount: 2 },
+      { label: '计算并核对指标波动原因', status: 'completed', count: 1, completedCount: 1 },
+      { label: '正在核对账单与费用明细', status: 'running', count: 3, completedCount: 2 },
+      { label: '核对最新经营同步状态', status: 'completed', count: 1, completedCount: 1 }
+    ])
+    const noId = {
+      type: 'tool-call',
+      name: 'bill',
+      input: {},
+      state: 'completed'
+    } as unknown as NativeChatToolCallBlock
+    const idRun = tool('bill', {}, 'running', 'id_only')
+    for (const pair of [
+      [noId, idRun],
+      [idRun, noId]
+    ]) {
+      const toolOnly = buildManagedAnalysisSteps([message('p', pair)], { isWorking: true }).filter(
+        (s) => s.kind === 'tool'
+      )
+      expect(toolOnly).toMatchObject([
+        { label: '正在核对账单与费用明细', status: 'running', count: 1, completedCount: 0 }
+      ])
+    }
+    const mixedMsgs = [
+      planMsg,
+      message('m', [
+        tool('bill', {}, 'completed', 'm1'),
+        tool('bill', {}, 'completed', 'm2'),
+        tool('bill', {}, 'running', 'm3')
+      ])
+    ]
+    render(
+      <TranscriptFixture
+        slots={[rowSlot(planMsg, { status: turnStatus(Date.now()) })]}
+        turnMessages={mixedMsgs}
+      />
+    )
+    const card = screen.getByTestId(progressCardId)
+    expect(within(card).getByText('已完成 1 步（共 3 步）· 已核查 2 项')).toBeTruthy()
+    fireEvent.click(within(card).getByRole('button', { name: /正在分析/, expanded: false }))
+    expect(
+      within(card).getByRole('button', { name: '核查明细（1 类 · 3 次）', expanded: false })
+    ).toBeTruthy()
   })
 
   it.each(['interruption', 'cancellation'] as const)('%s 时收起并标明已停止', (verdict) => {

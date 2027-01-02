@@ -11,6 +11,9 @@ export type ManagedAnalysisStep = {
   id: string
   label: string
   status: 'completed' | 'running' | 'pending'
+  kind?: 'plan' | 'tool'
+  count?: number
+  completedCount?: number
 }
 
 export function normalizeAnalysisStepLabel(
@@ -209,7 +212,10 @@ export function buildManagedAnalysisSteps(
 ): ManagedAnalysisStep[] {
   const groups: ManagedAnalysisStep[][] = []
   const planGroups = new Map<string, number>()
-  let previousTool: ManagedAnalysisStep | undefined
+  const toolBuckets = new Map<
+    string,
+    { step: ManagedAnalysisStep; running: boolean; completed: boolean }
+  >()
   let reasoning = false
   for (const message of messages) {
     reasoning ||= message.role === 'reasoning'
@@ -235,23 +241,46 @@ export function buildManagedAnalysisSteps(
                   {
                     id: `${plan}:${itemIndex}`,
                     label: sanitizePlanStepLabel(label),
-                    status: planStatus(entry?.status)
+                    status: planStatus(entry?.status),
+                    kind: 'plan' as const
                   }
                 ]
               : []
           })
-          previousTool = undefined
         }
+        continue
+      }
+      if (block.callId == null) {
         continue
       }
       const label = translateToolCallToBusinessStep(block)
       const status = toolStatus(block.state, isWorking)
-      if (previousTool?.label === label) {
-        previousTool.status = status === 'pending' ? previousTool.status : status
-      } else if (block.callId != null) {
-        const step = { id: block.callId, label, status }
+      const key = normalizeAnalysisStepLabel(label, 'completed')
+      const bucket = toolBuckets.get(key)
+      if (bucket) {
+        bucket.running ||= status === 'running'
+        bucket.completed ||= status === 'completed'
+        bucket.step.count = (bucket.step.count ?? 1) + 1
+        if (status === 'completed') {
+          bucket.step.completedCount = (bucket.step.completedCount ?? 0) + 1
+        }
+        bucket.step.status = bucket.running ? 'running' : bucket.completed ? 'completed' : 'pending'
+        bucket.step.label = bucket.running ? label : key
+      } else {
+        const step: ManagedAnalysisStep = {
+          id: block.callId,
+          label,
+          status,
+          kind: 'tool',
+          count: 1,
+          completedCount: status === 'completed' ? 1 : 0
+        }
+        toolBuckets.set(key, {
+          step,
+          running: status === 'running',
+          completed: status === 'completed'
+        })
         groups.push([step])
-        previousTool = step
       }
     }
   }
@@ -266,8 +295,11 @@ export function buildManagedAnalysisSteps(
   if (!isWorking) {
     for (const step of steps) {
       if (step.status === 'running') {
-        step.status =
-          verdict === 'interruption' || verdict === 'cancellation' ? 'pending' : 'completed'
+        const interrupted = verdict === 'interruption' || verdict === 'cancellation'
+        step.status = interrupted ? 'pending' : 'completed'
+        if (!interrupted && step.kind === 'tool') {
+          step.completedCount = step.count ?? 1
+        }
       }
     }
   }
