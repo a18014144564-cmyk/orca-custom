@@ -23,6 +23,8 @@ import {
   MANAGED_RESTARTED_COPY,
   MANAGED_UNAVAILABLE_COPY,
   containsManagedBrandOrTechLeak,
+  isManagedInternalCompactionSummary,
+  isManagedInternalContinuePrompt,
   managedWebOrcaStopText,
   sanitizeManagedWebNoticeText
 } from './managed-web-whitelabel'
@@ -427,4 +429,39 @@ it('keeps clean Chinese and distinguishes a completed restart from an outage', (
   expect(sanitizeManagedWebNoticeText('Orca needs a restart')).toBe(MANAGED_RECONNECT_COPY)
   expect(managedWebOrcaStopText(false)).toBe(MANAGED_RESTARTED_COPY)
   expect(managedWebOrcaStopText(true)).toBe('经营参谋服务已完成重连，您可以点击继续或直接提问。')
+})
+
+it('identifies internal OpenCode compaction summaries without matching normal reports', () => {
+  const fullSummary = [
+    '## Objective',
+    '- 完成经营诊断专题战报',
+    '',
+    '## Important Details',
+    '- 仅读默认授权视图',
+    '',
+    '## Work State',
+    '- 已完成查库核对',
+    '',
+    '## Next Move',
+    '- 渲染长图并复核',
+    '',
+    '## Relevant Files',
+    '- /workspace/pretty-report-output/diagnosis-20270102.png'
+  ].join('\n')
+  const partialSummary = '## Objective\n- 续跑专题\n\n## Work State\n- 核对中\n\n## Next Move\n- 出图'
+  const normalReport = '## 数据采集智能诊断汇报\n\n本期 Objective 达成良好，详见各站报表。'
+  const singleHeading = '## Objective\n- 仅有一段普通目标说明'
+
+  expect(isManagedInternalCompactionSummary(fullSummary)).toBe(true)
+  expect(isManagedInternalCompactionSummary(partialSummary)).toBe(true)
+  expect(isManagedInternalCompactionSummary(normalReport)).toBe(false)
+  expect(isManagedInternalCompactionSummary(singleHeading)).toBe(false)
+
+  expect(
+    isManagedInternalContinuePrompt(
+      '  Continue if you have next steps, or stop and ask for clarification if you are unsure how to proceed.  '
+    )
+  ).toBe(true)
+  expect(isManagedInternalContinuePrompt('继续核对昨天的数据')).toBe(false)
+  expect(isManagedInternalContinuePrompt('Continue if you have next steps')).toBe(false)
 })

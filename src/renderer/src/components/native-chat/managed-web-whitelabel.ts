@@ -82,6 +82,37 @@ export function isManagedHiddenNoticeKind(kind: string): boolean {
   return MANAGED_HIDDEN_NOTICE_KINDS.has(kind)
 }
 
+const OPENCODE_COMPACTION_OBJECTIVE_HEADING = /^##[ \t]+Objective\b/
+const OPENCODE_COMPACTION_SECTION_HEADINGS = [
+  /^##[ \t]+Important Details\b/m,
+  /^##[ \t]+Work State\b/m,
+  /^##[ \t]+Next Move\b/m,
+  /^##[ \t]+Relevant Files\b/m
+]
+const OPENCODE_COMPACTION_CONTINUE_PROMPT =
+  'Continue if you have next steps, or stop and ask for clarification if you are unsure how to proceed.'
+
+export function isManagedInternalCompactionSummary(text: string): boolean {
+  const trimmed = text.trim()
+  if (!OPENCODE_COMPACTION_OBJECTIVE_HEADING.test(trimmed)) {
+    return false
+  }
+  let matchedSections = 0
+  for (const heading of OPENCODE_COMPACTION_SECTION_HEADINGS) {
+    if (heading.test(trimmed)) {
+      matchedSections += 1
+      if (matchedSections >= 2) {
+        return true
+      }
+    }
+  }
+  return false
+}
+
+export function isManagedInternalContinuePrompt(text: string): boolean {
+  return text.trim() === OPENCODE_COMPACTION_CONTINUE_PROMPT
+}
+
 export function containsManagedBrandOrTechLeak(text: string): boolean {
   return /orcad?|opencode|codex|claude|antigravity|provider|worktree|terminal|daemon|session\s*id|econnrefused|etimedout|socket|rpc|cli|wsl|ed25519|502|503|504|终端|会话\s*ID|窗格|工作树|宿主机|容器|守护进程|(?:host(?:name)?|主机名|服务器(?:名|地址)?)\s*[:：=]\s*\S/i.test(
     text
