@@ -44,10 +44,79 @@ describe('resolveGuanlanAutoModel', () => {
     chat([{ url: 'data:image/png;base64,AA==' }]),
     { input: '帮我做视觉验收' },
     { input: '请分析图片' },
-    { messages: [...chat([chatImage]).messages, ...chat('你好').messages] }
+    { messages: [...chat('本轮检查图片').messages, { role: 'tool', content: [chatImage] }] },
+    { messages: [...chat('继续').messages, { role: 'tool', content: [chatImage] }, { role: 'tool', content: 'ok' }] }
   ])('routes visual requests to pro: %j', (body) => {
     expect(resolveGuanlanAutoModel(body)).toEqual({
       tier: 'pro', targetModelKey: 'guanlan-pro', reason: 'multimodal_requires_pro', hasMultimodal: true
+    })
+  })
+
+  it('ignores images from older history, previous turns, and tool results older than the last two', () => {
+    expect(
+      resolveGuanlanAutoModel({
+        messages: [...chat([chatImage]).messages, ...chat('你好').messages]
+      })
+    ).toEqual({
+      tier: 'simple', targetModelKey: 'guanlan-simple', reason: 'default_simple', hasMultimodal: false
+    })
+    expect(
+      resolveGuanlanAutoModel({
+        messages: [
+          ...chat('上一轮体检').messages,
+          { role: 'tool', content: [chatImage] },
+          ...chat('展开风控专题').messages
+        ]
+      })
+    ).toEqual({
+      tier: 'simple', targetModelKey: 'guanlan-simple', reason: 'default_simple', hasMultimodal: false
+    })
+    expect(
+      resolveGuanlanAutoModel({
+        messages: [
+          ...chat('上一轮体检').messages,
+          { role: 'tool', content: [chatImage] },
+          ...chat('展开风控专题').messages,
+          { role: 'tool', content: 'step1' }
+        ]
+      })
+    ).toEqual({
+      tier: 'simple', targetModelKey: 'guanlan-simple', reason: 'default_simple', hasMultimodal: false
+    })
+    expect(
+      resolveGuanlanAutoModel({
+        messages: [
+          ...chat('上一轮体检').messages,
+          { role: 'tool', content: [chatImage] },
+          ...chat('展开风控专题').messages,
+          { role: 'tool', content: 'step1' },
+          { role: 'tool', content: 'step2' }
+        ]
+      })
+    ).toEqual({
+      tier: 'pro', targetModelKey: 'guanlan-pro', reason: 'pro_tool_chain', hasMultimodal: false
+    })
+    expect(
+      resolveGuanlanAutoModel({
+        messages: [
+          ...chat('本轮').messages,
+          { role: 'tool', content: [chatImage] },
+          { role: 'tool', content: 'step2' },
+          { role: 'tool', content: 'step3' }
+        ]
+      })
+    ).toEqual({
+      tier: 'pro', targetModelKey: 'guanlan-pro', reason: 'pro_tool_chain', hasMultimodal: false
+    })
+    expect(
+      resolveGuanlanAutoModel({
+        messages: [
+          { role: 'assistant', content: [chatImage] },
+          ...chat('你好').messages
+        ]
+      })
+    ).toEqual({
+      tier: 'simple', targetModelKey: 'guanlan-simple', reason: 'default_simple', hasMultimodal: false
     })
   })
 
@@ -275,6 +344,29 @@ describe('LocalAiMeteringProxy model routing', () => {
       proxy.revokeUserTokens(user.userId)
       expect(proxy.getLastAutoRouteForUser(user.userId)).toBeNull()
     })
+  })
+
+  it('logs landed tier and route reason without logging request body text', async () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    try {
+      await withProxy(async ({ body }) => {
+        const { model } = JSON.parse(body.toString()) as { model: string }
+        return upstreamReply(model === models.ultra ? 503 : 200)
+      }, async ({ request }) => {
+        const secretPrompt = 'CONFIDENTIAL_PROMPT_BODY_SHOULD_NOT_LOG'
+        const res = await request({ model: GUANLAN_AUTO_MODEL_ID, ...chat(`${deepRequest} ${secretPrompt}`) })
+        expect(res.status).toBe(200)
+        await res.text()
+        const line = infoSpy.mock.calls.flat().join(' ')
+        expect(line).toContain('[guanlan-route]')
+        expect(line).toContain('tier=pro')
+        expect(line).toContain('reason=ultra_deep_analysis')
+        expect(line).toContain('resolved=ultra')
+        expect(line).not.toContain(secretPrompt)
+      })
+    } finally {
+      infoSpy.mockRestore()
+    }
   })
 
   it('deduplicates models across tiers and scopes explicit cache keys by target tier', async () => {

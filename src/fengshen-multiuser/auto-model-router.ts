@@ -71,15 +71,26 @@ function contentText(content: unknown): string {
     .join('')
 }
 
-function latestUserText(messages: readonly unknown[], input: unknown): string {
+function isToolResultItem(item: unknown): item is Record<string, unknown> {
+  return isRecord(item) && (item.role === 'tool' || item.type === 'function_call_output')
+}
+
+function latestUserEntry(items: readonly unknown[]): { index: number; message: unknown } | null {
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i]
+    if (isRecord(item) && item.role === 'user') {
+      return { index: i, message: item }
+    }
+  }
+  return null
+}
+
+function latestUserText(latestUser: { message: unknown } | null, input: unknown): string {
   if (typeof input === 'string') {
     return input
   }
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const message = messages[i]
-    if (isRecord(message) && message.role === 'user') {
-      return contentText(message.content)
-    }
+  if (latestUser && isRecord(latestUser.message)) {
+    return contentText(latestUser.message.content)
   }
   return ''
 }
@@ -128,11 +139,14 @@ export function resolveGuanlanAutoModel(parsedBody: Record<string, unknown>): Au
   const messages: unknown[] = Array.isArray(parsedBody.messages) ? parsedBody.messages : []
   const input: unknown[] = Array.isArray(parsedBody.input) ? parsedBody.input : []
   const items = messages.concat(input)
-  const text = latestUserText(items, parsedBody.input)
+  const latestUser = latestUserEntry(items)
+  const text = latestUserText(latestUser, parsedBody.input)
+  const turnStartIdx = latestUser ? latestUser.index + 1 : 0
+  const recentToolResults = items.slice(turnStartIdx).filter(isToolResultItem).slice(-2)
   const hasMultimodal =
     VISUAL_INTENT.test(text) ||
-    hasImageContent(parsedBody.input) ||
-    hasImageContent(messages)
+    (latestUser !== null && hasImageContent(latestUser.message)) ||
+    hasImageContent(recentToolResults)
 
   const route = (tier: GuanlanResolvedTier, reason: string): AutoModelRouteDecision => ({
     tier,
@@ -154,9 +168,7 @@ export function resolveGuanlanAutoModel(parsedBody: Record<string, unknown>): Au
   if (PRO_RULES.some((rule) => rule.test(text))) {
     return route('pro', 'pro_analysis_or_authoring')
   }
-  const toolResultCount = items.filter(
-    (item) => isRecord(item) && (item.role === 'tool' || item.type === 'function_call_output')
-  ).length
+  const toolResultCount = items.filter(isToolResultItem).length
   return toolResultCount >= 3
     ? route('pro', 'pro_tool_chain')
     : route('simple', 'default_simple')
