@@ -798,12 +798,14 @@ export class LocalAiMeteringProxy {
     stickySessionId: string
     autoRouted: boolean
     resolvedTier?: GuanlanResolvedTier
+    routeReason?: string
   } {
     const fallback = {
       attempts: [{ body: forwardBody, tier: 'other' as const }],
       tier: 'other' as const,
       stickySessionId: deriveStickySessionKey({ reqHeaders, parsedBody: null, user }),
-      autoRouted: false
+      autoRouted: false,
+      routeReason: 'manual'
     }
     if (forwardBody.length === 0 || (contentType && !contentType.toLowerCase().includes('json'))) {
       return fallback
@@ -888,12 +890,19 @@ export class LocalAiMeteringProxy {
       }
     }
     if (decision) {
-      return { attempts, tier, stickySessionId, autoRouted: true, resolvedTier: decision.tier }
+      return {
+        attempts,
+        tier,
+        stickySessionId,
+        autoRouted: true,
+        resolvedTier: decision.tier,
+        routeReason: decision.reason
+      }
     }
     if (attempts.length === 0) {
       attempts.push({ body: Buffer.from(JSON.stringify(parsed), 'utf8'), model: tierKey, tier })
     }
-    return { attempts, tier, stickySessionId, autoRouted: false }
+    return { attempts, tier, stickySessionId, autoRouted: false, routeReason: 'manual' }
   }
 
   private async authenticateAndPrepareRequest(
@@ -1092,7 +1101,9 @@ export class LocalAiMeteringProxy {
       attempts: candidateAttempts,
       tier: requestTier,
       stickySessionId,
-      autoRouted
+      autoRouted,
+      resolvedTier,
+      routeReason
     } = this.prepareTierAttempts(forwardBody, contentType, req.headers, rec.user, normalizedPath)
     if (candidateAttempts.length === 0) {
       sendJson(res, 503, {
@@ -1323,6 +1334,11 @@ export class LocalAiMeteringProxy {
           (activeTier === 'simple' || activeTier === 'pro' || activeTier === 'ultra')
         ) {
           extraHeaders = { [GUANLAN_RESOLVED_TIER_HEADER]: activeTier }
+          console.info(
+            `[guanlan-route] tier=${activeTier} reason=${routeReason ?? 'manual'} auto=${autoRouted}` +
+              (resolvedTier && resolvedTier !== activeTier ? ` resolved=${resolvedTier}` : '') +
+              ` status=${upstreamResp.status}`
+          )
           if (autoRouted && this.tokens.get(rec.token) === rec) {
             this.lastAutoRouteByUser.set(rec.user.userId, {
               tier: activeTier,
